@@ -20,6 +20,10 @@ dist/
 *.dylib
 *.so
 *.dll
+
+# Remote desktop helper binaries produced by scripts/release/package_native.py.
+# Source crates live under crates/oxideterm-{rdp,vnc}-helper/.
+crates/oxideterm-gpui-app/resources/helpers/
 __pycache__/
 *.py[cod]
 
