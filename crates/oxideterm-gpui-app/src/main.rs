@@ -293,12 +293,18 @@ fn main() {
             }
         };
 
-        if workspace_opened && let Err(error) = confirm_update_after_initial_workspace() {
-            eprintln!("failed to confirm the applied update: {error}");
+        if workspace_opened {
+            #[cfg(not(feature = "app-store-distribution"))]
+            {
+                if let Err(error) = confirm_update_after_initial_workspace() {
+                    eprintln!("failed to confirm the applied update: {error}");
+                }
+            }
         }
     });
 }
 
+#[cfg(not(feature = "app-store-distribution"))]
 fn confirm_update_after_initial_workspace() -> std::io::Result<()> {
     // Reaching this point confirms window and workspace construction. The old
     // files are recovery artifacts only and can now be removed without rollback.
@@ -467,7 +473,13 @@ fn desktop_presence_menu(i18n: &I18n) -> oxideterm_desktop_presence::DesktopPres
         hide_main_window: i18n.t("menu.hide_main_window"),
         new_connection: i18n.t("layout.empty.new_connection"),
         settings: i18n.t("menu.settings"),
+        // App Store binaries must not advertise a self-update entry point
+        // (Guideline 2.5.2). The Windows tray menu skips items whose label
+        // is empty, and macOS / Dock menus do not consume this field at all.
+        #[cfg(not(feature = "app-store-distribution"))]
         check_for_updates: i18n.t("settings_view.help.check_update"),
+        #[cfg(feature = "app-store-distribution")]
+        check_for_updates: String::new(),
         quit: i18n.t("menu.quit"),
     }
 }

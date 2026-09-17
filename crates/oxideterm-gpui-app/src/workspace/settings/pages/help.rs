@@ -1,3 +1,11 @@
+// The Settings → Help page hosts the in-app update controls. Per the App Store
+// launch roadmap §2.2, the App Store build hides the entire `help_update_footer`
+// surface but keeps the implementation compiled so a future non-App-Store build
+// can re-enable it without rewriting these helpers. Allow the resulting dead
+// code only for the App Store build so the regular build still receives the
+// usual "unused" diagnostics on genuinely dead helpers.
+#![cfg_attr(feature = "app-store-distribution", allow(dead_code))]
+
 use super::*;
 
 pub(in crate::workspace) const HELP_WEBSITE_URL: &str = "https://oxideterm.app";
@@ -71,7 +79,21 @@ impl WorkspaceApp {
                 true,
                 cx,
             ))
-            .child(self.help_portable_or_channel_row(is_portable, channel_label, cx));
+            .child({
+                // App Store builds must not advertise the update channel
+                // selector or the portable-mode hint (Guideline 2.5.2). Both
+                // rows belong to the in-app update surface; keep the helpers
+                // compiled for other builds but skip the row entirely here.
+                #[cfg(not(feature = "app-store-distribution"))]
+                {
+                    self.help_portable_or_channel_row(is_portable, channel_label, cx)
+                }
+                #[cfg(feature = "app-store-distribution")]
+                {
+                    let _ = (is_portable, channel_label, cx);
+                    div().into_any_element()
+                }
+            });
 
         // Tauri HelpAboutSection keeps the version rows and update controls inside one
         // card, with only the update block separated by `border-t pt-4`.
@@ -97,7 +119,17 @@ impl WorkspaceApp {
                     ),
             )
             .child(version_rows)
-            .child(self.help_update_footer(is_portable, cx));
+            .child({
+                // App Store builds must not advertise self-update controls
+                // (Guideline 2.5.2). The footer is kept compiled for other
+                // builds and for any future Sparkle re-integration by gating
+                // its invocation here rather than the function body, so the
+                // version card never grows an orphan footer slot.
+                #[cfg(not(feature = "app-store-distribution"))]
+                { self.help_update_footer(is_portable, cx) }
+                #[cfg(feature = "app-store-distribution")]
+                { div().into_any_element() }
+            });
 
         self.settings_card_surface(card, self.tokens.ui.bg_card)
             .into_any_element()
@@ -300,28 +332,42 @@ impl WorkspaceApp {
         is_portable: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .mt(px(16.0))
-            .pt(px(16.0))
-            .border_t_1()
-            .border_color(rgba(
-                (self.tokens.ui.border << 8) | alpha_byte(HELP_UPDATE_FOOTER_BORDER_ALPHA),
-            ))
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(if is_portable {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .child(self.help_portable_update_notice())
-                    .child(self.help_update_status_area(cx))
-                    .into_any_element()
-            } else {
-                self.help_update_status_area(cx)
-            })
-            .into_any_element()
+        // App Store binaries must not render self-update controls (Guideline
+        // 2.5.2). Keep the function compiled so the call site in
+        // `help_version_card` can return a stable empty element, and so the
+        // helpers it depends on remain reachable for any future non-App-Store
+        // build that re-introduces the footer.
+        #[cfg(feature = "app-store-distribution")]
+        {
+            let _ = (is_portable, cx);
+            return div().into_any_element();
+        }
+
+        #[cfg(not(feature = "app-store-distribution"))]
+        {
+            div()
+                .mt(px(16.0))
+                .pt(px(16.0))
+                .border_t_1()
+                .border_color(rgba(
+                    (self.tokens.ui.border << 8) | alpha_byte(HELP_UPDATE_FOOTER_BORDER_ALPHA),
+                ))
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(if is_portable {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.0))
+                        .child(self.help_portable_update_notice())
+                        .child(self.help_update_status_area(cx))
+                        .into_any_element()
+                } else {
+                    self.help_update_status_area(cx)
+                })
+                .into_any_element()
+        }
     }
 
     pub(in crate::workspace) fn help_portable_update_notice(&self) -> AnyElement {

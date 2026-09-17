@@ -7,6 +7,13 @@ version.workspace = true
 [features]
 default = ["plugin-wasm-runtime"]
 plugin-wasm-runtime = ["oxideterm-plugin-host-api/wasm-runtime"]
+# Compile-time switch for App Store submission. Hides the in-app self-update
+# entry points (Settings → Help update footer, update toast, dock/tray
+# "Check for Updates" label, post-startup update confirmation) while keeping
+# the oxideterm-update crate compiled so the underlying portable patch
+# cleanup and Windows installer-confirm paths stay reachable for any future
+# build that needs them. Required by App Store Guideline 2.5.2.
+app-store-distribution = []
 
 [[bin]]
 name = "oxideterm-native"

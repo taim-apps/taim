@@ -239,7 +239,20 @@ impl WorkspaceApp {
         let window_background_layer =
             self.render_workspace_window_background(window_background, window, cx);
         let has_window_background = window_background_layer.is_some();
-        let native_update_notification = self.render_native_update_notification(cx);
+        let native_update_notification = {
+            // App Store binaries must not surface a self-update toast
+            // (Guideline 2.5.2). Default build still calls into the full
+            // render path so the toast and its actions keep working.
+            #[cfg(not(feature = "app-store-distribution"))]
+            {
+                self.render_native_update_notification(cx)
+            }
+            #[cfg(feature = "app-store-distribution")]
+            {
+                let _ = cx;
+                None
+            }
+        };
         let show_connection_cards = !self
             .connection_flow
             .read(cx)

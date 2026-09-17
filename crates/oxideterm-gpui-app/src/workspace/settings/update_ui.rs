@@ -1,7 +1,19 @@
+// The toast renderer keeps the whole surface compiled even in the App Store
+// build (per the App Store launch roadmap §2.2). The entry point returns
+// `None` under `app-store-distribution`, so every helper below becomes dead
+// from that build's perspective. Allow it explicitly rather than papering
+// over individual items.
+#![cfg_attr(feature = "app-store-distribution", allow(dead_code))]
+
 use super::*;
 
 // The settings Entity owns updater state; the workspace only maps its narrow
 // render projection into window-scoped notification and release-note overlays.
+//
+// `app-store-distribution` keeps every definition here compiled (per the App
+// Store launch roadmap §2.2) so the implementation stays intact for any build
+// that needs it, while every public entry point is cfg-gated. Suppress the
+// expected dead-code warnings the App Store build produces by design.
 const NATIVE_UPDATE_RELEASE_NOTES_WIDTH: f32 = 760.0;
 const NATIVE_UPDATE_RELEASE_NOTES_HEIGHT: f32 = 720.0;
 
@@ -59,131 +71,144 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<ToastView> {
-        if !self.native_update_notification_open
-            || self.version_migration.open
-            || self.onboarding.open
-            || self
-                .overlay
-                .read(cx)
-                .confirm_snapshot()
-                .is_some_and(|snapshot| {
-                    matches!(snapshot.kind, WorkspaceOverlayConfirmKind::LegalNotice)
-                })
-            || self
-                .overlay
-                .read(cx)
-                .confirm_snapshot()
-                .is_some_and(|snapshot| {
-                    matches!(
-                        snapshot.kind,
-                        WorkspaceOverlayConfirmKind::NativeUpdateReleaseNotes
-                    )
-                })
+        // App Store binaries are forbidden from rendering their own update UI
+        // (Guideline 2.5.2). Suppress the toast in the app-store build while
+        // leaving the rest of the implementation compiled so a future build
+        // can re-enable it by removing this cfg.
+        #[cfg(feature = "app-store-distribution")]
         {
+            let _ = cx;
             return None;
         }
 
-        let update_state = self
-            .settings_workspace
-            .read(cx)
-            .native_update_render_state();
-        let (title, status_text, progress, variant) = match &update_state {
-            NativeUpdateRenderState::Available { .. } => (
-                self.i18n.t("settings_view.help.update_available"),
-                None,
-                None,
-                ToastVariant::Default,
-            ),
-            NativeUpdateRenderState::Downloading(status) => (
-                self.i18n.t("settings_view.help.downloading"),
-                status.as_ref().map(native_update_progress_hint),
-                status
-                    .as_ref()
-                    .and_then(native_update_progress_ratio)
-                    .map(|ratio| ratio * 100.0)
-                    .or(Some(0.0)),
-                ToastVariant::Default,
-            ),
-            NativeUpdateRenderState::Verifying(status) => (
-                self.i18n.t("settings_view.help.verifying"),
-                status.as_ref().map(native_update_progress_hint),
-                Some(100.0),
-                ToastVariant::Default,
-            ),
-            NativeUpdateRenderState::Downloaded => (
-                self.i18n.t("settings_view.help.update_downloaded"),
-                None,
-                None,
-                ToastVariant::Success,
-            ),
-            NativeUpdateRenderState::Installing(summary) => (
-                self.i18n.t("settings_view.help.installing"),
-                summary.clone(),
-                None,
-                ToastVariant::Default,
-            ),
-            NativeUpdateRenderState::InstallFinished { status, message } => {
-                let (title_key, variant) = match status {
-                    oxideterm_update::NativeInstallStatus::ManualActionRequired => (
-                        "settings_view.help.update_downloaded",
-                        ToastVariant::Warning,
-                    ),
-                    oxideterm_update::NativeInstallStatus::InstallerLaunched => (
-                        "settings_view.help.installer_launched",
-                        ToastVariant::Success,
-                    ),
-                    oxideterm_update::NativeInstallStatus::ReplacementScheduled => (
-                        "settings_view.help.replacement_scheduled",
-                        ToastVariant::Success,
-                    ),
-                };
-                let status_text = if self.native_update_is_portable(cx)
-                    && *status == oxideterm_update::NativeInstallStatus::ReplacementScheduled
-                {
-                    None
-                } else {
-                    Some(message.clone())
-                };
-                (self.i18n.t(title_key), status_text, None, variant)
-            }
-            NativeUpdateRenderState::Error(error) => (
-                self.i18n.t("settings_view.help.update_error"),
-                (!error.is_empty()).then(|| error.clone()),
-                None,
-                ToastVariant::Error,
-            ),
-            NativeUpdateRenderState::Idle
-            | NativeUpdateRenderState::Checking
-            | NativeUpdateRenderState::UpToDate => return None,
-        };
-
-        let description = self
-            .settings_workspace
-            .read(cx)
-            .native_update_package_description();
-        let actions = self.render_native_update_notification_actions(cx);
-        let workspace = cx.entity();
-
-        Some(ToastView {
-            id: "native-update".to_string(),
-            phase: self.native_update_notification_presence.phase(),
-            title,
-            description,
-            status_text,
-            progress,
-            variant,
-            actions,
-            close: Some(
-                toast_close(&self.tokens)
-                    .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
-                        let _ = workspace.update(cx, |this, cx| {
-                            this.dismiss_native_update_notification(cx);
-                        });
-                        cx.stop_propagation();
+        #[cfg(not(feature = "app-store-distribution"))]
+        {
+            if !self.native_update_notification_open
+                || self.version_migration.open
+                || self.onboarding.open
+                || self
+                    .overlay
+                    .read(cx)
+                    .confirm_snapshot()
+                    .is_some_and(|snapshot| {
+                        matches!(snapshot.kind, WorkspaceOverlayConfirmKind::LegalNotice)
                     })
-                    .into_any_element(),
-            ),
-        })
+                || self
+                    .overlay
+                    .read(cx)
+                    .confirm_snapshot()
+                    .is_some_and(|snapshot| {
+                        matches!(
+                            snapshot.kind,
+                            WorkspaceOverlayConfirmKind::NativeUpdateReleaseNotes
+                        )
+                    })
+            {
+                return None;
+            }
+
+            let update_state = self
+                .settings_workspace
+                .read(cx)
+                .native_update_render_state();
+            let (title, status_text, progress, variant) = match &update_state {
+                NativeUpdateRenderState::Available { .. } => (
+                    self.i18n.t("settings_view.help.update_available"),
+                    None,
+                    None,
+                    ToastVariant::Default,
+                ),
+                NativeUpdateRenderState::Downloading(status) => (
+                    self.i18n.t("settings_view.help.downloading"),
+                    status.as_ref().map(native_update_progress_hint),
+                    status
+                        .as_ref()
+                        .and_then(native_update_progress_ratio)
+                        .map(|ratio| ratio * 100.0)
+                        .or(Some(0.0)),
+                    ToastVariant::Default,
+                ),
+                NativeUpdateRenderState::Verifying(status) => (
+                    self.i18n.t("settings_view.help.verifying"),
+                    status.as_ref().map(native_update_progress_hint),
+                    Some(100.0),
+                    ToastVariant::Default,
+                ),
+                NativeUpdateRenderState::Downloaded => (
+                    self.i18n.t("settings_view.help.update_downloaded"),
+                    None,
+                    None,
+                    ToastVariant::Success,
+                ),
+                NativeUpdateRenderState::Installing(summary) => (
+                    self.i18n.t("settings_view.help.installing"),
+                    summary.clone(),
+                    None,
+                    ToastVariant::Default,
+                ),
+                NativeUpdateRenderState::InstallFinished { status, message } => {
+                    let (title_key, variant) = match status {
+                        oxideterm_update::NativeInstallStatus::ManualActionRequired => (
+                            "settings_view.help.update_downloaded",
+                            ToastVariant::Warning,
+                        ),
+                        oxideterm_update::NativeInstallStatus::InstallerLaunched => (
+                            "settings_view.help.installer_launched",
+                            ToastVariant::Success,
+                        ),
+                        oxideterm_update::NativeInstallStatus::ReplacementScheduled => (
+                            "settings_view.help.replacement_scheduled",
+                            ToastVariant::Success,
+                        ),
+                    };
+                    let status_text = if self.native_update_is_portable(cx)
+                        && *status == oxideterm_update::NativeInstallStatus::ReplacementScheduled
+                    {
+                        None
+                    } else {
+                        Some(message.clone())
+                    };
+                    (self.i18n.t(title_key), status_text, None, variant)
+                }
+                NativeUpdateRenderState::Error(error) => (
+                    self.i18n.t("settings_view.help.update_error"),
+                    (!error.is_empty()).then(|| error.clone()),
+                    None,
+                    ToastVariant::Error,
+                ),
+                NativeUpdateRenderState::Idle
+                | NativeUpdateRenderState::Checking
+                | NativeUpdateRenderState::UpToDate => return None,
+            };
+
+            let description = self
+                .settings_workspace
+                .read(cx)
+                .native_update_package_description();
+            let actions = self.render_native_update_notification_actions(cx);
+            let workspace = cx.entity();
+
+            Some(ToastView {
+                id: "native-update".to_string(),
+                phase: self.native_update_notification_presence.phase(),
+                title,
+                description,
+                status_text,
+                progress,
+                variant,
+                actions,
+                close: Some(
+                    toast_close(&self.tokens)
+                        .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+                            let _ = workspace.update(cx, |this, cx| {
+                                this.dismiss_native_update_notification(cx);
+                            });
+                            cx.stop_propagation();
+                        })
+                        .into_any_element(),
+                ),
+            })
+        }
     }
 
     fn render_native_update_notification_actions(

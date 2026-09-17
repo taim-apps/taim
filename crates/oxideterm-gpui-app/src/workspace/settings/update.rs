@@ -1,3 +1,10 @@
+// The settings-side update state machine stays compiled in every build (per
+// the App Store launch roadmap §2.2). The UI surface that consumes it is
+// cfg-gated out under `app-store-distribution`, which makes every public
+// method here dead from that build's perspective. Allow it explicitly rather
+// than papering over individual items.
+#![cfg_attr(feature = "app-store-distribution", allow(dead_code))]
+
 use super::*;
 use gpui::Task;
 
