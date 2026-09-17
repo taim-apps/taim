@@ -6,15 +6,16 @@ contact_links:
     about: >
       For "how do I …?" questions, please use Discussions instead of opening an issue.
   - name: Security vulnerability
-    url: https://github.com/AnalyseDeCircuit/OxideTerm/security/advisories/new
+    url: https://gitee.com/lyttonlee/taim-app/issues
     about: >
-      Report privately via GitHub — do not open a public issue for undisclosed vulnerabilities.
+      Report privately — do not open a public issue for undisclosed vulnerabilities.
+      请通过私密渠道报告未公开的漏洞，不要在公开 Issue 中披露。
   - name: Latest release
-    url: https://github.com/AnalyseDeCircuit/OxideTerm/releases/latest
+    url: https://gitee.com/lyttonlee/taim-app/releases
     about: >
       Check your version before reporting — update to the latest release first.
       报告问题前请先检查版本，并更新到最新正式版。
   - name: Contributing & PR policy
-    url: https://github.com/AnalyseDeCircuit/OxideTerm/blob/main/docs/CONTRIBUTING.md
+    url: https://gitee.com/lyttonlee/taim-app/blob/develop/docs/CONTRIBUTING.md
     about: >
       Read CONTRIBUTING.md before proposing code changes or substantial implementation work.

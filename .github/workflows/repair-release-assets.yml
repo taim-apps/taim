@@ -62,7 +62,7 @@ jobs:
         with:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
-          pattern: OxideTerm-*
+          pattern: Taim-*
           path: dist-release
           merge-multiple: true
 
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! -d dist-release ]]; then
-            echo "::error::No OxideTerm-* artifacts found in run ${{ inputs.run_id }}" >&2
+            echo "::error::No Taim-* artifacts found in run ${{ inputs.run_id }}" >&2
             exit 1
           fi
           mapfile -t assets < <(find dist-release -maxdepth 1 -type f \( \
@@ -127,7 +127,7 @@ jobs:
 
           for asset in "${assets[@]}"; do
             sig="${asset}.sig"
-            trusted_comment="OxideTerm ${version} $(basename "${asset}")"
+            trusted_comment="Taim ${version} $(basename "${asset}")"
             if [[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]]; then
               printf '%s\n' "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD}" \
                 | minisign -S -s "${key_path}" -m "${asset}" -x "${sig}" -t "${trusted_comment}"

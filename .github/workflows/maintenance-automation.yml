@@ -10,7 +10,7 @@ on:
         required: false
         type: number
       verify_app:
-        description: 'Verify the OxideTerm Maintainer GitHub App installation'
+        description: 'Verify the Taim Maintainer GitHub App installation'
         required: false
         default: false
         type: boolean
@@ -95,7 +95,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           AUTOMATION_ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
-          AUTOMATION_RUNTIME: ${{ runner.temp }}/oxideterm-maintenance
+          AUTOMATION_RUNTIME: ${{ runner.temp }}/taim-maintenance
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
@@ -135,7 +135,7 @@ jobs:
       - name: Analyze without repository writes
         shell: bash
         env:
-          AUTOMATION_RUNTIME: ${{ runner.temp }}/oxideterm-maintenance
+          AUTOMATION_RUNTIME: ${{ runner.temp }}/taim-maintenance
         run: |
           set -euo pipefail
           node scripts/automation/shadow_triage.cjs \
@@ -147,7 +147,7 @@ jobs:
         if: always()
         shell: bash
         env:
-          AUTOMATION_INPUT_DIRECTORY: ${{ runner.temp }}/oxideterm-maintenance/input
+          AUTOMATION_INPUT_DIRECTORY: ${{ runner.temp }}/taim-maintenance/input
         run: rm -rf "${AUTOMATION_INPUT_DIRECTORY}"
 
       - name: Upload sanitized shadow report
@@ -158,6 +158,6 @@ jobs:
               github.event.issue.number
               || inputs.issue_number
             }}
-          path: ${{ runner.temp }}/oxideterm-maintenance/report.json
+          path: ${{ runner.temp }}/taim-maintenance/report.json
           if-no-files-found: error
           retention-days: 14

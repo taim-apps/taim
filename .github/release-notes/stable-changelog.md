@@ -1,4 +1,4 @@
-# OxideTerm Stable Changelog
+# Taim Stable Changelog
 
 Stable releases are listed newest first. The release workflow uses each versioned
 section as the detailed changelog attached to the corresponding GitHub Release.
@@ -7,7 +7,7 @@ section as the detailed changelog attached to the corresponding GitHub Release.
 
 ### English
 
-OxideTerm 2.0.26 adds configurable terminal font weight and multiline Quick Command editing, improves native drag-and-drop and input handling across all three desktop platforms, and repairs macOS Keychain compatibility without reintroducing duplicate startup authentication.
+Taim 2.0.26 adds configurable terminal font weight and multiline Quick Command editing, improves native drag-and-drop and input handling across all three desktop platforms, and repairs macOS Keychain compatibility without reintroducing duplicate startup authentication.
 
 #### ✨ Terminal Display and Quick Commands
 
@@ -35,7 +35,7 @@ OxideTerm 2.0.26 adds configurable terminal font weight and multiline Quick Comm
 
 ### 中文
 
-OxideTerm 2.0.26 新增可配置终端字重和多行快捷命令编辑，改进三个桌面平台的原生拖放与输入处理，并修复 macOS 钥匙串兼容性，同时避免重新引入启动时重复认证。
+Taim 2.0.26 新增可配置终端字重和多行快捷命令编辑，改进三个桌面平台的原生拖放与输入处理，并修复 macOS 钥匙串兼容性，同时避免重新引入启动时重复认证。
 
 #### ✨ 终端显示与快捷命令
 
@@ -65,7 +65,7 @@ OxideTerm 2.0.26 新增可配置终端字重和多行快捷命令编辑，改进
 
 ### English
 
-OxideTerm 2.0.25 refreshes the native GPUI desktop runtime, adds shared and independently authenticated SSH terminal splitting, aligns reconnect behavior across standalone protocols, improves session and SFTP organization, and resolves several Windows pointer, text-selection, editor-font, and native-window regressions while further increasing terminal throughput.
+Taim 2.0.25 refreshes the native GPUI desktop runtime, adds shared and independently authenticated SSH terminal splitting, aligns reconnect behavior across standalone protocols, improves session and SFTP organization, and resolves several Windows pointer, text-selection, editor-font, and native-window regressions while further increasing terminal throughput.
 
 #### ⚡ Terminal Performance and Pane Workflows
 
@@ -73,7 +73,7 @@ OxideTerm 2.0.25 refreshes the native GPUI desktop runtime, adds shared and inde
 - In the current reproducible 16 MiB benchmark, median process-to-PTY throughput reached 89.959 MiB/s for plain text, 94.358 MiB/s for ANSI output, 77.642 MiB/s for Unicode output, and 100.820 MiB/s for long CSI sequences. Compared with the published 2.0.24 release results, these are further gains of 8.6%, 3.0%, 10.9%, and 1.2% respectively.
 - The benchmark used one warm-up and the median of three measured runs. It measures process-to-PTY throughput rather than completed rendering or input latency.
 - Added the normal split controls to eligible SSH terminals, removed the distracting active-pane background highlight, and made split dividers visible at 3 px when idle, 4 px on hover, and 5 px while dragging without enlarging the layout footprint.
-- Preserved tmux split dimensions, restored the cursor to the home position after clearing the buffer, kept `Ctrl+L` shell clearing intact, and stopped OxideTerm history suggestions from consuming Up/Down when the shell's own completion UI should handle them.
+- Preserved tmux split dimensions, restored the cursor to the home position after clearing the buffer, kept `Ctrl+L` shell clearing intact, and stopped Taim history suggestions from consuming Up/Down when the shell's own completion UI should handle them.
 
 #### 🔗 Shared Connections and Reconnect
 
@@ -106,7 +106,7 @@ OxideTerm 2.0.25 refreshes the native GPUI desktop runtime, adds shared and inde
 
 ### 中文
 
-OxideTerm 2.0.25 更新原生 GPUI 桌面运行时，新增共享连接及独立认证两种 SSH 终端分屏模式，统一独立协议的断联重连行为，改进会话与 SFTP 管理，并修复多项 Windows 指针、文本选择、编辑器字体和原生窗口回归，同时继续提升终端吞吐量。
+Taim 2.0.25 更新原生 GPUI 桌面运行时，新增共享连接及独立认证两种 SSH 终端分屏模式，统一独立协议的断联重连行为，改进会话与 SFTP 管理，并修复多项 Windows 指针、文本选择、编辑器字体和原生窗口回归，同时继续提升终端吞吐量。
 
 #### ⚡ 终端性能与窗格工作流
 
@@ -114,7 +114,7 @@ OxideTerm 2.0.25 更新原生 GPUI 桌面运行时，新增共享连接及独立
 - 在当前可复现的 16 MiB 基准中，纯文本、ANSI 输出、Unicode 输出及长 CSI 序列的进程到 PTY 吞吐量中位数分别达到 89.959、94.358、77.642 和 100.820 MiB/s。相较已发布的 2.0.24 数据，分别进一步提升 8.6%、3.0%、10.9% 和 1.2%。
 - 基准采用一次预热及三次测量的中位数。该结果衡量进程到 PTY 的吞吐量，不代表绘制完成耗时或输入延迟。
 - 为符合条件的 SSH 终端补齐与本地终端一致的分屏控件，移除干扰视觉的活动窗格背景高亮，并将分隔线调整为静止时 3 px、悬停时 4 px、拖动时 5 px，同时不扩大布局占用。
-- 保留 tmux 分屏尺寸，清空缓冲区后将光标恢复到起始位置，维持 `Ctrl+L` Shell 清屏行为，并避免 OxideTerm 历史建议在 Shell 自身补全界面应处理上下键时抢占按键。
+- 保留 tmux 分屏尺寸，清空缓冲区后将光标恢复到起始位置，维持 `Ctrl+L` Shell 清屏行为，并避免 Taim 历史建议在 Shell 自身补全界面应处理上下键时抢占按键。
 
 #### 🔗 共享连接与重连
 
@@ -149,12 +149,12 @@ OxideTerm 2.0.25 更新原生 GPUI 桌面运行时，新增共享连接及独立
 
 ### English
 
-OxideTerm 2.0.24 adds native tmux control-mode sessions, parameterized Quick Commands, configurable session logging, named broadcast groups, cross-platform Kerberos authentication, richer remote-desktop workflows, and scoped terminal history while further improving terminal throughput and saved-connection routing correctness.
+Taim 2.0.24 adds native tmux control-mode sessions, parameterized Quick Commands, configurable session logging, named broadcast groups, cross-platform Kerberos authentication, richer remote-desktop workflows, and scoped terminal history while further improving terminal throughput and saved-connection routing correctness.
 
 #### ⚡ Further Terminal Performance
 
 - Reduced repeated work across PTY draining, snapshot conversion, text layout, link preparation, and rendering; compacted snapshot-cell storage and reused unchanged terminal data more aggressively; and batched common ASCII parsing and grid writes in the vendored terminal stack.
-- In OxideTerm's reproducible 16 MiB release-build benchmark, median process-to-PTY throughput increased from 69.031 to 82.864 MiB/s for plain text, from 88.384 to 91.609 MiB/s for ANSI output, from 68.711 to 69.988 MiB/s for Unicode output, and from 96.685 to 99.644 MiB/s for long CSI sequences. These are further gains of 20.0%, 3.6%, 1.9%, and 3.1% over 2.0.23 respectively.
+- In Taim's reproducible 16 MiB release-build benchmark, median process-to-PTY throughput increased from 69.031 to 82.864 MiB/s for plain text, from 88.384 to 91.609 MiB/s for ANSI output, from 68.711 to 69.988 MiB/s for Unicode output, and from 96.685 to 99.644 MiB/s for long CSI sequences. These are further gains of 20.0%, 3.6%, 1.9%, and 3.1% over 2.0.23 respectively.
 - Across both optimization rounds, 2.0.24 reaches 26.36×, 12.50×, 15.93×, and 9.78× the original baseline throughput for plain text, ANSI output, Unicode output, and long CSI sequences respectively.
 - The comparison used the same fixture size, one warm-up, and the median of three measured runs. It measures process-to-PTY throughput rather than completed rendering or input latency.
 - Corrected precise touchpad smooth scrolling so a new gesture preserves its fractional visual position and consumes the first pixel delta instead of briefly snapping in the opposite direction.
@@ -199,12 +199,12 @@ OxideTerm 2.0.24 adds native tmux control-mode sessions, parameterized Quick Com
 
 ### 中文
 
-OxideTerm 2.0.24 新增原生 tmux 控制模式、参数化快捷命令、可配置会话日志、命名广播组、跨平台 Kerberos 认证、更完整的远程桌面工作流及分作用域终端历史，同时继续提升终端吞吐量并修正已保存连接的路由复用。
+Taim 2.0.24 新增原生 tmux 控制模式、参数化快捷命令、可配置会话日志、命名广播组、跨平台 Kerberos 认证、更完整的远程桌面工作流及分作用域终端历史，同时继续提升终端吞吐量并修正已保存连接的路由复用。
 
 #### ⚡ 终端性能进一步强化
 
 - 减少 PTY 排空、快照转换、文本布局、链接准备及绘制中的重复工作；压缩终端快照单元存储并更积极地复用未变化数据；同时在内置终端栈中批量处理常见 ASCII 解析与网格写入。
-- 在 OxideTerm 可复现的 16 MiB 发布构建基准中，纯文本的进程到 PTY 吞吐量中位数由 69.031 MiB/s 提升至 82.864 MiB/s，ANSI 输出由 88.384 MiB/s 提升至 91.609 MiB/s，Unicode 输出由 68.711 MiB/s 提升至 69.988 MiB/s，长 CSI 序列由 96.685 MiB/s 提升至 99.644 MiB/s；相较 2.0.23 分别进一步提升 20.0%、3.6%、1.9% 和 3.1%。
+- 在 Taim 可复现的 16 MiB 发布构建基准中，纯文本的进程到 PTY 吞吐量中位数由 69.031 MiB/s 提升至 82.864 MiB/s，ANSI 输出由 88.384 MiB/s 提升至 91.609 MiB/s，Unicode 输出由 68.711 MiB/s 提升至 69.988 MiB/s，长 CSI 序列由 96.685 MiB/s 提升至 99.644 MiB/s；相较 2.0.23 分别进一步提升 20.0%、3.6%、1.9% 和 3.1%。
 - 综合两轮优化后，2.0.24 的纯文本、ANSI 输出、Unicode 输出及长 CSI 序列吞吐量分别达到最初基线的 26.36 倍、12.50 倍、15.93 倍和 9.78 倍。
 - 对比采用相同的测试数据规模、一次预热及三次测量的中位数。该结果衡量进程到 PTY 的吞吐量，不代表绘制完成耗时或输入延迟。
 - 修正精确触控板的平滑滚动：新手势会保留原有的小数行视觉位置并消费首段像素增量，不再先向相反方向短暂回跳。
@@ -247,15 +247,15 @@ OxideTerm 2.0.24 新增原生 tmux 控制模式、参数化快捷命令、可配
 - 将本地加密 `.oxide` 导入与导出移入 Cloud Hub，使本地备份与云同步集中在同一位置，同时在未配置云服务商时仍可使用。
 - 扩展同步的快捷命令与 SSH 元数据，并继续将设备本地敏感值排除在可移植快照之外，在兼容更新中保留这些值。
 
-![OxideTerm 2.0.24 release highlights: native tmux, parameterized Quick Commands, session logging, Kerberos SSH, and a faster terminal](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/v2.0.24/.github/release-notes/assets/oxideterm-2.0.24-release-highlights.png)
+![Taim 2.0.24 release highlights: native tmux, parameterized Quick Commands, session logging, Kerberos SSH, and a faster terminal](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/v2.0.24/.github/release-notes/assets/oxideterm-2.0.24-release-highlights.png)
 
-![OxideTerm terminal throughput before optimization, in 2.0.23, and in 2.0.24](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/main/.github/release-notes/assets/terminal-performance-2.0.24-comparison.png)
+![Taim terminal throughput before optimization, in 2.0.23, and in 2.0.24](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/main/.github/release-notes/assets/terminal-performance-2.0.24-comparison.png)
 
 ## 2.0.23
 
 ### English
 
-OxideTerm 2.0.23 adds terminal-output triggers, substantially improves terminal throughput, strengthens cross-device Cloud Sync conflict handling, and fixes several SSH, Quick Command, semantic-highlighting, editor, and native-window workflows.
+Taim 2.0.23 adds terminal-output triggers, substantially improves terminal throughput, strengthens cross-device Cloud Sync conflict handling, and fixes several SSH, Quick Command, semantic-highlighting, editor, and native-window workflows.
 
 #### ✨ Terminal Triggers and Toolbar Workflows
 
@@ -269,7 +269,7 @@ OxideTerm 2.0.23 adds terminal-output triggers, substantially improves terminal 
 #### ⚡ Terminal Performance
 
 - Optimized terminal output processing and high-density scrolling by eliminating repeated scanning, copying, scheduling, layout, and rendering work while preserving protocol detection and terminal compatibility.
-- In OxideTerm's reproducible 16 MiB release-build benchmark, median process-to-PTY throughput increased from 3.144 to 69.031 MiB/s for plain text, from 7.330 to 88.384 MiB/s for ANSI output, from 4.393 to 68.711 MiB/s for Unicode output, and from 10.191 to 96.685 MiB/s for long CSI sequences. These results correspond to speedups of 21.96×, 12.06×, 15.64×, and 9.49× respectively.
+- In Taim's reproducible 16 MiB release-build benchmark, median process-to-PTY throughput increased from 3.144 to 69.031 MiB/s for plain text, from 7.330 to 88.384 MiB/s for ANSI output, from 4.393 to 68.711 MiB/s for Unicode output, and from 10.191 to 96.685 MiB/s for long CSI sequences. These results correspond to speedups of 21.96×, 12.06×, 15.64×, and 9.49× respectively.
 - The comparison used the same fixture size, one warm-up, and the median of three measured runs. It measures process-to-PTY throughput rather than completed rendering or input latency.
 
 #### ☁️ Cloud Sync Reliability
@@ -294,11 +294,11 @@ OxideTerm 2.0.23 adds terminal-output triggers, substantially improves terminal 
 
 #### 🧰 Linux Build Maintenance
 
-- Removed obsolete GTK, JavaScriptCoreGTK, Soup, and WebKitGTK development packages from the Linux dependency installer while retaining the DBus development files required by system-keyring integration. OxideTerm's native GPUI interface continues to render directly to the GPU and does not require a WebView runtime.
+- Removed obsolete GTK, JavaScriptCoreGTK, Soup, and WebKitGTK development packages from the Linux dependency installer while retaining the DBus development files required by system-keyring integration. Taim's native GPUI interface continues to render directly to the GPU and does not require a WebView runtime.
 
 ### 中文
 
-OxideTerm 2.0.23 新增终端输出触发器，显著提升终端吞吐量，加强跨设备云同步冲突处理，并修复多项 SSH、快捷命令、语义高亮、编辑器和原生窗口问题。
+Taim 2.0.23 新增终端输出触发器，显著提升终端吞吐量，加强跨设备云同步冲突处理，并修复多项 SSH、快捷命令、语义高亮、编辑器和原生窗口问题。
 
 #### ✨ 终端触发器与工具栏工作流
 
@@ -312,7 +312,7 @@ OxideTerm 2.0.23 新增终端输出触发器，显著提升终端吞吐量，加
 #### ⚡ 终端性能
 
 - 优化终端输出处理及高密度滚动，减少重复扫描、复制、调度、布局和绘制工作，同时保持协议探测能力及终端兼容性。
-- 在 OxideTerm 可复现的 16 MiB 发布构建基准中，纯文本的进程到 PTY 吞吐量中位数由 3.144 MiB/s 提升至 69.031 MiB/s，ANSI 输出由 7.330 MiB/s 提升至 88.384 MiB/s，Unicode 输出由 4.393 MiB/s 提升至 68.711 MiB/s，长 CSI 序列由 10.191 MiB/s 提升至 96.685 MiB/s，分别达到原来的 21.96 倍、12.06 倍、15.64 倍和 9.49 倍。
+- 在 Taim 可复现的 16 MiB 发布构建基准中，纯文本的进程到 PTY 吞吐量中位数由 3.144 MiB/s 提升至 69.031 MiB/s，ANSI 输出由 7.330 MiB/s 提升至 88.384 MiB/s，Unicode 输出由 4.393 MiB/s 提升至 68.711 MiB/s，长 CSI 序列由 10.191 MiB/s 提升至 96.685 MiB/s，分别达到原来的 21.96 倍、12.06 倍、15.64 倍和 9.49 倍。
 - 对比采用相同的测试数据规模、一次预热及三次测量的中位数。该结果衡量进程到 PTY 的吞吐量，不代表绘制完成耗时或输入延迟。
 
 #### ☁️ 云同步可靠性
@@ -337,15 +337,15 @@ OxideTerm 2.0.23 新增终端输出触发器，显著提升终端吞吐量，加
 
 #### 🧰 Linux 构建维护
 
-- 从 Linux 依赖安装脚本中移除已不再需要的 GTK、JavaScriptCoreGTK、Soup 和 WebKitGTK 开发包，同时保留系统钥匙串集成所需的 DBus 开发文件。OxideTerm 的原生 GPUI 界面继续直接通过 GPU 绘制，不依赖 WebView 运行时。
+- 从 Linux 依赖安装脚本中移除已不再需要的 GTK、JavaScriptCoreGTK、Soup 和 WebKitGTK 开发包，同时保留系统钥匙串集成所需的 DBus 开发文件。Taim 的原生 GPUI 界面继续直接通过 GPU 绘制，不依赖 WebView 运行时。
 
-![OxideTerm release-build terminal throughput before and after optimization](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/v2.0.23/.github/release-notes/assets/terminal-performance-release-comparison.png)
+![Taim release-build terminal throughput before and after optimization](https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm/v2.0.23/.github/release-notes/assets/terminal-performance-release-comparison.png)
 
 ## 2.0.22
 
 ### English
 
-OxideTerm 2.0.22 is a feature-heavy update with several subsystem-level additions. It introduces independent and remote-to-remote SFTP workflows, a complete configurable terminal semantic-coloring system, richer saved connection profiles, and broad terminal, remote-desktop, editor, and native-window improvements while intentionally remaining on the 2.0 release line.
+Taim 2.0.22 is a feature-heavy update with several subsystem-level additions. It introduces independent and remote-to-remote SFTP workflows, a complete configurable terminal semantic-coloring system, richer saved connection profiles, and broad terminal, remote-desktop, editor, and native-window improvements while intentionally remaining on the 2.0 release line.
 
 #### ✨ Standalone SFTP and Connection Workflows
 
@@ -396,7 +396,7 @@ OxideTerm 2.0.22 is a feature-heavy update with several subsystem-level addition
 
 ### 中文
 
-OxideTerm 2.0.22 是一次包含多项子系统级新增能力的功能密集型更新。在继续保持 2.0 版本线的同时，本次更新引入独立及双远程 SFTP 工作流、完整且可配置的终端语义着色系统、更丰富的连接配置，并广泛改进终端、远程桌面、编辑器和原生窗口体验。
+Taim 2.0.22 是一次包含多项子系统级新增能力的功能密集型更新。在继续保持 2.0 版本线的同时，本次更新引入独立及双远程 SFTP 工作流、完整且可配置的终端语义着色系统、更丰富的连接配置，并广泛改进终端、远程桌面、编辑器和原生窗口体验。
 
 #### ✨ 独立 SFTP 与连接工作流
 
@@ -447,7 +447,7 @@ OxideTerm 2.0.22 是一次包含多项子系统级新增能力的功能密集型
 
 ## 2.0.21
 
-OxideTerm 2.0.21 adds controlled external MCP access, expands ACP and plugin interoperability, and improves SFTP, remote-desktop, Cloud Sync, and native window workflows.
+Taim 2.0.21 adds controlled external MCP access, expands ACP and plugin interoperability, and improves SFTP, remote-desktop, Cloud Sync, and native window workflows.
 
 ### ✨ Highlights
 
@@ -470,7 +470,7 @@ OxideTerm 2.0.21 adds controlled external MCP access, expands ACP and plugin int
 
 ## 2.0.20
 
-OxideTerm 2.0.20 adds native Mosh and local-terminal workflows, refreshes session and start-page management, improves remote-desktop and Cloud Sync reliability, and expands terminal feedback and SSH controls.
+Taim 2.0.20 adds native Mosh and local-terminal workflows, refreshes session and start-page management, improves remote-desktop and Cloud Sync reliability, and expands terminal feedback and SSH controls.
 
 ### ✨ Highlights
 
@@ -479,7 +479,7 @@ OxideTerm 2.0.20 adds native Mosh and local-terminal workflows, refreshes sessio
 - Expanded Session Manager selection and batch group operations to saved serial, Telnet, Mosh, and remote-desktop profiles, and added complete in-place editing for serial and Telnet settings without disturbing active sessions.
 - Added millisecond terminal timestamps, richer matched-text or logical-line highlight controls, and an optional accent for background tabs with unread terminal output.
 - Added direct local-terminal launch from the connection flow, refined the terminal Git workflow with inline commit messages and clearer action grouping, and updated DeepSeek v4 reasoning support.
-- Redesigned the connection runtime overview around pool usage, consumers, health attention, and refresh status, and allowed approved OxideSens tools to update non-secret Cloud Sync configuration.
+- Redesigned the connection runtime overview around pool usage, consumers, health attention, and refresh status, and allowed approved Taim Sens tools to update non-secret Cloud Sync configuration.
 
 ### 🛠️ Fixes
 
@@ -490,7 +490,7 @@ OxideTerm 2.0.20 adds native Mosh and local-terminal workflows, refreshes sessio
 
 ## 2.0.19
 
-OxideTerm 2.0.19 improves native window and terminal behavior, repairs Windows PowerShell and OneDrive compatibility, and simplifies supported update channels.
+Taim 2.0.19 improves native window and terminal behavior, repairs Windows PowerShell and OneDrive compatibility, and simplifies supported update channels.
 
 ### ✨ Highlights
 
@@ -509,11 +509,11 @@ OxideTerm 2.0.19 improves native window and terminal behavior, repairs Windows P
 
 ## 2.0.18
 
-OxideTerm 2.0.18 makes remote Shell integration safer across terminal clients, restores terminal and SSH interaction workflows, and repairs Windows Cloud Sync and OneDrive behavior.
+Taim 2.0.18 makes remote Shell integration safer across terminal clients, restores terminal and SSH interaction workflows, and repairs Windows Cloud Sync and OneDrive behavior.
 
 ### ✨ Highlights
 
-- Migrated remote SSH directory reporting to standard OSC 7 while retaining legacy protocol parsing and in-place upgrades for existing integration packages; private editor enhancements now activate only for marked OxideTerm channels and safely remain unavailable when the server rejects the optional marker.
+- Migrated remote SSH directory reporting to standard OSC 7 while retaining legacy protocol parsing and in-place upgrades for existing integration packages; private editor enhancements now activate only for marked Taim channels and safely remain unavailable when the server rejects the optional marker.
 - Added complete editing for saved SSH proxy chains, preserving unchanged hop credentials, copying credentials into independent owners when needed, and resolving saved proxy authentication when connecting.
 
 ### 🛠️ Fixes
@@ -530,7 +530,7 @@ OxideTerm 2.0.18 makes remote Shell integration safer across terminal clients, r
 
 ## 2.0.17
 
-OxideTerm 2.0.17 strengthens Windows SSH, SFTP, and RDP workflows, adds terminal tab naming and optional SSH close-confirmation suppression, and improves AI provider compatibility and settings polish.
+Taim 2.0.17 strengthens Windows SSH, SFTP, and RDP workflows, adds terminal tab naming and optional SSH close-confirmation suppression, and improves AI provider compatibility and settings polish.
 
 ### ✨ Highlights
 
@@ -553,7 +553,7 @@ OxideTerm 2.0.17 strengthens Windows SSH, SFTP, and RDP workflows, adds terminal
 
 ## 2.0.16
 
-OxideTerm 2.0.16 adds searchable settings, contextual nested session groups, and secure SSH X11 forwarding while improving terminal startup, remote previews, remote-desktop compatibility, and modem transfers.
+Taim 2.0.16 adds searchable settings, contextual nested session groups, and secure SSH X11 forwarding while improving terminal startup, remote previews, remote-desktop compatibility, and modem transfers.
 
 ### ✨ Highlights
 
@@ -572,11 +572,11 @@ OxideTerm 2.0.16 adds searchable settings, contextual nested session groups, and
 
 ## 2.0.15
 
-OxideTerm 2.0.15 substantially expands OxideSens with application-aware tools, background tasks, Agent Skills, and modern MCP interoperability while improving AI context accuracy, terminal efficiency, and remote-session reliability.
+Taim 2.0.15 substantially expands Taim Sens with application-aware tools, background tasks, Agent Skills, and modern MCP interoperability while improving AI context accuracy, terminal efficiency, and remote-session reliability.
 
 ### ✨ Highlights
 
-- Expanded OxideSens tools across interactive terminal control, prompt and command completion waits, RDP, VNC, serial and Telnet sessions, Host Tools, forwarding, plugins, Cloud Sync, credentials, and scoped memory, with the same capabilities available to ACP backends through the application bridge.
+- Expanded Taim Sens tools across interactive terminal control, prompt and command completion waits, RDP, VNC, serial and Telnet sessions, Host Tools, forwarding, plugins, Cloud Sync, credentials, and scoped memory, with the same capabilities available to ACP backends through the application bridge.
 - Added cancellable one-shot, interval, and condition-based background tasks owned by each conversation, including visible task state and bounded execution rules.
 - Added bounded Agent Skills discovery, explicit skill and resource loading, chat completion, settings visibility, and a portable `skills` directory that is preserved across application updates.
 - Added dual-era MCP negotiation that discovers modern servers first and falls back to legacy initialization, with protocol-specific tool and resource handling for compatibility across server generations.
@@ -595,11 +595,11 @@ OxideTerm 2.0.15 substantially expands OxideSens with application-aware tools, b
 
 ## 2.0.14
 
-OxideTerm 2.0.14 unifies ACP and ordinary AI conversations, makes long chats and privilege prompts more reliable, and improves portable credentials, SSH Agent routing, terminal input, and remote compatibility.
+Taim 2.0.14 unifies ACP and ordinary AI conversations, makes long chats and privilege prompts more reliable, and improves portable credentials, SSH Agent routing, terminal input, and remote compatibility.
 
 ### ✨ Highlights
 
-- Integrated ACP agents into the existing OxideSens chat surface, allowing ordinary models and ACP backends to alternate within one conversation while preserving message ownership, incremental handoff, cancellation, and session lifecycle.
+- Integrated ACP agents into the existing Taim Sens chat surface, allowing ordinary models and ACP backends to alternate within one conversation while preserving message ownership, incremental handoff, cancellation, and session lifecycle.
 - Added an authoritative, capability-scoped AI runtime context so approved terminal, SFTP, IDE, connection, and workspace state is projected consistently without exposing internal runtime handles or unredacted secret-bearing data.
 - Added configurable custom SSH Agent endpoints to new and edited SSH connections, including imported `IdentityAgent` values, while preserving automatic system Agent discovery when no override is selected.
 
@@ -618,7 +618,7 @@ OxideTerm 2.0.14 unifies ACP and ordinary AI conversations, makes long chats and
 
 ## 2.0.13
 
-OxideTerm 2.0.13 introduces an advanced terminal command sender, completes portable-mode updates and storage, and substantially strengthens native workspace ownership while resolving important Windows, remote-desktop, font, and AI compatibility issues.
+Taim 2.0.13 introduces an advanced terminal command sender, completes portable-mode updates and storage, and substantially strengthens native workspace ownership while resolving important Windows, remote-desktop, font, and AI compatibility issues.
 
 ### ✨ Highlights
 
@@ -635,7 +635,7 @@ OxideTerm 2.0.13 introduces an advanced terminal command sender, completes porta
 - Preserved Gemini signed tool-call parts across streaming and continuation turns, preventing valid tool workflows from losing provider-required metadata.
 - Added AI conversation renaming, Enter-to-confirm editing, dated conversation and message timestamps, and multiline editing for memory and system prompts.
 - Restored toggle behavior for active sidebar sections, preserved the previous sidebar state when opening Settings, centered compact command input, and moved the terminal performance overlay to the upper-right corner.
-- Applied the OxideTerm application icon to the Windows installer and uninstaller interfaces as well as installed-app registration.
+- Applied the Taim application icon to the Windows installer and uninstaller interfaces as well as installed-app registration.
 
 ### 🧰 Release Maintenance
 
@@ -644,7 +644,7 @@ OxideTerm 2.0.13 introduces an advanced terminal command sender, completes porta
 
 ## 2.0.12
 
-OxideTerm 2.0.12 substantially expands native remote desktop and SSH Agent workflows, adds richer asset and first-run appearance controls, and fixes several terminal, connection, and cloud-sync interactions.
+Taim 2.0.12 substantially expands native remote desktop and SSH Agent workflows, adds richer asset and first-run appearance controls, and fixes several terminal, connection, and cloud-sync interactions.
 
 ### ✨ Highlights
 
@@ -669,7 +669,7 @@ OxideTerm 2.0.12 substantially expands native remote desktop and SSH Agent workf
 
 ## 2.0.11
 
-OxideTerm 2.0.11 adds resilient SCP fallback and editor-aware Free Type Mode, improves IDE and terminal reliability, and avoids eager Metal memory allocation on macOS.
+Taim 2.0.11 adds resilient SCP fallback and editor-aware Free Type Mode, improves IDE and terminal reliability, and avoids eager Metal memory allocation on macOS.
 
 ### ✨ Highlights
 
@@ -696,7 +696,7 @@ OxideTerm 2.0.11 adds resilient SCP fallback and editor-aware Free Type Mode, im
 
 ## 2.0.10
 
-OxideTerm 2.0.10 opens a substantially broader native plugin platform, expands connection migration, and improves terminal, SFTP, and IDE workflows across the app.
+Taim 2.0.10 opens a substantially broader native plugin platform, expands connection migration, and improves terminal, SFTP, and IDE workflows across the app.
 
 ### ✨ Highlights
 
@@ -705,7 +705,7 @@ OxideTerm 2.0.10 opens a substantially broader native plugin platform, expands c
 - Added connection import for SecureCRT XML exports, Electerm JSON bookmarks, and FinalShell data folders, with a reviewable preview that excludes passwords and other secret material.
 - Promoted Free Type Mode for ordinary shell command lines, including mouse cursor placement, selection replacement, drag editing, a configurable shortcut, and explicit Backspace and Delete sequence settings.
 - Added a cross-platform window-opacity slider with persisted settings.
-- Added authenticated application-owned Host Tools for ACP agents so approved tools can target explicit OxideTerm terminal sessions without exposing internal runtime handles.
+- Added authenticated application-owned Host Tools for ACP agents so approved tools can target explicit Taim terminal sessions without exposing internal runtime handles.
 
 ### 🛠️ Fixes
 
@@ -726,7 +726,7 @@ OxideTerm 2.0.10 opens a substantially broader native plugin platform, expands c
 
 ## 2.0.9
 
-OxideTerm 2.0.9 adds multi-vendor GPU and NPU monitoring, expands native Markdown
+Taim 2.0.9 adds multi-vendor GPU and NPU monitoring, expands native Markdown
 compatibility, and improves reliability across sidebars, remote editing, and terminals.
 
 ### ✨ Highlights
@@ -741,7 +741,7 @@ compatibility, and improves reliability across sidebars, remote editing, and ter
 - Rebuilt IDE rename input around the shared text-input contract so the existing name, base-name selection, IME input, clipboard actions, validation, and localized errors behave consistently.
 - Preserved CRLF line endings when opening, editing, and saving remote text files through the SFTP editor.
 - Returned scrolled terminals to live output when the user types, without changing the viewport for terminal-owned protocol traffic.
-- Restored the OxideTerm icon in Windows installed-app and uninstall surfaces.
+- Restored the Taim icon in Windows installed-app and uninstall surfaces.
 
 ### 🧰 Release Maintenance
 
@@ -750,13 +750,13 @@ compatibility, and improves reliability across sidebars, remote editing, and ter
 
 ## 2.0.8
 
-OxideTerm 2.0.8 unifies application proxy routing, strengthens SSH forwarding and
+Taim 2.0.8 unifies application proxy routing, strengthens SSH forwarding and
 SFTP transfer ownership, and makes network configuration easier to understand.
 
 ### ✨ Highlights
 
 - Reorganized Network & Proxy settings around one reusable upstream proxy and explicit routing choices for SSH connections, application requests, and update checks.
-- Added system, direct, and shared-proxy routing for application HTTP traffic, covering OxideSens, cloud sync, plugin services, and runtime downloads.
+- Added system, direct, and shared-proxy routing for application HTTP traffic, covering Taim Sens, cloud sync, plugin services, and runtime downloads.
 
 ### 🛠️ Fixes
 
@@ -764,7 +764,7 @@ SFTP transfer ownership, and makes network configuration easier to understand.
 - Kept local, dynamic, and remote forwarding work owned by their rules so stopping a forward also cancels its listeners, handshakes, bridges, and server registration cleanly.
 - Corrected remote-forward health checks to validate the local target and restored uploads to virtual SFTP gateways that reject temporary sibling files.
 - Preserved active SFTP transfer ownership across session replacement and reconnects, including paused, cancelled, and resumable transfer state.
-- Corrected the disabled OxideSens prompt so it points to Settings → OxideSens instead of the former AI settings label.
+- Corrected the disabled Taim Sens prompt so it points to Settings → Taim Sens instead of the former AI settings label.
 
 ### 🧰 Release Maintenance
 
@@ -774,7 +774,7 @@ SFTP transfer ownership, and makes network configuration easier to understand.
 
 ## 2.0.7
 
-OxideTerm 2.0.7 expands SSH configuration interoperability and startup controls,
+Taim 2.0.7 expands SSH configuration interoperability and startup controls,
 fixes cross-platform terminal rendering defects, and improves workspace reliability.
 
 ### ✨ Highlights
@@ -789,7 +789,7 @@ fixes cross-platform terminal rendering defects, and improves workspace reliabil
 - Preserved a full-screen terminal application's hidden-cursor state instead of replacing it with the configured visible cursor shape.
 - Fixed Windows DirectWrite text corruption caused by mutable shaping buffers being reused after their callback lifetime ended.
 - Kept all four welcome-screen shortcut hints on one row in standard Windows layouts while preserving wrapping in narrow windows.
-- Restored Host Tools when OxideSens AI is disabled and corrected saved-connection search focus so hidden inputs no longer intercept terminal keys.
+- Restored Host Tools when Taim Sens AI is disabled and corrected saved-connection search focus so hidden inputs no longer intercept terminal keys.
 - Fixed keyboard and IME input routing in portable connection-transfer dialogs.
 - Preserved ACP agent context across tool-call continuations and restored the configured default-key fallback when agent authentication is unavailable.
 - Added the complete ANSI palette to asciicast v2 recordings for compatibility with conforming players.
@@ -803,7 +803,7 @@ fixes cross-platform terminal rendering defects, and improves workspace reliabil
 
 ## 2.0.6
 
-OxideTerm 2.0.6 improves terminal input and command-mark reliability, adds
+Taim 2.0.6 improves terminal input and command-mark reliability, adds
 customizable settings navigation, and expands Linux window-manager integration.
 
 ### Highlights
@@ -824,7 +824,7 @@ customizable settings navigation, and expands Linux window-manager integration.
 
 ## 2.0.5
 
-OxideTerm 2.0.5 restores several native interface details and improves terminal
+Taim 2.0.5 restores several native interface details and improves terminal
 selection, glyph rendering, appearance controls, and packaging reliability.
 
 ### Fixes
@@ -844,13 +844,13 @@ selection, glyph rendering, appearance controls, and packaging reliability.
 
 ## 2.0.4
 
-OxideTerm 2.0.4 refreshes the native GPUI runtime, improves Linux and virtualized
+Taim 2.0.4 refreshes the native GPUI runtime, improves Linux and virtualized
 graphics compatibility, and polishes remote desktop, transfers, scrolling, and
 desktop integration.
 
 ### Highlights
 
-- Migrated the native desktop layer to a pinned, vendored GPUI-CE baseline while preserving OxideTerm's platform integration across macOS, Windows, and Linux.
+- Migrated the native desktop layer to a pinned, vendored GPUI-CE baseline while preserving Taim's platform integration across macOS, Windows, and Linux.
 - Improved Linux and virtual-machine graphics startup with deterministic Vulkan/OpenGL adapter selection, virtual-GPU handling, recoverable WGPU device resets, and actionable failure diagnostics.
 - Updated remote desktop rendering to reuse a stable dynamic texture, apply incremental framebuffer updates, restore content after renderer resets, and hide the local pointer when displaying a remote cursor.
 
@@ -870,7 +870,7 @@ desktop integration.
 
 ## 2.0.3
 
-OxideTerm 2.0.3 improves terminal input compatibility, remote directory awareness,
+Taim 2.0.3 improves terminal input compatibility, remote directory awareness,
 Linux desktop integration, and interface scaling across the native workspace.
 
 ### Highlights
@@ -884,12 +884,12 @@ Linux desktop integration, and interface scaling across the native workspace.
 - Restored Ctrl + Insert and Shift + Insert clipboard shortcuts in terminal panes.
 - Fixed Linux window identification so the running application matches the stable desktop entry in Ubuntu Dock and other desktop shells.
 - Fixed terminal mouse hit testing during fractional smooth scrolling so selections and command blocks align with the painted rows.
-- Kept terminal-grid completion owned by the active Shell or TUI application by limiting OxideTerm ghost text to privilege prompts.
+- Kept terminal-grid completion owned by the active Shell or TUI application by limiting Taim ghost text to privilege prompts.
 - Prevented edited saved connections and jump-host routes from reusing stale SSH nodes that point to an earlier endpoint.
 
 ## 2.0.2
 
-OxideTerm 2.0.2 improves application privacy controls, terminal session ownership,
+Taim 2.0.2 improves application privacy controls, terminal session ownership,
 and visual consistency across the native workspace.
 
 ### Highlights
@@ -907,7 +907,7 @@ and visual consistency across the native workspace.
 
 ## 2.0.1
 
-OxideTerm 2.0.1 is a maintenance release focused on Linux startup reliability,
+Taim 2.0.1 is a maintenance release focused on Linux startup reliability,
 cross-version updater compatibility, and settings navigation consistency.
 
 ### Fixes
@@ -924,9 +924,9 @@ cross-version updater compatibility, and settings navigation consistency.
 
 ## 2.0.0
 
-OxideTerm 2.0 is the largest release in the project's history. The desktop application has been rebuilt around Rust and GPUI, replacing the bundled WebView application shell with a GPU-rendered workspace while preserving OxideTerm's local-first approach to remote operations.
+Taim 2.0 is the largest release in the project's history. The desktop application has been rebuilt around Rust and GPUI, replacing the bundled WebView application shell with a GPU-rendered workspace while preserving Taim's local-first approach to remote operations.
 
-This release brings terminals, saved connections, SFTP, remote editing, port forwarding, Host Tools, RDP/VNC, serial devices, cloud sync, plugins, the `oxideterm` CLI, and OxideSens AI into one shared workspace and runtime model.
+This release brings terminals, saved connections, SFTP, remote editing, port forwarding, Host Tools, RDP/VNC, serial devices, cloud sync, plugins, the `oxideterm` CLI, and Taim Sens AI into one shared workspace and runtime model.
 
 ### Highlights
 
@@ -937,7 +937,7 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Grace Period reconnect can preserve an existing SSH runtime across short network interruptions when the original connection recovers in time.
 - Host Tools add monitoring, processes, services, logs, ports, scheduled tasks, disks, packages, containers, and tmux workflows beside the active connection.
 - Built-in RDP and VNC sessions, plus a Windows WSL Graphics connection flow.
-- OxideSens now operates inside the native workspace with BYOK providers, MCP, local knowledge retrieval, risk-aware tools, and user-controlled action policy.
+- Taim Sens now operates inside the native workspace with BYOK providers, MCP, local knowledge retrieval, risk-aware tools, and user-controlled action policy.
 - A new native plugin model supports manifest-only, Wasm, and external process runtimes with capability-scoped host APIs.
 - Oxide cloud sync is now a built-in workspace feature with multiple user-owned storage backends, conflict preview, history, and rollback.
 - The old `oxt` desktop RPC client is replaced by a standalone `oxideterm` CLI for configuration, automation, diagnostics, migration, and recovery.
@@ -996,9 +996,9 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 ### Grace Period Reconnect and Runtime Ownership
 
 - Added a node-level Grace Period reconnect pipeline.
-- When a supported SSH connection appears lost, OxideTerm probes the original connection for up to 30 seconds before replacing it.
+- When a supported SSH connection appears lost, Taim probes the original connection for up to 30 seconds before replacing it.
 - If the original connection recovers during the grace period, existing terminal programs can continue on that runtime.
-- If replacement is required, OxideTerm updates the node runtime and lets supported consumers reacquire the new transport.
+- If replacement is required, Taim updates the node runtime and lets supported consumers reacquire the new transport.
 - SFTP and remote editing retain their node identity while reacquiring SSH-backed capabilities.
 - Saved and active forwarding rules can be restored after a node reconnect, subject to local port availability, permissions, and remote bind acceptance.
 - Downstream nodes now observe jump-host link loss and enter the corresponding disconnected or reconnecting state.
@@ -1077,9 +1077,9 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Added a Windows WSL Graphics connection flow for discovering and opening WSLg graphical sessions.
 - Added workspace graphics surfaces for terminal-owned images and supported remote graphical workflows.
 
-### OxideSens AI
+### Taim Sens AI
 
-- Moved OxideSens into the Rust workspace with access to user-selected terminal, file, connection, and workspace context.
+- Moved Taim Sens into the Rust workspace with access to user-selected terminal, file, connection, and workspace context.
 - Kept the BYOK model with OpenAI, Anthropic, Gemini, DeepSeek, Ollama, and custom OpenAI-compatible providers.
 - Added a unified workspace tool layer for target selection, terminal observation, command execution, file operations, transfers, navigation, and preference changes.
 - Added risk classes for read, write, execute, interactive, destructive, and credential-related operations.
@@ -1174,7 +1174,7 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Added Linux AppImage, DEB, RPM, and portable archive outputs.
 - Added signed updater metadata and SHA-256 release checksums.
 - Added Windows installer options for Start Menu and optional desktop shortcuts.
-- Added a dedicated Windows update helper that stages the installer, waits for OxideTerm to exit, uses Restart Manager on a best-effort basis, keeps an `old` rollback directory, and completes replacement outside the running app.
+- Added a dedicated Windows update helper that stages the installer, waits for Taim to exit, uses Restart Manager on a best-effort basis, keeps an `old` rollback directory, and completes replacement outside the running app.
 - Added no-window process creation for Windows shell discovery, Git helpers, PowerShell, updater helpers, and other background commands.
 - Added stable, beta, and GPUI Preview update-channel boundaries.
 - Stable 2.0 updates use the GitHub Latest manifest; the old Preview-facing stable manifest remains frozen to prevent unintended cross-channel replacement.
@@ -1215,16 +1215,16 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 
 - Close active terminals, transfers, port forwards, Host Tools actions, and remote desktop sessions before installing the update. Active runtimes and in-progress operations do not survive the required application restart.
 - Keep a current backup or encrypted export of important connections and settings.
-- On first launch, OxideTerm creates a one-time snapshot of the existing data directory before loading and migrating mutable settings and connection data.
+- On first launch, Taim creates a one-time snapshot of the existing data directory before loading and migrating mutable settings and connection data.
 - The migration snapshot is a recovery copy, not an automatic rollback mechanism.
-- OxideTerm continues to use the existing default data directory and honors a custom data directory selected through `bootstrap.json`.
+- Taim continues to use the existing default data directory and honors a custom data directory selected through `bootstrap.json`.
 
-#### From OxideTerm 1.x Stable
+#### From Taim 1.x Stable
 
 - Installed macOS releases can use the Stable update after 2.0 is promoted, using a compatibility archive understood by the 1.x updater.
 - Current-user Windows installations can use the Stable update; the 2.0 installer detects the existing per-user installation and upgrades it in place.
-- Linux AppImage installations can use the application update path, which replaces the AppImage after OxideTerm exits.
-- Linux DEB or RPM users should install the matching 2.0 package manually. OxideTerm 2.0 publishes both package formats alongside AppImage and portable archives.
+- Linux AppImage installations can use the application update path, which replaces the AppImage after Taim exits.
+- Linux DEB or RPM users should install the matching 2.0 package manually. Taim 2.0 publishes both package formats alongside AppImage and portable archives.
 - Portable installations do not update themselves. Extract the 2.0 portable package separately and preserve the existing portable data directory before replacing files.
 - If a GPUI Preview is installed alongside 1.x, verify that the 1.x stable application is the one performing an automatic Stable upgrade.
 - Existing connection and settings data is migrated into the 2.0 storage model where supported, but review connections, authentication, cloud sync, plugins, and AI provider settings after first launch.
@@ -1239,13 +1239,13 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - GPUI Preview cannot update directly to Stable 2.0 through the Stable update channel.
 - Install the final 2.0 package manually from the stable GitHub Release, or use an installed 1.x stable build as the supported automatic-upgrade origin.
 - Older Preview builds use a frozen `updater-stable` manifest and will not receive 2.0 Stable in place.
-- Preview and Stable use separate application identities and can remain installed side by side while Stable is verified, but they share the same OxideTerm data directory.
+- Preview and Stable use separate application identities and can remain installed side by side while Stable is verified, but they share the same Taim data directory.
 - After confirming that Stable opens the existing data correctly, the GPUI Preview application can be removed.
 
 ### Compatibility and Known Boundaries
 
 - Release packages are provided for macOS, Windows, and Linux on x64 and arm64.
-- The optional remote project agent is packaged only for Linux x86_64 and Linux aarch64. OxideTerm asks before deployment; other remote architectures require a separately built agent or SFTP-compatible fallback behavior.
+- The optional remote project agent is packaged only for Linux x86_64 and Linux aarch64. Taim asks before deployment; other remote architectures require a separately built agent or SFTP-compatible fallback behavior.
 - Host Tools depend on the remote operating system, installed command-line tools, service manager, and privileges. Unsupported capabilities are shown as partial or unavailable.
 - Grace Period reconnect is best-effort and depends on the original SSH runtime recovering or supported consumers successfully acquiring a replacement transport; it is not a guarantee of lossless recovery for every network failure.
 - Unsaved editor buffers still require an explicit save, reload, or discard decision and should not be treated as remotely persisted state.
@@ -1258,5 +1258,5 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Wasm plugins run inside Wasmtime; external process plugins are separate executables and should not be described as OS-sandboxed.
 - Sensitive cloud-sync sections are disabled by default but can be explicitly included by the user in the encrypted sync payload.
 - `.oxide` payload content is encrypted, but non-secret file metadata used to identify and describe a bundle is not a secret-storage boundary.
-- OxideSens context redaction is defense in depth, not a formal guarantee that arbitrary user content can never contain an undiscovered secret pattern.
+- Taim Sens context redaction is defense in depth, not a formal guarantee that arbitrary user content can never contain an undiscovered secret pattern.
 - AI conversation persistence is application-wide in 2.0; it is not guaranteed to remain semantically bound to the lifetime of an individual tab or workspace surface.

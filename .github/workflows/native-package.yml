@@ -244,7 +244,7 @@ jobs:
             Write-Host 'Windows signing certificate is not configured; producing an unsigned development artifact.'
             exit 0
           }
-          $certificatePath = Join-Path $env:RUNNER_TEMP 'oxideterm-signing.pfx'
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'taim-signing.pfx'
           [IO.File]::WriteAllBytes(
             $certificatePath,
             [Convert]::FromBase64String($env:WINDOWS_SIGN_CERTIFICATE_BASE64)
@@ -274,10 +274,10 @@ jobs:
             exit 0
           fi
 
-          keychain_path="${RUNNER_TEMP}/oxideterm-signing.keychain-db"
+          keychain_path="${RUNNER_TEMP}/taim-signing.keychain-db"
           keychain_password="$(uuidgen)$(uuidgen)"
-          certificate_path="${RUNNER_TEMP}/oxideterm-signing.p12"
-          identity_path="${RUNNER_TEMP}/oxideterm-signing.pem"
+          certificate_path="${RUNNER_TEMP}/taim-signing.p12"
+          identity_path="${RUNNER_TEMP}/taim-signing.pem"
           printf '%s' "${MACOS_SIGN_CERTIFICATE_BASE64}" | openssl base64 -d -A > "${certificate_path}"
           chmod 600 "${certificate_path}"
           security create-keychain -p "${keychain_password}" "${keychain_path}"
@@ -347,7 +347,7 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: OxideTerm-${{ matrix.label }}
+          name: Taim-${{ matrix.label }}
           path: |
             dist/*.app.zip
             dist/*.dmg
@@ -412,7 +412,7 @@ jobs:
       - name: Download package artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: OxideTerm-*
+          pattern: Taim-*
           path: dist-release
           merge-multiple: true
 
@@ -505,7 +505,7 @@ jobs:
 
           for asset in "${assets[@]}"; do
             sig="${asset}.sig"
-            trusted_comment="OxideTerm ${VERSION} $(basename "${asset}")"
+            trusted_comment="Taim ${VERSION} $(basename "${asset}")"
             if [[ -n "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ]]; then
               printf '%s\n' "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD}" \
                 | minisign -S -s "${key_path}" -m "${asset}" -x "${sig}" -t "${trusted_comment}"
@@ -552,7 +552,7 @@ jobs:
             dist-release/sha256sums.txt
           tag_name: ${{ steps.release_meta.outputs.tag }}
           target_commitish: ${{ needs.validate-release-request.outputs.release_commit }}
-          name: OxideTerm Native ${{ steps.release_meta.outputs.version }}
+          name: Taim Native ${{ steps.release_meta.outputs.version }}
           prerelease: ${{ steps.release_meta.outputs.prerelease }}
           # Stable releases become Latest automatically; prereleases must never
           # displace the current stable release.
@@ -605,7 +605,7 @@ jobs:
               }
 
               // The updater manifest stores base64-encoded minisign text, matching
-              // Tauri's update_manager.rs and the native oxideterm-update crate.
+              // Tauri's update_manager.rs and the native taim-update crate.
               const signatureText = (await sigResponse.text()).trim();
               const signature = Buffer.from(signatureText, 'utf8').toString('base64');
               for (const key of keys) {
@@ -619,84 +619,84 @@ jobs:
             if (isStable) {
               await addAsset(
                 ['darwin-aarch64', 'darwin-aarch64-app', 'macos-aarch64', 'aarch64-apple-darwin'],
-                `OxideTerm_${version}_macos_arm64.app.tar.gz`,
+                `Taim_${version}_macos_arm64.app.tar.gz`,
               );
             } else {
               await addAsset(
                 ['darwin-aarch64', 'darwin-aarch64-app', 'macos-aarch64', 'aarch64-apple-darwin'],
-                `OxideTerm_${version}_macos_arm64.app.zip`,
+                `Taim_${version}_macos_arm64.app.zip`,
               );
             }
             await addAsset(
               ['darwin-aarch64-portable', 'macos-aarch64-portable', 'aarch64-apple-darwin-portable'],
-              `OxideTerm_${version}_macos_arm64_portable.tar.gz`,
+              `Taim_${version}_macos_arm64_portable.tar.gz`,
             );
             if (isStable) {
               await addAsset(
                 ['darwin-x86_64', 'darwin-x86_64-app', 'macos-x86_64', 'x86_64-apple-darwin'],
-                `OxideTerm_${version}_macos_x64.app.tar.gz`,
+                `Taim_${version}_macos_x64.app.tar.gz`,
               );
             } else {
               await addAsset(
                 ['darwin-x86_64', 'darwin-x86_64-app', 'macos-x86_64', 'x86_64-apple-darwin'],
-                `OxideTerm_${version}_macos_x64.app.zip`,
+                `Taim_${version}_macos_x64.app.zip`,
               );
             }
             await addAsset(
               ['darwin-x86_64-portable', 'macos-x86_64-portable', 'x86_64-apple-darwin-portable'],
-              `OxideTerm_${version}_macos_x64_portable.tar.gz`,
+              `Taim_${version}_macos_x64_portable.tar.gz`,
             );
             await addAsset(
               ['linux-aarch64', 'linux-aarch64-appimage', 'aarch64-unknown-linux-gnu'],
-              `OxideTerm_${version}_linux_arm64.AppImage`,
+              `Taim_${version}_linux_arm64.AppImage`,
             );
             await addAsset(
               ['linux-x86_64', 'linux-x86_64-appimage', 'x86_64-unknown-linux-gnu'],
-              `OxideTerm_${version}_linux_x64.AppImage`,
+              `Taim_${version}_linux_x64.AppImage`,
             );
             await addAsset(
               ['linux-aarch64-portable'],
-              `OxideTerm_${version}_linux_arm64_portable.tar.gz`,
+              `Taim_${version}_linux_arm64_portable.tar.gz`,
             );
             await addAsset(
               ['linux-x86_64-portable'],
-              `OxideTerm_${version}_linux_x64_portable.tar.gz`,
+              `Taim_${version}_linux_x64_portable.tar.gz`,
             );
             await addAsset(
               ['linux-aarch64-deb'],
-              `OxideTerm_${version}_linux_arm64.deb`,
+              `Taim_${version}_linux_arm64.deb`,
             );
             await addAsset(
               ['linux-x86_64-deb'],
-              `OxideTerm_${version}_linux_x64.deb`,
+              `Taim_${version}_linux_x64.deb`,
             );
             await addAsset(
               ['linux-aarch64-rpm'],
-              `OxideTerm_${version}_linux_arm64.rpm`,
+              `Taim_${version}_linux_arm64.rpm`,
             );
             await addAsset(
               ['linux-x86_64-rpm'],
-              `OxideTerm_${version}_linux_x64.rpm`,
+              `Taim_${version}_linux_x64.rpm`,
             );
             await addAsset(
               ['windows-aarch64', 'windows-aarch64-nsis', 'aarch64-pc-windows-msvc', 'aarch64-pc-windows-msvc-nsis'],
-              `OxideTerm_${version}_windows_arm64-setup.exe`,
+              `Taim_${version}_windows_arm64-setup.exe`,
             );
             await addAsset(
               ['windows-aarch64-portable'],
-              `OxideTerm_${version}_windows_arm64_portable.zip`,
+              `Taim_${version}_windows_arm64_portable.zip`,
             );
             await addAsset(
               ['windows-x86_64', 'windows-x86_64-nsis', 'x86_64-pc-windows-msvc', 'x86_64-pc-windows-msvc-nsis'],
-              `OxideTerm_${version}_windows_x64-setup.exe`,
+              `Taim_${version}_windows_x64-setup.exe`,
             );
             await addAsset(
               ['windows-x86_64-portable'],
-              `OxideTerm_${version}_windows_x64_portable.zip`,
+              `Taim_${version}_windows_x64_portable.zip`,
             );
 
             if (isStable) {
-              // OxideTerm 1.x follows the Latest release and probes these
+              // Taim 1.x follows the Latest release and probes these
               // installer-specific Tauri keys before their generic fallbacks.
               const tauriCompatibilitySuffixes = new Map([
                 ['darwin-aarch64-app', '.app.tar.gz'],
@@ -907,29 +907,29 @@ jobs:
             const expected = [
               'latest.json',
               'sha256sums.txt',
-              `OxideTerm_${version}_macos_arm64.app.zip`,
-              `OxideTerm_${version}_macos_arm64.dmg`,
-              `OxideTerm_${version}_macos_arm64_portable.tar.gz`,
-              `OxideTerm_${version}_macos_x64.app.zip`,
-              `OxideTerm_${version}_macos_x64.dmg`,
-              `OxideTerm_${version}_macos_x64_portable.tar.gz`,
-              `OxideTerm_${version}_linux_arm64.AppImage`,
-              `OxideTerm_${version}_linux_arm64.deb`,
-              `OxideTerm_${version}_linux_arm64.rpm`,
-              `OxideTerm_${version}_linux_arm64_portable.tar.gz`,
-              `OxideTerm_${version}_linux_x64.AppImage`,
-              `OxideTerm_${version}_linux_x64.deb`,
-              `OxideTerm_${version}_linux_x64.rpm`,
-              `OxideTerm_${version}_linux_x64_portable.tar.gz`,
-              `OxideTerm_${version}_windows_arm64-setup.exe`,
-              `OxideTerm_${version}_windows_arm64_portable.zip`,
-              `OxideTerm_${version}_windows_x64-setup.exe`,
-              `OxideTerm_${version}_windows_x64_portable.zip`,
+              `Taim_${version}_macos_arm64.app.zip`,
+              `Taim_${version}_macos_arm64.dmg`,
+              `Taim_${version}_macos_arm64_portable.tar.gz`,
+              `Taim_${version}_macos_x64.app.zip`,
+              `Taim_${version}_macos_x64.dmg`,
+              `Taim_${version}_macos_x64_portable.tar.gz`,
+              `Taim_${version}_linux_arm64.AppImage`,
+              `Taim_${version}_linux_arm64.deb`,
+              `Taim_${version}_linux_arm64.rpm`,
+              `Taim_${version}_linux_arm64_portable.tar.gz`,
+              `Taim_${version}_linux_x64.AppImage`,
+              `Taim_${version}_linux_x64.deb`,
+              `Taim_${version}_linux_x64.rpm`,
+              `Taim_${version}_linux_x64_portable.tar.gz`,
+              `Taim_${version}_windows_arm64-setup.exe`,
+              `Taim_${version}_windows_arm64_portable.zip`,
+              `Taim_${version}_windows_x64-setup.exe`,
+              `Taim_${version}_windows_x64_portable.zip`,
             ];
             if (!isGpuiPreview && !version.includes('-')) {
               expected.push(
-                `OxideTerm_${version}_macos_arm64.app.tar.gz`,
-                `OxideTerm_${version}_macos_x64.app.tar.gz`,
+                `Taim_${version}_macos_arm64.app.tar.gz`,
+                `Taim_${version}_macos_x64.app.tar.gz`,
               );
             }
 

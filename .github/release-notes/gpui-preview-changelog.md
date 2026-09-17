@@ -1,4 +1,4 @@
-# OxideTerm Native GPUI Preview Changelog
+# Taim Native GPUI Preview Changelog
 
 Keep the newest GPUI preview entry first. The native package workflow extracts
 the section whose heading matches the release version, so older preview entries
@@ -6,9 +6,9 @@ can remain in this file.
 
 ## 2.0.0-gpui-preview.17
 
-This is the final GPUI Preview before the stable OxideTerm 2.0 release.
+This is the final GPUI Preview before the stable Taim 2.0 release.
 
-> **Upgrade requirement:** The supported upgrade path to stable OxideTerm 2.0 starts from an installed OxideTerm 1.x client. Preview builds do not update in place to stable 2.0. Keep or install OxideTerm 1.x and use its upgrade flow when the stable release is available.
+> **Upgrade requirement:** The supported upgrade path to stable Taim 2.0 starts from an installed Taim 1.x client. Preview builds do not update in place to stable 2.0. Keep or install Taim 1.x and use its upgrade flow when the stable release is available.
 
 - Added a guided 1.x-to-2.0 migration tour covering the native GPUI architecture, CLI migration from `oxt` to `oxideterm`, visual and animation changes, workflow additions, and internal reliability improvements.
 - Reworked the SFTP path with bounded owned transport queues, improved short-read handling, directory scheduling, shared rate limiting, progress persistence, transfer diagnostics, and lower-copy SSH channel delivery.
@@ -16,7 +16,7 @@ This is the final GPUI Preview before the stable OxideTerm 2.0 release.
 - Refined session management, the macOS application launcher, notification center, file manager, settings, Host Tools, cloud sync, and connection workflows for clearer hierarchy and more consistent native layout behavior.
 - Added explicit OSC 52 clipboard-read permission while keeping remote clipboard reads disabled by default.
 - Tightened SSH shell bootstrap, host probing, reconnection, keychain access, secret handling, single-instance release lanes, and cross-platform packaging behavior.
-- Unified workspace top-chrome transparency and divider rendering across the activity rail, session sidebar, main tab bar, OxideSens, and Host Tools.
+- Unified workspace top-chrome transparency and divider rendering across the activity rail, session sidebar, main tab bar, Taim Sens, and Host Tools.
 
 ## 2.0.0-gpui-preview.16
 
@@ -39,7 +39,7 @@ This preview focuses on cloud sync reliability, saved connection editing, termin
 - Existing keychain-backed passwords still remain unloaded until explicitly revealed, preserving the previous secret-handling boundary.
 - Terminal settings now include a Font Ligatures toggle. It is off by default and enables programming ligatures when the selected terminal font supports them.
 - Terminal font features now flow from persisted settings into GPUI terminal rendering instead of always disabling ligature shaping.
-- Windows native auto-update now stages NSIS payloads first and lets a small update helper finish replacement after OxideTerm exits.
+- Windows native auto-update now stages NSIS payloads first and lets a small update helper finish replacement after Taim exits.
 - The Windows update helper keeps an `old` rollback directory during replacement and uses Restart Manager best-effort handle release before moving staged files into place.
 - The Windows installer now exposes shortcut options, with Start Menu shortcuts enabled by default and desktop shortcuts available as an opt-in component.
 

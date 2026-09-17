@@ -6,19 +6,19 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Not for security issues** — use [Report a vulnerability](https://github.com/AnalyseDeCircuit/OxideTerm/security/advisories/new) instead.
-        **安全漏洞** — 请用 GitHub 私密漏洞报告，勿用本模板。
+        **Not for security issues** — open a private issue at https://gitee.com/lyttonlee/taim-app/issues instead.
+        **安全漏洞** — 请勿使用本模板公开提交。
 
         **One bug per issue.** Please do not combine multiple unrelated bugs — open separate issues instead.
         **每个 Issue 只报一个 bug。** 请勿将多个不相关的问题合并提交，请分别创建 Issue。
 
-        **Not sure if it's a bug?** If you're asking "how do I …?" or unsure whether the behavior is expected, please check the [documentation](https://github.com/AnalyseDeCircuit/OxideTerm/tree/main/docs/reference) or ask in [Discussions Q&A](https://github.com/AnalyseDeCircuit/oxideterm/discussions/categories/q-a) first.
-        **不确定是否为 bug？** 如果你的问题是「怎么用」或不确定当前行为是否符合预期，请先查阅[文档](https://github.com/AnalyseDeCircuit/OxideTerm/tree/main/docs/reference)或到 [Discussions Q&A](https://github.com/AnalyseDeCircuit/oxideterm/discussions/categories/q-a) 提问。
+        **Not sure if it's a bug?** If you're asking "how do I …?" or unsure whether the behavior is expected, please check the [documentation](https://gitee.com/lyttonlee/taim-app/blob/develop/docs/reference) first.
+        **不确定是否为 bug？** 如果你的问题是「怎么用」或不确定当前行为是否符合预期，请先查阅[文档](https://gitee.com/lyttonlee/taim-app/blob/develop/docs/reference)。
 
   - type: input
     id: version
     attributes:
-      label: OxideTerm version / 版本
+      label: Taim version / 版本
       description: e.g. `0.20.1` (from About or title bar)
       placeholder: "0.20.1"
     validations:
@@ -45,8 +45,8 @@ body:
     id: install_source
     attributes:
       label: Installation source / 安装来源
-      description: How did you install OxideTerm? Some bugs are packaging-specific.
-        你是如何安装 OxideTerm 的？部分问题与安装包类型相关。
+      description: How did you install Taim? Some bugs are packaging-specific.
+        你是如何安装 Taim 的？部分问题与安装包类型相关。
       options:
         - GitHub Release (.dmg / .exe / .AppImage / .deb / .rpm)
         - Homebrew
@@ -65,7 +65,7 @@ body:
         - SFTP / file manager
         - IDE mode / remote agent
         - Port forwarding / reconnect / ProxyJump
-        - AI / OxideSens / MCP / RAG
+        - AI / Taim Sens / MCP / RAG
         - Plugins
         - Import / export / connection migration
         - Install / update / portable mode
@@ -164,8 +164,8 @@ body:
         - label: This is one reproducible bug, not a usage question or feature request / 这是一个可复现的 bug，而不是使用问题或功能建议
           required: true
         - label: |
-            I provided the OxideTerm version, platform, and steps to reproduce; I understand vague, incomplete, or inactive issues may be closed.
-            我已提供 OxideTerm 版本、平台及复现步骤；我理解描述模糊、信息不足或长期无回复的 Issue 可能会被关闭。
+            I provided the Taim version, platform, and steps to reproduce; I understand vague, incomplete, or inactive issues may be closed.
+            我已提供 Taim 版本、平台及复现步骤；我理解描述模糊、信息不足或长期无回复的 Issue 可能会被关闭。
           required: true
         - label: |
             I removed passwords, private keys, and other secrets from this report.
