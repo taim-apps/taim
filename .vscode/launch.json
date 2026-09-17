@@ -1,0 +1,56 @@
+{
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug oxideterm-native (macOS)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "osx": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    },
+    {
+      "type": "cppvsdbg",
+      "request": "launch",
+      "name": "Debug oxideterm-native (Windows)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "windows": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    },
+    {
+      "type": "cppdbg",
+      "request": "launch",
+      "name": "Debug oxideterm-native (Linux)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "linux": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    }
+  ],
+  "compounds": []
+}

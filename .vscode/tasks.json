@@ -1,0 +1,230 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "cargo: check",
+      "type": "shell",
+      "command": "cargo check",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "cargo: clippy",
+      "type": "shell",
+      "command": "cargo clippy --workspace --all-targets -- -D warnings",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "cargo: fmt check",
+      "type": "shell",
+      "command": "cargo fmt --all -- --check",
+      "group": "build",
+      "problemMatcher": []
+    },
+
+    {
+      "label": "run: oxideterm-native (debug)",
+      "type": "shell",
+      "command": "cargo run --bin oxideterm-native",
+      "dependsOn": "cargo: build oxideterm-native (debug)",
+      "dependsOrder": "sequence",
+      "problemMatcher": ["$rustc"],
+      "presentation": {
+        "panel": "new",
+        "close": false,
+        "reveal": "always",
+        "clear": false
+      },
+      "runOptions": { "runOn": "default" }
+    },
+    {
+      "label": "cargo: build oxideterm-native (debug)",
+      "type": "shell",
+      "command": "cargo build --bin oxideterm-native",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+
+    {
+      "label": "debug: oxideterm-native (macOS, debug)",
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug oxideterm-native (macOS, debug)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "osx": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    },
+    {
+      "label": "debug: oxideterm-native (Windows, debug)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "name": "Debug oxideterm-native (Windows, debug)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "windows": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    },
+    {
+      "label": "debug: oxideterm-native (Linux, debug)",
+      "type": "cppdbg",
+      "request": "launch",
+      "name": "Debug oxideterm-native (Linux, debug)",
+      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "sourceLanguages": ["rust"],
+      "stopAtEntry": false,
+      "linux": {
+        "env": {
+          "RUST_BACKTRACE": "full",
+          "RUST_LOG": "debug"
+        }
+      }
+    },
+
+    {
+      "label": "release: oxideterm-native (default build)",
+      "type": "shell",
+      "command": "cargo build --release --bin oxideterm-native",
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "release: oxideterm-native (App Store build)",
+      "type": "shell",
+      "command": "cargo build --release --bin oxideterm-native --features app-store-distribution",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "env": {
+          "OXIDETERM_TARGET": "app-store"
+        }
+      }
+    },
+    {
+      "label": "release: workspace (App Store distribution)",
+      "type": "shell",
+      "command": "cargo build --release --features app-store-distribution",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "env": {
+          "OXIDETERM_TARGET": "app-store"
+        }
+      }
+    },
+
+    {
+      "label": "package: macOS .app (arm64)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py aarch64-apple-darwin",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "package: macOS .app (x86_64)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py x86_64-apple-darwin",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "package: macOS .app (host arch)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+
+    {
+      "label": "package: Windows installer (x86_64)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py x86_64-pc-windows-msvc",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "package: Windows installer (arm64)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py aarch64-pc-windows-msvc",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+
+    {
+      "label": "package: Linux AppImage (host arch)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py x86_64-unknown-linux-gnu",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "package: Linux .deb (host arch)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py x86_64-unknown-linux-gnu && ls -lh dist/*.deb",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+    {
+      "label": "package: Linux .rpm (host arch)",
+      "type": "shell",
+      "command": "python3 scripts/release/package_native.py x86_64-unknown-linux-gnu && ls -lh dist/*.rpm",
+      "group": "build",
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    },
+
+    {
+      "label": "package: macOS App Store (.pkg)",
+      "type": "shell",
+      "command": "cargo build --release --bin oxideterm-native --features app-store-distribution && python3 scripts/release/package_native.py aarch64-apple-darwin --channel app-store",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
+    }
+  ]
+}
