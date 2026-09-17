@@ -22,7 +22,7 @@ ROOT_DIR = Path(__file__).resolve().parents[2]
 APP_MANIFEST = ROOT_DIR / "crates" / "oxideterm-gpui-app" / "Cargo.toml"
 RESOURCE_DIR = ROOT_DIR / "crates" / "oxideterm-gpui-app" / "resources"
 MACOS_INFO_PLIST_EXTENSION_DIR = RESOURCE_DIR / "info"
-MACOS_ENTITLEMENTS = RESOURCE_DIR / "OxideTerm.entitlements"
+MACOS_ENTITLEMENTS = RESOURCE_DIR / "Taim.entitlements"
 MACOS_UNSIGNED_INSTALL_NOTICE = (
     RESOURCE_DIR / "macos" / "unsigned-install-notice.png"
 )

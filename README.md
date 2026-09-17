@@ -1,4 +1,4 @@
-<h1 align="center">⚡ OxideTerm</h1>
+<h1 align="center">⚡ Taim</h1>
 
 <p align="center">
   <strong>AI-Powered SSH Client and Remote Operations Workspace</strong>
@@ -27,34 +27,36 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/oxideterm-native-hero.png" alt="OxideTerm feature overview" width="920">
+  <img src="docs/media/oxideterm-native-hero.png" alt="Taim feature overview" width="920">
 </p>
+
+> **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](LEGAL.md) for the user-facing legal notice and see [`FORK.md`](FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
 
 ---
 
-## What OxideTerm Is
+## What Taim Is
 
-OxideTerm is an open-source, local-first workspace for connecting to servers and working across terminals, files, forwarding, host tools, and remote desktops.
+Taim is an open-source, local-first workspace for connecting to servers and working across terminals, files, forwarding, host tools, and remote desktops.
 
 **What you can do:**
 
 - Manage SSH, Mosh, Telnet, Serial, RDP/VNC, SFTP, port forwards, local shells, and lightweight editing in one native workspace
 - Keep remote work alive through network hiccups with Grace Period reconnect
-- Ask OxideSens AI to inspect live sessions and perform approved workspace actions through your own AI provider
+- Ask Taim Sens AI to inspect live sessions and perform approved workspace actions through your own AI provider
 - Load bounded Agent Skills and use the advanced terminal command sender for scheduled, repeatable, multi-target input
 
-Your connections and operational data stay under your control. OxideTerm requires no account, uses your own AI provider when OxideSens is enabled, and keeps the desktop experience free of Electron and bundled browser runtimes.
+Your connections and operational data stay under your control. Taim requires no account, uses your own AI provider when Taim Sens is enabled, and keeps the desktop experience free of Electron and bundled browser runtimes.
 
 ---
 
-## Why OxideTerm?
+## Why Taim?
 
-| If you care about... | OxideTerm gives you... |
+| If you care about... | Taim gives you... |
 |---|---|
-| One remote node, many tools | Terminal, SFTP, port forwarding, RDP/VNC, trzsz, native IDE, monitoring, and OxideSens AI stay attached to the same workspace |
+| One remote node, many tools | Terminal, SFTP, port forwarding, RDP/VNC, trzsz, native IDE, monitoring, and Taim Sens AI stay attached to the same workspace |
 | A desktop app without Electron or a bundled WebView | GPUI draws the interface directly on a GPU surface, without shipping a browser runtime |
 | Local-first operations workflows | SSH, Telnet, SFTP, forwarding, RDP/VNC, local shell, serial terminals, and config work without signup |
-| BYOK OxideSens AI instead of platform credits | OxideSens uses your OpenAI/Anthropic/Gemini/Ollama/OpenAI-compatible endpoint with MCP, RAG, provider-aware reasoning controls, and approved workspace actions |
+| BYOK Taim Sens AI instead of platform credits | Taim Sens uses your OpenAI/Anthropic/Gemini/Ollama/OpenAI-compatible endpoint with MCP, RAG, provider-aware reasoning controls, and approved workspace actions |
 | Reconnect stability | Grace Period probes the old connection for 30s before replacing it, so TUI apps can survive short network drops |
 | Pure-Rust SSH and credential safety | The SSH stack uses `russh` + `ring` without OpenSSL/libssh2; stored credentials use the OS keychain, and `.oxide` bundles use ChaCha20-Poly1305 + Argon2id |
 
@@ -62,11 +64,11 @@ Your connections and operational data stay under your control. OxideTerm require
 
 ## Screenshots
 
-The screenshots below show the OxideTerm workspace across terminal, file, editing, and forwarding workflows.
+The screenshots below show the Taim workspace across terminal, file, editing, and forwarding workflows.
 
 <table>
 <tr>
-<td align="center"><strong>SSH Terminal + OxideSens AI</strong><br/><br/><img src="docs/screenshots/terminal/SSHTERMINAL.png" alt="SSH Terminal with OxideSens AI" /></td>
+<td align="center"><strong>SSH Terminal + Taim Sens AI</strong><br/><br/><img src="docs/screenshots/terminal/SSHTERMINAL.png" alt="SSH Terminal with Taim Sens AI" /></td>
 <td align="center"><strong>SFTP File Manager</strong><br/><br/><img src="docs/screenshots/sftp/sftp.png" alt="SFTP dual-pane file manager with transfer queue" /></td>
 </tr>
 <tr>
@@ -79,9 +81,9 @@ The screenshots below show the OxideTerm workspace across terminal, file, editin
 
 ## Built for Remote Operations
 
-OxideTerm keeps terminal rendering, connection state, reconnect orchestration, files, forwarding, automation, and AI context inside one Rust application. The result is a workspace in which tools share the same server identity and session lifecycle instead of behaving like disconnected utilities.
+Taim keeps terminal rendering, connection state, reconnect orchestration, files, forwarding, automation, and AI context inside one Rust application. The result is a workspace in which tools share the same server identity and session lifecycle instead of behaving like disconnected utilities.
 
-| Aspect | Bundled browser approach | OxideTerm |
+| Aspect | Bundled browser approach | Taim |
 |---|---|---|
 | **Rendering** | Browser engine and web layout | GPUI on a GPU surface |
 | **Terminal data flow** | WebSocket → JS event loop → xterm.js | Rust input → `TerminalState` mutation → GPUI render |
@@ -101,7 +103,7 @@ OxideTerm keeps terminal rendering, connection state, reconnect orchestration, f
 | **Files & Remote Editing** | SFTP browsing, transfer queues, speed limits, progress and ETA, bookmarks, safe writes, local file management, remote project trees, multi-tab editing, conflict handling, and workspace restore |
 | **Forwarding & Networking** | Local, remote, and dynamic SOCKS5 forwarding, saved rules, reconnect-aware restore, remote port detection, connection topology, and ad-hoc socket debugging |
 | **Host Operations & Remote Desktop** | Host monitoring, processes, services, logs, ports, tasks, disks, packages, containers, tmux, built-in RDP and VNC, clipboard, input, reconnect, and viewport-aware sizing |
-| **OxideSens & Automation** | BYOK providers, MCP, local RAG, Agent Skills, approved workspace actions, command policy, chat history, encrypted cloud sync, portable `.oxide` bundles, and a standalone CLI for automation and diagnostics |
+| **Taim Sens & Automation** | BYOK providers, MCP, local RAG, Agent Skills, approved workspace actions, command policy, chat history, encrypted cloud sync, portable `.oxide` bundles, and a standalone CLI for automation and diagnostics |
 | **Extensions & Personalization** | Manifest-only, capability-scoped WASM, and process plugins, custom tabs and settings, Quick Commands, themes, background images, configurable shortcuts, and 11 interface languages |
 
 ---
@@ -109,10 +111,10 @@ OxideTerm keeps terminal rendering, connection state, reconnect orchestration, f
 <div align="center">
 
 <a href="docs/media/ai-terminal-demo.mp4">
-  <img src="docs/media/ai-terminal-demo.gif" alt="OxideSens opening a terminal inside OxideTerm" width="920">
+  <img src="docs/media/ai-terminal-demo.gif" alt="Taim Sens opening a terminal inside Taim" width="920">
 </a>
 
-*Watch OxideSens follow a user request and open a terminal inside OxideTerm.*
+*Watch Taim Sens follow a user request and open a terminal inside Taim.*
 
 </div>
 
@@ -133,7 +135,7 @@ Need to build from source? Continue to [Run From Source](#run-from-source).
 
 ## Under the Hood
 
-OxideTerm keeps terminal, SSH, Telnet, RDP, VNC, SFTP, forwarding, editing, AI, plugins, and CLI in one Rust architecture. The implementation notes below are for readers who want the engineering details.
+Taim keeps terminal, SSH, Telnet, RDP, VNC, SFTP, forwarding, editing, AI, plugins, and CLI in one Rust architecture. The implementation notes below are for readers who want the engineering details.
 
 <details>
 <summary><strong>Architecture, SSH internals, GPUI shell, reconnect, AI, plugins, and more</strong></summary>
@@ -195,9 +197,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 
 `ConnectionRegistry` owns physical connections, health state, consumers, and idle cleanup. `WorkspaceRuntimeEntity` schedules probes and reconnect jobs. AI and plugins use capability handles, host snapshots, or terminal hooks rather than registering as physical connection consumers.
 
-### 🤖 OxideSens AI
+### 🤖 Taim Sens AI
 
-OxideSens is BYOK-first, with context building performed in-process:
+Taim Sens is BYOK-first, with context building performed in-process:
 
 - **Providers**: OpenAI, Anthropic (Claude), Google Gemini, Ollama/any OpenAI-compatible endpoint
 - **MCP**: stdio + SSE transports, full tool discovery and invocation
@@ -350,7 +352,7 @@ cargo run -p oxideterm-cli -- --config-dir ./fixture-config doctor --strict
 
 ## Lawful Use Notice
 
-OxideTerm is licensed under GPL-3.0-only without additional license restrictions. When using it, access only systems, networks, and devices that you own or are explicitly authorized to access, and comply with applicable law. Do not use OxideTerm for unauthorized access, service disruption, or bypassing access controls.
+Taim is licensed under GPL-3.0-only without additional license restrictions. When using it, access only systems, networks, and devices that you own or are explicitly authorized to access, and comply with applicable law. Do not use Taim for unauthorized access, service disruption, or bypassing access controls.
 
 ---
 
@@ -368,7 +370,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
 
 ## Support and Maintenance
 
-Reproducible bug reports and regressions with redacted diagnostics are prioritized. Feature requests are reviewed based on scope, safety, and alignment with OxideTerm's remote-server workspace direction.
+Reproducible bug reports and regressions with redacted diagnostics are prioritized. Feature requests are reviewed based on scope, safety, and alignment with Taim's remote-server workspace direction.
 
 <p align="center">
   <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
@@ -376,7 +378,7 @@ Reproducible bug reports and regressions with redacted diagnostics are prioritiz
   </a>
 </p>
 
-If OxideTerm helps your workflow, a GitHub star, issue reproduction, translation fix, or plugin all make the project easier to keep moving.
+If Taim helps your workflow, a GitHub star, issue reproduction, translation fix, or plugin all make the project easier to keep moving.
 
 ---
 

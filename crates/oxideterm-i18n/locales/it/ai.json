@@ -22,9 +22,9 @@
     },
     "chat": {
       "header": "Chat",
-      "get_started": "Inizia con OxideSens",
-      "title": "OxideSens",
-      "disabled_message": "Abilita AI nelle Impostazioni per iniziare a chattare con OxideSens.",
+      "get_started": "Inizia con Taim Sens",
+      "title": "Taim Sens",
+      "disabled_message": "Abilita AI nelle Impostazioni per iniziare a chattare con Taim Sens.",
       "open_settings": "Apri Impostazioni",
       "new_chat": "Nuova Chat",
       "new_chat_tooltip": "Nuova chat",
@@ -33,8 +33,8 @@
       "clear_all": "Cancella tutto",
       "clear_all_confirm": "Sei sicuro di voler eliminare tutte le conversazioni?",
       "load_failed_title": "Impossibile caricare la cronologia della chat",
-      "load_failed_generic": "OxideSens non è riuscito a caricare la cronologia della chat dal database locale.",
-      "database_locked": "Un'altra istanza di OxideTerm sta usando il database della chat. Chiudi l'altra istanza e riprova.",
+      "load_failed_generic": "Taim Sens non è riuscito a caricare la cronologia della chat dal database locale.",
+      "database_locked": "Un'altra istanza di Taim sta usando il database della chat. Chiudi l'altra istanza e riprova.",
       "database_upgrade_required": "Questo database della chat richiede un percorso di migrazione più recente e non è stato possibile aprirlo in modo sicuro.",
       "no_conversations": "Nessuna conversazione",
       "start_conversation": "Inizia una conversazione",
@@ -82,7 +82,7 @@
       "send_btn": "Invia",
       "send_key": "Invia",
       "newline_key": "Nuova riga",
-      "thinking": "OxideSens sta pensando..."
+      "thinking": "Taim Sens sta pensando..."
     },
     "message": {
       "you": "Tu",
@@ -384,7 +384,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "L'uso degli strumenti è disattivato per questa chat e il modello ha emesso una pseudo-trascrizione di strumento. OxideSens ha richiesto un nuovo tentativo in linguaggio naturale.",
+      "tool_disabled_hard_deny_retry": "L'uso degli strumenti è disattivato per questa chat e il modello ha emesso una pseudo-trascrizione di strumento. Taim Sens ha richiesto un nuovo tentativo in linguaggio naturale.",
       "tool_disabled_hard_deny_final": "L'uso degli strumenti è disattivato per questa chat e il modello ha ripetuto una pseudo-trascrizione di strumento. L'output grezzo è nascosto per impostazione predefinita.",
       "synthetic_tool_denial_reason": "L'esecuzione degli strumenti è disattivata dalle impostazioni utente.",
       "synthetic_tool_denial_detail": "Spiega il limite in linguaggio naturale invece di emettere JSON di strumenti o trascrizioni dei risultati."
@@ -468,7 +468,7 @@
       "cwd_desc": "Directory di lavoro attuale"
     },
     "sidebar": {
-      "not_enabled_hint": "OxideSens non è abilitato. Abilitalo in Impostazioni → OxideSens per iniziare."
+      "not_enabled_hint": "Taim Sens non è abilitato. Abilitalo in Impostazioni → Taim Sens per iniziare."
     },
     "reasoning": {
       "title": "Intensità di ragionamento",

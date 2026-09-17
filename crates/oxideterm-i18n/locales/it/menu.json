@@ -1,12 +1,12 @@
 {
   "menu": {
-    "app": "OxideTerm",
+    "app": "Taim",
     "services": "Servizi",
     "new_terminal": "Nuovo terminale",
     "close_tab": "Chiudi scheda",
     "show_main_window": "Mostra finestra principale",
     "hide_main_window": "Nascondi finestra principale",
-    "quit": "Esci da OxideTerm",
+    "quit": "Esci da Taim",
     "edit": "Modifica",
     "cut": "Taglia",
     "copy": "Copia",

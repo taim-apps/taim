@@ -221,7 +221,7 @@ fn spawn_macos_bundle(request_path: &Path) -> CliResult<()> {
     Command::new("open")
         .args([
             "-b",
-            "com.analysecircuit.OxideTerm",
+            "cn.apple-app.taim",
             "--args",
             "--connection-launch-file",
         ])

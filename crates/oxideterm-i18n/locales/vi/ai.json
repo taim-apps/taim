@@ -22,9 +22,9 @@
     },
     "chat": {
       "header": "Trò chuyện",
-      "get_started": "Bắt đầu với OxideSens",
-      "title": "OxideSens",
-      "disabled_message": "Bật AI trong Cài đặt để bắt đầu trò chuyện với OxideSens.",
+      "get_started": "Bắt đầu với Taim Sens",
+      "title": "Taim Sens",
+      "disabled_message": "Bật AI trong Cài đặt để bắt đầu trò chuyện với Taim Sens.",
       "open_settings": "Mở cài đặt",
       "new_chat": "Cuộc trò chuyện mới",
       "new_chat_tooltip": "Cuộc trò chuyện mới",
@@ -33,8 +33,8 @@
       "clear_all": "Xóa tất cả",
       "clear_all_confirm": "Bạn có chắc chắn muốn xóa tất cả các cuộc trò chuyện không?",
       "load_failed_title": "Không thể tải lịch sử trò chuyện",
-      "load_failed_generic": "OxideSens không thể tải lịch sử trò chuyện từ cơ sở dữ liệu cục bộ.",
-      "database_locked": "Một phiên bản OxideTerm khác đang sử dụng cơ sở dữ liệu trò chuyện. Hãy đóng phiên bản kia rồi thử lại.",
+      "load_failed_generic": "Taim Sens không thể tải lịch sử trò chuyện từ cơ sở dữ liệu cục bộ.",
+      "database_locked": "Một phiên bản Taim khác đang sử dụng cơ sở dữ liệu trò chuyện. Hãy đóng phiên bản kia rồi thử lại.",
       "database_upgrade_required": "Cơ sở dữ liệu trò chuyện này yêu cầu một lộ trình migration mới hơn nên không thể mở an toàn.",
       "no_conversations": "Chưa có cuộc trò chuyện nào",
       "start_conversation": "Bắt đầu cuộc trò chuyện",
@@ -82,7 +82,7 @@
       "send_btn": "Gửi",
       "send_key": "Gửi",
       "newline_key": "Dòng mới",
-      "thinking": "OxideSens đang suy nghĩ..."
+      "thinking": "Taim Sens đang suy nghĩ..."
     },
     "message": {
       "you": "Bạn",
@@ -384,7 +384,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "Việc dùng công cụ bị tắt cho cuộc trò chuyện này và mô hình đã tạo ra một bản ghi công cụ giả. OxideSens đã yêu cầu thử lại bằng ngôn ngữ tự nhiên.",
+      "tool_disabled_hard_deny_retry": "Việc dùng công cụ bị tắt cho cuộc trò chuyện này và mô hình đã tạo ra một bản ghi công cụ giả. Taim Sens đã yêu cầu thử lại bằng ngôn ngữ tự nhiên.",
       "tool_disabled_hard_deny_final": "Việc dùng công cụ bị tắt cho cuộc trò chuyện này và mô hình đã lặp lại một bản ghi công cụ giả. Đầu ra thô được ẩn theo mặc định.",
       "synthetic_tool_denial_reason": "Việc thực thi công cụ bị tắt theo cài đặt của người dùng.",
       "synthetic_tool_denial_detail": "Hãy giải thích giới hạn này bằng ngôn ngữ tự nhiên thay vì tạo JSON công cụ hoặc bản ghi kết quả công cụ."
@@ -468,7 +468,7 @@
       "cwd_desc": "Thư mục làm việc hiện tại"
     },
     "sidebar": {
-      "not_enabled_hint": "OxideSens chưa được bật. Vui lòng bật trong Cài đặt → OxideSens để bắt đầu."
+      "not_enabled_hint": "Taim Sens chưa được bật. Vui lòng bật trong Cài đặt → Taim Sens để bắt đầu."
     },
     "reasoning": {
       "title": "Mức độ suy luận",

@@ -120,8 +120,8 @@ objc2-foundation = "0.3.2"
 raw-window-handle.workspace = true
 
 [package.metadata.bundle]
-identifier = "com.analysecircuit.OxideTerm"
-name = "OxideTerm"
+identifier = "cn.apple-app.taim"
+name = "Taim"
 icon = [
     "resources/icons/32x32.png",
     "resources/icons/64x64.png",
@@ -132,5 +132,5 @@ icon = [
 ]
 osx_minimum_system_version = "13.0"
 osx_info_plist_exts = ["resources/info/*"]
-osx_entitlements = "resources/OxideTerm.entitlements"
+osx_entitlements = "resources/Taim.entitlements"
 resources = ["resources/agents", "resources/cli-bin", "resources/icons"]

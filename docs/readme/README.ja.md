@@ -1,4 +1,4 @@
-<h1 align="center">⚡ OxideTerm</h1>
+<h1 align="center">⚡ Taim</h1>
 
 <p align="center">
   <strong>リモートサーバー向け AI 搭載ネイティブ運用ワークスペース — 純粋 Rust ネイティブアプリ</strong>
@@ -28,41 +28,43 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/media/oxideterm-native-hero.png" alt="OxideTerm の機能概要" width="920">
+  <img src="../../docs/media/oxideterm-native-hero.png" alt="Taim の機能概要" width="920">
 </p>
 
+
+> **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the full fork notice, upstream attribution, and publisher contact information, and see the upstream repository at <https://github.com/AnalyseDeCircuit/OxideTerm> for the original work. Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
 ---
 
-## OxideTerm とは
+## Taim とは
 
-OxideTerm は SSH とリモート運用のためのオープンソースワークスペースです。ターミナル、ファイル、ポート転送、ホストツール、リモートデスクトップを一つの画面で扱えます。
+Taim は SSH とリモート運用のためのオープンソースワークスペースです。ターミナル、ファイル、ポート転送、ホストツール、リモートデスクトップを一つの画面で扱えます。
 
 **できること：**
 
 - SSH、Mosh、Telnet、シリアル、RDP/VNC、SFTP、ポート転送、ローカルシェル、軽量編集を一つのワークスペースで管理
 - Grace Period 再接続により、短いネットワーク断の間もリモート作業を維持
-- 自分の AI プロバイダーを使い、OxideSens に実行中のセッションの確認と承認済みワークスペース操作を依頼
+- 自分の AI プロバイダーを使い、Taim Sens に実行中のセッションの確認と承認済みワークスペース操作を依頼
 
-接続情報と運用データは利用者が管理します。OxideSens は利用者自身の AI プロバイダーを使用し、アカウント登録は不要です。
+接続情報と運用データは利用者が管理します。Taim Sens は利用者自身の AI プロバイダーを使用し、アカウント登録は不要です。
 
 ---
 
-## なぜ OxideTerm か？
+## なぜ Taim か？
 
 - SSH、Telnet、シリアル、RDP/VNC、SFTP、ポート転送、ローカルシェルを一つのデスクトップアプリに統合
 - 短いネットワーク断に対応する Grace Period 再接続
-- 自分の AI 認証情報と承認済み操作を使う OxideSens
+- 自分の AI 認証情報と承認済み操作を使う Taim Sens
 - Electron と組み込みブラウザーランタイムを使わない GPUI インターフェース
 
 ---
 
 ## スクリーンショット
 
-以下のスクリーンショットでは、OxideTerm のターミナル、ファイル、編集、転送ワークフローを紹介します。
+以下のスクリーンショットでは、Taim のターミナル、ファイル、編集、転送ワークフローを紹介します。
 
 <table>
 <tr>
-<td align="center"><strong>SSH ターミナル + OxideSens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="OxideSens AI 付き SSH ターミナル" /></td>
+<td align="center"><strong>SSH ターミナル + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Taim Sens AI 付き SSH ターミナル" /></td>
 <td align="center"><strong>SFTP ファイルマネージャー</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="転送キュー付き SFTP デュアルペインファイルマネージャー" /></td>
 </tr>
 <tr>
@@ -75,9 +77,9 @@ OxideTerm は SSH とリモート運用のためのオープンソースワー�
 
 ## リモート運用のための設計
 
-OxideTerm は接続、ファイル、転送、ホストツール、自動化、AI コンテキストを一つの Rust ワークスペースにまとめます。各ツールは同じサーバー識別情報とセッションライフサイクルを共有します。
+Taim は接続、ファイル、転送、ホストツール、自動化、AI コンテキストを一つの Rust ワークスペースにまとめます。各ツールは同じサーバー識別情報とセッションライフサイクルを共有します。
 
-| 項目 | 同梱ブラウザー方式 | OxideTerm |
+| 項目 | 同梱ブラウザー方式 | Taim |
 |---|---|---|
 | **描画** | ブラウザーエンジンと Web レイアウト | GPU サーフェス上の GPUI |
 | **ターミナルのデータフロー** | WebSocket → JS イベントループ → xterm.js | Rust 入力 → `TerminalState` の変更 → GPUI 描画 |
@@ -97,7 +99,7 @@ OxideTerm は接続、ファイル、転送、ホストツール、自動化、A
 | **ファイルとリモート編集** | SFTP、転送キュー、ブックマーク、安全な書き込み、プロジェクトツリー、タブ編集 |
 | **転送とネットワーク** | ローカル・リモート・動的 SOCKS5 転送、保存ルール、ソケットデバッグ |
 | **ホスト運用とリモートデスクトップ** | 監視、プロセス、サービス、ログ、ポート、タスク、ディスク、パッケージ、コンテナ、tmux、RDP、VNC |
-| **OxideSens と自動化** | 自分の AI プロバイダー、MCP、ローカル RAG、Agent Skills、プロバイダー対応の推論コントロール、承認済み操作、暗号化同期、CLI |
+| **Taim Sens と自動化** | 自分の AI プロバイダー、MCP、ローカル RAG、Agent Skills、プロバイダー対応の推論コントロール、承認済み操作、暗号化同期、CLI |
 | **拡張とカスタマイズ** | manifest-only、WASM、プロセス型プラグイン、カスタムタブ、クイックコマンド、テーマ、背景、ショートカット、11 言語 |
 
 ---
@@ -105,10 +107,10 @@ OxideTerm は接続、ファイル、転送、ホストツール、自動化、A
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideSens が OxideTerm 内でターミナルを開くデモ" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens が Taim 内でターミナルを開くデモ" width="920">
 </a>
 
-*OxideSens がユーザーの依頼に従い、OxideTerm 内でターミナルを開く様子です。*
+*Taim Sens がユーザーの依頼に従い、Taim 内でターミナルを開く様子です。*
 
 </div>
 
@@ -129,7 +131,7 @@ OxideTerm は接続、ファイル、転送、ホストツール、自動化、A
 
 ## 内部構造
 
-OxideTerm はターミナル、SSH、Telnet、RDP、VNC、SFTP、ポート転送、IDE、AI、プラグイン、CLI を一つの Rust アーキテクチャにまとめています。技術的な詳細を以下に示します。
+Taim はターミナル、SSH、Telnet、RDP、VNC、SFTP、ポート転送、IDE、AI、プラグイン、CLI を一つの Rust アーキテクチャにまとめています。技術的な詳細を以下に示します。
 
 <details>
 <summary><strong>アーキテクチャ, SSH 内部, GPUI シェル, 再接続, AI, プラグインなど</strong></summary>
@@ -177,9 +179,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` はノードの実行時状態とトポロジースナップショットを保持し、workspace の helper が `session_tree.json` に書き出す。起動時には実行中の handle が再構築される
 - ジャンプホスト障害は下流ノードへ `link_down` を連鎖的に伝播
 
-### OxideSens AI
+### Taim Sens AI
 
-OxideSens は BYOK 優先のまま、コンテキスト構築はプロセス内で行います。
+Taim Sens は BYOK 優先のまま、コンテキスト構築はプロセス内で行います。
 
 - プロバイダー: OpenAI、Anthropic、Gemini、Ollama、任意の OpenAI 互換エンドポイント
 - MCP: stdio / SSE トランスポート、ツールの検出と呼び出し
@@ -305,7 +307,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 
 ## 適法な利用に関する注意
 
-OxideTerm は、追加のライセンス制限を設けず GPL-3.0-only の下で提供されます。利用にあたっては、自ら所有するか明示的なアクセス許可を得ているシステム、ネットワーク、デバイスだけにアクセスし、適用法令を遵守してください。不正アクセス、サービス妨害、アクセス制御の回避に OxideTerm を使用しないでください。
+Taim は、追加のライセンス制限を設けず GPL-3.0-only の下で提供されます。利用にあたっては、自ら所有するか明示的なアクセス許可を得ているシステム、ネットワーク、デバイスだけにアクセスし、適用法令を遵守してください。不正アクセス、サービス妨害、アクセス制御の回避に Taim を使用しないでください。
 
 ## コントリビューション
 
@@ -319,7 +321,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
 
 ## サポートとメンテナンス
 
-再現手順とマスク済み診断を含むバグ報告と回帰を優先します。機能リクエストは範囲、安全性、OxideTerm のリモートサーバー向けワークスペースという方向性との整合性に基づいて検討します。
+再現手順とマスク済み診断を含むバグ報告と回帰を優先します。機能リクエストは範囲、安全性、Taim のリモートサーバー向けワークスペースという方向性との整合性に基づいて検討します。
 
 <p align="center">
   <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
@@ -327,7 +329,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
   </a>
 </p>
 
-OxideTerm が役立ったなら、GitHub のスター、問題の再現報告、翻訳の修正、プラグインがプロジェクトの継続を支えます。
+Taim が役立ったなら、GitHub のスター、問題の再現報告、翻訳の修正、プラグインがプロジェクトの継続を支えます。
 
 ---
 

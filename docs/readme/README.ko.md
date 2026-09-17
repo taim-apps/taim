@@ -1,4 +1,4 @@
-<h1 align="center">⚡ OxideTerm</h1>
+<h1 align="center">⚡ Taim</h1>
 
 <p align="center">
   <strong>원격 서버를 위한 AI 기반 네이티브 운영 워크스페이스 — 순수 Rust 네이티브 앱</strong>
@@ -28,41 +28,41 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/media/oxideterm-native-hero.png" alt="OxideTerm 기능 개요" width="920">
+  <img src="../../docs/media/oxideterm-native-hero.png" alt="Taim 기능 개요" width="920">
 </p>
 
 ---
 
-## OxideTerm란
+## Taim란
 
-OxideTerm는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다. 터미널, 파일, 포트 포워딩, 호스트 도구, 원격 데스크톱을 한곳에서 다룹니다.
+Taim는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다. 터미널, 파일, 포트 포워딩, 호스트 도구, 원격 데스크톱을 한곳에서 다룹니다.
 
 **할 수 있는 작업:**
 
 - SSH, Mosh, Telnet, 시리얼, RDP/VNC, SFTP, 포트 포워딩, 로컬 셸, 가벼운 편집을 하나의 작업 공간에서 관리
 - Grace Period 재연결로 짧은 네트워크 중단 중에도 원격 작업 유지
-- 자체 AI 공급자를 통해 OxideSens에 활성 세션 점검과 승인된 작업 공간 작업 실행 요청
+- 자체 AI 공급자를 통해 Taim Sens에 활성 세션 점검과 승인된 작업 공간 작업 실행 요청
 
-연결 정보와 운영 데이터는 사용자가 관리합니다. OxideSens는 사용자의 AI 공급자를 사용하며 계정이 필요하지 않습니다.
+연결 정보와 운영 데이터는 사용자가 관리합니다. Taim Sens는 사용자의 AI 공급자를 사용하며 계정이 필요하지 않습니다.
 
 ---
 
-## 왜 OxideTerm인가?
+## 왜 Taim인가?
 
 - SSH, Telnet, 시리얼, RDP/VNC, SFTP, 포트 포워딩, 로컬 셸을 하나의 데스크톱 앱에 통합
 - 짧은 네트워크 중단을 견디는 Grace Period 재연결
-- 자체 AI 자격 증명과 승인된 작업을 사용하는 OxideSens
+- 자체 AI 자격 증명과 승인된 작업을 사용하는 Taim Sens
 - Electron과 번들 브라우저 런타임이 없는 GPUI 인터페이스
 
 ---
 
 ## 스크린샷
 
-아래 스크린샷은 OxideTerm의 터미널, 파일, 편집, 포워딩 흐름을 보여 줍니다.
+아래 스크린샷은 Taim의 터미널, 파일, 편집, 포워딩 흐름을 보여 줍니다.
 
 <table>
 <tr>
-<td align="center"><strong>SSH 터미널 + OxideSens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="OxideSens AI가 포함된 SSH 터미널" /></td>
+<td align="center"><strong>SSH 터미널 + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Taim Sens AI가 포함된 SSH 터미널" /></td>
 <td align="center"><strong>SFTP 파일 관리자</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="전송 큐가 포함된 SFTP 이중 패널 파일 관리자" /></td>
 </tr>
 <tr>
@@ -75,9 +75,9 @@ OxideTerm는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다
 
 ## 원격 운영을 위한 설계
 
-OxideTerm는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍스트를 하나의 Rust 작업 공간에 둡니다. 도구는 같은 서버 ID와 세션 수명 주기를 공유합니다.
+Taim는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍스트를 하나의 Rust 작업 공간에 둡니다. 도구는 같은 서버 ID와 세션 수명 주기를 공유합니다.
 
-| 항목 | 번들 브라우저 방식 | OxideTerm |
+| 항목 | 번들 브라우저 방식 | Taim |
 |---|---|---|
 | **렌더링** | 브라우저 엔진과 웹 레이아웃 | GPU 표면의 GPUI |
 | **터미널 데이터 흐름** | WebSocket → JS 이벤트 루프 → xterm.js | Rust 입력 → `TerminalState` 변경 → GPUI 렌더링 |
@@ -97,7 +97,7 @@ OxideTerm는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍�
 | **파일 및 원격 편집** | SFTP, 전송 대기열, 즐겨찾기, 안전한 쓰기, 프로젝트 트리, 탭 편집 |
 | **포워딩 및 네트워크** | 로컬·원격·동적 SOCKS5 포워딩, 저장된 규칙, 소켓 디버깅 |
 | **호스트 운영 및 원격 데스크톱** | 모니터링, 프로세스, 서비스, 로그, 포트, 작업, 디스크, 패키지, 컨테이너, tmux, RDP, VNC |
-| **OxideSens 및 자동화** | 자체 AI 공급자, MCP, 로컬 RAG, Agent Skills, 공급자별 추론 제어, 승인된 작업, 암호화 동기화, CLI |
+| **Taim Sens 및 자동화** | 자체 AI 공급자, MCP, 로컬 RAG, Agent Skills, 공급자별 추론 제어, 승인된 작업, 암호화 동기화, CLI |
 | **확장 및 개인화** | manifest-only, WASM, 프로세스 플러그인, 사용자 탭, 빠른 명령, 테마, 배경, 단축키, 11개 언어 |
 
 ---
@@ -105,10 +105,10 @@ OxideTerm는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍�
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideSens가 OxideTerm 안에서 터미널을 여는 데모" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens가 Taim 안에서 터미널을 여는 데모" width="920">
 </a>
 
-*OxideSens가 사용자 요청을 따라 OxideTerm 안에서 터미널을 여는 모습입니다.*
+*Taim Sens가 사용자 요청을 따라 Taim 안에서 터미널을 여는 모습입니다.*
 
 </div>
 
@@ -129,7 +129,7 @@ OxideTerm는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍�
 
 ## 아키텍처
 
-OxideTerm는 터미널, SSH, Telnet, RDP, VNC, SFTP, 포워딩, IDE, AI, 플러그인, CLI를 하나의 Rust 아키텍처에 통합합니다. 기술 세부 사항은 아래에 설명합니다.
+Taim는 터미널, SSH, Telnet, RDP, VNC, SFTP, 포워딩, IDE, AI, 플러그인, CLI를 하나의 Rust 아키텍처에 통합합니다. 기술 세부 사항은 아래에 설명합니다.
 
 <details>
 <summary><strong>아키텍처, SSH 내부, GPUI 셸, 재연결, AI, 플러그인 등</strong></summary>
@@ -178,9 +178,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore`는 노드 런타임 상태와 topology 스냅샷을 보유하며, workspace helper가 이를 `session_tree.json`에 기록하고 시작 시 실제 handle을 다시 구성
 - 점프 호스트 장애는 하위 노드에 `link_down` 상태를 연쇄 전파
 
-### OxideSens AI
+### Taim Sens AI
 
-OxideSens는 BYOK 우선을 유지하며 컨텍스트 구성은 프로세스 안에서 수행됩니다.
+Taim Sens는 BYOK 우선을 유지하며 컨텍스트 구성은 프로세스 안에서 수행됩니다.
 
 - 제공자: OpenAI, Anthropic, Gemini, Ollama 또는 OpenAI 호환 엔드포인트
 - MCP: stdio/SSE 전송, 도구 검색과 호출
@@ -306,7 +306,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 
 ## 적법한 사용 안내
 
-OxideTerm은 추가 라이선스 제한 없이 GPL-3.0-only로 배포됩니다. 사용할 때에는 본인이 소유하거나 명시적인 접근 권한을 받은 시스템, 네트워크 및 장치에만 접근하고 관련 법률을 준수하십시오. 무단 접근, 서비스 방해 또는 접근 통제 우회에 OxideTerm을 사용하지 마십시오.
+Taim은 추가 라이선스 제한 없이 GPL-3.0-only로 배포됩니다. 사용할 때에는 본인이 소유하거나 명시적인 접근 권한을 받은 시스템, 네트워크 및 장치에만 접근하고 관련 법률을 준수하십시오. 무단 접근, 서비스 방해 또는 접근 통제 우회에 Taim을 사용하지 마십시오.
 
 ## 기여
 
@@ -320,7 +320,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
 
 ## 지원 및 유지관리
 
-재현 단계와 마스킹된 진단이 포함된 버그 보고 및 회귀를 우선합니다. 기능 요청은 범위, 안전성, OxideTerm의 원격 서버 작업 공간 방향성과의 일치 여부를 기준으로 검토합니다.
+재현 단계와 마스킹된 진단이 포함된 버그 보고 및 회귀를 우선합니다. 기능 요청은 범위, 안전성, Taim의 원격 서버 작업 공간 방향성과의 일치 여부를 기준으로 검토합니다.
 
 <p align="center">
   <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
@@ -328,7 +328,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
   </a>
 </p>
 
-OxideTerm이 작업 흐름에 도움이 된다면 GitHub 스타, 문제 재현 보고, 번역 수정, 플러그인이 프로젝트 지속에 도움이 됩니다.
+Taim이 작업 흐름에 도움이 된다면 GitHub 스타, 문제 재현 보고, 번역 수정, 플러그인이 프로젝트 지속에 도움이 됩니다.
 
 ---
 

@@ -1,4 +1,4 @@
-<h1 align="center">⚡ OxideTerm</h1>
+<h1 align="center">⚡ Taim</h1>
 
 <p align="center">
   <strong>面向远程服务器、带 AI 能力的原生运维工作区 —— 纯 Rust 原生应用</strong>
@@ -28,33 +28,33 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/media/oxideterm-native-hero.png" alt="OxideTerm 功能概览" width="920">
+  <img src="../../docs/media/oxideterm-native-hero.png" alt="Taim 功能概览" width="920">
 </p>
 
 ---
 
-## OxideTerm 是什么
+## Taim 是什么
 
-OxideTerm 是面向 SSH 与远程运维的开源工作区。终端、文件、端口转发、主机工具和远程桌面都集中在同一个工作区中。
+Taim 是面向 SSH 与远程运维的开源工作区。终端、文件、端口转发、主机工具和远程桌面都集中在同一个工作区中。
 
 **你可以做什么：**
 
 - 在同一个工作区中管理 SSH、Mosh、Telnet、串口、RDP/VNC、SFTP、端口转发、本地 Shell 与轻量编辑
 - 通过 Grace Period 重连机制，应对短暂网络中断并维持远程工作
-- 使用你自己的 AI 服务商，让 OxideSens 检查活动会话并执行经过批准的工作区操作
+- 使用你自己的 AI 服务商，让 Taim Sens 检查活动会话并执行经过批准的工作区操作
 
-连接信息与运维数据始终由你掌控。OxideSens 使用你自己的 AI 服务商，无需注册账户。
+连接信息与运维数据始终由你掌控。Taim Sens 使用你自己的 AI 服务商，无需注册账户。
 
 ---
 
-## 为什么选择 OxideTerm？
+## 为什么选择 Taim？
 
-| 如果你关注…… | OxideTerm 提供…… |
+| 如果你关注…… | Taim 提供…… |
 |---|---|
-| 一个远程节点，多种工具 | 终端、SFTP、端口转发、RDP/VNC、trzsz、原生 IDE、监控和 OxideSens AI 都归属于同一工作区 |
+| 一个远程节点，多种工具 | 终端、SFTP、端口转发、RDP/VNC、trzsz、原生 IDE、监控和 Taim Sens AI 都归属于同一工作区 |
 | 没有 Electron 或捆绑 WebView 的桌面应用 | GPUI 直接在 GPU 表面绘制界面，无需附带浏览器运行时 |
 | 本地优先的运维流程 | SSH、Telnet、SFTP、转发、RDP/VNC、本地 Shell、串口终端和配置无需注册即可使用 |
-| 自带密钥的 OxideSens AI，而非平台额度 | OxideSens 使用你的 OpenAI、Anthropic、Gemini、Ollama 或 OpenAI 兼容端点，并支持 MCP、本地 RAG、按服务商适配的推理控制和经批准的工作区操作 |
+| 自带密钥的 Taim Sens AI，而非平台额度 | Taim Sens 使用你的 OpenAI、Anthropic、Gemini、Ollama 或 OpenAI 兼容端点，并支持 MCP、本地 RAG、按服务商适配的推理控制和经批准的工作区操作 |
 | 重连稳定性 | Grace Period 会在替换连接前探测旧连接 30 秒，让 TUI 应用能穿越短暂的网络中断 |
 | 纯 Rust SSH 与凭证安全 | SSH 栈通过 `russh` + `ring` 提供，不依赖 OpenSSL/libssh2；已保存凭证使用系统钥匙串，`.oxide` 包使用 ChaCha20-Poly1305 + Argon2id |
 
@@ -62,11 +62,11 @@ OxideTerm 是面向 SSH 与远程运维的开源工作区。终端、文件、�
 
 ## 截图
 
-以下截图展示了 OxideTerm 的终端、文件、编辑与端口转发工作流。
+以下截图展示了 Taim 的终端、文件、编辑与端口转发工作流。
 
 <table>
 <tr>
-<td align="center"><strong>SSH 终端 + OxideSens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="带 OxideSens AI 的 SSH 终端" /></td>
+<td align="center"><strong>SSH 终端 + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="带 Taim Sens AI 的 SSH 终端" /></td>
 <td align="center"><strong>SFTP 文件管理器</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="SFTP 双窗格文件管理器与传输队列" /></td>
 </tr>
 <tr>
@@ -79,9 +79,9 @@ OxideTerm 是面向 SSH 与远程运维的开源工作区。终端、文件、�
 
 ## 为远程运维而设计
 
-OxideTerm 将连接、文件、转发、主机工具、自动化与 AI 上下文放在同一个 Rust 工作区中。各项工具共享同一台服务器的身份与会话生命周期。
+Taim 将连接、文件、转发、主机工具、自动化与 AI 上下文放在同一个 Rust 工作区中。各项工具共享同一台服务器的身份与会话生命周期。
 
-| 方面 | 捆绑浏览器的方案 | OxideTerm |
+| 方面 | 捆绑浏览器的方案 | Taim |
 |---|---|---|
 | **渲染** | 浏览器引擎与网页布局 | GPU 表面上的 GPUI |
 | **终端数据流** | WebSocket → JavaScript 事件循环 → xterm.js | Rust 输入 → `TerminalState` 变更 → GPUI 渲染 |
@@ -101,7 +101,7 @@ OxideTerm 将连接、文件、转发、主机工具、自动化与 AI 上下文
 | **文件与远程编辑** | SFTP、传输队列、收藏夹、安全写入、项目树与多标签编辑 |
 | **转发与网络** | 本地、远程与动态 SOCKS5 转发、已保存规则与 Socket 调试 |
 | **主机运维与远程桌面** | 监控、进程、服务、日志、端口、任务、磁盘、软件包、容器、tmux、RDP 与 VNC |
-| **OxideSens 与自动化** | 自有 AI 服务商、MCP、本地 RAG、Agent Skills、已批准操作、加密云同步与 CLI |
+| **Taim Sens 与自动化** | 自有 AI 服务商、MCP、本地 RAG、Agent Skills、已批准操作、加密云同步与 CLI |
 | **扩展与个性化** | manifest-only、WASM 与进程插件、自定义标签页、快速命令、主题、背景图片、快捷键与 11 种界面语言 |
 
 ---
@@ -109,10 +109,10 @@ OxideTerm 将连接、文件、转发、主机工具、自动化与 AI 上下文
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="OxideSens 在 OxideTerm 中打开终端" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens 在 Taim 中打开终端" width="920">
 </a>
 
-*观看 OxideSens 按照用户请求在 OxideTerm 中打开一个终端。*
+*观看 Taim Sens 按照用户请求在 Taim 中打开一个终端。*
 
 </div>
 
@@ -133,7 +133,7 @@ OxideTerm 将连接、文件、转发、主机工具、自动化与 AI 上下文
 
 ## 内部实现
 
-OxideTerm 将终端、SSH、Telnet、RDP、VNC、SFTP、转发、IDE、AI、插件和 CLI 整合在同一套 Rust 架构中。下方列出了面向开发者的技术细节。
+Taim 将终端、SSH、Telnet、RDP、VNC、SFTP、转发、IDE、AI、插件和 CLI 整合在同一套 Rust 架构中。下方列出了面向开发者的技术细节。
 
 <details>
 <summary><strong>架构、SSH 内部、GPUI 外壳、重连、AI、插件与更多细节</strong></summary>
@@ -182,9 +182,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` 保存进程内节点运行时状态并导出拓扑快照；由工作区 helper 将快照写入 `session_tree.json`，启动时重新构建运行中的句柄
 - 跳板机失效会级联标记下游节点为 `link_down`
 
-### OxideSens AI
+### Taim Sens AI
 
-OxideSens 采用 BYOK 模式，并在进程内构建上下文：
+Taim Sens 采用 BYOK 模式，并在进程内构建上下文：
 
 - 提供商：OpenAI、Anthropic、Gemini、Ollama 或任意 OpenAI 兼容端点
 - MCP：stdio 与 SSE 传输，支持工具发现与调用
@@ -313,7 +313,7 @@ cargo run -p oxideterm-cli -- --config-dir ./fixture-config doctor --strict
 
 ## 合法使用提醒
 
-OxideTerm 按 GPL-3.0-only 许可发布，不附加额外的许可证限制。使用时，请仅访问你拥有或已获得明确授权的系统、网络和设备，并遵守适用法律。请勿使用 OxideTerm 实施未经授权的访问、服务干扰或访问控制规避。
+Taim 按 GPL-3.0-only 许可发布，不附加额外的许可证限制。使用时，请仅访问你拥有或已获得明确授权的系统、网络和设备，并遵守适用法律。请勿使用 Taim 实施未经授权的访问、服务干扰或访问控制规避。
 
 ## 贡献
 
@@ -327,7 +327,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
 
 ## 支持与维护
 
-带有可复现步骤和脱敏诊断信息的 bug 报告与回归问题会优先处理。功能请求会根据范围、安全性以及是否符合 OxideTerm 的远程服务器工作区方向来评估。
+带有可复现步骤和脱敏诊断信息的 bug 报告与回归问题会优先处理。功能请求会根据范围、安全性以及是否符合 Taim 的远程服务器工作区方向来评估。
 
 <p align="center">
   <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
@@ -335,7 +335,7 @@ cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
   </a>
 </p>
 
-如果 OxideTerm 帮助了你的工作流，GitHub Star、问题复现、翻译修正或插件都能让项目更容易继续推进。
+如果 Taim 帮助了你的工作流，GitHub Star、问题复现、翻译修正或插件都能让项目更容易继续推进。
 
 ---
 
