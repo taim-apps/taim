@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/oxideterm-native-hero.png" alt="Taim feature overview" width="920">
+  <img src="docs/media/taim-native-hero.png" alt="Taim feature overview" width="920">
 </p>
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](LEGAL.md) for the user-facing legal notice and see [`FORK.md`](FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.

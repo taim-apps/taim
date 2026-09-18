@@ -27,7 +27,7 @@ Do not use production connection data as a test fixture. Redact hostnames, usern
 
 ## Logs And Support Bundles
 
-The desktop log is `oxideterm-native.log` in the `logs` directory beside `settings.json`. Open it from the application's Help settings page, rather than guessing an operating-system-specific data path. The file is size-limited to 10 MiB.
+The desktop log is `taim-native.log` in the `logs` directory beside `settings.json`. Open it from the application's Help settings page, rather than guessing an operating-system-specific data path. The file is size-limited to 10 MiB.
 
 Enable debug logging in the app only for a bounded reproduction, then collect a redacted report with the CLI:
 

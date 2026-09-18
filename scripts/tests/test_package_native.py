@@ -34,7 +34,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
     def test_existing_install_is_upgraded_in_place(self) -> None:
         identity = self.identity()
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="1.2.0-gpui-preview.2",
             identity=identity,
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -63,7 +63,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
 
     def test_update_mode_stages_files_and_installs_helper_directly(self) -> None:
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -79,14 +79,14 @@ class WindowsInstallerScriptTests(unittest.TestCase):
         self.assertIn('SetOutPath "$INSTDIR\\install"', script)
         self.assertIn('Exec \'"$INSTDIR\\tools\\oxideterm-update-helper.exe"', script)
         self.assertIn('--install-dir "$INSTDIR"', script)
-        self.assertIn('--app-exe "$INSTDIR\\oxideterm-native.exe" --launch', script)
+        self.assertIn('--app-exe "$INSTDIR\\taim-native.exe" --launch', script)
         self.assertIn('StrCmp $IsOxideUpdate "1" start_menu_shortcut_done', script)
         self.assertIn('StrCmp $IsOxideUpdate "1" desktop_shortcut_done', script)
         self.assertNotIn('$LOCALAPPDATA\\OxideTerm\\oxideterm.exe', script)
 
     def test_all_install_modes_register_the_application_icon(self) -> None:
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -94,7 +94,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             icon_path=Path(r"C:\icons\icon.ico"),
         )
         display_icon_entry = (
-            r'"DisplayIcon" "$\"$INSTDIR\oxideterm-native.exe$\",0"'
+            r'"DisplayIcon" "$\"$INSTDIR\taim-native.exe$\",0"'
         )
 
         self.assertEqual(script.count(display_icon_entry), 2)
@@ -102,7 +102,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
     def test_modern_ui_uses_the_application_icon(self) -> None:
         icon_path = Path(r"C:\icons\icon.ico")
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -122,7 +122,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
     def test_stable_installer_detects_tauri_current_user_install(self) -> None:
         identity = package_native.release_identity("v2.0.0", "2.0.0")
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="2.0.0",
             identity=identity,
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -137,7 +137,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
         self.assertIn('SetSilent silent', script)
         self.assertIn(
             'CreateShortcut "$SMPROGRAMS\\OxideTerm\\OxideTerm.lnk" '
-            '"$INSTDIR\\oxideterm-native.exe"',
+            '"$INSTDIR\\taim-native.exe"',
             script,
         )
         self.assertIn('IfFileExists "$DESKTOP\\OxideTerm.lnk"', script)
@@ -145,7 +145,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
     def test_installer_registers_connection_uri_capabilities_without_embedding_credentials(self) -> None:
         identity = self.identity()
         script = package_native.windows_installer_script(
-            binary=Path("oxideterm-native.exe"),
+            binary=Path("taim-native.exe"),
             version="2.0.23",
             identity=identity,
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
@@ -155,7 +155,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
 
         for scheme in package_native.CONNECTION_URI_SCHEMES:
             self.assertIn(f'"{scheme}" "{identity.app_identifier}.{scheme}"', script)
-        self.assertIn(r'"$\"$INSTDIR\oxideterm-native.exe$\" $\"%1$\""', script)
+        self.assertIn(r'"$\"$INSTDIR\taim-native.exe$\" $\"%1$\""', script)
         self.assertIn('Software\\RegisteredApplications', script)
 
 
@@ -175,7 +175,7 @@ class MacosBridgeArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             app = root / "OxideTerm.app"
-            executable = app / "Contents" / "MacOS" / "oxideterm-native"
+            executable = app / "Contents" / "MacOS" / "taim-native"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"native")
             executable.chmod(0o755)
@@ -185,7 +185,7 @@ class MacosBridgeArchiveTests(unittest.TestCase):
 
             with package_native.tarfile.open(archive_path, "r:gz") as archive:
                 member = archive.getmember(
-                    "OxideTerm.app/Contents/MacOS/oxideterm-native"
+                    "OxideTerm.app/Contents/MacOS/taim-native"
                 )
                 self.assertEqual(member.mode & 0o111, 0o111)
 
@@ -430,7 +430,7 @@ class ReleaseDocumentTests(unittest.TestCase):
     def test_portable_update_manifest_owns_only_release_entries(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             package_root = Path(directory)
-            binary = package_root / "oxideterm-native"
+            binary = package_root / "taim-native"
             update_helper = package_root / "oxideterm-update-helper"
 
             package_native.write_portable_update_manifest(
@@ -476,7 +476,7 @@ class LinuxDesktopEntryTests(unittest.TestCase):
             desktop_file = Path(directory) / "com.oxideterm.app.desktop"
 
             package_native.write_linux_desktop_file(
-                desktop_file, identity, "/opt/oxideterm/oxideterm-native"
+                desktop_file, identity, "/opt/oxideterm/taim-native"
             )
 
             desktop_entry = desktop_file.read_text(encoding="utf-8")
@@ -691,7 +691,7 @@ class LinuxPackagingTests(unittest.TestCase):
                 # sources outside the repository root can be renamed safely.
                 release_documents.append((document, name))
 
-            binary = root / "oxideterm-native"
+            binary = root / "taim-native"
             shutil.copy2("/bin/true", binary)
             identity = package_native.release_identity("v2.0.0", "2.0.0")
             with (
@@ -714,7 +714,7 @@ class LinuxPackagingTests(unittest.TestCase):
                 text=True,
             )
             self.assertIn("/opt/oxideterm/PACKAGE_KIND", package_listing)
-            self.assertIn("/opt/oxideterm/oxideterm-native", package_listing)
+            self.assertIn("/opt/oxideterm/taim-native", package_listing)
             self.assertIn(
                 "/opt/oxideterm/resources/agents/x86_64-unknown-linux-musl/oxideterm-agent",
                 package_listing,

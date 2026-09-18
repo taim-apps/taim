@@ -101,9 +101,9 @@ class PortableArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "portable.zip"
             with zipfile.ZipFile(path, "w") as archive:
-                for name in self.required_entries("OxideTerm", "oxideterm-native.exe"):
+                for name in self.required_entries("OxideTerm", "taim-native.exe"):
                     archive.writestr(
-                        name, self.entry_bytes(name, "oxideterm-native.exe")
+                        name, self.entry_bytes(name, "taim-native.exe")
                     )
             verify_native_package.verify_portable_archive(
                 path, "x86_64-pc-windows-msvc", "2.0.0"
@@ -113,7 +113,7 @@ class PortableArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "root"
             root.mkdir()
-            for name in self.required_entries("OxideTerm", "oxideterm-native"):
+            for name in self.required_entries("OxideTerm", "taim-native"):
                 if name.endswith("AGENT_THIRD_PARTY_NOTICES.md"):
                     continue
                 path = root / name
@@ -121,7 +121,7 @@ class PortableArchiveTests(unittest.TestCase):
                     path.mkdir(parents=True, exist_ok=True)
                 else:
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(self.entry_bytes(name, "oxideterm-native"))
+                    path.write_bytes(self.entry_bytes(name, "taim-native"))
             archive_path = Path(directory) / "portable.tar.gz"
             with tarfile.open(archive_path, "w:gz") as archive:
                 archive.add(root / "OxideTerm", arcname="OxideTerm")
@@ -135,8 +135,8 @@ class PortableArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "portable.zip"
             with zipfile.ZipFile(path, "w") as archive:
-                for name in self.required_entries("OxideTerm", "oxideterm-native.exe"):
-                    content = self.entry_bytes(name, "oxideterm-native.exe")
+                for name in self.required_entries("OxideTerm", "taim-native.exe"):
+                    content = self.entry_bytes(name, "taim-native.exe")
                     archive.writestr(
                         name, b"1.9.0\n" if name.endswith("VERSION") else content
                     )
@@ -150,12 +150,12 @@ class PortableArchiveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "portable.zip"
             with zipfile.ZipFile(path, "w") as archive:
-                for name in self.required_entries("OxideTerm", "oxideterm-native.exe"):
+                for name in self.required_entries("OxideTerm", "taim-native.exe"):
                     if name.endswith("/data/plugins/"):
                         continue
                     archive.writestr(
                         name,
-                        self.entry_bytes(name, "oxideterm-native.exe"),
+                        self.entry_bytes(name, "taim-native.exe"),
                     )
 
             with self.assertRaisesRegex(RuntimeError, "data/plugins"):
@@ -168,9 +168,9 @@ class PortableArchiveTests(unittest.TestCase):
             path = Path(directory) / "portable.zip"
             with zipfile.ZipFile(path, "w") as archive:
                 for name in self.required_entries(
-                    "OxideTerm", "oxideterm-native.exe"
+                    "OxideTerm", "taim-native.exe"
                 ):
-                    content = self.entry_bytes(name, "oxideterm-native.exe")
+                    content = self.entry_bytes(name, "taim-native.exe")
                     if name.endswith("portable-update.json"):
                         content = content.replace(
                             b'"portable-update.json"]',
@@ -230,7 +230,7 @@ class LinuxCompatibilityTests(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "exceeding the supported 2.35"),
         ):
             verify_native_package.verify_linux_glibc_compatibility(
-                Path("oxideterm-native")
+                Path("taim-native")
             )
 
 if __name__ == "__main__":

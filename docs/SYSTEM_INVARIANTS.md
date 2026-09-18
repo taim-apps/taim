@@ -302,7 +302,7 @@ correctness.
 - Focus and input routing changes require a manual check for: typing in a modal,
   paste in a modal, Escape, Enter, Tab/Shift+Tab, and ensuring the terminal does
   not receive those inputs.
-- UI token changes require at least `cargo check -p oxideterm-native`.
+- UI token changes require at least `cargo check -p taim-native`.
 - Terminal backend changes require terminal crate tests and native check.
 - Terminal graphics changes require tests proving ordinary UTF-8 text passes
   through unchanged, including Powerline glyphs and CJK text.

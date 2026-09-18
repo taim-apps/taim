@@ -183,7 +183,7 @@ fn launch_native_gui(request_path: &Path) -> CliResult<()> {
         let _ = std::fs::remove_file(request_path);
         Err(CliError::new(
             "native_gui_not_found",
-            "Could not find oxideterm-native next to the CLI or in PATH",
+            "Could not find taim-native next to the CLI or in PATH",
             false,
         ))
     }
@@ -210,9 +210,9 @@ fn spawn_native_binary(binary: &Path, request_path: &Path) -> io::Result<()> {
 
 fn native_binary_name() -> &'static str {
     if cfg!(windows) {
-        "oxideterm-native.exe"
+        "taim-native.exe"
     } else {
-        "oxideterm-native"
+        "taim-native"
     }
 }
 

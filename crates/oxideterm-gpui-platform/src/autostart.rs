@@ -330,12 +330,12 @@ mod tests {
     #[test]
     fn linux_registration_quotes_desktop_exec_metacharacters() {
         let contents = platform::registration_contents(std::path::Path::new(
-            "/opt/Oxide Term/$preview`build`/oxideterm-native",
+            "/opt/Oxide Term/$preview`build`/taim-native",
         ))
         .unwrap();
 
         assert!(
-            contents.contains("Exec=\"/opt/Oxide Term/\\$preview\\`build\\`/oxideterm-native\"")
+            contents.contains("Exec=\"/opt/Oxide Term/\\$preview\\`build\\`/taim-native\"")
         );
         assert!(contents.contains("X-GNOME-Autostart-enabled=true"));
     }

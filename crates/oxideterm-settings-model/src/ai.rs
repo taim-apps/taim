@@ -158,13 +158,13 @@ impl AcpAgentPreset {
             Self::ClaudeCode => AcpAgentPresetTemplate {
                 base_id: "claude-code",
                 display_name: "Claude Code",
-                command: "oxideterm-native",
+                command: "taim-native",
                 args: &["--acp-adapter", "claude-code"],
             },
             Self::Codex => AcpAgentPresetTemplate {
                 base_id: "codex",
                 display_name: "Codex",
-                command: "oxideterm-native",
+                command: "taim-native",
                 args: &["--acp-adapter", "codex"],
             },
             Self::GeminiCli => AcpAgentPresetTemplate {
@@ -937,7 +937,7 @@ mod tests {
 
         let claude = &settings.ai.acp_agents[0];
         assert_eq!(claude.id, "claude-code");
-        assert_eq!(claude.command, "oxideterm-native");
+        assert_eq!(claude.command, "taim-native");
         assert_eq!(
             claude.args,
             vec!["--acp-adapter".to_string(), "claude-code".to_string()]
@@ -946,7 +946,7 @@ mod tests {
 
         let codex = &settings.ai.acp_agents[1];
         assert_eq!(codex.id, "codex");
-        assert_eq!(codex.command, "oxideterm-native");
+        assert_eq!(codex.command, "taim-native");
         assert_eq!(
             codex.args,
             vec!["--acp-adapter".to_string(), "codex".to_string()]

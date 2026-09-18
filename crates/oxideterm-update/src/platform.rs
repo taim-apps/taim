@@ -136,7 +136,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("windows", "x86_64"),
-                Path::new("C:/Users/me/OxideTerm/oxideterm-native.exe"),
+                Path::new("C:/Users/me/OxideTerm/taim-native.exe"),
                 false,
             ),
             InstallFlavor::WindowsNsis
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("linux", "x86_64"),
-                Path::new("/opt/oxideterm/oxideterm-native"),
+                Path::new("/opt/oxideterm/taim-native"),
                 false,
             ),
             InstallFlavor::LinuxDeb
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("macos", "aarch64"),
-                Path::new("/Applications/OxideTerm.app/Contents/MacOS/oxideterm-native"),
+                Path::new("/Applications/OxideTerm.app/Contents/MacOS/taim-native"),
                 true,
             ),
             InstallFlavor::Portable
@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn rpm_marker_selects_rpm_install_flavor() {
         let directory = tempfile::tempdir().unwrap();
-        let executable = directory.path().join("oxideterm-native");
+        let executable = directory.path().join("taim-native");
         std::fs::write(directory.path().join("PACKAGE_KIND"), "rpm\n").unwrap();
 
         assert_eq!(

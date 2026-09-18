@@ -21,7 +21,7 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-const INSTANCE_FILENAME_PREFIX: &str = "oxideterm-native-instance";
+const INSTANCE_FILENAME_PREFIX: &str = "taim-native-instance";
 const FORWARD_RETRY_COUNT: usize = 40;
 const FORWARD_RETRY_DELAY: Duration = Duration::from_millis(50);
 const MAX_INSTANCE_REQUEST_BYTES: u64 = 64 * 1024;

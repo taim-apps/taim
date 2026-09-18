@@ -24,10 +24,10 @@
     },
 
     {
-      "label": "run: oxideterm-native (debug)",
+      "label": "run: taim-native (debug)",
       "type": "shell",
-      "command": "cargo run --bin oxideterm-native",
-      "dependsOn": "cargo: build oxideterm-native (debug)",
+      "command": "cargo run --bin taim-native",
+      "dependsOn": "cargo: build taim-native (debug)",
       "dependsOrder": "sequence",
       "problemMatcher": ["$rustc"],
       "presentation": {
@@ -39,22 +39,22 @@
       "runOptions": { "runOn": "default" }
     },
     {
-      "label": "cargo: build oxideterm-native (debug)",
+      "label": "cargo: build taim-native (debug)",
       "type": "shell",
-      "command": "cargo build --bin oxideterm-native",
+      "command": "cargo build --bin taim-native",
       "group": "build",
       "problemMatcher": ["$rustc"]
     },
 
     {
-      "label": "debug: oxideterm-native (macOS, debug)",
+      "label": "debug: taim-native (macOS, debug)",
       "type": "lldb",
       "request": "launch",
-      "name": "Debug oxideterm-native (macOS, debug)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "name": "Debug taim-native (macOS, debug)",
+      "program": "${workspaceFolder}/target/debug/taim-native",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "osx": {
@@ -65,14 +65,14 @@
       }
     },
     {
-      "label": "debug: oxideterm-native (Windows, debug)",
+      "label": "debug: taim-native (Windows, debug)",
       "type": "cppvsdbg",
       "request": "launch",
-      "name": "Debug oxideterm-native (Windows, debug)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native.exe",
+      "name": "Debug taim-native (Windows, debug)",
+      "program": "${workspaceFolder}/target/debug/taim-native.exe",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "windows": {
@@ -83,14 +83,14 @@
       }
     },
     {
-      "label": "debug: oxideterm-native (Linux, debug)",
+      "label": "debug: taim-native (Linux, debug)",
       "type": "cppdbg",
       "request": "launch",
-      "name": "Debug oxideterm-native (Linux, debug)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "name": "Debug taim-native (Linux, debug)",
+      "program": "${workspaceFolder}/target/debug/taim-native",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "linux": {
@@ -102,35 +102,25 @@
     },
 
     {
-      "label": "release: oxideterm-native (default build)",
+      "label": "release: taim-native (default build)",
       "type": "shell",
-      "command": "cargo build --release --bin oxideterm-native",
+      "command": "cargo build --release --bin taim-native",
       "group": "build",
       "problemMatcher": ["$rustc"]
     },
     {
-      "label": "release: oxideterm-native (App Store build)",
+      "label": "release: taim-native (App Store build)",
       "type": "shell",
-      "command": "cargo build --release --bin oxideterm-native --features app-store-distribution",
+      "command": "cargo build --release --bin taim-native --features app-store-distribution",
       "group": "build",
-      "problemMatcher": ["$rustc"],
-      "options": {
-        "env": {
-          "OXIDETERM_TARGET": "app-store"
-        }
-      }
+      "problemMatcher": ["$rustc"]
     },
     {
       "label": "release: workspace (App Store distribution)",
       "type": "shell",
       "command": "cargo build --release --features app-store-distribution",
       "group": "build",
-      "problemMatcher": ["$rustc"],
-      "options": {
-        "env": {
-          "OXIDETERM_TARGET": "app-store"
-        }
-      }
+      "problemMatcher": ["$rustc"]
     },
 
     {
@@ -219,7 +209,7 @@
     {
       "label": "package: macOS App Store (.pkg)",
       "type": "shell",
-      "command": "cargo build --release --bin oxideterm-native --features app-store-distribution && python3 scripts/release/package_native.py aarch64-apple-darwin --channel app-store",
+      "command": "cargo build --release --bin taim-native --features app-store-distribution && python3 scripts/release/package_native.py aarch64-apple-darwin --channel app-store",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {

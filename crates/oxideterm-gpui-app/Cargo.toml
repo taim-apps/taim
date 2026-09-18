@@ -16,7 +16,7 @@ plugin-wasm-runtime = ["oxideterm-plugin-host-api/wasm-runtime"]
 app-store-distribution = []
 
 [[bin]]
-name = "oxideterm-native"
+name = "taim-native"
 path = "src/main.rs"
 
 [dependencies]

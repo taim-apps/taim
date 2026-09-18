@@ -783,14 +783,14 @@ mod tests {
     fn manifest() -> PortableUpdateManifest {
         PortableUpdateManifest {
             format_version: PORTABLE_UPDATE_MANIFEST_FORMAT,
-            app_executable: "oxideterm-native".to_string(),
+            app_executable: "taim-native".to_string(),
             update_helper: "tools/oxideterm-update-helper".to_string(),
             managed_entries: vec![
                 "resources".to_string(),
                 "tools".to_string(),
                 "portable".to_string(),
                 PORTABLE_UPDATE_MANIFEST_FILENAME.to_string(),
-                "oxideterm-native".to_string(),
+                "taim-native".to_string(),
             ],
         }
     }
@@ -805,7 +805,7 @@ mod tests {
         )
         .unwrap();
         fs::write(staging_dir.join("portable"), "").unwrap();
-        fs::write(staging_dir.join("oxideterm-native"), "new app").unwrap();
+        fs::write(staging_dir.join("taim-native"), "new app").unwrap();
         fs::write(
             staging_dir.join(PORTABLE_UPDATE_MANIFEST_FILENAME),
             serde_json::to_vec(manifest).unwrap(),
@@ -850,7 +850,7 @@ mod tests {
         fs::write(root.join("resources/config.json"), "old resources").unwrap();
         fs::write(root.join("tools/oxideterm-update-helper"), "old helper").unwrap();
         fs::write(root.join("portable"), "").unwrap();
-        fs::write(root.join("oxideterm-native"), "old app").unwrap();
+        fs::write(root.join("taim-native"), "old app").unwrap();
 
         let staging_root = root.join(PORTABLE_UPDATE_STAGING_DIR);
         let staging_dir = staging_root.join("payload");
@@ -860,7 +860,7 @@ mod tests {
             portable_root: root.to_path_buf(),
             staging_dir,
             backup_dir: root.join(PORTABLE_UPDATE_BACKUP_DIR),
-            app_exe: root.join("oxideterm-native"),
+            app_exe: root.join("taim-native"),
             wait_pid: None,
             launch_after_apply: false,
         };
@@ -868,7 +868,7 @@ mod tests {
         apply_staged_portable_update(&options).unwrap();
 
         assert_eq!(
-            fs::read_to_string(root.join("oxideterm-native")).unwrap(),
+            fs::read_to_string(root.join("taim-native")).unwrap(),
             "new app"
         );
         assert_eq!(
@@ -905,7 +905,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let backup = temp.path().join(PORTABLE_UPDATE_BACKUP_DIR);
         fs::create_dir(&backup).unwrap();
-        fs::write(backup.join("oxideterm-native"), "old app").unwrap();
+        fs::write(backup.join("taim-native"), "old app").unwrap();
 
         confirm_applied_portable_update(temp.path()).unwrap();
         confirm_applied_portable_update(temp.path()).unwrap();
@@ -922,7 +922,7 @@ mod tests {
         fs::write(root.join("resources/config.json"), "old resources").unwrap();
         fs::write(root.join("tools/oxideterm-update-helper"), "old helper").unwrap();
         fs::write(root.join("portable"), "").unwrap();
-        fs::write(root.join("oxideterm-native"), "old app").unwrap();
+        fs::write(root.join("taim-native"), "old app").unwrap();
 
         let staging_root = root.join(PORTABLE_UPDATE_STAGING_DIR);
         let staging_dir = staging_root.join("payload");
@@ -931,7 +931,7 @@ mod tests {
             portable_root: root.to_path_buf(),
             staging_dir,
             backup_dir: root.join(PORTABLE_UPDATE_BACKUP_DIR),
-            app_exe: root.join("oxideterm-native"),
+            app_exe: root.join("taim-native"),
             wait_pid: None,
             launch_after_apply: false,
         };
@@ -940,7 +940,7 @@ mod tests {
         rollback_completed_portable_update(&options).unwrap();
 
         assert_eq!(
-            fs::read_to_string(root.join("oxideterm-native")).unwrap(),
+            fs::read_to_string(root.join("taim-native")).unwrap(),
             "old app"
         );
         assert_eq!(
@@ -959,15 +959,15 @@ mod tests {
         let staging_dir = root.join(PORTABLE_UPDATE_STAGING_DIR);
         fs::create_dir(&backup_dir).unwrap();
         fs::create_dir(&staging_dir).unwrap();
-        let target = root.join("oxideterm-native");
-        let source = staging_dir.join("oxideterm-native");
+        let target = root.join("taim-native");
+        let source = staging_dir.join("taim-native");
         fs::write(&target, "old app").unwrap();
         fs::write(&source, "new app").unwrap();
 
         let mut applied = PortableReplacement {
             source,
             target: target.clone(),
-            backup: backup_dir.join("oxideterm-native"),
+            backup: backup_dir.join("taim-native"),
             target_existed: false,
             installed: false,
         };
@@ -1011,7 +1011,7 @@ mod tests {
         );
         write_zip_entry(
             &mut archive,
-            &format!("{package_root}/oxideterm-native"),
+            &format!("{package_root}/taim-native"),
             b"new app",
         );
         write_zip_entry(
@@ -1039,7 +1039,7 @@ mod tests {
 
         let staged = stage_portable_update(&package_path, &root, 42).unwrap();
 
-        assert!(staged.payload_dir.join("oxideterm-native").is_file());
+        assert!(staged.payload_dir.join("taim-native").is_file());
         assert!(staged.payload_dir.join("resources/config.json").is_file());
         assert!(!staged.payload_dir.join("data").exists());
         assert!(staged.detached_helper.is_file());

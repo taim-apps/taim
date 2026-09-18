@@ -9,8 +9,8 @@ use oxideterm_settings::PersistedSettings;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::{EnvFilter, fmt, layer::SubscriberExt, util::SubscriberInitExt};
 
-const LOG_FILE_NAME: &str = "oxideterm-native.log";
-const LEGACY_LOG_FILE_PREFIX: &str = "oxideterm-native.";
+const LOG_FILE_NAME: &str = "taim-native.log";
+const LEGACY_LOG_FILE_PREFIX: &str = "taim-native.";
 const MAX_LOG_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const OVERSIZED_LOG_ENTRY_MARKER: &[u8] = b"[oversized log entry omitted]\n";
 const DEFAULT_LOG_FILTER: &str = "warn,oxideterm_gpui_app=info,oxideterm_ssh=info";
@@ -232,9 +232,9 @@ mod tests {
     #[test]
     fn legacy_cleanup_only_removes_daily_log_files() {
         let directory = TestDirectory::new("legacy-cleanup");
-        let legacy_log = directory.0.join("oxideterm-native.2026-07-17");
+        let legacy_log = directory.0.join("taim-native.2026-07-17");
         let current_log = directory.0.join(LOG_FILE_NAME);
-        let unrelated_log = directory.0.join("oxideterm-native.backup");
+        let unrelated_log = directory.0.join("taim-native.backup");
         std::fs::write(&legacy_log, "legacy").unwrap();
         std::fs::write(&current_log, "current").unwrap();
         std::fs::write(&unrelated_log, "unrelated").unwrap();

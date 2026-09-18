@@ -851,7 +851,7 @@ mod tests {
             &context(
                 "windows",
                 InstallFlavor::WindowsNsis,
-                "C:/Users/me/AppData/Local/Programs/OxideTerm/oxideterm-native.exe",
+                "C:/Users/me/AppData/Local/Programs/OxideTerm/taim-native.exe",
             ),
         );
         assert_eq!(plan.strategy, InstallStrategy::WindowsRunInstaller);
@@ -947,7 +947,7 @@ mod tests {
         for (package_path, flavor) in cases {
             let plan = plan_native_install(
                 package_path,
-                &context("linux", flavor, "/opt/oxideterm/oxideterm-native"),
+                &context("linux", flavor, "/opt/oxideterm/taim-native"),
             );
             assert_eq!(plan.strategy, InstallStrategy::LinuxOpenPackage);
             assert_eq!(plan.action, InstallActionKind::OpenPackage);
@@ -969,7 +969,7 @@ mod tests {
         for (os, package_path) in cases {
             let plan = plan_native_install(
                 package_path,
-                &context(os, InstallFlavor::Portable, "/apps/oxideterm-native"),
+                &context(os, InstallFlavor::Portable, "/apps/taim-native"),
             );
             assert_eq!(plan.strategy, InstallStrategy::PortableReplaceArchive);
             assert_eq!(plan.package_kind, InstallPackageKind::PortableArchive);
@@ -984,7 +984,7 @@ mod tests {
             &context(
                 "linux",
                 InstallFlavor::LinuxDeb,
-                "/opt/oxideterm/oxideterm-native",
+                "/opt/oxideterm/taim-native",
             ),
         );
 

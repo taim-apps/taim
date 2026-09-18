@@ -311,12 +311,12 @@ fn acp_agent_preset_migration(
 ) -> Option<(&'static str, Vec<&'static str>)> {
     match (command, args) {
         ("npx", ["-y", "@agentclientprotocol/claude-agent-acp"]) => {
-            Some(("oxideterm-native", vec!["--acp-adapter", "claude-code"]))
+            Some(("taim-native", vec!["--acp-adapter", "claude-code"]))
         }
-        ("codex-acp", []) => Some(("oxideterm-native", vec!["--acp-adapter", "codex"])),
-        // Copilot already exposes native ACP over stdio; undo older OxideTerm
+        ("codex-acp", []) => Some(("taim-native", vec!["--acp-adapter", "codex"])),
+        // Copilot already exposes native ACP over stdio; undo older Taim
         // migrations that wrapped it as a text CLI adapter.
-        ("oxideterm-native", ["--acp-adapter", "github-copilot"])
+        ("taim-native", ["--acp-adapter", "github-copilot"])
         | ("oxideterm", ["--acp-adapter", "github-copilot"]) => {
             Some(("copilot", vec!["--acp", "--stdio"]))
         }
@@ -1357,7 +1357,7 @@ mod tests {
                     {
                         "id": "github-copilot",
                         "displayName": "GitHub Copilot",
-                        "command": "oxideterm-native",
+                        "command": "taim-native",
                         "args": ["--acp-adapter", "github-copilot"]
                     }
                 ]
@@ -1366,9 +1366,9 @@ mod tests {
         .expect("sanitize settings");
 
         let agents = sanitized.settings.ai.acp_agents;
-        assert_eq!(agents[0].command, "oxideterm-native");
+        assert_eq!(agents[0].command, "taim-native");
         assert_eq!(agents[0].args, vec!["--acp-adapter", "claude-code"]);
-        assert_eq!(agents[1].command, "oxideterm-native");
+        assert_eq!(agents[1].command, "taim-native");
         assert_eq!(agents[1].args, vec!["--acp-adapter", "codex"]);
         assert_eq!(agents[2].command, "custom-acp");
         assert_eq!(agents[2].args, vec!["--stdio"]);

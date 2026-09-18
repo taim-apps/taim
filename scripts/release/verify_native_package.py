@@ -131,7 +131,7 @@ def verify_embedded_version(path: Path, suffix: str, expected_version: str) -> N
 
 
 def verify_portable_archive(path: Path, target: str, expected_version: str) -> None:
-    executable = "oxideterm-native.exe" if "windows" in target else "oxideterm-native"
+    executable = "taim-native.exe" if "windows" in target else "taim-native"
     update_helper = (
         "tools/oxideterm-update-helper.exe"
         if "windows" in target
@@ -179,7 +179,7 @@ def verify_portable_archive(path: Path, target: str, expected_version: str) -> N
 
 def verify_macos_app_zip(path: Path, expected_version: str) -> None:
     suffixes = {
-        ".app/Contents/MacOS/oxideterm-native",
+        ".app/Contents/MacOS/taim-native",
         f".app/Contents/Resources/licenses/{PACKAGE_VERSION_FILENAME}",
         *(f".app/Contents/Resources/licenses/{name}" for name in REQUIRED_DOCUMENTS),
     }
@@ -229,7 +229,7 @@ def extract_portable_binary(path: Path, target: str, destination: Path) -> Path:
     else:
         with tarfile.open(path, "r:gz") as archive:
             archive.extractall(destination, filter="data")
-    executable = "oxideterm-native.exe" if "windows" in target else "oxideterm-native"
+    executable = "taim-native.exe" if "windows" in target else "taim-native"
     matches = list(destination.rglob(executable))
     if len(matches) != 1:
         raise RuntimeError(f"expected one {executable} in {path.name}, found {len(matches)}")
@@ -377,7 +377,7 @@ def verify_windows_installer(path: Path, expected_version: str) -> None:
     listing = run_checked([seven_zip, "l", "-slt", str(path)])
     for name in REQUIRED_DOCUMENTS | {
         PACKAGE_VERSION_FILENAME,
-        "oxideterm-native.exe",
+        "taim-native.exe",
         "oxideterm-update-helper.exe",
     }:
         if name not in listing:

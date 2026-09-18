@@ -712,7 +712,7 @@ mod tests {
 
     fn temp_known_hosts_path(test_name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "oxideterm-native-known-hosts-{test_name}-{}-{}",
+            "taim-native-known-hosts-{test_name}-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)

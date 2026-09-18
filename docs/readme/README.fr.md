@@ -28,7 +28,7 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/media/oxideterm-native-hero.png" alt="Aperçu des fonctionnalités d'Taim" width="920">
+  <img src="../../docs/media/taim-native-hero.png" alt="Aperçu des fonctionnalités d'Taim" width="920">
 </p>
 
 ---

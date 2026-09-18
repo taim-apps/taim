@@ -3,11 +3,11 @@
     {
       "type": "lldb",
       "request": "launch",
-      "name": "Debug oxideterm-native (macOS)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "name": "Debug taim-native (macOS)",
+      "program": "${workspaceFolder}/target/debug/taim-native",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "osx": {
@@ -20,11 +20,11 @@
     {
       "type": "cppvsdbg",
       "request": "launch",
-      "name": "Debug oxideterm-native (Windows)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native.exe",
+      "name": "Debug taim-native (Windows)",
+      "program": "${workspaceFolder}/target/debug/taim-native.exe",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "windows": {
@@ -37,11 +37,11 @@
     {
       "type": "cppdbg",
       "request": "launch",
-      "name": "Debug oxideterm-native (Linux)",
-      "program": "${workspaceFolder}/target/debug/oxideterm-native",
+      "name": "Debug taim-native (Linux)",
+      "program": "${workspaceFolder}/target/debug/taim-native",
       "args": [],
       "cwd": "${workspaceFolder}",
-      "preLaunchTask": "cargo: build oxideterm-native (debug)",
+      "preLaunchTask": "cargo: build taim-native (debug)",
       "sourceLanguages": ["rust"],
       "stopAtEntry": false,
       "linux": {

@@ -430,7 +430,7 @@ mod tests {
         let install_dir = temp.path();
         fs::create_dir_all(install_dir.join("resources")).unwrap();
         fs::create_dir_all(install_dir.join("tools")).unwrap();
-        fs::write(install_dir.join("oxideterm-native.exe"), "old app").unwrap();
+        fs::write(install_dir.join("taim-native.exe"), "old app").unwrap();
         fs::write(install_dir.join("resources/config.json"), "old config").unwrap();
         fs::write(
             install_dir.join(WINDOWS_UPDATE_HELPER_RELATIVE),
@@ -441,14 +441,14 @@ mod tests {
         let staging = install_dir.join(WINDOWS_UPDATE_STAGING_DIR);
         fs::create_dir_all(staging.join("resources")).unwrap();
         fs::create_dir_all(staging.join("tools")).unwrap();
-        fs::write(staging.join("oxideterm-native.exe"), "new app").unwrap();
+        fs::write(staging.join("taim-native.exe"), "new app").unwrap();
         fs::write(staging.join("resources/config.json"), "new config").unwrap();
         fs::write(staging.join(WINDOWS_UPDATE_HELPER_RELATIVE), "new helper").unwrap();
 
         apply_staged_windows_update(install_dir).unwrap();
 
         assert_eq!(
-            fs::read_to_string(install_dir.join("oxideterm-native.exe")).unwrap(),
+            fs::read_to_string(install_dir.join("taim-native.exe")).unwrap(),
             "new app"
         );
         assert_eq!(
@@ -463,7 +463,7 @@ mod tests {
         let old_dir = install_dir.join(WINDOWS_UPDATE_OLD_DIR);
         assert!(old_dir.exists());
         assert_eq!(
-            fs::read_to_string(old_dir.join("oxideterm-native.exe")).unwrap(),
+            fs::read_to_string(old_dir.join("taim-native.exe")).unwrap(),
             "old app"
         );
         assert_eq!(
@@ -477,7 +477,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let old_dir = temp.path().join(WINDOWS_UPDATE_OLD_DIR);
         fs::create_dir_all(&old_dir).unwrap();
-        fs::write(old_dir.join("oxideterm-native.exe"), "old app").unwrap();
+        fs::write(old_dir.join("taim-native.exe"), "old app").unwrap();
 
         confirm_applied_windows_update(temp.path()).unwrap();
 
@@ -502,15 +502,15 @@ mod tests {
         let staging = install_dir.join(WINDOWS_UPDATE_STAGING_DIR);
         fs::create_dir_all(&old_dir).unwrap();
         fs::create_dir_all(&staging).unwrap();
-        let app_target = install_dir.join("oxideterm-native.exe");
-        let app_source = staging.join("oxideterm-native.exe");
+        let app_target = install_dir.join("taim-native.exe");
+        let app_source = staging.join("taim-native.exe");
         fs::write(&app_target, "old app").unwrap();
         fs::write(&app_source, "new app").unwrap();
 
         let mut applied = ReplacementJob {
             source: app_source,
             target: app_target.clone(),
-            backup: old_dir.join("oxideterm-native.exe"),
+            backup: old_dir.join("taim-native.exe"),
             target_existed: false,
             installed: false,
         };
