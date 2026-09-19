@@ -109,11 +109,15 @@
       "problemMatcher": ["$rustc"]
     },
     {
-      "label": "release: taim-native (App Store build)",
+      "label": "prebuild: taim-native for Xcode Run",
       "type": "shell",
-      "command": "cargo build --release --bin taim-native --features app-store-distribution",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
       "group": "build",
-      "problemMatcher": ["$rustc"]
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native, which scripts/compose_appstore_app.sh reads during Xcode Run. Run this before hitting Xcode Run so the script phase skips the heavy cargo recompile."
     },
     {
       "label": "release: workspace (App Store distribution)",
