@@ -401,6 +401,18 @@ strip = true
 panic = "abort"
 opt-level = 3
 
+# App Store archive builds must ship matching `.dSYM` bundles for Crash
+# symbolication.  The `compose_appstore_app.sh` script builds every
+# Mach-O delivered inside the `.app` under this profile so DWARF
+# stays embedded in the binary (cargo skips its final strip); dsymutil
+# runs against the unstripped Cargo originals, then a final `strip -S`
+# trims the Mach-Os that ship inside `taim-native.app`.
+[profile.app-store-dsym]
+inherits = "release"
+strip = "none"
+debug = 2
+split-debuginfo = "off"
+
 [profile.dev]
 opt-level = 0
 debug = 1
