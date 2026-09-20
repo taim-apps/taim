@@ -2,7 +2,7 @@
 name = "oxideterm-gpui-app"
 edition.workspace = true
 license.workspace = true
-version.workspace = true
+version = "0.0.1"
 
 [features]
 default = ["plugin-wasm-runtime"]
