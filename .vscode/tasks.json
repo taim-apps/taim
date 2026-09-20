@@ -120,14 +120,6 @@
       "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native, which scripts/compose_appstore_app.sh reads during Xcode Run. Run this before hitting Xcode Run so the script phase skips the heavy cargo recompile."
     },
     {
-      "label": "release: workspace (App Store distribution)",
-      "type": "shell",
-      "command": "cargo build --release --features app-store-distribution",
-      "group": "build",
-      "problemMatcher": ["$rustc"]
-    },
-
-    {
       "label": "package: macOS .app (arm64)",
       "type": "shell",
       "command": "python3 scripts/release/package_native.py aarch64-apple-darwin",
