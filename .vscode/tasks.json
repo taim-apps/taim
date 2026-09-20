@@ -109,7 +109,7 @@
       "problemMatcher": ["$rustc"]
     },
     {
-      "label": "prebuild: taim-native for Xcode Run",
+      "label": "prebuild: taim-native for Xcode Run (arm64 only)",
       "type": "shell",
       "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
       "group": "build",
@@ -117,7 +117,18 @@
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native, which scripts/compose_appstore_app.sh reads during Xcode Run. Run this before hitting Xcode Run so the script phase skips the heavy cargo recompile."
+      "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive."
+    },
+    {
+      "label": "prebuild: taim-native for Xcode Archive (universal)",
+      "type": "shell",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "detail": "Produces both arm64 and x86_64 slices in target/. Run this before Xcode Archive so compose_appstore_app.sh can lipo them into a universal fat binary without triggering a recompile inside the Xcode Run Script phase."
     },
     {
       "label": "package: macOS .app (arm64)",
