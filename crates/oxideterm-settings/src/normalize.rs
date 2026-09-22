@@ -162,7 +162,7 @@ fn migrate_ai_providers(settings: &mut Value, warnings: &mut Vec<String>) {
             "type": "deepseek",
             "name": "DeepSeek",
             "baseUrl": "https://api.deepseek.com",
-            "models": ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"],
+            "models": ["deepseek-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"],
             "enabled": true,
             "createdAt": created_at,
         }),
@@ -477,9 +477,7 @@ fn ai_reasoning_profile_value(value: &str) -> &'static str {
 }
 
 fn ai_reasoning_settings_value(value: &str) -> &'static str {
-    match ai_reasoning_profile_value(value) {
-        other => other,
-    }
+    ai_reasoning_profile_value(value)
 }
 
 fn clamp_i64(
@@ -708,6 +706,18 @@ pub fn sanitize_settings_value(raw: Value) -> Result<SanitizedSettings> {
             DEFAULT_TERMINAL_FONT_WEIGHT,
             MIN_TERMINAL_FONT_WEIGHT,
             MAX_TERMINAL_FONT_WEIGHT,
+        ),
+        (
+            "terminal.paddingHorizontal",
+            DEFAULT_TERMINAL_PADDING_HORIZONTAL,
+            0,
+            MAX_TERMINAL_PADDING,
+        ),
+        (
+            "terminal.paddingVertical",
+            DEFAULT_TERMINAL_PADDING_VERTICAL,
+            0,
+            MAX_TERMINAL_PADDING,
         ),
         ("terminal.backgroundBlur", 0, 0, 20),
         ("appearance.borderRadius", 6, 0, 16),

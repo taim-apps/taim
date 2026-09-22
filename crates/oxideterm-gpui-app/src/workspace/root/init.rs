@@ -147,6 +147,9 @@ impl WorkspaceApp {
                 .worker_threads(Self::WORKSPACE_ASYNC_RUNTIME_WORKER_THREADS)
                 .build()?,
         );
+        cx.set_http_client(Arc::new(
+            oxideterm_gpui_platform::http_client::AssetHttpClient::new(forwarding_runtime.clone())?,
+        ));
         // The SSH pool idle timer is long-lived backend work, matching Tauri's
         // registry-owned timeout task rather than tying disconnects to a GPUI
         // render/update turn.
@@ -396,7 +399,7 @@ impl WorkspaceApp {
                 cx.notify();
             },
         );
-        let (profiler_update_tx, profiler_update_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (profiler_update_tx, profiler_update_rx) = tokio::sync::mpsc::channel(1);
         let host_tools_messages = HostToolsMessages::from_i18n(&i18n);
         let host_tools = cx.new(|cx| {
             let mut host_tools = HostToolsEntity::new(
@@ -601,6 +604,9 @@ impl WorkspaceApp {
                 workspace.handle_ide_workspace_event(event, cx);
             },
         );
+        // The Knowledge workspace is tab-owned so its navigator and editor survive activity-bar
+        // navigation without occupying the global context sidebar.
+        let knowledge_workspace = cx.new(|_| knowledge::KnowledgeWorkspaceEntity::default());
         let mut workspace = Self {
             focus_handle,
             main_window_tabs: WorkspaceWindowTabState::new(),
@@ -613,7 +619,7 @@ impl WorkspaceApp {
             auto_close_terminal_sessions_scheduled: false,
             tab_host,
             _tab_host_subscription: tab_host_subscription,
-            search: SearchBarState::default(),
+            search: actions::TerminalSearchState::default(),
             terminal_recording_menu_open: false,
             terminal_highlight_popover_open: false,
             terminal_trigger_settings_pane: None,
@@ -625,6 +631,7 @@ impl WorkspaceApp {
             terminal_semantic_highlight_section_expanded: true,
             terminal_rule_highlight_section_expanded: true,
             terminal_command_context_highlight_section_expanded: true,
+            terminal_selection_highlight_section_expanded: true,
             terminal_command_sender,
             _terminal_command_sender_observation: terminal_command_sender_observation,
             local_terminal_command_history,
@@ -641,6 +648,9 @@ impl WorkspaceApp {
             onboarding: OnboardingState::from_settings(&settings),
             shortcuts_modal: ShortcutsModalState {
                 open: false,
+                presence: oxideterm_gpui_ui::motion::ExitPresence::visible(),
+                motion_generation: 0,
+                exit_task: None,
                 query: String::new(),
                 scroll_handle: UniformListScrollHandle::new(),
             },
@@ -668,17 +678,35 @@ impl WorkspaceApp {
             plugin_entity,
             _plugin_entity_subscription: plugin_entity_subscription,
             split_drag: None,
+            disclosure_motions: disclosure_motion::DisclosureMotions::default(),
             sidebar_resizing: false,
             embedded_sftp_sidebar_resizing: false,
             sidebar_resize_hotzone_hovered: false,
             sidebar_collapsed: settings.sidebar_ui.collapsed,
             sidebar_rendered: !settings.sidebar_ui.collapsed,
             sidebar_motion_generation: 0,
+            sidebar_motion: oxideterm_gpui_ui::motion::SidebarMotion::new(
+                if settings.sidebar_ui.collapsed {
+                    0.0
+                } else {
+                    initial_sidebar_width - tokens.metrics.activity_bar_width
+                },
+            ),
             sidebar_width: initial_sidebar_width,
             context_sidebar_rendered: !settings.sidebar_ui.ai_sidebar_collapsed
                 && !settings.sidebar_ui.zen_mode
                 && settings.ai.enabled,
             context_sidebar_motion_generation: 0,
+            context_sidebar_motion: oxideterm_gpui_ui::motion::SidebarMotion::new(
+                if settings.sidebar_ui.ai_sidebar_collapsed
+                    || settings.sidebar_ui.zen_mode
+                    || !settings.ai.enabled
+                {
+                    0.0
+                } else {
+                    initial_context_sidebar_width
+                },
+            ),
             ai_entity,
             acp_entity,
             skill_registry,
@@ -696,6 +724,9 @@ impl WorkspaceApp {
             ),
             active_surface: ActiveSurface::Terminal,
             active_session_sidebar_view_mode: ActiveSessionSidebarViewMode::Tree,
+            session_sort_menu_open: false,
+            session_search_open: false,
+            session_search_query: String::new(),
             active_session_sidebar_focused_node_id: settings
                 .tree_ui
                 .focused_node_id
@@ -716,7 +747,20 @@ impl WorkspaceApp {
             )
             .measure_all(),
             active_session_sidebar_list_cache: RefCell::new(VirtualListSignatureCache::default()),
+            // Collections and documents scroll independently so an empty document result can own
+            // the full remaining navigator region instead of becoming one short list row.
+            knowledge_workspace_list_state: ListState::new(
+                KNOWLEDGE_WORKSPACE_SECTION_COUNT,
+                ListAlignment::Top,
+                TauriVirtualListSpec::new(
+                    px(KNOWLEDGE_WORKSPACE_SECTION_ESTIMATED_HEIGHT),
+                    KNOWLEDGE_WORKSPACE_SECTION_OVERSCAN,
+                )
+                .overdraw(),
+            )
+            .measure_all(),
             open_settings_select: None,
+            open_settings_select_owner_window_id: None,
             settings_select_focus_origin: None,
             // Settings tabs are variable-height browser sections, not a single
             // flex tree. Initialize the shared GPUI ListState here and let the
@@ -735,6 +779,7 @@ impl WorkspaceApp {
             standard_confirm_focused_action: None,
             skip_future_ssh_close_confirmations: false,
             select_anchors: HashMap::new(),
+            settings_select_anchors: HashMap::new(),
             text_input_anchors: TextInputAnchorStore::default(),
             selectable_text_values: HashMap::new(),
             selectable_text_layouts: HashMap::new(),
@@ -796,6 +841,7 @@ impl WorkspaceApp {
             ssh_nodes: HashMap::new(),
             saved_ssh_nodes: HashMap::new(),
             expanded_ssh_nodes: HashSet::new(),
+            expanded_standalone_connections: HashSet::new(),
             active_ssh_node_id: None,
             next_ssh_node_id: 1,
             forwarding,
@@ -806,14 +852,17 @@ impl WorkspaceApp {
             sftp_tab_nodes: HashMap::new(),
             standalone_sftp_tabs: HashMap::new(),
             standalone_sftp_sessions: HashMap::new(),
+            ftp_sessions: HashMap::new(),
             dedicated_sftp_connections: Arc::new(parking_lot::Mutex::new(HashMap::new())),
             ssh_consumer_prompt_handler,
             ssh_consumer_managed_key_resolver,
             pending_standalone_sftp_pair_launches: HashMap::new(),
             embedded_sftp_node_id: None,
+            embedded_sftp_pinned: false,
             sftp_presentation_request: None,
             ide_workspace,
             _ide_workspace_subscription: ide_workspace_subscription,
+            knowledge_workspace,
             sftp_view,
             _sftp_observation: sftp_observation,
             _sftp_subscription: sftp_subscription,
@@ -877,6 +926,11 @@ impl WorkspaceApp {
         workspace.start_public_mcp_delivery(cx);
         workspace.sync_ssh_config_sync_service();
         workspace.restore_session_tree_snapshot();
+        workspace.standalone_connections =
+            standalone_connections::StandaloneConnectionRegistry::restore(
+                default_session_tree_path().with_file_name("standalone_sessions.json"),
+                &workspace.connection_store,
+            );
         workspace.sync_terminal_command_sender_appearance(cx);
         workspace.sync_active_terminal_metadata_context(cx);
         workspace.sync_active_terminal_recording_elapsed_tick(cx);
@@ -1118,6 +1172,7 @@ impl WorkspaceApp {
             session_log_settings.directory.as_deref(),
         );
         TerminalUiPreferences {
+            processing_failed_message: self.i18n.t("terminal.processing_failed"),
             font_family: terminal
                 .font_family
                 .terminal_family_name(&terminal.custom_font_family),
@@ -1126,6 +1181,8 @@ impl WorkspaceApp {
             font_size: terminal.font_size as f32,
             font_weight: terminal.font_weight as f32,
             line_height: terminal.line_height as f32,
+            padding_horizontal: terminal.padding_horizontal as f32,
+            padding_vertical: terminal.padding_vertical as f32,
             cursor_shape: match terminal.cursor_style {
                 SettingsCursorStyle::Block => TerminalCursorShape::Block,
                 SettingsCursorStyle::Underline => TerminalCursorShape::Underline,
@@ -1144,6 +1201,7 @@ impl WorkspaceApp {
             open_links_with_modifier: terminal.open_links_with_modifier,
             detect_file_paths_as_links: terminal.detect_file_paths_as_links,
             semantic_coloring: terminal.semantic_coloring,
+            selection_highlighting: terminal.selection_highlighting,
             semantic_scheme: resolved_terminal_semantic_scheme(
                 terminal.semantic_scheme,
                 terminal.active_custom_semantic_scheme(),
@@ -1151,6 +1209,7 @@ impl WorkspaceApp {
             semantic_shell: SemanticShellDialect::Auto,
             selection_requires_shift: terminal.selection_requires_shift,
             free_type_mode: terminal.free_type_mode,
+            autosuggest_enabled: terminal.autosuggest.enabled,
             backspace_sequence: terminal.backspace_sequence,
             delete_sequence: terminal.delete_sequence,
             bidi_enabled: terminal.unicode.bidi_enabled,
@@ -1408,6 +1467,11 @@ impl WorkspaceApp {
                 .is_some()
     }
 
+    pub(in crate::workspace) fn workspace_chrome_divider(&self) -> Rgba {
+        // Long workspace seams need less contrast than control outlines.
+        rgba((self.tokens.ui.border << 8) | 0x66)
+    }
+
     pub(in crate::workspace) fn workspace_chrome_background(&self, color: u32) -> Rgba {
         if self.window_background_preferences().is_some() {
             rgba((color << 8) | alpha_byte(self.tokens.metrics.panel_vibrancy_alpha))
@@ -1657,30 +1721,5 @@ mod semantic_scheme_tests {
             terminal_preference_overrides(ConnectionTerminalOptions::default(), &terminal);
         assert_eq!(inherited.session_log_available, None);
         assert_eq!(inherited.session_log_automatic, None);
-    }
-}
-
-pub(in crate::workspace) fn ai_chat_initialization_error(
-    error: &anyhow::Error,
-) -> AiChatInitializationError {
-    let message = error.to_string();
-    if message.contains("Database already open") || message.contains("Cannot acquire lock") {
-        return AiChatInitializationError {
-            message_key: "ai.chat.database_locked",
-            can_retry: true,
-        };
-    }
-    if message.contains("requires format upgrade")
-        || message.contains("upgrade required")
-        || message.contains("manual upgrade required")
-    {
-        return AiChatInitializationError {
-            message_key: "ai.chat.database_upgrade_required",
-            can_retry: false,
-        };
-    }
-    AiChatInitializationError {
-        message_key: "ai.chat.load_failed_generic",
-        can_retry: true,
     }
 }

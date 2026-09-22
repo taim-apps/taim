@@ -223,6 +223,7 @@ impl TelnetSession {
     pub fn new_with_login(
         config: TelnetSessionConfig,
         login: Option<TelnetLoginCredentials>,
+        upstream_proxy: Option<oxideterm_network_proxy::tcp::UpstreamProxyConfig>,
         cols: usize,
         rows: usize,
         graphics_options: GraphicsOptions,
@@ -251,6 +252,7 @@ impl TelnetSession {
             runtime.spawn(run_telnet_worker(
                 worker_config,
                 login,
+                upstream_proxy,
                 encoding,
                 resize,
                 command_rx,
@@ -497,6 +499,19 @@ impl TelnetSession {
         }
     }
 
+    fn flush_buffered_modem_output(&mut self) -> bool {
+        // The session owns the detection tail until it is released or the
+        // transport closes, so no detached timer or worker can outlive it.
+        let events = if self.lifecycle.is_running() {
+            self.modem_consumer.flush_expired_plain_output()
+        } else {
+            self.modem_consumer.flush_pending_plain_output()
+        };
+        let changed = !events.is_empty();
+        self.handle_modem_consumer_events(events);
+        changed
+    }
+
     fn process_terminal_output<'a>(&self, bytes: &'a [u8]) -> std::borrow::Cow<'a, [u8]> {
         apply_terminal_output_processor(&self.output_processor, bytes)
     }
@@ -610,6 +625,9 @@ impl TerminalSessionBackend for TelnetSession {
     fn read_pending_with_budget(&mut self, budget: TerminalDrainBudget) -> TerminalDrainReport {
         let started = Instant::now();
         let mut report = self.drain_worker_events_with_budget(budget);
+        if self.flush_buffered_modem_output() {
+            report.mark_changed();
+        }
         if self.flush_modem_server_writes() {
             report.mark_changed();
         }
@@ -629,6 +647,10 @@ impl TerminalSessionBackend for TelnetSession {
         }
         report.drain_duration = started.elapsed();
         report
+    }
+
+    fn pending_output_flush_delay(&self) -> Option<Duration> {
+        self.modem_consumer.pending_plain_output_delay()
     }
 
     fn activity_receiver(&self) -> TerminalActivityReceiver {
@@ -814,6 +836,14 @@ impl TerminalSessionBackend for TelnetSession {
             self.term.clone(),
             self.resize.cols,
         ))
+    }
+
+    fn set_selection(&self, selection: Option<crate::TerminalSelectionRange>) {
+        crate::selection::set_term_selection(&mut self.term.lock(), selection);
+    }
+
+    fn selection(&self) -> Option<crate::TerminalSelectionRange> {
+        crate::selection::term_selection(&self.term.lock())
     }
 
     fn clear_buffer(&mut self) {
@@ -1006,28 +1036,25 @@ fn login_line(value: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
 async fn run_telnet_worker(
     config: TelnetSessionConfig,
     login: Option<TelnetLoginCredentials>,
+    upstream_proxy: Option<oxideterm_network_proxy::tcp::UpstreamProxyConfig>,
     encoding: TerminalEncoding,
     initial_resize: TerminalResize,
     mut command_rx: tokio::sync::mpsc::Receiver<TelnetCommand>,
     worker_tx: crate::backpressure::ByteBoundedSender<TelnetWorkerEvent>,
 ) {
-    let endpoint = (config.host.as_str(), config.port);
-    let stream = match tokio::time::timeout(
-        TELNET_DEFAULT_CONNECT_TIMEOUT,
-        TcpStream::connect(endpoint),
+    let dial = oxideterm_network_proxy::tcp::dial_initial_tcp(
+        &config.host,
+        config.port,
+        TELNET_DEFAULT_CONNECT_TIMEOUT.as_secs(),
+        upstream_proxy.as_ref(),
     )
-    .await
-    {
-        Ok(Ok(stream)) => stream,
-        Ok(Err(error)) => {
+    .await;
+    // Only the handshake needs this credential copy; retries belong to the session registry.
+    drop(upstream_proxy);
+    let stream = match dial {
+        Ok(stream) => stream,
+        Err(error) => {
             let _ = worker_tx.send_control(TelnetWorkerEvent::Failed(error.to_string()));
-            return;
-        }
-        Err(_) => {
-            let _ = worker_tx.send_control(TelnetWorkerEvent::Failed(format!(
-                "timed out connecting to {}",
-                config.endpoint_label()
-            )));
             return;
         }
     };

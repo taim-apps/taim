@@ -148,7 +148,14 @@ impl WorkspaceApp {
             };
             let fallback_auth = match form.auth_tab {
                 SshAuthTab::Password => {
-                    AuthMethod::password_secret(secret_handoff.zeroizing(&mut form.password))
+                    if form.empty_password {
+                        form.password.zeroize();
+                        AuthMethod::password("")
+                    } else if form.password.is_empty() {
+                        AuthMethod::password_prompt()
+                    } else {
+                        AuthMethod::password_secret(secret_handoff.zeroizing(&mut form.password))
+                    }
                 }
                 SshAuthTab::Agent => AuthMethod::Agent,
                 SshAuthTab::DefaultKey => AuthMethod::key_secret(
@@ -744,10 +751,20 @@ impl WorkspaceApp {
         }
         let tx = self.ssh_worker_sender(cx);
         let router = self.node_router.clone();
-        let connect_timeout_seconds = router
+        let (connect_timeout_seconds, legacy_compatibility, algorithms) = router
             .node_runtime_snapshot(&step.node_id)
-            .map(|snapshot| snapshot.config.timeout_secs)
-            .unwrap_or(DEFAULT_SSH_CONNECT_TIMEOUT_SECONDS);
+            .map(|snapshot| {
+                (
+                    snapshot.config.timeout_secs,
+                    snapshot.config.legacy_ssh_compatibility,
+                    snapshot.config.ssh_algorithms,
+                )
+            })
+            .unwrap_or((
+                DEFAULT_SSH_CONNECT_TIMEOUT_SECONDS,
+                false,
+                Default::default(),
+            ));
         let Some(preflight_context) = self.connection_flow.update(cx, |connection_flow, cx| {
             connection_flow.take_proxy_connect_preflight_context(cx)
         }) else {
@@ -786,6 +803,8 @@ impl WorkspaceApp {
                                             &step.host,
                                             step.port,
                                             connect_timeout_seconds,
+                                            legacy_compatibility,
+                                            &algorithms,
                                         )
                                         .await;
                                     router.release_consumer(&connection_id, &consumer);
@@ -805,6 +824,8 @@ impl WorkspaceApp {
                                 step.port,
                                 connect_timeout_seconds,
                                 upstream_proxy.as_ref(),
+                                legacy_compatibility,
+                                &algorithms,
                             )
                             .await
                         }
@@ -935,6 +956,7 @@ impl WorkspaceApp {
                 );
             }
             SshConnectionIntent::Test
+            | SshConnectionIntent::ConnectTemporary
             | SshConnectionIntent::TestStandaloneSftp
             | SshConnectionIntent::DrillDown { .. }
             | SshConnectionIntent::Mosh(_)
@@ -1156,6 +1178,15 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         match intent {
+            SshConnectionIntent::ConnectTemporary => {
+                self.connection_flow
+                    .update(cx, |flow, cx| flow.clear_host_key_challenge(cx));
+                if let Err(error) = self.connect_verified_temporary_ssh(config, title, cx) {
+                    self.session_manager.update(cx, |manager, cx| {
+                        manager.set_status(Some(error.to_string()), cx);
+                    });
+                }
+            }
             SshConnectionIntent::Connect(connection_options) => {
                 self.update_connection_form_state(cx, ConnectionFormState::clear);
                 self.connection_flow.update(cx, |connection_flow, cx| {
@@ -1418,11 +1449,11 @@ impl WorkspaceApp {
                 let tx = self.ssh_worker_sender(cx);
                 let prompt_handler = Arc::new(NativeSshPromptHandler::new(tx.clone()));
                 let managed_key_resolver = managed_key_resolver_from_store(&self.connection_store);
-                let worker_consumer = consumer.clone();
-                let worker_endpoint_id = endpoint_id.clone();
-                let worker_title = title.clone();
-                let worker_saved_profile_id = saved_profile_id.clone();
-                let worker_initial_remote_path = initial_remote_path.clone();
+                let worker_consumer = consumer;
+                let worker_endpoint_id = endpoint_id;
+                let worker_title = title;
+                let worker_saved_profile_id = saved_profile_id;
+                let worker_initial_remote_path = initial_remote_path;
                 self.forwarding_runtime.spawn(async move {
                     let client = SshTransportClient::new(config)
                         .with_prompt_handler(prompt_handler)
@@ -1489,8 +1520,8 @@ impl WorkspaceApp {
                 let tx = self.ssh_worker_sender(cx);
                 let prompt_handler = Arc::new(NativeSshPromptHandler::new(tx.clone()));
                 let managed_key_resolver = managed_key_resolver_from_store(&self.connection_store);
-                let worker_primary_consumer = primary_consumer.clone();
-                let worker_secondary_consumer = secondary_consumer.clone();
+                let worker_primary_consumer = primary_consumer;
+                let worker_secondary_consumer = secondary_consumer;
                 self.forwarding_runtime.spawn(async move {
                     let primary_client = SshTransportClient::new(primary_config)
                         .with_prompt_handler(prompt_handler.clone())

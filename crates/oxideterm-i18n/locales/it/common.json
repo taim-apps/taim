@@ -24,7 +24,9 @@
   },
   "markdown": {
     "mermaid_unsupported": "Diagramma Mermaid non supportato",
-    "mermaid_expand": "Ingrandisci"
+    "mermaid_expand": "Ingrandisci",
+    "mermaid_loading": "Rendering del diagramma…",
+    "html_details": "Dettagli"
   },
   "layout": {
     "empty": {
@@ -206,6 +208,7 @@
     "cloud_sync": {
       "panel_title": "Sincronizzazione cloud di Oxide",
       "backend": {
+        "local_file": "File locale",
         "webdav": "WebDAV",
         "http_json": "HTTP JSON",
         "dropbox": "Dropbox",
@@ -278,6 +281,7 @@
         "sync_scope": "Ambito di sincronizzazione",
         "conflict_recovery": "Recupero conflitti",
         "import_preview": "Anteprima di importazione",
+        "export_preview": "Anteprima dell’esportazione",
         "upload_preview": "Anteprima caricamento",
         "rollback_preview": "Anteprima rollback",
         "rollback_backups": "Backup di rollback",
@@ -336,6 +340,7 @@
         "google_drive_permission_warning": "Se Google segnala access_denied, admin_policy_enforced, invalid_client o Drive API non abilitata, controlla schermata di consenso, tipo client desktop, stato API, criteri amministratore e utenti di test."
       },
       "settings": {
+        "sync_method": "Metodo di sincronizzazione",
         "backend_type": "Tipo di backend",
         "auth_mode": "Autenticazione",
         "endpoint": "Endpoint",
@@ -438,6 +443,7 @@
         "summary_line": "{{connections}} connessioni, {{forwards}} inoltri, {{quickCommands}} comandi rapidi, {{serialProfiles}} profili seriali, {{telnetProfiles}} profili Telnet, {{pluginSettingsCount}} impostazioni plugin, {{sensitiveCredentials}} credenziali sensibili"
       },
       "errors": {
+        "local_forward_requires_connection": "Per esportare un file locale, seleziona anche le connessioni delle regole di inoltro selezionate.",
         "operation_in_progress": "Un'altra operazione di sincronizzazione cloud è già in corso.",
         "missing_endpoint": "Configura l'endpoint del backend prima di sincronizzare.",
         "missing_namespace": "Configura il namespace o il prefisso del percorso prima di sincronizzare.",
@@ -523,7 +529,7 @@
         "upload_failed_title": "Caricamento fallito",
         "pull_success_title": "Snapshot remoto importato",
         "pull_success_description": "Importati {{imported}} elementi, uniti {{merged}} elementi.",
-        "sensitive_restore_description": "Ripristinati {{passwords}} password, {{keyPassphrases}} passphrase di chiave, {{managedKeys}} chiavi gestite, {{managedKeyPassphrases}} passphrase di chiavi gestite, {{privilegeCredentials}} credenziali privilegiate e {{aiKeys}} chiavi AI. Saltate {{skippedCredentials}} credenziali e {{skippedAiKeys}} chiavi AI.",
+        "sensitive_restore_description": "Ripristinati {{passwords}} password, {{keyPassphrases}} passphrase di chiave, {{managedKeys}} chiavi gestite, {{managedKeyPassphrases}} passphrase di chiavi gestite, {{privilegeCredentials}} credenziali privilegiate e {{aiKeys}} chiavi AI. Saltate {{skippedCredentials}} credenziali e {{skippedAiKeys}} chiavi AI. Credenziali di sessione e proxy: {{profileCredentials}} ripristinate, {{clearedProfileCredentials}} eliminate, {{skippedProfileCredentials}} ignorate.",
         "pull_failed_title": "Scaricamento fallito",
         "secret_cleared_title": "Credenziali memorizzate cancellate",
         "secret_cleared_description": "Valore memorizzato per {{label}} rimosso.",
@@ -568,6 +574,7 @@
         "downloading": "Downloading objects"
       },
       "preview": {
+        "standalone_sftp_profiles": "Connessioni di trasferimento file ({{count}})",
         "summary_header": "Riepilogo anteprima remota",
         "apply_plan_title": "Piano di applicazione",
         "upload_scope_title": "Ambito caricamento",
@@ -621,6 +628,7 @@
         "sensitive_credentials_label": "Credenziali sensibili",
         "toggle_sensitive_credentials": "Importa credenziali sensibili ({{count}})",
         "sensitive_summary_title": "Credenziali sensibili",
+        "profile_credential_actions": "{{name}}: {{stored}} credenziali salvate, {{cleared}} richieste di eliminazione.",
         "sensitive_remote_summary": "Le credenziali remote cifrate includono {{connections}} record di connessione e {{portableSecrets}} segreti portabili. I valori restano nascosti.",
         "sensitive_upload_summary": "Caricherà {{passwords}} password, {{keyPassphrases}} passphrase di chiavi, {{managedKeys}} chiavi gestite, {{managedKeyPassphrases}} passphrase di chiavi gestite e {{portableSecrets}} segreti portabili."
       },

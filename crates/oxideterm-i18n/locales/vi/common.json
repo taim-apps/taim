@@ -24,7 +24,9 @@
   },
   "markdown": {
     "mermaid_unsupported": "Sơ đồ Mermaid không được hỗ trợ",
-    "mermaid_expand": "Phóng to"
+    "mermaid_expand": "Phóng to",
+    "mermaid_loading": "Đang kết xuất sơ đồ…",
+    "html_details": "Chi tiết"
   },
   "layout": {
     "empty": {
@@ -206,6 +208,7 @@
     "cloud_sync": {
       "panel_title": "Đồng bộ đám mây Oxide",
       "backend": {
+        "local_file": "Tệp cục bộ",
         "webdav": "WebDAV",
         "http_json": "HTTP JSON",
         "dropbox": "Dropbox",
@@ -278,6 +281,7 @@
         "sync_scope": "Phạm vi đồng bộ",
         "conflict_recovery": "Xử lý xung đột",
         "import_preview": "Xem trước nhập",
+        "export_preview": "Xem trước xuất tệp",
         "upload_preview": "Xem trước tải lên",
         "rollback_preview": "Xem trước hoàn tác",
         "rollback_backups": "Bản sao lưu hoàn tác",
@@ -336,6 +340,7 @@
         "google_drive_permission_warning": "Nếu Google báo access_denied, admin_policy_enforced, invalid_client hoặc Drive API chưa bật, hãy kiểm tra màn hình đồng ý, loại khách desktop, trạng thái API, chính sách quản trị và người dùng thử nghiệm."
       },
       "settings": {
+        "sync_method": "Phương thức đồng bộ",
         "backend_type": "Loại backend",
         "auth_mode": "Xác thực",
         "endpoint": "Endpoint",
@@ -438,6 +443,7 @@
         "summary_line": "{{connections}} kết nối, {{forwards}} chuyển tiếp, {{quickCommands}} lệnh nhanh, {{serialProfiles}} hồ sơ serial, {{telnetProfiles}} hồ sơ Telnet, {{pluginSettingsCount}} cài đặt plugin, {{sensitiveCredentials}} thông tin xác thực nhạy cảm"
       },
       "errors": {
+        "local_forward_requires_connection": "Để xuất tệp cục bộ, hãy chọn cả các kết nối sở hữu quy tắc chuyển tiếp đã chọn.",
         "operation_in_progress": "Một thao tác đồng bộ đám mây khác đang chạy.",
         "missing_endpoint": "Cấu hình endpoint backend trước khi đồng bộ.",
         "missing_namespace": "Cấu hình namespace hoặc tiền tố đường dẫn trước khi đồng bộ.",
@@ -523,7 +529,7 @@
         "upload_failed_title": "Tải lên thất bại",
         "pull_success_title": "Đã nhập ảnh chụp từ xa",
         "pull_success_description": "Đã nhập {{imported}} mục, gộp {{merged}} mục.",
-        "sensitive_restore_description": "Đã khôi phục {{passwords}} mật khẩu, {{keyPassphrases}} mật khẩu khóa, {{managedKeys}} khóa được quản lý, {{managedKeyPassphrases}} mật khẩu khóa được quản lý, {{privilegeCredentials}} thông tin đặc quyền và {{aiKeys}} khóa AI. Đã bỏ qua {{skippedCredentials}} thông tin xác thực và {{skippedAiKeys}} khóa AI.",
+        "sensitive_restore_description": "Đã khôi phục {{passwords}} mật khẩu, {{keyPassphrases}} mật khẩu khóa, {{managedKeys}} khóa được quản lý, {{managedKeyPassphrases}} mật khẩu khóa được quản lý, {{privilegeCredentials}} thông tin đặc quyền và {{aiKeys}} khóa AI. Đã bỏ qua {{skippedCredentials}} thông tin xác thực và {{skippedAiKeys}} khóa AI. Thông tin xác thực phiên và proxy: đã khôi phục {{profileCredentials}}, đã xóa {{clearedProfileCredentials}}, đã bỏ qua {{skippedProfileCredentials}}.",
         "pull_failed_title": "Tải xuống thất bại",
         "secret_cleared_title": "Đã xóa thông tin đã lưu",
         "secret_cleared_description": "Đã xóa giá trị đã lưu cho {{label}}.",
@@ -568,6 +574,7 @@
         "downloading": "Downloading objects"
       },
       "preview": {
+        "standalone_sftp_profiles": "Kết nối truyền tệp ({{count}})",
         "summary_header": "Tóm tắt xem trước từ xa",
         "apply_plan_title": "Kế hoạch áp dụng",
         "upload_scope_title": "Phạm vi tải lên",
@@ -621,6 +628,7 @@
         "sensitive_credentials_label": "Thông tin xác thực nhạy cảm",
         "toggle_sensitive_credentials": "Nhập thông tin xác thực nhạy cảm ({{count}})",
         "sensitive_summary_title": "Thông tin xác thực nhạy cảm",
+        "profile_credential_actions": "{{name}}: {{stored}} thông tin xác thực đã lưu, {{cleared}} yêu cầu xóa.",
         "sensitive_remote_summary": "Thông tin xác thực từ xa đã mã hóa gồm {{connections}} bản ghi kết nối và {{portableSecrets}} bí mật di động. Giá trị luôn được ẩn.",
         "sensitive_upload_summary": "Sẽ tải lên {{passwords}} mật khẩu, {{keyPassphrases}} mật khẩu khóa, {{managedKeys}} khóa được quản lý, {{managedKeyPassphrases}} mật khẩu khóa được quản lý và {{portableSecrets}} bí mật di động."
       },

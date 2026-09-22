@@ -10,9 +10,8 @@
   <strong>Electron 不使用。 WebView の同梱なし。テレメトリなし。サブスクリプションなし。BYOK 優先。OpenSSL/libssh2 に依存しない純 Rust SSH。</strong>
 </p>
 
-
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.26-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.0.30-blue" alt="Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License">
   <img src="https://img.shields.io/badge/rust-2024%20edition-orange" alt="Rust 2024">
@@ -30,7 +29,6 @@
 <p align="center">
   <img src="../../docs/media/taim-native-hero.png" alt="Taim の機能概要" width="920">
 </p>
-
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the full fork notice, upstream attribution, and publisher contact information, and see the upstream repository at <https://github.com/AnalyseDeCircuit/OxideTerm> for the original work. Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
 ---
@@ -154,7 +152,6 @@ UI と SSH/ターミナルバックエンドの間にシリアライズ境界は
 
 ### 純粋な Rust SSH — russh (ring)
 
-
 - **SSH スタックは OpenSSL/libssh2 に非依存** — SSH 暗号処理には `ring` を使用
 - 完整 SSH2: 鍵交換、チャネル、SFTP サブシステム、ポート転送
 - ChaCha20-Poly1305 / AES-GCM、Ed25519/RSA/ECDSA 鍵
@@ -162,7 +159,6 @@ UI と SSH/ターミナルバックエンドの間にシリアライズ境界は
 - 各ホップで独立して認証する多段 ProxyJump
 
 ### Grace Period 付きスマート再接続
-
 
 1. JavaScript timer throttling なしで SSH keepalive timeout を検出
 2. ターミナルペイン、SFTP 転送、転送、IDE ファイルをスナップショット
@@ -172,7 +168,6 @@ UI と SSH/ターミナルバックエンドの間にシリアライズ境界は
 Pipeline: `queued → snapshot → grace-period → ssh-connect → await-terminal → restore-forwards → resume-transfers → restore-ide → verify → done`
 
 ### SSH 接続プールとノードルーティング
-
 
 - デフォルトでは 1 つの物理 SSH connection をターミナル、SFTP、ポート転送、IDE が共有し、必要に応じてターミナルは専用 connection を使える
 - UI は `nodeId` でコマンドを出し、`NodeRouter` がアクティブな `connectionId` をアトミックに解決
@@ -227,7 +222,6 @@ UI は GPUI で直接描画され、DOM/CSS/JavaScript rendering pipeline はあ
 
 ### ポート転送 — ロックフリー I/O
 
-
 - Local `-L`、Remote `-R`、Dynamic SOCKS5 `-D`
 - 単一の `ssh_io` task が各 SSH Channel を所有し、`Arc<Mutex<Channel>>` を避ける
 - 再接続 auto-restore、停止報告、アイドルタイムアウト
@@ -242,7 +236,6 @@ trzsz は引き続き terminal stream を使い、追加 port や remote agent �
 - 双方向 transfer、directory support、configurable limits
 
 ### `.oxide` 暗号化エクスポート
-
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost、4 iterations により GPU brute-force cost を上げる

@@ -1,21 +1,21 @@
 const SERIAL_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
 const SERIAL_HEXDUMP_WIDTH: usize = 16;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum SerialParity {
     None,
     Odd,
     Even,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum SerialFlowControl {
     None,
     Software,
     Hardware,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SerialSessionConfig {
     pub port_path: String,
     pub baud_rate: u32,
@@ -617,6 +617,19 @@ impl SerialSession {
         }
     }
 
+    fn flush_buffered_modem_output(&mut self) -> bool {
+        // The serial session owns the undecided bytes and releases them at the
+        // maintenance deadline or when the device can no longer send a suffix.
+        let events = if self.lifecycle.is_running() {
+            self.modem_consumer.flush_expired_plain_output()
+        } else {
+            self.modem_consumer.flush_pending_plain_output()
+        };
+        let changed = !events.is_empty();
+        self.handle_modem_consumer_events(events);
+        changed
+    }
+
     fn prepare_display_output(&mut self, bytes: &[u8]) -> Vec<u8> {
         match self.runtime_options.display_mode {
             SerialDisplayMode::Text => {
@@ -733,6 +746,9 @@ impl TerminalSessionBackend for SerialSession {
     fn read_pending_with_budget(&mut self, budget: TerminalDrainBudget) -> TerminalDrainReport {
         let started = Instant::now();
         let mut report = self.drain_worker_events_with_budget(budget);
+        if self.flush_buffered_modem_output() {
+            report.mark_changed();
+        }
         if self.flush_modem_server_writes() {
             report.mark_changed();
         }
@@ -752,6 +768,10 @@ impl TerminalSessionBackend for SerialSession {
         }
         report.drain_duration = started.elapsed();
         report
+    }
+
+    fn pending_output_flush_delay(&self) -> Option<Duration> {
+        self.modem_consumer.pending_plain_output_delay()
     }
 
     fn activity_receiver(&self) -> TerminalActivityReceiver {
@@ -984,6 +1004,14 @@ impl TerminalSessionBackend for SerialSession {
             self.term.clone(),
             self.resize.cols,
         ))
+    }
+
+    fn set_selection(&self, selection: Option<crate::TerminalSelectionRange>) {
+        crate::selection::set_term_selection(&mut self.term.lock(), selection);
+    }
+
+    fn selection(&self) -> Option<crate::TerminalSelectionRange> {
+        crate::selection::term_selection(&self.term.lock())
     }
 
     fn clear_buffer(&mut self) {
@@ -1730,6 +1758,59 @@ mod serial_tests {
             config.validate().unwrap_err().code,
             SerialErrorCode::InvalidParameters
         );
+    }
+
+    #[test]
+    #[ignore = "timed serial parsing and snapshot probe"]
+    fn serial_frequent_output_ui_cadence_probe() {
+        let frame_ms = std::env::var("OXIDE_SERIAL_PROBE_FRAME_MS")
+            .unwrap_or_else(|_| "0".into()).parse::<u64>().unwrap();
+        let mut session = test_serial_session();
+        session.output_events_enabled = true;
+        let (sender, receiver) = crate::backpressure::byte_bounded_channel(
+            crate::backpressure::TRANSPORT_OUTPUT_BACKLOG_BYTES,
+        );
+        session.worker_rx = receiver;
+        let packets = (0..200).map(|index| format!("serial packet {index:04}: abcdef0123456789\r\n").into_bytes()).collect::<Vec<_>>();
+        let expected = packets.concat();
+        let producer = std::thread::spawn(move || {
+            let start = Instant::now();
+            for (index, packet) in packets.into_iter().enumerate() {
+                std::thread::sleep((start + Duration::from_millis(index as u64 * 5)).saturating_duration_since(Instant::now()));
+                let len = packet.len();
+                sender.send(SerialWorkerEvent::Output(packet), len).unwrap();
+            }
+        });
+        let start = Instant::now();
+        let mut last_tick = start;
+        let mut ticks = 0;
+        let mut drained = 0;
+        let mut output = Vec::new();
+        let mut parse_time = Duration::ZERO;
+        let mut snapshot_time = Duration::ZERO;
+        while drained < expected.len() && start.elapsed() < Duration::from_secs(10) {
+            if session.worker_rx.is_empty() || last_tick.elapsed() < Duration::from_millis(frame_ms) {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            last_tick = Instant::now();
+            let report = session.read_pending_with_budget(TerminalDrainBudget::normal().with_max_duration(Duration::from_millis(2)));
+            parse_time += last_tick.elapsed();
+            drained += report.drained_bytes;
+            for event in session.take_events() {
+                if let TerminalEvent::Output(bytes) = event { output.extend(bytes); }
+            }
+            if report.changed {
+                ticks += 1;
+                let snapshot_start = Instant::now();
+                std::hint::black_box(session.snapshot());
+                snapshot_time += snapshot_start.elapsed();
+            }
+        }
+        producer.join().unwrap();
+        assert_eq!(drained, expected.len());
+        assert_eq!(output, expected);
+        eprintln!("serial probe frame_ms={frame_ms} ticks={ticks} bytes={drained} parse_ms={:.3} snapshot_ms={:.3}", parse_time.as_secs_f64() * 1000.0, snapshot_time.as_secs_f64() * 1000.0);
     }
 
     #[test]

@@ -24,5 +24,13 @@ include!("store/encrypted_config.rs");
 include!("store/connection_store.rs");
 include!("store/helpers.rs");
 include!("store/sync.rs");
+include!("store/ftp.rs");
 #[cfg(test)]
 include!("store/tests.rs");
+
+mod credential_sync;
+pub use credential_sync::{
+    CLEARED_PROFILE_CREDENTIAL_KIND, CredentialOwner, CredentialSlot, CredentialSyncSelection,
+    CredentialTarget, PROFILE_CREDENTIAL_KIND, PreparedProfileCredentials,
+    ProfileCredentialRestoreSummary, is_profile_credential,
+};

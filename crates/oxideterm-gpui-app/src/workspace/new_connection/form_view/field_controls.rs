@@ -1,6 +1,6 @@
 use super::*;
 use gpui::{Animation, AnimationExt, App, CursorStyle};
-use oxideterm_connections::{ConnectionTerminalSessionLogPolicy, SshChannelStrategy};
+use oxideterm_connections::{ConnectionTerminalSessionLogPolicy, SavedAuth, SshChannelStrategy};
 use oxideterm_remote_desktop::RemoteDesktopRdpNetworkProfile;
 use oxideterm_settings_model::parse_rgb24_hex;
 
@@ -238,6 +238,13 @@ const VNC_COMPRESSION_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
 fn new_connection_transport_index(transport: NewConnectionTransport) -> usize {
     match transport {
         NewConnectionTransport::Ssh => 0,
+        NewConnectionTransport::Ftp => {
+            if cfg!(target_os = "windows") {
+                9
+            } else {
+                8
+            }
+        }
         NewConnectionTransport::Mosh => 1,
         NewConnectionTransport::Telnet => 2,
         NewConnectionTransport::Serial => 3,
@@ -263,7 +270,10 @@ fn new_connection_transport_index(transport: NewConnectionTransport) -> usize {
 
 fn new_connection_transport_visual_offset(transport: NewConnectionTransport) -> f32 {
     let row_stride = NEW_CONNECTION_TRANSPORT_ROW_HEIGHT + NEW_CONNECTION_TRANSPORT_ROW_GAP;
-    let advanced_offset = if transport == NewConnectionTransport::StandaloneSftp {
+    let advanced_offset = if matches!(
+        transport,
+        NewConnectionTransport::StandaloneSftp | NewConnectionTransport::Ftp
+    ) {
         NEW_CONNECTION_ADVANCED_GROUP_OFFSET
     } else {
         0.0
@@ -317,6 +327,23 @@ fn connection_secret_field_value(
             .map(|jump_form| jump_form.passphrase.as_str()),
         _ => None,
     }
+}
+
+fn toggle_primary_sftp_empty_password(form: &mut NewConnectionForm) {
+    form.empty_password = !form.empty_password;
+    form.field_focused = false;
+    form.saved_password_keychain_id = None;
+    form.password_from_store = false;
+    form.password_loaded = true;
+    form.password.zeroize();
+}
+
+fn toggle_secondary_sftp_empty_password(form: &mut NewConnectionForm) {
+    let endpoint = &mut form.standalone_sftp_secondary;
+    endpoint.empty_password = !endpoint.empty_password;
+    endpoint.password_keychain_id = None;
+    endpoint.password.zeroize();
+    form.field_focused = false;
 }
 
 fn toggle_primary_sftp_password_persistence(form: &mut NewConnectionForm) {
@@ -895,6 +922,35 @@ impl WorkspaceApp {
         let caret_visible = self.input_caret.visible();
         let (input, secret_visible) = {
             let form = self.connection_form_state(cx).form.as_ref()?;
+            let use_empty = match field {
+                NewConnectionField::Password => {
+                    form.empty_password && form.auth_tab == SshAuthTab::Password
+                }
+                NewConnectionField::StandaloneSftpSecondaryPassword => {
+                    form.standalone_sftp_secondary.empty_password
+                }
+                NewConnectionField::JumpPassword => form
+                    .jump_server_form
+                    .as_ref()
+                    .is_some_and(|jump| jump.empty_password),
+                _ => false,
+            };
+            if use_empty {
+                let input = text_input(
+                    &self.tokens,
+                    TextInputView {
+                        value: "",
+                        placeholder,
+                        focused: false,
+                        caret_visible: false,
+                        secret: true,
+                        selected_all: false,
+                        selected_range: None,
+                        marked_text: None,
+                    },
+                );
+                return Some((div().opacity(0.5).child(input).into_any_element(), None));
+            }
             let value = connection_secret_field_value(form, field)?;
             let secret_visible = connection_secret_field_visible(form, field);
             let focused = form.field_focused && form.focused_field == field;
@@ -978,11 +1034,105 @@ impl WorkspaceApp {
         ) else {
             return div().into_any_element();
         };
-        form_field(
-            &self.tokens,
-            self.i18n.t("sessionManager.edit_properties.saved_password"),
-            input,
-        )
+        let Some(form) = self.connection_form_state(cx).form.as_ref() else {
+            return div().into_any_element();
+        };
+        let loading = form.password_load_id.is_some();
+        let failed = form.password_load_failed;
+        let button = if loading {
+            oxideterm_gpui_ui::button::icon_button(
+                &self.tokens,
+                self.render_loading_icon(
+                    "saved-password-loading",
+                    SECRET_VISIBILITY_ICON_SIZE,
+                    rgb(self.tokens.ui.text_muted),
+                ),
+                IconButtonOptions {
+                    loading: true,
+                    ..IconButtonOptions::opaque_toolbar(
+                        SECRET_VISIBILITY_BUTTON_SIZE,
+                        ButtonRadius::Sm,
+                    )
+                },
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        } else {
+            self.workspace_icon_action_button(
+                LucideIcon::Eye,
+                SECRET_VISIBILITY_ICON_SIZE,
+                rgb(self.tokens.ui.text_muted),
+                IconButtonOptions {
+                    hover_background: Some(rgba((self.tokens.ui.bg_hover << 8) | 0x99)),
+                    ..IconButtonOptions::opaque_toolbar(
+                        SECRET_VISIBILITY_BUTTON_SIZE,
+                        ButtonRadius::Sm,
+                    )
+                },
+                |this, _, _, cx| {
+                    this.reveal_edit_saved_password(cx);
+                    cx.stop_propagation();
+                },
+                cx,
+            )
+        };
+        let control = div().relative().child(input).child(
+            button
+                .absolute()
+                .right(px(SECRET_VISIBILITY_BUTTON_OFFSET))
+                .top(px(SECRET_VISIBILITY_BUTTON_OFFSET)),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(form_field(
+                &self.tokens,
+                self.i18n.t("sessionManager.edit_properties.saved_password"),
+                control,
+            ))
+            .when(failed, |this| {
+                this.child(
+                    self.render_connection_hint_with_color(
+                        self.i18n
+                            .t("sessionManager.edit_properties.password_load_failed"),
+                        self.tokens.ui.error,
+                    ),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn reveal_edit_saved_password(&mut self, cx: &mut Context<Self>) {
+        let Some(keychain_id) = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .and_then(|form| form.saved_password_keychain_id.clone())
+        else {
+            return;
+        };
+        let store = self.connection_store.clone();
+        self.connection_flow.update(cx, |flow, cx| {
+            let executor = cx.background_executor().clone();
+            flow.start_password_load(
+                async move {
+                    executor
+                        .spawn(async move {
+                            // Native credential access may prompt or block; never run it on the UI thread.
+                            store
+                                .get_saved_auth_password(&SavedAuth::Password {
+                                    empty_password: false,
+
+                                    keychain_id: Some(keychain_id),
+                                    plaintext_password: None,
+                                })
+                                .map_err(|_| ())
+                        })
+                        .await
+                },
+                cx,
+            );
+        });
     }
 
     pub(super) fn render_connection_field_with_browse(
@@ -1721,6 +1871,7 @@ impl WorkspaceApp {
         agent_available: Option<bool>,
         saved_credential_present: bool,
         save_password: bool,
+        empty_password: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let context = if secondary {
@@ -1820,6 +1971,16 @@ impl WorkspaceApp {
             .child(self.render_auth_selector(active_tab, context, false, cx))
             .when(active_tab == SshAuthTab::Password, |content| {
                 content
+                    .child(self.render_connection_checkbox(
+                        self.i18n.t("ssh.form.use_empty_password"),
+                        empty_password,
+                        if secondary {
+                            toggle_secondary_sftp_empty_password
+                        } else {
+                            toggle_primary_sftp_empty_password
+                        },
+                        cx,
+                    ))
                     .child(self.render_connection_secret_field(
                         self.i18n.t("ssh.form.password"),
                         String::new(),
@@ -2542,6 +2703,13 @@ impl WorkspaceApp {
             LucideIcon::FolderSync,
             true,
         ));
+        choices.push((
+            NewConnectionTransport::Ftp,
+            self.i18n.t("modals.new_connection.transport_ftp"),
+            NewConnectionField::Name,
+            LucideIcon::FolderSync,
+            true,
+        ));
         let mut sidebar = div()
             .w(px(NEW_CONNECTION_TYPE_SIDEBAR_WIDTH))
             .h_full()
@@ -2553,8 +2721,10 @@ impl WorkspaceApp {
             .border_color(rgba((theme.border << 8) | 0x80))
             .pr(px(self.tokens.spacing.three));
 
+        let mut advanced_group_started = false;
         for (transport, label, focus_field, icon, advanced) in choices {
-            if advanced {
+            if advanced && !advanced_group_started {
+                advanced_group_started = true;
                 sidebar = sidebar.child(div().flex_1()).child(
                     div()
                         .id("new-connection-advanced-group")
@@ -2595,9 +2765,9 @@ impl WorkspaceApp {
                             }),
                         ),
                 );
-                if !advanced_connections_expanded {
-                    continue;
-                }
+            }
+            if advanced && !advanced_connections_expanded {
+                continue;
             }
             let active = active_transport == transport;
             let transport_index = new_connection_transport_index(transport);
@@ -2699,6 +2869,8 @@ impl WorkspaceApp {
                             if previous_transport != transport
                                 && previous_transport != NewConnectionTransport::StandaloneSftp
                                 && transport != NewConnectionTransport::StandaloneSftp
+                                && previous_transport != NewConnectionTransport::Ftp
+                                && transport != NewConnectionTransport::Ftp
                             {
                                 // The advanced group is pinned below a flexible spacer, so its
                                 // absolute row offset cannot use the fixed-list slide animation.
@@ -2709,6 +2881,13 @@ impl WorkspaceApp {
                             }
                             apply_transport_default_port(form, previous_transport, transport);
                             apply_transport_default_username(form, previous_transport, transport);
+                            if matches!(transport, NewConnectionTransport::Rdp | NewConnectionTransport::Telnet) && previous_transport != transport {
+                                form.upstream_proxy_policy = NewConnectionUpstreamProxyPolicy::Direct;
+                                form.upstream_proxy_protocol = SavedUpstreamProxyProtocol::Socks5;
+                            }
+                            if form.transport != transport {
+                                form.standalone_connection_id = None;
+                            }
                             form.transport = transport;
                             form.focused_field = focus_field;
                             form.field_focused = false;
@@ -3026,7 +3205,6 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_connection_group_select(self.i18n.t("ssh.form.group"), &group, cx))
-            .child(self.render_connection_notes_fields(&notes, cx))
             .child(
                 div()
                     .flex()
@@ -3060,6 +3238,7 @@ impl WorkspaceApp {
                     ),
                 )
             })
+            .child(self.render_connection_notes_fields(&notes, cx))
             .into_any_element();
         let username_placeholder =
             if protocol == oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp {
@@ -3112,10 +3291,22 @@ impl WorkspaceApp {
                 cx,
             ))
             .child({
-                let gateway = self.render_remote_desktop_ssh_gateway_select(
-                    ssh_gateway_connection_id.as_deref(),
-                    cx,
+                let mut gateway = div().flex().flex_col().gap_4().child(
+                    self.render_remote_desktop_ssh_gateway_select(
+                        ssh_gateway_connection_id.as_deref(),
+                        cx,
+                    ),
                 );
+                if protocol == oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp {
+                    gateway = gateway.child(
+                        self.render_connection_hint(
+                            self.i18n
+                                .t("modals.new_connection.remote_desktop_proxy_route_hint"),
+                        ),
+                    );
+                    gateway = gateway.child(self.render_upstream_proxy_policy_section(false, cx));
+                }
+                let gateway = gateway.into_any_element();
                 self.render_connection_form_section(
                     ConnectionFormSection::RemoteGateway,
                     gateway,
@@ -3475,7 +3666,6 @@ impl WorkspaceApp {
                     cx,
                 ),
             )
-            .child(self.render_connection_notes_fields(&notes, cx))
             .child(
                 div()
                     .flex()
@@ -3506,12 +3696,14 @@ impl WorkspaceApp {
                     self.tokens.ui.error,
                 ))
             })
+            .child(self.render_connection_notes_fields(&notes, cx))
             .into_any_element();
         div()
             .flex()
             .flex_col()
             .gap(px(self.tokens.metrics.modal_section_gap))
             .child(self.render_connection_form_section(ConnectionFormSection::Basic, basic, cx))
+            .child(self.render_upstream_proxy_policy_section(false, cx))
             .child(self.render_connection_form_section(
                 ConnectionFormSection::Terminal,
                 self.render_connection_terminal_options(cx),

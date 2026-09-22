@@ -5,6 +5,7 @@ pub(in crate::workspace) use entity::CommandPaletteEntity;
 use entity::CommandPaletteView;
 use oxideterm_connections::{resolve_ssh_config_alias, saved_connection_from_ssh_host};
 use oxideterm_gpui_settings_view::{OXIDE_THEME_IDS, built_in_theme_exists, is_oxide_theme};
+use oxideterm_gpui_ui::motion::{ExitPhase, MotionDuration};
 use oxideterm_gpui_ui::{
     modal::{
         dialog_content, dismissible_command_palette_backdrop, dismissible_dialog_backdrop,
@@ -151,21 +152,25 @@ enum ShortcutsModalVirtualRow {
 }
 
 impl WorkspaceApp {
-    pub(super) fn open_command_palette(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.bootstrap_native_plugin_runtime(cx);
-        self.release_active_remote_desktop_inputs(cx);
+        self.prepare_modal_interaction_boundary(cx);
         let auto_load_hosts = self.settings_store.settings().ssh_config.auto_load_hosts;
         let existing_names = self.command_palette_existing_connection_names();
         self.command_palette.update(cx, |palette, cx| {
             palette.open(auto_load_hosts, existing_names, cx);
         });
-        self.ime_marked_text = None;
+        self.clear_ime_selection();
+        self.show_active_input_caret(cx);
+        self.needs_active_pane_focus = false;
+        window.focus(&self.focus_handle, cx);
         cx.notify();
     }
 
     pub(super) fn close_command_palette(&mut self, cx: &mut Context<Self>) {
+        let delay = self.palette_exit_delay(cx);
         self.command_palette.update(cx, |palette, cx| {
-            palette.close(cx);
+            palette.begin_close(delay, cx);
         });
         self.ime_marked_text = None;
         cx.notify();
@@ -189,6 +194,10 @@ impl WorkspaceApp {
 
     pub(super) fn open_shortcuts_modal(&mut self, cx: &mut Context<Self>) {
         self.release_active_remote_desktop_inputs(cx);
+        self.shortcuts_modal.exit_task = None;
+        self.shortcuts_modal.presence.reopen();
+        self.shortcuts_modal.motion_generation =
+            self.shortcuts_modal.motion_generation.wrapping_add(1);
         self.shortcuts_modal.open = true;
         self.shortcuts_modal.query.clear();
         self.shortcuts_modal.scroll_handle = UniformListScrollHandle::new();
@@ -196,11 +205,44 @@ impl WorkspaceApp {
         cx.notify();
     }
 
+    fn palette_exit_delay(&self, cx: &App) -> Duration {
+        if self.tokens.motion.enabled && !cx.reduce_motion() {
+            oxideterm_gpui_ui::motion::duration(&self.tokens, MotionDuration::Control)
+        } else {
+            Duration::ZERO
+        }
+    }
+
     pub(super) fn close_shortcuts_modal(&mut self, cx: &mut Context<Self>) {
-        self.shortcuts_modal.open = false;
-        self.shortcuts_modal.query.clear();
+        if !self.shortcuts_modal.open {
+            return;
+        }
+        let Some(generation) = self.shortcuts_modal.presence.begin_exit() else {
+            return;
+        };
         self.ime_marked_text = None;
+        let delay = self.palette_exit_delay(cx);
+        if delay.is_zero() {
+            self.finish_shortcuts_modal_exit(generation, cx);
+            return;
+        }
+        let timer = cx.background_executor().timer(delay);
+        self.shortcuts_modal.exit_task = Some(cx.spawn(async move |weak, cx| {
+            timer.await;
+            let _ = weak.update(cx, |this, cx| {
+                this.finish_shortcuts_modal_exit(generation, cx);
+            });
+        }));
         cx.notify();
+    }
+
+    fn finish_shortcuts_modal_exit(&mut self, generation: u64, cx: &mut Context<Self>) {
+        if self.shortcuts_modal.presence.finish_exit(generation) {
+            self.shortcuts_modal.open = false;
+            self.shortcuts_modal.query.clear();
+            self.shortcuts_modal.exit_task = None;
+            cx.notify();
+        }
     }
 
     pub(super) fn handle_command_palette_key(
@@ -209,6 +251,21 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if crate::keybindings::keystroke_matches_action(
+            &event.keystroke,
+            "app.commandPalette",
+            &self.settings_store.settings().keybindings.overrides,
+        ) {
+            if self.command_palette.read(cx).is_closing() {
+                self.open_command_palette(window, cx);
+            } else {
+                self.close_command_palette(cx);
+            }
+            return;
+        }
+        if self.command_palette.read(cx).is_closing() {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         match key {
             "escape" if !event.keystroke.modifiers.platform => self.close_command_palette(cx),
@@ -306,7 +363,7 @@ impl WorkspaceApp {
         }
     }
 
-    fn render_overlay_query_input(
+    pub(super) fn render_overlay_query_input(
         &self,
         target: WorkspaceImeTarget,
         value: String,
@@ -369,6 +426,21 @@ impl WorkspaceApp {
         event: &KeyDownEvent,
         cx: &mut Context<Self>,
     ) {
+        if crate::keybindings::keystroke_matches_action(
+            &event.keystroke,
+            "app.showShortcuts",
+            &self.settings_store.settings().keybindings.overrides,
+        ) {
+            if self.shortcuts_modal.presence.phase() == ExitPhase::Exiting {
+                self.open_shortcuts_modal(cx);
+            } else {
+                self.close_shortcuts_modal(cx);
+            }
+            return;
+        }
+        if self.shortcuts_modal.presence.phase() == ExitPhase::Exiting {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         match key {
             "escape" if !event.keystroke.modifiers.platform => self.close_shortcuts_modal(cx),
@@ -400,9 +472,10 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let items = self.filtered_command_palette_items(cx);
-        let execution = self
-            .command_palette
-            .update(cx, |palette, cx| palette.take_selected_action(&items, cx));
+        let close_delay = self.palette_exit_delay(cx);
+        let execution = self.command_palette.update(cx, |palette, cx| {
+            palette.take_selected_action(&items, close_delay, cx)
+        });
         let Some(execution) = execution else {
             return;
         };
@@ -415,9 +488,10 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let execution = self
-            .command_palette
-            .update(cx, |palette, cx| palette.take_item_action(&item, cx));
+        let close_delay = self.palette_exit_delay(cx);
+        let execution = self.command_palette.update(cx, |palette, cx| {
+            palette.take_item_action(&item, close_delay, cx)
+        });
         let Some(execution) = execution else {
             return;
         };
@@ -1013,6 +1087,7 @@ impl WorkspaceApp {
                     TabKind::PluginManager => self.i18n.t("plugin.manager_title"),
                     TabKind::Plugin { .. } => self.i18n.t("sidebar.panels.plugins"),
                     TabKind::CloudSync => self.i18n.t("plugin.cloud_sync.panel_title"),
+                    TabKind::Knowledge => self.i18n.t("sidebar.panels.knowledge"),
                     TabKind::RemoteDesktop => {
                         self.i18n.t("settings_view.terminal.bg_tab_remote_desktop")
                     }
@@ -1052,13 +1127,13 @@ impl WorkspaceApp {
                 );
                 PaletteItem {
                     id: format!("conn:{}", conn.id),
-                    label: label.clone(),
+                    label: label,
                     section: PaletteSection::Connections,
                     icon: LucideIcon::Server,
-                    detail: Some(detail.clone()),
+                    detail: Some(detail),
                     shortcut: None,
                     value: conn.search_text(),
-                    action: PaletteAction::OpenSavedConnection(conn.id.clone()),
+                    action: PaletteAction::OpenSavedConnection(conn.id),
                     disabled: false,
                 }
             })
@@ -1160,7 +1235,15 @@ impl WorkspaceApp {
                 section: PaletteSection::Plugins,
                 icon: LucideIcon::Keyboard,
                 detail: Some(self.i18n.t("plugin.keybinding_detail")),
-                shortcut: Some(keybinding.keybinding.clone()),
+                shortcut: crate::keybindings::plugin_action_definition(keybinding)
+                    .and_then(|definition| {
+                        crate::keybindings::effective_combo(
+                            &definition,
+                            &self.settings_store.settings().keybindings.overrides,
+                            crate::keybindings::KeybindingSide::current(),
+                        )
+                    })
+                    .map(|combo| crate::keybindings::format_combo(&combo)),
                 value: format!(
                     "{} {} {} {}",
                     keybinding.plugin_name,
@@ -1329,7 +1412,7 @@ impl WorkspaceApp {
             .map(|(_, height)| height * COMMAND_PALETTE_TOP_RATIO)
             .unwrap_or(COMMAND_PALETTE_FALLBACK_TOP);
 
-        dismissible_command_palette_backdrop()
+        let overlay = dismissible_command_palette_backdrop()
             .items_start()
             .justify_center()
             .on_mouse_down(
@@ -1352,8 +1435,14 @@ impl WorkspaceApp {
                 div()
                     .mt(px(palette_top))
                     .child(overlay_content_boundary(panel)),
-            )
-            .into_any_element()
+            );
+        oxideterm_gpui_ui::motion::fade(
+            &self.tokens,
+            ("command-palette-motion", palette.motion_generation),
+            overlay,
+            MotionDuration::Control,
+            palette.phase == ExitPhase::Visible,
+        )
     }
 
     fn render_command_palette_mode_badge(&self, mode: PaletteMode) -> AnyElement {
@@ -1594,7 +1683,7 @@ impl WorkspaceApp {
             .min(SHORTCUTS_MODAL_LIST_MAX_HEIGHT);
         let virtual_rows = rows;
         let entity = cx.entity();
-        dismissible_dialog_backdrop()
+        let overlay = dismissible_dialog_backdrop()
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _event, window, cx| {
@@ -1712,8 +1801,17 @@ impl WorkspaceApp {
                                     )),
                             ),
                     ),
-            ))
-            .into_any_element()
+            ));
+        oxideterm_gpui_ui::motion::fade(
+            &self.tokens,
+            (
+                "shortcuts-modal-motion",
+                self.shortcuts_modal.motion_generation,
+            ),
+            overlay,
+            MotionDuration::Control,
+            self.shortcuts_modal.presence.phase() == ExitPhase::Visible,
+        )
     }
 
     fn filtered_shortcut_categories(&self) -> Vec<ShortcutModalCategory> {
@@ -2165,6 +2263,7 @@ fn tab_kind_icon(kind: &TabKind) -> LucideIcon {
         TabKind::PluginManager => LucideIcon::Puzzle,
         TabKind::Plugin { .. } => LucideIcon::Puzzle,
         TabKind::CloudSync => LucideIcon::Cloud,
+        TabKind::Knowledge => LucideIcon::BookOpen,
         TabKind::RemoteDesktop => LucideIcon::Monitor,
         TabKind::Settings => LucideIcon::Settings,
         TabKind::SessionManager => LucideIcon::LayoutList,
@@ -2620,53 +2719,4 @@ fn shortcut_reference_rows() -> Vec<(
             ],
         ),
     ]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn remote_desktop_quick_connect_uses_protocol_default_ports() {
-        let vnc = RemoteDesktopConnectionProfile::parse_quick_connect("vnc://example.com").unwrap();
-        let rdp = RemoteDesktopConnectionProfile::parse_quick_connect("rdp://example.com").unwrap();
-
-        assert_eq!(vnc.protocol, RemoteDesktopProtocol::Vnc);
-        assert_eq!(vnc.endpoint.host, "example.com");
-        assert_eq!(vnc.endpoint.port, 5900);
-        assert_eq!(vnc.label, "vnc://example.com:5900");
-        assert_eq!(rdp.protocol, RemoteDesktopProtocol::Rdp);
-        assert_eq!(rdp.endpoint.port, 3389);
-    }
-
-    #[test]
-    fn remote_desktop_quick_connect_accepts_explicit_port_and_ipv6() {
-        let explicit =
-            RemoteDesktopConnectionProfile::parse_quick_connect("vnc://example.com:5901").unwrap();
-        let ipv6 = RemoteDesktopConnectionProfile::parse_quick_connect("vnc://[::1]:5902").unwrap();
-
-        assert_eq!(explicit.endpoint.port, 5901);
-        assert_eq!(ipv6.endpoint.host, "::1");
-        assert_eq!(ipv6.endpoint.port, 5902);
-        assert_eq!(ipv6.quick_connect_target(), "vnc://[::1]:5902");
-    }
-
-    #[test]
-    fn remote_desktop_quick_connect_rejects_paths_credentials_and_bad_ports() {
-        assert!(
-            RemoteDesktopConnectionProfile::parse_quick_connect("vnc://example.com/screen")
-                .is_none()
-        );
-        assert!(
-            RemoteDesktopConnectionProfile::parse_quick_connect("vnc://user@example.com").is_none()
-        );
-        assert!(
-            RemoteDesktopConnectionProfile::parse_quick_connect("vnc://example.com:0").is_none()
-        );
-        assert!(
-            RemoteDesktopConnectionProfile::parse_quick_connect("vnc://example.com:not-a-port")
-                .is_none()
-        );
-        assert!(RemoteDesktopConnectionProfile::parse_quick_connect("ssh://example.com").is_none());
-    }
 }

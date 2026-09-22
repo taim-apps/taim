@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "oxideterm-session-adapter"
 edition.workspace = true
@@ -5,6 +8,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop" }
 oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }

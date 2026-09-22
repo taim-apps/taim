@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "oxideterm-ide-fs"
 edition.workspace = true
@@ -12,10 +15,14 @@ oxideterm-ssh = { path = "../oxideterm-ssh" }
 base64.workspace = true
 dashmap.workspace = true
 futures-util.workspace = true
-russh = { path = "../russh" }
+russh.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 zstd = "0.13"
+
+oxideterm-preview = { path = "../oxideterm-preview" }
+encoding_rs.workspace = true
+zeroize.workspace = true

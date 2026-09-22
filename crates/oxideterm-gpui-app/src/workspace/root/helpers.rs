@@ -19,6 +19,7 @@ pub(in crate::workspace) fn tab_background_key(kind: &TabKind) -> &'static str {
         TabKind::PluginManager => "plugin_manager",
         TabKind::Plugin { .. } => "plugin",
         TabKind::CloudSync => "cloud_sync",
+        TabKind::Knowledge => "knowledge",
         TabKind::RemoteDesktop => "remote_desktop",
         TabKind::Settings => "settings",
     }
@@ -242,6 +243,21 @@ pub(in crate::workspace) enum WorkspaceContextMenuDismissal {
 }
 
 impl WorkspaceApp {
+    pub(in crate::workspace) fn sidebar_search_row(&self, background: Rgba) -> gpui::Div {
+        div()
+            .w_full()
+            .min_w_0()
+            .flex_none()
+            .h(px(36.0))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap(px(self.tokens.spacing.one))
+            .border_b_1()
+            .border_color(self.workspace_chrome_divider())
+            .bg(background)
+    }
+
     pub(in crate::workspace) fn workspace_tooltip_icon_button(
         &self,
         icon: LucideIcon,
@@ -916,6 +932,7 @@ impl WorkspaceApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
+        self.session_sort_menu_open = false;
         // Tauri dialogs are Radix modal roots: opening one dismisses background
         // popovers and input focus before the overlay starts trapping events.
         self.release_active_remote_desktop_inputs(cx);

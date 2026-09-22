@@ -24,7 +24,9 @@
   },
   "markdown": {
     "mermaid_unsupported": "Nicht unterstütztes Mermaid-Diagramm",
-    "mermaid_expand": "Vergrößern"
+    "mermaid_expand": "Vergrößern",
+    "mermaid_loading": "Diagramm wird gerendert…",
+    "html_details": "Details"
   },
   "layout": {
     "empty": {
@@ -206,6 +208,7 @@
     "cloud_sync": {
       "panel_title": "Oxide Cloud-Synchronisierung",
       "backend": {
+        "local_file": "Lokale Datei",
         "webdav": "WebDAV",
         "http_json": "HTTP JSON",
         "dropbox": "Dropbox",
@@ -278,6 +281,7 @@
         "sync_scope": "Synchronisierungsumfang",
         "conflict_recovery": "Konfliktbehebung",
         "import_preview": "Importvorschau",
+        "export_preview": "Exportvorschau",
         "upload_preview": "Uploadvorschau",
         "rollback_preview": "Rollback-Vorschau",
         "rollback_backups": "Rollback-Sicherungen",
@@ -336,6 +340,7 @@
         "google_drive_permission_warning": "Wenn Google access_denied, admin_policy_enforced, invalid_client oder eine deaktivierte Drive API meldet, prüfe Zustimmungsbildschirm, Desktop-Client-Typ, API-Status, Administratorrichtlinie und Testnutzer."
       },
       "settings": {
+        "sync_method": "Synchronisierungsmethode",
         "backend_type": "Backend-Typ",
         "auth_mode": "Authentifizierung",
         "endpoint": "Endpoint",
@@ -438,6 +443,7 @@
         "summary_line": "{{connections}} Verbindungen, {{forwards}} Weiterleitungen, {{quickCommands}} Schnellbefehle, {{serialProfiles}} serielle Profile, {{telnetProfiles}} Telnet-Profile, {{pluginSettingsCount}} Plugin-Einstellungen, {{sensitiveCredentials}} sensible Anmeldedaten"
       },
       "errors": {
+        "local_forward_requires_connection": "Wählen Sie für den lokalen Export auch die Verbindungen der ausgewählten Weiterleitungsregeln aus.",
         "operation_in_progress": "Ein anderer Cloud-Sync-Vorgang wird bereits ausgeführt.",
         "missing_endpoint": "Konfigurieren Sie den Backend-Endpoint vor der Synchronisierung.",
         "missing_namespace": "Konfigurieren Sie den Namespace oder das Pfadpräfix vor der Synchronisierung.",
@@ -523,7 +529,7 @@
         "upload_failed_title": "Hochladen fehlgeschlagen",
         "pull_success_title": "Remote-Snapshot importiert",
         "pull_success_description": "{{imported}} Einträge importiert, {{merged}} Einträge zusammengeführt.",
-        "sensitive_restore_description": "{{passwords}} Passwort/Passwörter, {{keyPassphrases}} Schlüssel-Passphrase(n), {{managedKeys}} verwaltete(n) Schlüssel, {{managedKeyPassphrases}} verwaltete Schlüssel-Passphrase(n), {{privilegeCredentials}} Berechtigungsnachweis(e) und {{aiKeys}} AI-Schlüssel wiederhergestellt. {{skippedCredentials}} Berechtigungsnachweis(e) und {{skippedAiKeys}} AI-Schlüssel übersprungen.",
+        "sensitive_restore_description": "{{passwords}} Passwort/Passwörter, {{keyPassphrases}} Schlüssel-Passphrase(n), {{managedKeys}} verwaltete(n) Schlüssel, {{managedKeyPassphrases}} verwaltete Schlüssel-Passphrase(n), {{privilegeCredentials}} Berechtigungsnachweis(e) und {{aiKeys}} AI-Schlüssel wiederhergestellt. {{skippedCredentials}} Berechtigungsnachweis(e) und {{skippedAiKeys}} AI-Schlüssel übersprungen. Sitzungs- und Proxy-Zugangsdaten: {{profileCredentials}} wiederhergestellt, {{clearedProfileCredentials}} gelöscht, {{skippedProfileCredentials}} übersprungen.",
         "pull_failed_title": "Abruf fehlgeschlagen",
         "secret_cleared_title": "Gespeichertes Geheimnis gelöscht",
         "secret_cleared_description": "Gespeicherter Wert für {{label}} wurde entfernt.",
@@ -568,6 +574,7 @@
         "downloading": "Downloading objects"
       },
       "preview": {
+        "standalone_sftp_profiles": "Dateiübertragungsverbindungen ({{count}})",
         "summary_header": "Remote-Vorschau Zusammenfassung",
         "apply_plan_title": "Anwendungsplan",
         "upload_scope_title": "Uploadumfang",
@@ -621,6 +628,7 @@
         "sensitive_credentials_label": "Sensible Anmeldedaten",
         "toggle_sensitive_credentials": "Sensible Anmeldedaten importieren ({{count}})",
         "sensitive_summary_title": "Sensible Anmeldedaten",
+        "profile_credential_actions": "{{name}}: {{stored}} gespeicherte Zugangsdaten, {{cleared}} Löschanforderungen.",
         "sensitive_remote_summary": "Die verschlüsselten Remote-Anmeldedaten enthalten {{connections}} Verbindungsdatensatz/-sätze und {{portableSecrets}} portable Geheimnis(se). Werte bleiben verborgen.",
         "sensitive_upload_summary": "Es werden {{passwords}} Passwort/Passwörter, {{keyPassphrases}} Schlüssel-Passphrase(n), {{managedKeys}} verwaltete Schlüssel, {{managedKeyPassphrases}} Passphrase(n) für verwaltete Schlüssel und {{portableSecrets}} portable Geheimnis(se) hochgeladen."
       },

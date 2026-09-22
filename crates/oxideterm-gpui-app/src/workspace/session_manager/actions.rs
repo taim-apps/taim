@@ -1,7 +1,7 @@
 use super::*;
 use crate::workspace::new_connection::{
-    NewConnectionTransport, form_from_mosh_profile, form_from_remote_desktop_profile,
-    form_from_serial_profile, form_from_telnet_profile, terminal_serial_flow_from_profile,
+    form_from_mosh_profile, form_from_remote_desktop_profile, form_from_serial_profile,
+    form_from_telnet_profile, terminal_serial_flow_from_profile,
     terminal_serial_parity_from_profile, terminal_serial_runtime_options_from_profile,
 };
 use oxideterm_remote_desktop::{
@@ -15,6 +15,14 @@ enum SessionManagerMoveInteraction {
 }
 
 impl WorkspaceApp {
+    pub(super) fn request_delete_ftp_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.session_manager.update(cx, |state, cx| {
+            state.delete_confirm = Some(SessionManagerDeleteConfirm::Batch {
+                targets: vec![SessionManagerSelectionTarget::Ftp(id.to_owned())],
+            });
+            cx.notify();
+        });
+    }
     pub(super) fn connection_count_for_group(&self, group: &str) -> usize {
         let connection_count = self
             .connection_store
@@ -77,6 +85,16 @@ impl WorkspaceApp {
             })
             .count();
         connection_count
+            + self
+                .connection_store
+                .ftp_profiles()
+                .iter()
+                .filter(|profile| {
+                    profile.group.as_deref().is_some_and(|candidate| {
+                        candidate == group || candidate.starts_with(&format!("{group}/"))
+                    })
+                })
+                .count()
             + serial_count
             + telnet_count
             + mosh_count
@@ -100,6 +118,11 @@ impl WorkspaceApp {
             }
         }
         for profile in self.connection_store.telnet_profiles() {
+            if let Some(group) = profile.group.as_deref() {
+                add_group_path_segments(group, &mut paths);
+            }
+        }
+        for profile in self.connection_store.ftp_profiles() {
             if let Some(group) = profile.group.as_deref() {
                 add_group_path_segments(group, &mut paths);
             }
@@ -915,7 +938,13 @@ impl WorkspaceApp {
             flow_control: terminal_serial_flow_from_profile(&profile.flow_control),
             runtime_options: terminal_serial_runtime_options_from_profile(&profile),
         };
-        match self.create_serial_terminal_tab(config, profile.terminal.clone(), window, cx) {
+        match self.create_serial_terminal_tab(
+            config,
+            &profile.name,
+            profile.terminal.clone(),
+            window,
+            cx,
+        ) {
             Ok(session_id) => {
                 self.register_terminal_saved_connection(
                     session_id,
@@ -980,14 +1009,20 @@ impl WorkspaceApp {
             host: profile.host.clone(),
             port: profile.port,
         };
-        match self.create_telnet_terminal_tab(config, profile.terminal, window, cx) {
+        match self.create_telnet_terminal_tab(
+            config,
+            profile.upstream_proxy,
+            profile.terminal,
+            window,
+            cx,
+        ) {
             Ok(session_id) => {
                 self.telnet_terminal_profile_ids
                     .insert(session_id, profile.id.clone());
                 self.register_terminal_saved_connection(
                     session_id,
                     oxideterm_terminal_triggers::SavedConnectionKind::Telnet,
-                    profile.id.clone(),
+                    profile.id,
                     cx,
                 );
                 let _ = self.connection_store.mark_telnet_profile_used(id);
@@ -1085,28 +1120,55 @@ impl WorkspaceApp {
             let password_required = self
                 .i18n
                 .t("modals.new_connection.remote_desktop_password_required");
+            let reconnect_id = runtime_connection_attempt_id
+                .as_deref()
+                .and_then(|attempt| {
+                    self.standalone_connections
+                        .connection_id_for_attempt(attempt)
+                });
             self.update_connection_form_state(cx, |state| {
                 if let Some(form) = state.form.as_mut() {
-                    form.transport = NewConnectionTransport::Rdp;
-                    form.name = saved.name;
-                    form.host = saved.host;
-                    form.port = saved.port.to_string();
-                    form.username = saved.username.unwrap_or_default();
-                    form.group = saved.group.unwrap_or_default();
-                    form.remote_desktop_session_options = saved.session_options;
-                    form.remote_desktop_ssh_gateway_connection_id = saved.ssh_gateway_connection_id;
+                    *form = form_from_remote_desktop_profile(&saved, String::new());
+                    form.standalone_connection_id = reconnect_id;
                     form.error = Some(password_required);
                     form.focused_field = NewConnectionField::Password;
                 }
             });
             return;
         }
+        let socks_proxy = if saved.protocol == oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp
+        {
+            match oxideterm_session_adapter::rdp_socks_proxy_from_saved_policy(
+                &self.connection_store,
+                self.settings_store.settings(),
+                &saved.upstream_proxy,
+                saved.ssh_gateway_connection_id.is_some(),
+            ) {
+                Ok(proxy) => proxy,
+                Err(error) => {
+                    if let Some(attempt) = runtime_connection_attempt_id.as_deref() {
+                        self.standalone_connections.mark_attempt_error(attempt);
+                    }
+                    let status = format!(
+                        "{}: {error}",
+                        self.i18n
+                            .t("modals.new_connection.remote_desktop_proxy_failed")
+                    );
+                    self.session_manager
+                        .update(cx, |manager, cx| manager.set_status(Some(status), cx));
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         let profile = RemoteDesktopConnectionProfile {
             id: saved.id.clone(),
             label: saved.name,
             protocol: saved.protocol,
             endpoint: RemoteDesktopEndpoint::new(saved.host, saved.port),
             transport_endpoint: None,
+            socks_proxy,
             username: saved.username,
             domain: saved.domain,
             credential_ref: saved.credential_ref,
@@ -1211,6 +1273,15 @@ impl WorkspaceApp {
                         .unwrap_or(false)
                     {
                         deleted += 1;
+                    }
+                }
+                SessionManagerSelectionTarget::Ftp(id) => {
+                    match self.connection_store.delete_ftp_profile(&id) {
+                        Ok(true) => deleted += 1,
+                        Ok(false) => {}
+                        Err(error) => self.session_manager.update(cx, |state, cx| {
+                            state.set_status(Some(error.to_string()), cx)
+                        }),
                     }
                 }
                 SessionManagerSelectionTarget::Telnet(id) => {
@@ -1373,6 +1444,7 @@ impl WorkspaceApp {
         let mut connection_ids = Vec::new();
         let mut serial_profile_ids = Vec::new();
         let mut telnet_profile_ids = Vec::new();
+        let mut ftp_profile_ids = Vec::new();
         let mut mosh_profile_ids = Vec::new();
         let mut standalone_sftp_profile_ids = Vec::new();
         let mut remote_desktop_ids = Vec::new();
@@ -1385,6 +1457,7 @@ impl WorkspaceApp {
                 SessionManagerSelectionTarget::Connection(id) => connection_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Serial(id) => serial_profile_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Telnet(id) => telnet_profile_ids.push(id.clone()),
+                SessionManagerSelectionTarget::Ftp(id) => ftp_profile_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Mosh(id) => mosh_profile_ids.push(id.clone()),
                 SessionManagerSelectionTarget::StandaloneSftp(id) => {
                     standalone_sftp_profile_ids.push(id.clone())
@@ -1395,6 +1468,7 @@ impl WorkspaceApp {
             }
         }
         let has_group_changes = !connection_ids.is_empty()
+            || !ftp_profile_ids.is_empty()
             || !serial_profile_ids.is_empty()
             || !telnet_profile_ids.is_empty()
             || !mosh_profile_ids.is_empty()
@@ -1417,6 +1491,7 @@ impl WorkspaceApp {
             &mosh_profile_ids,
             &standalone_sftp_profile_ids,
             &remote_desktop_ids,
+            &ftp_profile_ids,
             group,
         ) {
             Ok(count) => {
@@ -1459,6 +1534,10 @@ impl WorkspaceApp {
     ) -> Option<Option<&'a str>> {
         // Returning an outer Option distinguishes missing assets from the ungrouped root.
         match target {
+            SessionManagerSelectionTarget::Ftp(id) => self
+                .connection_store
+                .get_ftp_profile(id)
+                .map(|profile| profile.group.as_deref()),
             SessionManagerSelectionTarget::Connection(id) => self
                 .connection_store
                 .get(id)

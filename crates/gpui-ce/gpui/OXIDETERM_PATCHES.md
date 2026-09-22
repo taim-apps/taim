@@ -139,6 +139,16 @@ or pressed caption control from surviving native pointer ownership loss or a dro
 removal. Client-decorated close buttons must use this request path so future unsaved-work or
 close-to-background policies cannot be bypassed.
 
+### DirectWrite shaped-face identity
+
+`gpui_windows::TextRenderer::DrawGlyphRun` retains the font face supplied by
+DirectWrite when registering a previously unseen fallback run. Glyph indices
+must be rasterized against that same face, and each COM-identity cache key must
+remain backed by an owned face reference. Family-name lookup is reserved for
+requested fonts; it must not reconstruct a face for already-shaped glyphs.
+The `windows_text_` regression checks retained face identity using
+DirectWrite alone, without requiring a GPU or optional language font packs.
+
 ### Windows DirectX blur state restoration
 
 `crates/gpui-ce/gpui_windows/src/directx_renderer.rs` restores the scene batch constant buffer
@@ -181,6 +191,15 @@ while excluding that interior reduces GPU overdraw without changing layout or bo
 The behavior is covered by tests for transparent and opaque quads and is an independent
 implementation informed by `zed-industries/zed#61274`.
 
+### Windows nested message-pump exit
+
+`gpui_windows::WindowsPlatformInner::run_foreground_task` yields to paint and input after its
+execution budget. If its message dispatcher receives `WM_QUIT`, it reposts that message with
+its exit code and returns immediately so the main `GetMessageW` loop can terminate.
+Queue-category filters such as `PM_QS_INPUT` are distinct from message-number ranges and need
+not retrieve a pending quit; the forwarding regression test uses an unfiltered read. Native Windows regression tests cover frame-message coalescing, suppression
+of in-draw animation wakeups, and propagation of the quit code to the main loop.
+
 ### Native Windows thread-pool dispatch
 
 `crates/gpui-ce/gpui_windows/src/dispatcher.rs` schedules background work with the native
@@ -222,11 +241,12 @@ Windows platform layers:
   `crates/gpui-ce/gpui_windows/src/platform.rs`, and
   `crates/gpui-ce/gpui_windows/src/window.rs` share one platform-owned draw coordinator across all
   windows. A nested Windows paint validates the update region to prevent a `WM_PAINT` busy loop;
-  the existing vsync thread invalidates all windows again on the next tick. Demand-driven redraws
-  also use one coalesced posted window message per window, because sustained keyboard input can
-  starve low-priority `WM_PAINT`; a request deferred by draw re-entry posts itself again after the
-  active draw unwinds. Forced device-recovery renders remain pending until a draw acquires the
-  coordinator.
+  the existing vsync thread invalidates all windows again on the next tick. External redraw wakeups
+  use one coalesced posted message per window so input-triggered redraws do not depend on
+  low-priority `WM_PAINT`. Requests made during a coordinated draw do not post another message:
+  the existing vsync provider invalidates windows for the next frame. Reposting from an animation
+  callback would keep the posted-message queue nonempty and starve Win32 hardware input.
+  Forced device-recovery renders remain pending until a draw acquires the coordinator.
 - Synchronous draw helpers in `crates/gpui-ce/gpui/src/app.rs`,
   `crates/gpui-ce/gpui/src/app/test_app.rs`,
   `crates/gpui-ce/gpui/src/app/test_context.rs`, and
@@ -315,6 +335,27 @@ ownership rules in `crates/gpui-ce/gpui/src/elements/div.rs` and
 Without this patch, one macOS trackpad event can move both a child and its scrollable ancestor,
 which makes the GPUI-CE build feel substantially more sensitive than the previous GPUI build.
 
+### SVG font sources and character fallback
+
+`crates/gpui-ce/gpui/src/svg_renderer.rs` loads only the font asset paths returned
+by `AssetSource::list("fonts")`. The application supplies JetBrainsMono and
+MapleMono regular faces through `NativeAssets`; MapleMono uses the existing
+decompression path. Do not restore hard-coded IBM Plex Sans or Lilex asset
+requirements. Missing generic families resolve to available faces, while valid
+system mappings remain intact. The enriched database is initialized once per
+renderer and shared by its clones.
+
+Emoji retain their platform-specific selection. Other missing characters search
+available system and application faces with matching text metrics preferred,
+preserving database order within each matching group. Previously tried
+fonts and fonts without the requested glyph are excluded. Successful fallback
+uses debug logging; asset listing/loading failures and usvg's unresolved-glyph
+warnings remain visible.
+
+`crates/gpui-ce/gpui_macos/src/text_system.rs` logs successful PostScript-name
+deduplication at debug level. Invalid-font and missing-required-glyph diagnostics
+remain warnings.
+
 ### Zero-area SVG paint semantics
 
 `crates/gpui-ce/gpui/src/window.rs` treats SVG bounds that become empty after device-pixel
@@ -338,6 +379,22 @@ results or entering later dispatch work:
 
 These are semantic lock-scope safeguards migrated from the previous GPUI vendor tree. Do not
 collapse the bindings back into `if let` scrutinee temporaries during cleanup.
+
+### macOS frame callbacks during window teardown
+
+`crates/gpui-ce/gpui_macos/src/window.rs` marks the window closed and disposes of its
+frame source before renderer destruction or asynchronous AppKit close. The native close
+entry point also stops the frame source immediately. Display-link startup must reject
+closed windows.
+
+Display-link ticks, layer redraws, and synchronous activation redraws share a callback
+runner that checks closure before and after invoking application code. A callback may
+remove its own window: in that case, discard it and do not access the renderer or restart
+the frame source. Deferred activation work follows the same closed-window boundary.
+Regression tests cover closure during a frame, release of callback captures, late frame
+delivery, and continued callback reuse for an open window.
+
+Preserve these teardown boundaries across vendor refreshes (see #599).
 
 ### Windows DirectWrite callback and glyph readback safety
 
@@ -491,6 +548,24 @@ WSLg is a known reason for `WAYLAND_DISPLAY` to be present without a
 `wl_seat`. Keep the fallback capability-based rather than hard-coding a WSL
 environment check, so remote, nested, kiosk, and future compositors receive the
 same behavior.
+
+### Wayland window-state restoration
+
+`gpui_linux/src/linux/wayland/window.rs` preserves the application's saved outer
+size on the first floating-window configure, using `FrameLoop::Unconfigured`
+to identify startup. Later interactive resizes use the compositor's dimensions
+and decoration insets; maximized, fullscreen, and tiled windows retain the
+compositor's sizing authority. Popup and layer-shell surfaces must not receive
+the startup-size override.
+
+Maximized/fullscreen transitions notify GPUI's bounds observer even when the
+pixel size is unchanged or an interactive resize is throttled. Release window
+state and callback borrows before invoking application callbacks.
+
+Keep these behaviors when refreshing the vendor code: losing the initial-size
+override regressed the earlier #456 fix in #597. The configure-size tests cover
+startup suggestions, unspecified sizes, unmaximize, ordinary resize, and
+compositor-constrained windows.
 
 ### Hidden system cursor
 

@@ -1,5 +1,46 @@
 use super::*;
 
+#[test]
+fn ftp_cloud_merge_keeps_independent_local_and_remote_edits() {
+    use oxideterm_connections::{FtpProfile, FtpProfilesSyncSnapshot, FtpSecurity};
+    let profile = FtpProfile::new(
+        "Files".into(),
+        "files.test".into(),
+        "user".into(),
+        FtpSecurity::ExplicitTls,
+    );
+    let now = Utc::now();
+    let base = StandaloneSftpProfilesSyncSnapshot {
+        revision: "base".into(),
+        exported_at: now.to_rfc3339(),
+        records: vec![],
+        ftp: Some(FtpProfilesSyncSnapshot {
+            revision: "base-ftp".into(),
+            exported_at: now.to_rfc3339(),
+            records: vec![profile],
+            tombstones: vec![],
+        }),
+    };
+    let mut local = base.clone();
+    local.ftp.as_mut().unwrap().records[0].name = "Local name".into();
+    let mut remote = base.clone();
+    remote.ftp.as_mut().unwrap().records[0].initial_path = "/remote/archive".into();
+    merge_standalone_sftp_profile_records(
+        &mut remote,
+        &base,
+        &local,
+        &ConflictStrategy::Merge,
+        now,
+    )
+    .unwrap();
+    let merged = &remote.ftp.as_ref().unwrap().records[0];
+    assert_eq!(
+        (&*merged.name, &*merged.initial_path),
+        ("Local name", "/remote/archive")
+    );
+    assert_eq!(merged.security, FtpSecurity::ExplicitTls);
+}
+
 fn connection_sync_record(
     options: oxideterm_connections::ConnectionOptions,
 ) -> oxideterm_connections::SavedConnectionSyncRecord {
@@ -17,6 +58,7 @@ fn connection_sync_record(
             port: 22,
             username: "ops".to_string(),
             auth_type: oxideterm_connections::AuthType::Agent,
+            empty_password: false,
             key_path: None,
             cert_path: None,
             managed_key_id: None,
@@ -326,23 +368,136 @@ fn upload_conflict_check_rejects_changed_sensitive_credentials_section() {
 }
 
 #[test]
-fn legacy_preview_uses_selected_connection_names_when_importing() {
-    let selected_names =
-        legacy_preview_selected_names(true, Some(vec!["Prod".to_string(), "Staging".to_string()]))
-            .unwrap();
-
-    assert_eq!(
-        selected_names,
-        vec!["Prod".to_string(), "Staging".to_string()]
-    );
+fn legacy_preview_selection_respects_connection_scope() {
+    for (enabled, selected, expected) in [
+        (
+            true,
+            Some(vec!["Prod".into(), "Staging".into()]),
+            Some(vec!["Prod".into(), "Staging".into()]),
+        ),
+        (true, None, None),
+        (false, Some(vec!["Prod".into()]), Some(Vec::new())),
+    ] {
+        assert_eq!(legacy_preview_selected_names(enabled, selected), expected);
+    }
 }
 
-#[test]
-fn legacy_preview_clears_connection_names_when_connections_are_disabled() {
-    let selected_names = legacy_preview_selected_names(true, None);
-    assert!(selected_names.is_none());
-
-    let selected_names =
-        legacy_preview_selected_names(false, Some(vec!["Prod".to_string()])).unwrap();
-    assert!(selected_names.is_empty());
+#[tokio::test]
+async fn profile_credentials_upload_obeys_resource_selection_without_ssh_sync() {
+    use oxideterm_connections::oxide_file::decrypt_oxide_file;
+    use oxideterm_connections::{
+        CredentialOwner, CredentialTarget, MoshProfile, SavedAuth, TelnetProfile,
+    };
+    let directory = std::env::temp_dir().join(format!(
+        "cloud-profile-credentials-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let mut data = oxideterm_connections::ConnectionStoreData::default();
+    for id in ["selected-mosh", "excluded-mosh"] {
+        let mut profile = MoshProfile::new(id, "shell.test", 22, "user", SavedAuth::Agent);
+        profile.id = id.into();
+        data.mosh_profiles.push(profile);
+    }
+    for id in ["selected-telnet", "excluded-telnet"] {
+        let mut profile = TelnetProfile::new(id, "router.test", 23);
+        profile.id = id.into();
+        data.telnet_profiles.push(profile);
+    }
+    let mut raw = serde_json::to_value(data).unwrap();
+    for profile in raw["mosh_profiles"].as_array_mut().unwrap() {
+        profile["auth"] = serde_json::json!({"type":"password", "password":"synthetic-password"});
+    }
+    for profile in raw["telnet_profiles"].as_array_mut().unwrap() {
+        profile["upstream_proxy"] = serde_json::json!({"mode":"custom", "proxy":{
+            "protocol":"socks5", "host":"proxy.test", "port":1080,
+            "auth":{"type":"password", "username":"proxy-user", "password":"telnet-secret"}
+        }});
+    }
+    let path = directory.join("connections.json");
+    std::fs::write(&path, serde_json::to_vec(&raw).unwrap()).unwrap();
+    // Read-only loading keeps the synthetic legacy value in memory without accessing OS storage.
+    let store = ConnectionStore::load_read_only(&path).unwrap();
+    let settings = SettingsStore::load_from_path(directory.join("settings.json")).unwrap();
+    let forwards = ForwardingRegistry::new();
+    let service = CloudSyncOperationService::new();
+    let filter = StructuredUploadItemFilter {
+        mosh_profile_ids: Some(BTreeSet::from(["selected-mosh".into()])),
+        telnet_profile_ids: Some(BTreeSet::from(["selected-telnet".into()])),
+        ..Default::default()
+    };
+    for enabled in [true, false] {
+        let scope = RawSyncScope {
+            sync_connections: Some(false),
+            sync_sensitive_credentials: Some(enabled),
+            sync_mosh_profiles: Some(true),
+            sync_telnet_profiles: Some(true),
+            sync_app_settings: Some(false),
+            sync_plugin_settings: Some(false),
+            ..Default::default()
+        };
+        let snapshot =
+            build_local_snapshot(&store, &forwards, &settings, None, Some(&scope)).unwrap();
+        let plan = service
+            .build_structured_upload_plan(
+                &store,
+                &forwards,
+                &settings,
+                &snapshot,
+                "test-revision",
+                "2026-09-07T00:00:00Z",
+                "test-device",
+                Some("test-sync-password"),
+                Vec::new(),
+                &filter,
+                &mut |_| {},
+                10,
+            )
+            .await
+            .unwrap();
+        if enabled {
+            let entry = plan
+                .manifest
+                .sections
+                .sensitive_credentials
+                .as_ref()
+                .unwrap();
+            assert_eq!(entry.record_count, Some(2));
+            let object = plan
+                .objects
+                .iter()
+                .find(|object| object.path == entry.path)
+                .unwrap();
+            let payload = decrypt_oxide_file(
+                &OxideFile::from_bytes(&object.bytes).unwrap(),
+                "test-sync-password",
+            )
+            .unwrap();
+            assert!(payload.connections.is_empty());
+            let targets = payload
+                .portable_secrets
+                .iter()
+                .map(|secret| {
+                    let target: CredentialTarget = serde_json::from_str(&secret.id).unwrap();
+                    (target.owner, secret.secret.as_str())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                targets,
+                vec![
+                    (
+                        CredentialOwner::Mosh("selected-mosh".into()),
+                        "synthetic-password"
+                    ),
+                    (
+                        CredentialOwner::Telnet("selected-telnet".into()),
+                        "telnet-secret"
+                    ),
+                ]
+            );
+        } else {
+            assert!(plan.manifest.sections.sensitive_credentials.is_none());
+        }
+    }
+    std::fs::remove_dir_all(directory).unwrap();
 }

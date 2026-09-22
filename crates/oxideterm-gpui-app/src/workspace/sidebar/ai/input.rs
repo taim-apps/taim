@@ -16,7 +16,8 @@ impl WorkspaceApp {
             .gap(px(6.0))
             .min_w_0()
             .px(px(12.0))
-            .py(px(6.0))
+            .pt(px(self.tokens.spacing.two + self.tokens.spacing.one / 2.0))
+            .pb(px(self.tokens.spacing.one / 2.0))
             .border_t_1()
             .border_color(rgba((self.tokens.ui.border << 8) | 0x33))
             .bg(self.context_sidebar_content_background(self.tokens.ui.bg))
@@ -52,6 +53,8 @@ impl WorkspaceApp {
             self.i18n.t("ai.input.placeholder_disabled")
         } else if !model_selected {
             self.i18n.t("ai.model_selector.select_model")
+        } else if self.ai_entity.read(cx).active_user_question().is_some() {
+            self.i18n.t("ai.questions.hint")
         } else {
             self.i18n.t("ai.input.placeholder")
         };
@@ -180,21 +183,20 @@ window.focus(&this.focus_handle, cx);
         let send_disabled = !enabled || !model_selected || self.ai_entity.read(cx).chat_ui().draft.trim().is_empty();
         let action_focused = self.ai_entity.read(cx).chat_ui().footer_focus == Some(AiChatFooterAction::Submit)
             && (self.ai_entity.read(cx).chat_is_loading() || !send_disabled);
-        let action = if self.ai_entity.read(cx).chat_is_loading() {
-            ai_stop_button(
-                &self.tokens,
-                self.i18n.t("ai.input.stop"),
-                Self::render_lucide_icon(LucideIcon::StopCircle, 12.0, rgb(self.tokens.ui.error)),
-                action_focused,
-            )
-        } else {
-            ai_send_button(
-                &self.tokens,
-                self.i18n.t("ai.input.send_btn"),
-                send_disabled,
-                action_focused,
-            )
-        };
+        let can_supplement = self.ai_entity.read(cx).can_supplement_agent();
+        let loading = self.ai_entity.read(cx).chat_is_loading();
+        let action = ai_send_button(
+            &self.tokens,
+            self.i18n.t(if self.ai_entity.read(cx).active_user_question().is_some() {
+                "ai.questions.answer"
+            } else if loading {
+                "ai.queue.enqueue"
+            } else {
+                "ai.input.send_btn"
+            }),
+            send_disabled,
+            action_focused,
+        );
         let frame = ai_chat_input_frame(&self.tokens, focused)
             .child(ai_chat_input_editor(&self.tokens, input));
         let footer_leading = if self.ai_entity.read(cx).chat_is_loading() {
@@ -215,7 +217,7 @@ window.focus(&this.focus_handle, cx);
                     SelectableTextRole::PlainDocument,
                     "ai-input-footer",
                     "thinking",
-                    self.i18n.t("ai.input.thinking"),
+                    self.i18n.t(if self.ai_entity.read(cx).active_user_question().is_some() { "ai.questions.waiting" } else { "ai.input.thinking" }),
                     self.tokens.ui.accent,
                     cx,
                 )))
@@ -225,9 +227,39 @@ window.focus(&this.focus_handle, cx);
                 .into_any_element()
         };
         let footer_trailing = div()
+            .min_w_0()
+            .flex_1()
             .flex()
+            .flex_wrap()
+            .justify_end()
             .items_center()
             .gap(px(6.0))
+            .when(loading, |row| {
+                row.child(self.agent_control(
+                    "ai-stop-running-group".into(), self.i18n.t("ai.input.stop"),
+                    ai_stop_button(&self.tokens, self.i18n.t("ai.input.stop"),
+                        Self::render_lucide_icon(LucideIcon::StopCircle, 12.0, rgb(self.tokens.ui.error)), false),
+                    |this, _, cx| this.cancel_ai_chat_stream(cx), cx,
+                ))
+            })
+            .when(loading && !send_disabled, |row| {
+                let row = if can_supplement {
+                    row.child(self.agent_button(
+                        "ai-steer-draft".into(),
+                        self.i18n.t("ai.queue.steer"),
+                        |this, _, cx| this.steer_ai_chat_draft(cx),
+                        cx,
+                    ))
+                } else {
+                    row
+                };
+                row.child(self.agent_button(
+                    "ai-interrupt-draft".into(),
+                    self.i18n.t("ai.queue.interrupt_send"),
+                    |this, _, cx| this.interrupt_and_send_ai_chat_draft(cx),
+                    cx,
+                ))
+            })
             .when(!self.ai_entity.read(cx).chat_is_loading(), |row| {
                 row.child(
                     div()
@@ -242,9 +274,7 @@ window.focus(&this.focus_handle, cx);
                     this.ai_entity.update(cx, |ai, _cx| {
                         ai.clear_chat_footer_focus();
                     });
-                    if this.ai_entity.read(cx).chat_is_loading() {
-                        this.cancel_ai_chat_stream(cx);
-                    } else if !send_disabled {
+                    if !send_disabled {
                         this.send_ai_chat_draft(cx);
                     }
                     cx.stop_propagation();
@@ -264,15 +294,125 @@ window.focus(&this.focus_handle, cx);
             &self.tokens,
             self.context_sidebar_content_background(self.tokens.ui.bg),
         )
-            .relative()
-            .when_some(self.render_ai_acp_authentication_prompt(cx), |root, prompt| {
-                root.child(prompt)
+        .relative()
+        .when_some(
+            self.render_ai_acp_authentication_prompt(cx),
+            |root, prompt| root.child(prompt),
+        )
+        .child(oxideterm_gpui_ui::motion::auto_height(
+            &self.tokens,
+            "ai-context-region",
+            self.ai_should_show_context_chips(cx)
+                .then(|| self.render_ai_context_chips(cx)),
+        ))
+        .child(oxideterm_gpui_ui::motion::auto_height(
+            &self.tokens,
+            "ai-queue-region",
+            self.render_ai_message_queue(cx),
+        ))
+        .child(frame)
+        .into_any_element()
+    }
+
+    fn render_ai_message_queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ai = self.ai_entity.read(cx);
+        let conversation = ai.conversation_state().active_conversation_id.clone()?;
+        let turns = ai.queued_chat_turns.get(&conversation)?;
+        if turns.is_empty() {
+            return None;
+        }
+        let loading = ai.chat_is_loading();
+        let can_steer = ai.can_supplement_agent();
+        let rows: Vec<_> = turns
+            .iter()
+            .map(|turn| {
+                (
+                    turn.id.clone(),
+                    turn.content.to_string(),
+                    turn.config.model.clone(),
+                )
             })
-            .when(self.ai_should_show_context_chips(cx), |root| {
-                root.child(self.render_ai_context_chips(cx))
-            })
-            .child(frame)
-            .into_any_element()
+            .collect();
+        let mut block = ai_tool_block(&self.tokens)
+            .w_full()
+            .min_w_0()
+            .child(ai_tool_heading(
+                &self.tokens,
+                self.i18n
+                    .t(if loading {
+                        "ai.queue.heading"
+                    } else {
+                        "ai.queue.paused"
+                    })
+                    .replace("{{count}}", &rows.len().to_string()),
+            ));
+        for (index, (id, text, model)) in rows.into_iter().enumerate() {
+            let mut actions = div()
+                .flex()
+                .items_center()
+                .flex_wrap()
+                .gap(px(self.tokens.spacing.one));
+            for (action, key) in [
+                ("edit", "ai.queue.edit"),
+                ("remove", "ai.queue.remove"),
+                ("up", "ai.queue.move_up"),
+                ("send", "ai.queue.send_now"),
+            ] {
+                if (action == "up" && index == 0) || (action == "send" && loading && !can_steer) {
+                    continue;
+                }
+                let cid = conversation.clone();
+                let id = id.clone();
+                let key = if action == "send" && loading {
+                    "ai.queue.steer"
+                } else {
+                    key
+                };
+                actions = actions.child(self.agent_button(
+                    format!("queue-{action}-{id}"),
+                    self.i18n.t(key),
+                    move |this, _, cx| {
+                        this.apply_ai_queue_action(&cid, &id, action, cx);
+                    },
+                    cx,
+                ));
+            }
+            block = block.child(oxideterm_gpui_ui::motion::fade_in(
+                &self.tokens,
+                gpui::SharedString::from(format!("ai-queue-row-{conversation}-{id}")),
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .border_b_1()
+                    .border_color(rgb(self.tokens.ui.border))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .child(text),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(self.tokens.metrics.ui_text_xs))
+                            .text_color(rgb(self.tokens.ui.text_muted))
+                            .child(model),
+                    )
+                    .child(actions),
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
+            ));
+        }
+        Some(
+            div()
+                .id("ai-message-queue")
+                .w_full()
+                .max_h(px(180.0))
+                .overflow_y_scroll()
+                .child(block)
+                .into_any_element(),
+        )
     }
 
     fn render_ai_acp_authentication_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1038,20 +1178,24 @@ window.focus(&this.focus_handle, cx);
                                 .border_color(rgba((self.tokens.ui.border << 8) | 0x1a)),
                         )
                         .child(
-                            div().px(px(12.0)).py(px(8.0)).child(
+                            div()
+                                .border_t_1()
+                                .border_color(self.workspace_chrome_divider())
+                                .px(px(12.0))
+                                .py(px(8.0))
+                                .child(
                                 div()
                                     .w_full()
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .gap(px(6.0))
-                                    .rounded(px(self.tokens.radii.md))
+                                    .rounded_none()
                                     .px(px(12.0))
                                     .py(px(6.0))
                                     .text_size(px(11.0))
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(rgb(self.tokens.ui.text))
-                                    .bg(rgba((self.tokens.ui.border << 8) | 0x1a))
                                     .cursor_pointer()
                                     .hover(|style| {
                                         style.bg(rgba((self.tokens.ui.border << 8) | 0x33))
@@ -1194,8 +1338,8 @@ window.focus(&this.focus_handle, cx);
         let cache_key = AiContextTokenBreakdownKey {
             conversation_id: conversation.map(|conversation| conversation.id.clone()),
             conversation_fingerprint,
-            provider_id: provider_id.clone(),
-            model: model.clone(),
+            provider_id: provider_id,
+            model: model,
             max_tokens,
             request_configuration_fingerprint,
         };
@@ -1380,7 +1524,9 @@ window.focus(&this.focus_handle, cx);
     ) -> AnyElement {
         let mut chips = ai_chat_input_chips(&self.tokens);
         if self.ai_active_terminal_context_available(cx) {
-            chips = chips.child(
+            chips = chips.child(oxideterm_gpui_ui::motion::fade_in(
+                &self.tokens,
+                "ai-terminal-context-enter",
                 ai_context_chip(
                     &self.tokens,
                     self.i18n.t("ai.input.context"),
@@ -1406,10 +1552,13 @@ window.focus(&this.focus_handle, cx);
                         cx.notify();
                     }),
                 ),
-            );
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
+            ));
         }
         if self.ai_active_tab_has_split_panes(cx) && self.ai_entity.read(cx).chat_ui().include_context {
-            chips = chips.child(
+            chips = chips.child(oxideterm_gpui_ui::motion::fade_in(
+                &self.tokens,
+                "ai-split-context-enter",
                 ai_context_chip(
                     &self.tokens,
                     self.i18n.t("ai.input.panes"),
@@ -1435,24 +1584,35 @@ window.focus(&this.focus_handle, cx);
                         cx.notify();
                     }),
                 ),
-            );
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
+            ));
         }
         if self.ai_has_ide_context(cx) {
-            chips = chips.child(ai_context_chip(
+            chips = chips.child(oxideterm_gpui_ui::motion::fade_in(
                 &self.tokens,
-                self.i18n.t("ai.input.ide_context"),
-                AiTone::Emerald,
-                true,
-                Self::render_lucide_icon(LucideIcon::Code2, 12.0, rgb(self.tokens.ui.success)),
+                "ai-ide-context-enter",
+                ai_context_chip(
+                    &self.tokens,
+                    self.i18n.t("ai.input.ide_context"),
+                    AiTone::Emerald,
+                    true,
+                    Self::render_lucide_icon(LucideIcon::Code2, 12.0, rgb(self.tokens.ui.success)),
+                ),
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
             ));
         }
         if self.ai_has_sftp_context(cx) {
-            chips = chips.child(ai_context_chip(
+            chips = chips.child(oxideterm_gpui_ui::motion::fade_in(
                 &self.tokens,
-                self.i18n.t("ai.input.sftp_context"),
-                AiTone::Orange,
-                true,
-                Self::render_lucide_icon(LucideIcon::FolderOpen, 12.0, rgb(self.tokens.ui.warning)),
+                "ai-sftp-context-enter",
+                ai_context_chip(
+                    &self.tokens,
+                    self.i18n.t("ai.input.sftp_context"),
+                    AiTone::Orange,
+                    true,
+                    Self::render_lucide_icon(LucideIcon::FolderOpen, 12.0, rgb(self.tokens.ui.warning)),
+                ),
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
             ));
         }
         chips.into_any_element()

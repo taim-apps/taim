@@ -33,6 +33,8 @@ impl AuthType {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SavedAuth {
     Password {
+        #[serde(default, skip_serializing_if = "is_false")]
+        empty_password: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keychain_id: Option<String>,
         #[serde(default, rename = "password", skip_serializing)]
@@ -77,6 +79,16 @@ pub enum SavedAuth {
 }
 
 impl SavedAuth {
+    pub fn uses_empty_password(&self) -> bool {
+        matches!(
+            self.conventional_fallback(),
+            Self::Password {
+                empty_password: true,
+                ..
+            }
+        )
+    }
+
     pub fn auth_type(&self) -> AuthType {
         match self {
             Self::Password { .. } => AuthType::Password,
@@ -424,9 +436,11 @@ pub enum SavedUpstreamProxyProtocol {
     HttpConnect,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SavedUpstreamProxyAuth {
+    #[default]
     None,
     Password {
         username: String,
@@ -437,13 +451,8 @@ pub enum SavedUpstreamProxyAuth {
     },
 }
 
-impl Default for SavedUpstreamProxyAuth {
-    fn default() -> Self {
-        Self::None
-    }
-}
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedUpstreamProxyConfig {
     pub protocol: SavedUpstreamProxyProtocol,
@@ -457,9 +466,11 @@ pub struct SavedUpstreamProxyConfig {
     pub no_proxy: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SavedUpstreamProxyPolicy {
+    #[default]
     UseGlobal,
     Direct,
     Custom { proxy: SavedUpstreamProxyConfig },
@@ -471,11 +482,6 @@ impl SavedUpstreamProxyPolicy {
     }
 }
 
-impl Default for SavedUpstreamProxyPolicy {
-    fn default() -> Self {
-        Self::UseGlobal
-    }
-}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct SavedProxyCommand {
@@ -537,6 +543,8 @@ pub struct ProxyHopInfo {
     pub port: u16,
     pub username: String,
     pub auth_type: AuthType,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub empty_password: bool,
     pub key_path: Option<String>,
     pub cert_path: Option<String>,
     pub managed_key_id: Option<String>,
@@ -564,6 +572,7 @@ impl From<&SavedProxyHop> for ProxyHopInfo {
             port: hop.port,
             username: hop.username.clone(),
             auth_type: hop.auth.auth_type(),
+            empty_password: hop.auth.uses_empty_password(),
             key_path: hop.auth.key_path().map(ToOwned::to_owned),
             cert_path: hop.auth.cert_path().map(ToOwned::to_owned),
             managed_key_id: hop.auth.managed_key_id().map(ToOwned::to_owned),
@@ -682,6 +691,8 @@ pub struct ConnectionInfo {
     pub port: u16,
     pub username: String,
     pub auth_type: AuthType,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub empty_password: bool,
     pub key_path: Option<String>,
     pub cert_path: Option<String>,
     pub managed_key_id: Option<String>,
@@ -797,6 +808,7 @@ impl From<&SavedConnection> for ConnectionInfo {
             port: conn.port,
             username: conn.username.clone(),
             auth_type: conn.auth.auth_type(),
+            empty_password: conn.auth.uses_empty_password(),
             key_path: conn.auth.key_path().map(ToOwned::to_owned),
             cert_path: conn.auth.cert_path().map(ToOwned::to_owned),
             managed_key_id: conn.auth.managed_key_id().map(ToOwned::to_owned),
@@ -931,6 +943,8 @@ pub struct TelnetProfile {
     pub icon_background_color: Option<String>,
     pub host: String,
     pub port: u16,
+    #[serde(default = "default_telnet_upstream_proxy")]
+    pub upstream_proxy: SavedUpstreamProxyPolicy,
     #[serde(
         default,
         skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
@@ -955,6 +969,7 @@ pub struct SaveTelnetProfileRequest {
     pub icon_background_color: Option<String>,
     pub host: String,
     pub port: u16,
+    pub upstream_proxy: Option<SavedUpstreamProxyPolicy>,
     pub terminal: ConnectionTerminalOptions,
     pub connect_on_open: Option<bool>,
 }
@@ -1396,6 +1411,8 @@ pub struct RemoteDesktopProfile {
     /// Saved SSH connection used to reach this endpoint through a local tunnel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_gateway_connection_id: Option<String>,
+    #[serde(default = "default_remote_desktop_proxy")]
+    pub upstream_proxy: SavedUpstreamProxyPolicy,
     /// Stable protected-store reference; the credential value is never serialized here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_ref: Option<String>,
@@ -1424,6 +1441,7 @@ pub struct SaveRemoteDesktopProfileRequest {
     pub username: Option<String>,
     pub domain: Option<String>,
     pub ssh_gateway_connection_id: Option<String>,
+    pub upstream_proxy: Option<SavedUpstreamProxyPolicy>,
     /// An explicit reference is primarily used by trusted import and sync paths.
     pub credential_ref: Option<String>,
     /// The store moves this secret into the protected credential backend.
@@ -1484,6 +1502,10 @@ impl SerialProfile {
     }
 }
 
+pub fn default_telnet_upstream_proxy() -> SavedUpstreamProxyPolicy {
+    SavedUpstreamProxyPolicy::Direct
+}
+
 impl TelnetProfile {
     pub fn new(name: impl Into<String>, host: impl Into<String>, port: u16) -> Self {
         let now = Utc::now();
@@ -1497,6 +1519,7 @@ impl TelnetProfile {
             icon_background_color: None,
             host: host.into(),
             port,
+            upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             terminal: ConnectionTerminalOptions::default(),
             connect_on_open: false,
             created_at: now,
@@ -1514,6 +1537,11 @@ impl TelnetProfile {
         }
         if self.host.trim().is_empty() {
             bail!("Telnet host is required");
+        }
+        if let SavedUpstreamProxyPolicy::Custom { proxy } = &self.upstream_proxy
+            && (proxy.host.trim().is_empty() || proxy.port == 0)
+        {
+            bail!("Telnet upstream proxy requires a host and a nonzero port");
         }
         Ok(())
     }
@@ -1672,6 +1700,10 @@ impl StandaloneSftpProfile {
     }
 }
 
+fn default_remote_desktop_proxy() -> SavedUpstreamProxyPolicy {
+    SavedUpstreamProxyPolicy::Direct
+}
+
 impl RemoteDesktopProfile {
     pub fn new(
         name: impl Into<String>,
@@ -1694,6 +1726,7 @@ impl RemoteDesktopProfile {
             username: None,
             domain: None,
             ssh_gateway_connection_id: None,
+            upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             credential_ref: None,
             read_only: false,
             session_options: RemoteDesktopSessionOptions::default(),
@@ -1704,6 +1737,21 @@ impl RemoteDesktopProfile {
     }
 
     pub fn validate(&self) -> Result<()> {
+        if self.protocol != RemoteDesktopProtocol::Rdp
+            && !matches!(self.upstream_proxy, SavedUpstreamProxyPolicy::Direct)
+        {
+            bail!("Upstream proxy is supported only for RDP profiles");
+        }
+        if let SavedUpstreamProxyPolicy::Custom { proxy } = &self.upstream_proxy {
+            if proxy.protocol != SavedUpstreamProxyProtocol::Socks5 {
+                bail!("RDP supports SOCKS5 proxies only");
+            }
+            non_empty(proxy.host.trim(), "Upstream proxy host")?;
+            if proxy.port == 0 {
+                bail!("Upstream proxy port must be greater than zero");
+            }
+        }
+
         if self.id.trim().is_empty() {
             bail!("Remote desktop profile id is required");
         }
@@ -1823,6 +1871,14 @@ pub struct ConnectionStoreData {
     pub version: u32,
     #[serde(default)]
     pub connections: Vec<SavedConnection>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleared_credentials: Vec<CredentialTarget>,
+    #[serde(default)]
+    pub global_proxy_credential_revision: String,
+    #[serde(default)]
+    pub global_proxy_credential_cleared: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub synced_global_proxy_reference: Option<String>,
     #[serde(default)]
     pub groups: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1835,6 +1891,10 @@ pub struct ConnectionStoreData {
     pub serial_profiles: Vec<SerialProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telnet_profiles: Vec<TelnetProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ftp_profiles: Vec<FtpProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ftp_tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mosh_profiles: Vec<MoshProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1854,12 +1914,18 @@ impl Default for ConnectionStoreData {
         Self {
             version: CONFIG_VERSION,
             connections: Vec::new(),
+            cleared_credentials: Vec::new(),
+            global_proxy_credential_revision: String::new(),
+            global_proxy_credential_cleared: false,
+            synced_global_proxy_reference: None,
             groups: Vec::new(),
             recent: Vec::new(),
             connection_tombstones: Vec::new(),
             managed_ssh_keys: Vec::new(),
             serial_profiles: Vec::new(),
             telnet_profiles: Vec::new(),
+            ftp_profiles: Vec::new(),
+            ftp_tombstones: Vec::new(),
             mosh_profiles: Vec::new(),
             standalone_sftp_profiles: Vec::new(),
             remote_desktop_profiles: Vec::new(),
@@ -1904,6 +1970,14 @@ pub struct StandaloneSftpProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<StandaloneSftpProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ftp: Option<FtpProfilesSyncSnapshot>,
+}
+
+impl StandaloneSftpProfilesSyncSnapshot {
+    pub fn record_count(&self) -> usize {
+        self.records.len() + self.ftp.as_ref().map_or(0, |ftp| ftp.records.len())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

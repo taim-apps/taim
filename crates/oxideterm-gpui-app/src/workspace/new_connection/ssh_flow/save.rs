@@ -76,6 +76,54 @@ fn mosh_password_draft_is_persistent(form: &NewConnectionForm) -> bool {
     form.save_password || (form.mosh_profile_id.is_some() && !form.password.is_empty())
 }
 
+fn rdp_proxy_policy_from_form(
+    form: &mut NewConnectionForm,
+) -> Result<SavedUpstreamProxyPolicy, &'static str> {
+    Ok(match form.upstream_proxy_policy {
+        NewConnectionUpstreamProxyPolicy::UseGlobal => SavedUpstreamProxyPolicy::UseGlobal,
+        NewConnectionUpstreamProxyPolicy::Direct => SavedUpstreamProxyPolicy::Direct,
+        NewConnectionUpstreamProxyPolicy::Custom => {
+            let host = form.upstream_proxy_host.trim().to_string();
+            if host.is_empty() {
+                return Err("modals.new_connection.remote_desktop_proxy_host_required");
+            }
+            let port = form
+                .upstream_proxy_port
+                .trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .ok_or("modals.new_connection.remote_desktop_proxy_port_invalid")?;
+            let auth = match form.upstream_proxy_auth {
+                NewConnectionUpstreamProxyAuth::None => SavedUpstreamProxyAuth::None,
+                NewConnectionUpstreamProxyAuth::Password => {
+                    let username = form.upstream_proxy_username.trim().to_string();
+                    if username.is_empty() {
+                        return Err("modals.new_connection.remote_desktop_proxy_username_required");
+                    }
+                    SavedUpstreamProxyAuth::Password {
+                        username,
+                        keychain_id: form.upstream_proxy_password_keychain_id.clone(),
+                        plaintext_password: (!form.upstream_proxy_password.is_empty()).then(|| {
+                            SecretString::from(std::mem::take(&mut form.upstream_proxy_password))
+                        }),
+                    }
+                }
+            };
+            SavedUpstreamProxyPolicy::Custom {
+                proxy: SavedUpstreamProxyConfig {
+                    protocol: oxideterm_connections::SavedUpstreamProxyProtocol::Socks5,
+                    host,
+                    port,
+                    auth,
+                    remote_dns: form.upstream_proxy_remote_dns,
+                    no_proxy: form.upstream_proxy_no_proxy.trim().to_string(),
+                },
+            }
+        }
+    })
+}
+
 fn saved_profile_notes(notes: &str) -> Option<String> {
     let notes = notes.trim();
     (!notes.is_empty()).then(|| notes.to_string())
@@ -125,8 +173,10 @@ fn saved_standalone_sftp_proxy_hop_from_form(
         .ok_or_else(|| anyhow::anyhow!("Proxy port is invalid"))?;
     let fallback = match hop.auth_tab {
         SshAuthTab::Password => SavedAuth::Password {
+            empty_password: hop.empty_password,
             keychain_id: None,
-            plaintext_password: Some(SecretString::from(std::mem::take(&mut hop.password))),
+            plaintext_password: (!hop.empty_password && !hop.password.is_empty())
+                .then(|| SecretString::from(std::mem::take(&mut hop.password))),
         },
         SshAuthTab::Agent => SavedAuth::Agent,
         SshAuthTab::DefaultKey => SavedAuth::Key {
@@ -294,7 +344,8 @@ fn saved_standalone_sftp_secondary_endpoint_from_form(
         .filter(|port| *port > 0)
         .ok_or_else(|| anyhow::anyhow!("Second SFTP port is invalid"))?;
     let can_preserve_auth = existing.is_some_and(|endpoint| {
-        standalone_sftp_secondary_target_matches(form, endpoint)
+        form.empty_password == endpoint.auth.uses_empty_password()
+            && standalone_sftp_secondary_target_matches(form, endpoint)
             && standalone_sftp_secondary_auth_matches(form, &endpoint.auth)
             && form.password.is_empty()
             && form.passphrase.is_empty()
@@ -304,6 +355,8 @@ fn saved_standalone_sftp_secondary_endpoint_from_form(
     } else {
         let fallback = match form.auth_tab {
             SshAuthTab::Password => SavedAuth::Password {
+                empty_password: form.empty_password,
+
                 keychain_id: None,
                 plaintext_password: (form.save_password && !form.password.is_empty())
                     .then(|| SecretString::from(std::mem::take(&mut form.password))),
@@ -376,6 +429,8 @@ fn saved_mosh_auth_from_form(form: &mut NewConnectionForm) -> SavedAuth {
             let plaintext_password = (persist_password && !form.password.is_empty())
                 .then(|| SecretString::from(std::mem::take(&mut form.password)));
             SavedAuth::Password {
+                empty_password: form.empty_password,
+
                 // An unchanged edit keeps the protected value by reference; a replacement
                 // reuses that same owner while new profiles honor the save-password choice.
                 keychain_id: persist_password
@@ -426,7 +481,14 @@ fn saved_mosh_auth_from_form(form: &mut NewConnectionForm) -> SavedAuth {
 fn runtime_mosh_auth_from_form(form: &mut NewConnectionForm) -> AuthMethod {
     let fallback = match form.auth_tab {
         SshAuthTab::Password => {
-            AuthMethod::password_secret(take_zeroizing_secret(&mut form.password))
+            if form.empty_password {
+                form.password.zeroize();
+                AuthMethod::password("")
+            } else if form.password.is_empty() {
+                AuthMethod::password_prompt()
+            } else {
+                AuthMethod::password_secret(take_zeroizing_secret(&mut form.password))
+            }
         }
         SshAuthTab::Agent => AuthMethod::Agent,
         SshAuthTab::DefaultKey => AuthMethod::key_secret(
@@ -648,13 +710,17 @@ fn auth_for_duplicate_owner(
         SavedAuth::Password {
             keychain_id: _,
             plaintext_password: Some(password),
+            ..
         } => Ok(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: None,
             plaintext_password: Some(password),
         }),
         SavedAuth::Password {
             keychain_id: Some(_),
             plaintext_password: None,
+            ..
         } => connection_store.copy_saved_auth_for_new_owner(&auth),
         SavedAuth::Key {
             key_path,
@@ -746,6 +812,7 @@ fn proxy_hop_auth_target_matches(left: &SavedProxyHop, right: &SavedProxyHop) ->
         && left.port == right.port
         && left.username == right.username
         && left.auth.gssapi_options() == right.auth.gssapi_options()
+        && left.auth.uses_empty_password() == right.auth.uses_empty_password()
         && match (
             left.auth.conventional_fallback(),
             right.auth.conventional_fallback(),
@@ -934,11 +1001,17 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.submit_new_connection_form_with_action(
-            NewConnectionSubmitAction::SaveAndConnect,
-            window,
-            cx,
-        );
+        let action = if self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .is_some_and(|form| form.standalone_connection_id.is_some())
+        {
+            NewConnectionSubmitAction::Connect
+        } else {
+            NewConnectionSubmitAction::SaveAndConnect
+        };
+        self.submit_new_connection_form_with_action(action, window, cx);
     }
 
     pub(in crate::workspace) fn submit_new_connection_form_with_action(
@@ -979,6 +1052,10 @@ impl WorkspaceApp {
                 }
             });
             cx.notify();
+            return;
+        }
+        if transport == Some(NewConnectionTransport::Ftp) {
+            self.submit_ftp_connection_form(action, cx);
             return;
         }
         if transport == Some(NewConnectionTransport::LocalTerminal)
@@ -1171,8 +1248,16 @@ impl WorkspaceApp {
         };
         let auth_override = self.with_connection_form_mut(cx, |_this, form, _cx| {
             let form = form?;
-            (form.auth_tab == SshAuthTab::Password && !form.save_password)
-                .then(|| AuthMethod::password_secret(take_zeroizing_secret(&mut form.password)))
+            (form.auth_tab == SshAuthTab::Password && !form.save_password).then(|| {
+                if form.empty_password {
+                    form.password.zeroize();
+                    AuthMethod::password("")
+                } else if form.password.is_empty() {
+                    AuthMethod::password_prompt()
+                } else {
+                    AuthMethod::password_secret(take_zeroizing_secret(&mut form.password))
+                }
+            })
         });
 
         // The Save and Save & Connect buttons mean "persist this draft now",
@@ -1353,8 +1438,8 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((config, terminal_options, mut save_request)) =
-            self.with_connection_form_mut(cx, |this, form, cx| {
+        let Some((config, name, terminal_options, mut save_request)) = self
+            .with_connection_form_mut(cx, |this, form, cx| {
                 let form = form?;
                 let port_path = form.serial_port_path.trim().to_string();
                 let baud_rate = form.serial_baud_rate.trim().parse::<u32>().ok();
@@ -1423,7 +1508,12 @@ impl WorkspaceApp {
                 });
                 form.pending = true;
                 form.error = None;
-                Some((config, form.terminal.clone(), save_request))
+                Some((
+                    config,
+                    form.serial_profile_name.clone(),
+                    form.terminal.clone(),
+                    save_request,
+                ))
             })
         else {
             return;
@@ -1475,7 +1565,7 @@ impl WorkspaceApp {
             }
         }
 
-        match self.create_serial_terminal_tab(config, terminal_options, window, cx) {
+        match self.create_serial_terminal_tab(config, &name, terminal_options, window, cx) {
             Ok(session_id) => {
                 if let Some(request) = save_request {
                     match self.connection_store.upsert_serial_profile(request) {
@@ -1519,8 +1609,8 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((config, terminal_options, mut save_request)) =
-            self.with_connection_form_mut(cx, |this, form, cx| {
+        let Some((config, upstream_proxy, terminal_options, mut save_request)) = self
+            .with_connection_form_mut(cx, |this, form, cx| {
                 let form = form?;
                 let host = form.host.trim().to_string();
                 let port = form.port.trim().parse::<u16>().ok();
@@ -1535,6 +1625,25 @@ impl WorkspaceApp {
                     return None;
                 };
                 let editing_profile_id = form.telnet_profile_id.clone();
+                let mut upstream_proxy = match saved_upstream_proxy_policy_from_form(form) {
+                    Ok(policy) => policy,
+                    Err(error) => {
+                        form.error = Some(error.to_string());
+                        cx.notify();
+                        return None;
+                    }
+                };
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &mut upstream_proxy
+                    && let SavedUpstreamProxyAuth::Password {
+                        keychain_id,
+                        plaintext_password,
+                        ..
+                    } = &mut proxy.auth
+                    && plaintext_password.is_some()
+                {
+                    // An explicitly edited password overrides the old protected-store reference.
+                    *keychain_id = None;
+                }
                 let existing_connect_on_open = editing_profile_id.as_deref().and_then(|id| {
                     this.connection_store
                         .telnet_profiles()
@@ -1546,6 +1655,7 @@ impl WorkspaceApp {
                 let should_save_profile =
                     editing_profile_id.is_some() || action != NewConnectionSubmitAction::Connect;
                 let save_request = should_save_profile.then(|| SaveTelnetProfileRequest {
+                    upstream_proxy: Some(upstream_proxy.clone()),
                     id: editing_profile_id,
                     name: telnet_profile_name_or_endpoint(&form.telnet_profile_name, &host, port),
                     group: serial_profile_group_from_form(&form.group, &this.i18n),
@@ -1562,7 +1672,7 @@ impl WorkspaceApp {
                 let terminal_options = form.terminal.clone();
                 form.pending = true;
                 form.error = None;
-                Some((config, terminal_options, save_request))
+                Some((config, upstream_proxy, terminal_options, save_request))
             })
         else {
             return;
@@ -1620,7 +1730,8 @@ impl WorkspaceApp {
 
         // Telnet is opened as a native local terminal transport. It does not
         // create an SSH node, so SSH-only saved-connection/test flows stay out.
-        match self.create_telnet_terminal_tab(config, terminal_options, window, cx) {
+        match self.create_telnet_terminal_tab(config, upstream_proxy, terminal_options, window, cx)
+        {
             Ok(session_id) => {
                 if let Some(request) = save_request {
                     match self.connection_store.upsert_telnet_profile(request) {
@@ -1729,7 +1840,10 @@ impl WorkspaceApp {
                 form.name.trim().to_string()
             };
             let options = MoshConnectionOptions {
-                saved_profile_id: None,
+                saved_profile_id: form
+                    .standalone_connection_id
+                    .as_ref()
+                    .and(form.mosh_profile_id.clone()),
                 server_executable: server_executable.clone(),
                 udp_host_override: (!form.mosh_udp_host.trim().is_empty())
                     .then(|| form.mosh_udp_host.trim().to_string()),
@@ -1866,7 +1980,18 @@ impl WorkspaceApp {
             return;
         };
 
-        if let Some(connect) = direct_connect {
+        if let Some(mut connect) = direct_connect {
+            if let Some(id) = self
+                .connection_form_state(cx)
+                .form
+                .as_ref()
+                .and_then(|form| form.standalone_connection_id.clone())
+            {
+                let Some(attempt) = self.standalone_connections.begin_reconnect(&id) else {
+                    return;
+                };
+                connect.options.runtime_connection_attempt_id = Some(attempt);
+            }
             self.start_ssh_preflight(
                 connect.config,
                 connect.title,
@@ -1914,7 +2039,18 @@ impl WorkspaceApp {
             return;
         };
         let title = profile.name.clone();
-        let options = mosh_options_from_profile(&profile);
+        let mut options = mosh_options_from_profile(&profile);
+        if let Some(id) = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .and_then(|form| form.standalone_connection_id.clone())
+        {
+            let Some(attempt) = self.standalone_connections.begin_reconnect(&id) else {
+                return;
+            };
+            options.runtime_connection_attempt_id = Some(attempt);
+        }
         self.update_connection_form_state(cx, |state| {
             if let Some(form) = state.form.as_mut() {
                 form.error = Some(self.i18n.t("ssh.form.checking_host_key"));
@@ -1991,7 +2127,16 @@ impl WorkspaceApp {
             let auth_override = (action == NewConnectionSubmitAction::SaveAndConnect
                 && form.auth_tab == SshAuthTab::Password
                 && !form.save_password)
-                .then(|| AuthMethod::password_secret(take_zeroizing_secret(&mut form.password)));
+                .then(|| {
+                    if form.empty_password {
+                        form.password.zeroize();
+                        AuthMethod::password("")
+                    } else if form.password.is_empty() {
+                        AuthMethod::password_prompt()
+                    } else {
+                        AuthMethod::password_secret(take_zeroizing_secret(&mut form.password))
+                    }
+                });
             let secondary_endpoint =
                 if form.standalone_sftp_transfer_mode == StandaloneSftpTransferMode::RemoteRemote {
                     match saved_standalone_sftp_secondary_endpoint_from_form(
@@ -2017,9 +2162,15 @@ impl WorkspaceApp {
                 && form.standalone_sftp_secondary.auth_tab == SshAuthTab::Password
                 && !form.standalone_sftp_secondary.save_password)
                 .then(|| {
-                    AuthMethod::password_secret(take_zeroizing_secret(
-                        &mut form.standalone_sftp_secondary.password,
-                    ))
+                    let endpoint = &mut form.standalone_sftp_secondary;
+                    if endpoint.empty_password {
+                        endpoint.password.zeroize();
+                        AuthMethod::password("")
+                    } else if endpoint.password.is_empty() {
+                        AuthMethod::password_prompt()
+                    } else {
+                        AuthMethod::password_secret(take_zeroizing_secret(&mut endpoint.password))
+                    }
                 });
             let request = SaveStandaloneSftpProfileRequest {
                 id: base_request.id,
@@ -2226,6 +2377,41 @@ impl WorkspaceApp {
                     cx.notify();
                     return None;
                 }
+                let proxy_policy = if protocol == RemoteDesktopProtocol::Rdp {
+                    match rdp_proxy_policy_from_form(form) {
+                        Ok(policy) => policy,
+                        Err(key) => {
+                            form.error = Some(this.i18n.t(key));
+                            cx.notify();
+                            return None;
+                        }
+                    }
+                } else {
+                    SavedUpstreamProxyPolicy::Direct
+                };
+                let socks_proxy = if protocol == RemoteDesktopProtocol::Rdp
+                    && action != NewConnectionSubmitAction::Save
+                {
+                    match oxideterm_session_adapter::rdp_socks_proxy_from_saved_policy(
+                        &this.connection_store,
+                        this.settings_store.settings(),
+                        &proxy_policy,
+                        form.remote_desktop_ssh_gateway_connection_id.is_some(),
+                    ) {
+                        Ok(proxy) => proxy,
+                        Err(error) => {
+                            form.error = Some(format!(
+                                "{}: {error}",
+                                this.i18n
+                                    .t("modals.new_connection.remote_desktop_proxy_failed")
+                            ));
+                            cx.notify();
+                            return None;
+                        }
+                    }
+                } else {
+                    None
+                };
                 let label = remote_desktop_profile_label(&form.name, protocol, &host, port);
                 let username =
                     Some(form.username.trim().to_string()).filter(|username| !username.is_empty());
@@ -2248,12 +2434,19 @@ impl WorkspaceApp {
                 } else {
                     (None, password)
                 };
-                let domain = existing_profile
-                    .as_ref()
-                    .and_then(|profile| profile.domain.clone());
-                let read_only = existing_profile
-                    .as_ref()
-                    .is_some_and(|profile| profile.read_only);
+                let reconnect_profile = form
+                    .standalone_connection_id
+                    .as_deref()
+                    .and_then(|id| this.standalone_connections.record(id))
+                    .and_then(|record| match &record.launch {
+                        StandaloneConnectionLaunch::RestoredRemoteDesktop { profile } => {
+                            Some(profile)
+                        }
+                        _ => None,
+                    });
+                let source_profile = existing_profile.as_ref().or(reconnect_profile);
+                let domain = source_profile.and_then(|profile| profile.domain.clone());
+                let read_only = source_profile.is_some_and(|profile| profile.read_only);
                 let save_request = should_save.then(|| SaveRemoteDesktopProfileRequest {
                     id: editing_profile_id,
                     name: label.clone(),
@@ -2270,6 +2463,7 @@ impl WorkspaceApp {
                     ssh_gateway_connection_id: form
                         .remote_desktop_ssh_gateway_connection_id
                         .clone(),
+                    upstream_proxy: Some(proxy_policy),
                     credential_ref: None,
                     credential: credential_to_save,
                     clear_credential,
@@ -2282,6 +2476,7 @@ impl WorkspaceApp {
                     protocol,
                     endpoint: RemoteDesktopEndpoint::new(host, port),
                     transport_endpoint: None,
+                    socks_proxy,
                     username,
                     domain,
                     credential_ref: None,
@@ -2351,14 +2546,28 @@ impl WorkspaceApp {
             }
         }
 
+        let reconnect_id = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .and_then(|form| form.standalone_connection_id.clone());
         self.update_connection_form_state(cx, ConnectionFormState::clear);
         if action != NewConnectionSubmitAction::Save {
             let runtime_password =
                 runtime_password.map(|secret| RemoteDesktopSecret::from(secret.into_zeroizing()));
-            self.open_remote_desktop_connection_with_gateway(
+            let attempt = if let Some(id) = reconnect_id {
+                let Some(attempt) = self.standalone_connections.begin_reconnect(&id) else {
+                    return;
+                };
+                Some(attempt)
+            } else {
+                None
+            };
+            self.open_remote_desktop_connection_for_connection(
                 profile,
                 runtime_password,
                 ssh_gateway_connection_id,
+                attempt,
                 window,
                 cx,
             );
@@ -3107,6 +3316,12 @@ impl WorkspaceApp {
             }
             return;
         };
+        let reconnect_id = runtime_connection_attempt_id
+            .as_deref()
+            .and_then(|attempt| {
+                self.standalone_connections
+                    .connection_id_for_attempt(attempt)
+            });
         let runtime_secrets = match self.connection_store.load_mosh_profile_runtime_secrets(id) {
             Ok(secrets) => secrets,
             Err(_) => {
@@ -3120,6 +3335,7 @@ impl WorkspaceApp {
                     .t("sessionManager.mosh_profiles.missing_credentials");
                 self.update_connection_form_state(cx, |state| {
                     if let Some(form) = state.form.as_mut() {
+                        form.standalone_connection_id = reconnect_id.clone();
                         form.error = Some(missing_credentials);
                         form.focused_field = NewConnectionField::Name;
                         form.field_focused = false;
@@ -3141,6 +3357,7 @@ impl WorkspaceApp {
                 .t("sessionManager.mosh_profiles.missing_credentials");
             self.update_connection_form_state(cx, |state| {
                 if let Some(form) = state.form.as_mut() {
+                    form.standalone_connection_id = reconnect_id.clone();
                     form.error = Some(missing_credentials);
                     form.focused_field = match form.auth_tab {
                         SshAuthTab::Password => NewConnectionField::Password,
@@ -3172,9 +3389,7 @@ impl WorkspaceApp {
         mut intent: SshConnectionIntent,
         cx: &App,
     ) {
-        if let SshConnectionIntent::Mosh(options) = &mut intent
-            && options.runtime_connection_attempt_id.is_none()
-        {
+        if let SshConnectionIntent::Mosh(options) = &mut intent {
             let mut reconnect_options = options.clone();
             // A later manual retry must not reuse an automation request correlation token.
             reconnect_options.public_mcp_open_token = None;
@@ -3187,12 +3402,20 @@ impl WorkspaceApp {
                     profile_id: profile_id.clone(),
                 },
             );
-            let connection_attempt_id = self.standalone_connections.insert_pending(
-                StandaloneConnectionKind::Mosh,
-                title.clone(),
-                reconnect_launch,
-            );
-            options.runtime_connection_attempt_id = Some(connection_attempt_id);
+            if let Some(attempt) = &options.runtime_connection_attempt_id {
+                self.standalone_connections.replace_launch_for_attempt(
+                    attempt,
+                    title.clone(),
+                    reconnect_launch,
+                );
+            } else {
+                options.runtime_connection_attempt_id =
+                    Some(self.standalone_connections.insert_pending(
+                        StandaloneConnectionKind::Mosh,
+                        title.clone(),
+                        reconnect_launch,
+                    ));
+            }
         }
         let tx = self.ssh_worker_sender(cx);
         let host = config.host.clone();
@@ -3237,6 +3460,8 @@ impl WorkspaceApp {
                         connect_timeout_seconds,
                         upstream_proxy.as_ref(),
                         worker_config.proxy_command.as_ref(),
+                        worker_config.legacy_ssh_compatibility,
+                        &worker_config.ssh_algorithms,
                     )),
                 ),
                 Err(error) => (
@@ -3292,12 +3517,14 @@ mod saved_connection_open_tests {
         let auth = saved_mosh_auth_from_form(&mut form);
 
         assert!(matches!(
-            auth,
-            SavedAuth::Password {
-                keychain_id: Some(keychain_id),
-                plaintext_password: None,
-            } if keychain_id == "mosh-password-owner"
-        ));
+                    auth,
+                    SavedAuth::Password {
+                        keychain_id: Some(keychain_id),
+                        plaintext_password: None,
+
+                    ..
+        } if keychain_id == "mosh-password-owner"
+                ));
         assert!(form.password.is_empty());
     }
 
@@ -3312,12 +3539,14 @@ mod saved_connection_open_tests {
         let auth = saved_mosh_auth_from_form(&mut form);
 
         assert!(matches!(
-            auth,
-            SavedAuth::Password {
-                keychain_id: Some(keychain_id),
-                plaintext_password: Some(password),
-            } if keychain_id == "mosh-password-owner" && password == "replacement-secret"
-        ));
+                    auth,
+                    SavedAuth::Password {
+                        keychain_id: Some(keychain_id),
+                        plaintext_password: Some(password),
+
+                    ..
+        } if keychain_id == "mosh-password-owner" && password == "replacement-secret"
+                ));
         assert!(form.password.is_empty());
     }
 
@@ -3333,12 +3562,14 @@ mod saved_connection_open_tests {
         let auth = saved_mosh_auth_from_form(&mut form);
 
         assert!(matches!(
-            auth,
-            SavedAuth::Password {
-                keychain_id: None,
-                plaintext_password: Some(password),
-            } if password == "replacement-secret"
-        ));
+                    auth,
+                    SavedAuth::Password {
+                        keychain_id: None,
+                        plaintext_password: Some(password),
+
+                    ..
+        } if password == "replacement-secret"
+                ));
         assert!(form.password.is_empty());
     }
 
@@ -3352,6 +3583,8 @@ mod saved_connection_open_tests {
             SavedAuth::Agent,
         );
         profile.proxy_chain = vec![password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: Some("jump-password-owner".to_string()),
             plaintext_password: None,
         })];
@@ -3388,10 +3621,14 @@ mod saved_connection_open_tests {
     #[test]
     fn unchanged_edited_proxy_hop_preserves_its_keychain_reference() {
         let persisted_proxy_chain = vec![password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: Some("persisted-proxy-password".to_string()),
             plaintext_password: None,
         })];
         let mut edited_proxy_chain = vec![password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: None,
             plaintext_password: Some(SecretString::default()),
         })];
@@ -3409,17 +3646,21 @@ mod saved_connection_open_tests {
         .unwrap();
 
         assert!(matches!(
-            &edited_proxy_chain[0].auth,
-            SavedAuth::Password {
-                keychain_id: Some(keychain_id),
-                plaintext_password: None,
-            } if keychain_id == "persisted-proxy-password"
-        ));
+                    &edited_proxy_chain[0].auth,
+                    SavedAuth::Password {
+                        keychain_id: Some(keychain_id),
+                        plaintext_password: None,
+
+                    ..
+        } if keychain_id == "persisted-proxy-password"
+                ));
     }
 
     #[test]
     fn saved_proxy_hop_added_during_edit_uses_its_independent_auth_copy() {
         let mut edited_proxy_chain = vec![password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: None,
             plaintext_password: Some(SecretString::default()),
         })];
@@ -3432,6 +3673,8 @@ mod saved_connection_open_tests {
                 has_explicit_secret_draft: false,
             }],
             vec![Some(SavedAuth::Password {
+                empty_password: false,
+
                 keychain_id: None,
                 plaintext_password: Some(SecretString::from("copied-proxy-secret")),
             })],
@@ -3440,21 +3683,27 @@ mod saved_connection_open_tests {
         .unwrap();
 
         assert!(matches!(
-            &edited_proxy_chain[0].auth,
-            SavedAuth::Password {
-                keychain_id: None,
-                plaintext_password: Some(password),
-            } if password == "copied-proxy-secret"
-        ));
+                    &edited_proxy_chain[0].auth,
+                    SavedAuth::Password {
+                        keychain_id: None,
+                        plaintext_password: Some(password),
+
+                    ..
+        } if password == "copied-proxy-secret"
+                ));
     }
 
     #[test]
     fn edited_proxy_hop_never_reuses_credentials_for_another_host() {
         let persisted_proxy_chain = vec![password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: Some("persisted-proxy-password".to_string()),
             plaintext_password: None,
         })];
         let mut edited_hop = password_proxy_hop(SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: None,
             plaintext_password: Some(SecretString::default()),
         });

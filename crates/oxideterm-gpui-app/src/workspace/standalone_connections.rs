@@ -1,4 +1,6 @@
 use super::*;
+use oxideterm_connections::SavedUpstreamProxyPolicy;
+mod persistence;
 use crate::workspace::new_connection::MoshConnectionOptions;
 use oxideterm_remote_desktop::{
     RemoteDesktopConnectionProfile, RemoteDesktopProviderManifest, RemoteDesktopSecret,
@@ -6,7 +8,7 @@ use oxideterm_remote_desktop::{
 
 pub(super) type StandaloneConnectionId = String;
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) enum StandaloneConnectionKind {
     Mosh,
     Telnet,
@@ -33,11 +35,13 @@ pub(super) enum StandaloneConnectionLaunch {
     },
     Telnet {
         config: TelnetSessionConfig,
+        upstream_proxy: SavedUpstreamProxyPolicy,
         terminal_options: ConnectionTerminalOptions,
     },
     SavedTelnet {
         profile_id: String,
         config: TelnetSessionConfig,
+        upstream_proxy: SavedUpstreamProxyPolicy,
         terminal_options: ConnectionTerminalOptions,
     },
     MoshPreflight {
@@ -57,6 +61,12 @@ pub(super) enum StandaloneConnectionLaunch {
     },
     SavedRemoteDesktop {
         profile_id: String,
+    },
+    RestoredMosh {
+        profile: oxideterm_connections::MoshProfile,
+    },
+    RestoredRemoteDesktop {
+        profile: oxideterm_connections::RemoteDesktopProfile,
     },
 }
 
@@ -78,6 +88,7 @@ enum StandaloneReconnectPlan {
     },
     Telnet {
         config: TelnetSessionConfig,
+        upstream_proxy: SavedUpstreamProxyPolicy,
         terminal_options: ConnectionTerminalOptions,
         saved_profile_id: Option<String>,
     },
@@ -102,6 +113,7 @@ enum StandaloneReconnectPlan {
 #[derive(Default)]
 pub(super) struct StandaloneConnectionRegistry {
     records: Vec<StandaloneConnectionRecord>,
+    snapshot_path: Option<PathBuf>,
 }
 
 impl WorkspaceApp {
@@ -131,6 +143,9 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.open_restored_standalone_form(connection_id, window, cx) {
+            return;
+        }
         let Some((title, surface, plan)) = self.standalone_reconnect_plan(connection_id) else {
             return;
         };
@@ -170,11 +185,13 @@ impl WorkspaceApp {
                 }),
             StandaloneReconnectPlan::Telnet {
                 config,
+                upstream_proxy,
                 terminal_options,
                 saved_profile_id,
             } => self
                 .create_telnet_terminal_tab_for_connection(
                     config,
+                    upstream_proxy,
                     None,
                     terminal_options,
                     title,
@@ -271,6 +288,7 @@ impl WorkspaceApp {
         if let Some(surface) = surface {
             self.close_standalone_connection_surface(surface, window, cx);
         }
+        self.expanded_standalone_connections.remove(connection_id);
         self.standalone_connections.remove(connection_id);
         cx.notify();
     }
@@ -301,6 +319,8 @@ impl WorkspaceApp {
     )> {
         let record = self.standalone_connections.record(connection_id)?;
         let plan = match &record.launch {
+            StandaloneConnectionLaunch::RestoredMosh { .. }
+            | StandaloneConnectionLaunch::RestoredRemoteDesktop { .. } => return None,
             StandaloneConnectionLaunch::Serial {
                 config,
                 terminal_options,
@@ -348,15 +368,18 @@ impl WorkspaceApp {
             }
             StandaloneConnectionLaunch::Telnet {
                 config,
+                upstream_proxy,
                 terminal_options,
             } => StandaloneReconnectPlan::Telnet {
                 config: config.clone(),
+                upstream_proxy: upstream_proxy.clone(),
                 terminal_options: terminal_options.clone(),
                 saved_profile_id: None,
             },
             StandaloneConnectionLaunch::SavedTelnet {
                 profile_id,
                 config,
+                upstream_proxy,
                 terminal_options,
             } => {
                 let current_profile = self
@@ -365,6 +388,10 @@ impl WorkspaceApp {
                     .iter()
                     .find(|profile| profile.id == *profile_id);
                 StandaloneReconnectPlan::Telnet {
+                    upstream_proxy: current_profile.map_or_else(
+                        || upstream_proxy.clone(),
+                        |profile| profile.upstream_proxy.clone(),
+                    ),
                     config: current_profile.map_or_else(
                         || config.clone(),
                         |profile| TelnetSessionConfig {
@@ -544,6 +571,7 @@ impl StandaloneConnectionRegistry {
             surface: Some(surface),
             readiness: ActiveSessionReadiness::Ready,
         });
+        self.persist();
         id
     }
 
@@ -563,6 +591,7 @@ impl StandaloneConnectionRegistry {
             surface: None,
             readiness: ActiveSessionReadiness::Connecting,
         });
+        self.persist();
         id
     }
 
@@ -641,18 +670,22 @@ impl StandaloneConnectionRegistry {
             .position(|record| record.attempt_id == attempt_id)
         {
             self.records.remove(index);
+            self.persist();
         }
     }
 
     pub(super) fn remove(&mut self, id: &str) -> Option<StandaloneConnectionRecord> {
         let index = self.records.iter().position(|record| record.id == id)?;
-        Some(self.records.remove(index))
+        let record = self.records.remove(index);
+        self.persist();
+        Some(record)
     }
 
     pub(super) fn replace_with_saved_profile(
         &mut self,
         surface: StandaloneConnectionSurface,
         profile_id: String,
+        store: &ConnectionStore,
     ) {
         let Some(record) = self
             .records
@@ -676,15 +709,20 @@ impl StandaloneConnectionRegistry {
                 }
             }
             StandaloneConnectionKind::Telnet => {
-                if let StandaloneConnectionLaunch::Telnet {
-                    config,
-                    terminal_options,
-                } = &record.launch
-                {
+                let Some(profile) = store
+                    .telnet_profiles()
+                    .iter()
+                    .find(|profile| profile.id == profile_id)
+                else {
+                    return;
+                };
+                if let StandaloneConnectionLaunch::Telnet { config, .. } = &record.launch {
                     record.launch = StandaloneConnectionLaunch::SavedTelnet {
                         profile_id,
                         config: config.clone(),
-                        terminal_options: terminal_options.clone(),
+                        // Saving transfers retry credentials to the protected store.
+                        upstream_proxy: profile.upstream_proxy.clone(),
+                        terminal_options: profile.terminal.clone(),
                     };
                 }
             }
@@ -696,5 +734,6 @@ impl StandaloneConnectionRegistry {
                 record.launch = StandaloneConnectionLaunch::SavedRemoteDesktop { profile_id };
             }
         }
+        self.persist();
     }
 }

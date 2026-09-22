@@ -203,19 +203,19 @@ impl WorkspaceApp {
                                 cx,
                             ))
                             .when(cwd_supported, |row| {
-                                row.child(Self::terminal_command_context_chip_slot(
+                                row.child(self.terminal_command_context_chip_slot(
                                     TERMINAL_COMMAND_CONTEXT_CHIP_MAX_WIDTH,
                                     self.render_terminal_cwd_chip(cwd_snapshot, cx),
                                 ))
                             })
                             .when_some(git_snapshot, |row, snapshot| {
-                                row.child(Self::terminal_command_context_chip_slot(
+                                row.child(self.terminal_command_context_chip_slot(
                                     TERMINAL_COMMAND_CONTEXT_CHIP_MAX_WIDTH,
                                     self.render_terminal_git_chip(snapshot, cx),
                                 ))
                             })
                             .when_some(project_snapshot, |row, snapshot| {
-                                row.child(Self::terminal_command_context_chip_slot(
+                                row.child(self.terminal_command_context_chip_slot(
                                     TERMINAL_COMMAND_PROJECT_CHIP_MAX_WIDTH,
                                     self.render_terminal_project_chip(snapshot, cx),
                                 ))
@@ -443,7 +443,7 @@ impl WorkspaceApp {
                                     Some(if broadcast_enabled {
                                         rgba((theme.accent << 8) | 0x26)
                                     } else {
-                                        rgba((theme.bg_hover << 8) | 0x00)
+                                        rgba(theme.bg_hover << 8)
                                     }),
                                     "terminal-command-broadcast",
                                     self.i18n.t("terminal.broadcast.select_targets"),
@@ -500,13 +500,13 @@ impl WorkspaceApp {
                             ))
                             .child(self.terminal_command_action_button(
                                 LucideIcon::Search,
-                                if self.search.visible {
+                                if self.search_visible(cx) {
                                     rgb(theme.accent)
                                 } else {
                                     rgb(theme.text_muted)
                                 },
                                 false,
-                                Some(if self.search.visible {
+                                Some(if self.search_visible(cx) {
                                     rgba((theme.accent << 8) | 0x26)
                                 } else {
                                     rgba(0x00000000)
@@ -514,7 +514,7 @@ impl WorkspaceApp {
                                 "terminal-command-search",
                                 self.i18n.t("search.placeholder"),
                                 |this, _event, window, cx| {
-                                    if this.search.visible {
+                                    if this.search_visible(cx) {
                                         this.close_search(window, cx);
                                     } else {
                                         this.open_search(window, cx);

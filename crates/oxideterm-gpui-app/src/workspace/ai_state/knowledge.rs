@@ -13,12 +13,18 @@ pub(in crate::workspace) enum KnowledgeExternalSyncOutcome {
 /// external-edit metadata can describe user-owned document content.
 pub(in crate::workspace) struct KnowledgePageState {
     pub(super) selected_collection_id: Option<String>,
+    pub(super) document_page: usize,
     pub(super) create_dialog_open: bool,
     pub(super) new_document_dialog_open: bool,
     pub(super) embedding_config_expanded: bool,
     pub(super) new_collection_name: String,
+    pub(super) new_collection_connection_id: Option<String>,
+    pub(super) new_document_collection_id: Option<String>,
+    pub(super) new_document_owner_window_id: Option<gpui::WindowId>,
+    pub(super) new_document_open_in_workspace: bool,
     pub(super) new_document_title: String,
     pub(super) new_document_format: String,
+    pub(super) new_document_error: Option<String>,
     pub(super) import_progress: Option<(usize, usize)>,
     pub(super) embedding_progress: Option<(usize, usize)>,
     pub(super) delete_confirm: Option<oxideterm_settings_model::KnowledgeDeleteConfirm>,
@@ -34,12 +40,18 @@ impl Default for KnowledgePageState {
     fn default() -> Self {
         Self {
             selected_collection_id: None,
+            document_page: 0,
             create_dialog_open: false,
             new_document_dialog_open: false,
             embedding_config_expanded: false,
             new_collection_name: String::new(),
+            new_collection_connection_id: None,
+            new_document_collection_id: None,
+            new_document_owner_window_id: None,
+            new_document_open_in_workspace: false,
             new_document_title: String::new(),
             new_document_format: "markdown".to_string(),
+            new_document_error: None,
             import_progress: None,
             embedding_progress: None,
             delete_confirm: None,
@@ -73,6 +85,31 @@ impl AiWorkspaceEntity {
         self.knowledge_page.selected_collection_id.as_deref()
     }
 
+    pub(in crate::workspace) fn knowledge_document_page_index(&self) -> usize {
+        self.knowledge_page.document_page
+    }
+
+    pub(in crate::workspace) fn set_knowledge_document_page(
+        &mut self,
+        collection_id: String,
+        page: usize,
+    ) {
+        self.knowledge_page.selected_collection_id = Some(collection_id);
+        self.knowledge_page.document_page = page;
+    }
+
+    pub(in crate::workspace) fn knowledge_document_page(
+        &self,
+        collection_id: &str,
+    ) -> Result<(usize, oxideterm_ai::RagPaginatedDocuments), String> {
+        let page = if self.knowledge_selected_collection_id() == Some(collection_id) {
+            self.knowledge_page.document_page
+        } else {
+            0
+        };
+        read_knowledge_document_page(&self.rag_store(), collection_id, page)
+    }
+
     pub(in crate::workspace) fn knowledge_create_dialog_open(&self) -> bool {
         self.knowledge_page.create_dialog_open
     }
@@ -101,12 +138,55 @@ impl AiWorkspaceEntity {
         &self.knowledge_page.new_collection_name
     }
 
+    pub(in crate::workspace) fn knowledge_new_collection_connection_id(&self) -> Option<&str> {
+        self.knowledge_page.new_collection_connection_id.as_deref()
+    }
+
     pub(in crate::workspace) fn knowledge_new_document_title(&self) -> &str {
         &self.knowledge_page.new_document_title
     }
 
     pub(in crate::workspace) fn knowledge_new_document_format(&self) -> &str {
         &self.knowledge_page.new_document_format
+    }
+
+    pub(in crate::workspace) fn knowledge_new_document_error(&self) -> Option<&str> {
+        self.knowledge_page.new_document_error.as_deref()
+    }
+
+    pub(in crate::workspace) fn knowledge_document_dialog_owned_by(
+        &self,
+        window_id: gpui::WindowId,
+    ) -> bool {
+        self.knowledge_page.new_document_dialog_open
+            && self.knowledge_page.new_document_owner_window_id == Some(window_id)
+    }
+
+    pub(in crate::workspace) fn transfer_knowledge_document_dialog_owner(
+        &mut self,
+        source_window_id: gpui::WindowId,
+        destination_window_id: gpui::WindowId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.knowledge_document_dialog_owned_by(source_window_id) {
+            return false;
+        }
+        self.knowledge_page.new_document_owner_window_id = Some(destination_window_id);
+        self.emit_knowledge_page_changed(cx);
+        true
+    }
+
+    pub(in crate::workspace) fn dismiss_knowledge_document_dialog_for_window(
+        &mut self,
+        window_id: gpui::WindowId,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.knowledge_document_dialog_owned_by(window_id) {
+            return false;
+        }
+        self.clear_knowledge_document_dialog();
+        self.emit_knowledge_page_changed(cx);
+        true
     }
 
     pub(in crate::workspace) fn knowledge_import_progress(&self) -> Option<(usize, usize)> {
@@ -147,10 +227,18 @@ impl AiWorkspaceEntity {
 
     pub(in crate::workspace) fn select_knowledge_collection(&mut self, collection_id: String) {
         self.knowledge_page.selected_collection_id = Some(collection_id);
+        self.knowledge_page.document_page = 0;
     }
 
     pub(in crate::workspace) fn set_knowledge_document_format(&mut self, format: String) {
         self.knowledge_page.new_document_format = format;
+    }
+
+    pub(in crate::workspace) fn set_knowledge_collection_connection_id(
+        &mut self,
+        connection_id: Option<String>,
+    ) {
+        self.knowledge_page.new_collection_connection_id = connection_id;
     }
 
     pub(in crate::workspace) fn toggle_knowledge_embedding_config(&mut self) {
@@ -241,14 +329,32 @@ impl AiWorkspaceEntity {
         if self.knowledge_page.create_presence.finish_exit(generation) {
             self.knowledge_page.create_dialog_open = false;
             self.knowledge_page.new_collection_name.clear();
+            self.knowledge_page.new_collection_connection_id = None;
             self.knowledge_page.create_presence.reopen();
             self.knowledge_page.create_exit_task = None;
         }
     }
 
-    pub(in crate::workspace) fn open_knowledge_document_dialog(&mut self) {
+    pub(in crate::workspace) fn open_knowledge_document_dialog(
+        &mut self,
+        collection_id: String,
+        owner_window_id: gpui::WindowId,
+        open_in_workspace: bool,
+    ) {
+        if self.knowledge_page.new_document_dialog_open {
+            // One shared draft cannot safely be moved to another window while
+            // it is visible. Keep the existing owner and draft intact.
+            return;
+        }
         self.knowledge_page.document_exit_task = None;
         self.knowledge_page.document_presence.reopen();
+        // Bind creation to the section that opened the dialog so a concurrent navigator refresh
+        // cannot redirect the new document into a different collection.
+        self.knowledge_page.selected_collection_id = Some(collection_id.clone());
+        self.knowledge_page.new_document_collection_id = Some(collection_id);
+        self.knowledge_page.new_document_owner_window_id = Some(owner_window_id);
+        self.knowledge_page.new_document_open_in_workspace = open_in_workspace;
+        self.knowledge_page.new_document_error = None;
         self.knowledge_page.new_document_dialog_open = true;
     }
 
@@ -282,10 +388,21 @@ impl AiWorkspaceEntity {
             .document_presence
             .finish_exit(generation)
         {
-            self.knowledge_page.new_document_dialog_open = false;
-            self.knowledge_page.new_document_title.clear();
-            self.knowledge_page.document_presence.reopen();
-            self.knowledge_page.document_exit_task = None;
+            self.clear_knowledge_document_dialog();
+        }
+    }
+
+    fn clear_knowledge_document_dialog(&mut self) {
+        self.knowledge_page.new_document_dialog_open = false;
+        self.knowledge_page.new_document_collection_id = None;
+        self.knowledge_page.new_document_owner_window_id = None;
+        self.knowledge_page.new_document_open_in_workspace = false;
+        self.knowledge_page.new_document_title.clear();
+        self.knowledge_page.new_document_error = None;
+        self.knowledge_page.document_presence.reopen();
+        self.knowledge_page.document_exit_task = None;
+        if self.focused_settings_input == Some(SettingsInput::KnowledgeDocumentTitle) {
+            self.clear_focused_settings_input();
         }
     }
 
@@ -298,16 +415,18 @@ impl AiWorkspaceEntity {
             return false;
         }
         let store = self.rag_store();
+        let scope = match self.knowledge_page.new_collection_connection_id.clone() {
+            Some(connection_id) => oxideterm_ai::RagDocScopeRequest::Connection { connection_id },
+            None => oxideterm_ai::RagDocScopeRequest::Global,
+        };
         match oxideterm_ai::rag_create_collection(
             &store,
-            oxideterm_ai::RagCreateCollectionRequest {
-                name,
-                scope: oxideterm_ai::RagDocScopeRequest::Global,
-            },
+            oxideterm_ai::RagCreateCollectionRequest { name, scope },
         ) {
             Ok(collection) => {
-                self.knowledge_page.selected_collection_id = Some(collection.id);
+                self.select_knowledge_collection(collection.id);
                 self.knowledge_page.new_collection_name.clear();
+                self.knowledge_page.new_collection_connection_id = None;
                 self.knowledge_page.error = None;
                 true
             }
@@ -321,19 +440,12 @@ impl AiWorkspaceEntity {
     pub(in crate::workspace) fn create_blank_knowledge_document(
         &mut self,
         error_message: String,
-    ) -> Option<String> {
+    ) -> Option<(oxideterm_ai::RagDocumentResponse, bool)> {
         let store = self.rag_store();
-        let collection_id = self
-            .knowledge_page
-            .selected_collection_id
-            .clone()
-            .or_else(|| {
-                oxideterm_ai::rag_list_collections(&store, None)
-                    .ok()
-                    .and_then(|collections| {
-                        collections.first().map(|collection| collection.id.clone())
-                    })
-            })?;
+        let Some(collection_id) = self.knowledge_page.new_document_collection_id.clone() else {
+            self.knowledge_page.new_document_error = Some(error_message);
+            return None;
+        };
         let title = self.knowledge_page.new_document_title.trim().to_string();
         if title.is_empty() {
             return None;
@@ -348,11 +460,11 @@ impl AiWorkspaceEntity {
         ) {
             Ok(document) => {
                 self.knowledge_page.new_document_title.clear();
-                self.knowledge_page.error = None;
-                Some(document.id)
+                self.knowledge_page.new_document_error = None;
+                Some((document, self.knowledge_page.new_document_open_in_workspace))
             }
             Err(_) => {
-                self.knowledge_page.error = Some(error_message);
+                self.knowledge_page.new_document_error = Some(error_message);
                 None
             }
         }
@@ -588,6 +700,7 @@ impl AiWorkspaceEntity {
         if self.knowledge_embedding_task.is_some() {
             return false;
         }
+        self.knowledge_page.error = None;
         let store = self.rag_store();
         let key_store = self.key_store.clone();
         let provider_id = provider.id.clone();
@@ -711,4 +824,84 @@ fn set_private_permissions(path: &std::path::Path, mode: u32) -> std::io::Result
     let mut permissions = std::fs::metadata(path)?.permissions();
     permissions.set_mode(mode);
     std::fs::set_permissions(path, permissions)
+}
+
+pub(in crate::workspace) const KNOWLEDGE_DOCUMENT_PAGE_SIZE: usize = 100;
+
+fn read_knowledge_document_page(
+    store: &oxideterm_ai::RagStore,
+    collection_id: &str,
+    page: usize,
+) -> Result<(usize, oxideterm_ai::RagPaginatedDocuments), String> {
+    let documents = oxideterm_ai::rag_list_documents(
+        store,
+        collection_id,
+        Some(page * KNOWLEDGE_DOCUMENT_PAGE_SIZE),
+        Some(KNOWLEDGE_DOCUMENT_PAGE_SIZE),
+    )?;
+    let last_page = documents.total.saturating_sub(1) / KNOWLEDGE_DOCUMENT_PAGE_SIZE;
+    // Deleting the final document on a page returns the view to the last existing page.
+    if page > last_page {
+        return read_knowledge_document_page(store, collection_id, last_page);
+    }
+    Ok((page, documents))
+}
+
+#[cfg(test)]
+mod settings_pagination_tests {
+    use super::*;
+
+    #[test]
+    fn knowledge_pages_include_documents_after_the_first_hundred_and_recover_after_deletion() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = oxideterm_ai::RagStore::new(directory.path()).unwrap();
+        let collection = oxideterm_ai::rag_create_collection(
+            &store,
+            oxideterm_ai::RagCreateCollectionRequest {
+                name: "Pagination".into(),
+                scope: oxideterm_ai::RagDocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for index in 0..101 {
+            ids.push(
+                oxideterm_ai::rag_create_blank_document(
+                    &store,
+                    oxideterm_ai::RagCreateBlankDocumentRequest {
+                        collection_id: collection.id.clone(),
+                        title: format!("Document {index}"),
+                        format: "markdown".into(),
+                    },
+                )
+                .unwrap()
+                .id,
+            );
+        }
+        let (page, documents) = read_knowledge_document_page(&store, &collection.id, 1).unwrap();
+        assert_eq!(page, 1);
+        assert_eq!(
+            documents
+                .documents
+                .iter()
+                .map(|doc| doc.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Document 100"]
+        );
+        assert_eq!(documents.total, 101);
+
+        oxideterm_ai::rag_remove_document(&store, &ids[100]).unwrap();
+        let (page, documents) = read_knowledge_document_page(&store, &collection.id, 1).unwrap();
+        assert_eq!(page, 0);
+        assert_eq!(
+            documents
+                .documents
+                .iter()
+                .map(|doc| doc.title.clone())
+                .collect::<Vec<_>>(),
+            (0..100)
+                .map(|index| format!("Document {index}"))
+                .collect::<Vec<_>>()
+        );
+    }
 }

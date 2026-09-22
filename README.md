@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/media/taim-native-hero.png" alt="Taim — Your servers. One workspace." width="920">
+</p>
+
 <h1 align="center">⚡ Taim</h1>
 
 <p align="center">
@@ -11,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.26-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.0.30-blue" alt="Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License">
   <img src="https://img.shields.io/badge/rust-2024%20edition-orange" alt="Rust 2024">

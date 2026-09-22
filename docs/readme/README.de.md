@@ -10,9 +10,8 @@
   <strong>Kein Electron. Kein gebündeltes WebView. Keine Telemetrie. Kein Abo. BYOK zuerst. Reines Rust-SSH ohne OpenSSL/libssh2.</strong>
 </p>
 
-
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.26-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.0.30-blue" alt="Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Plattform">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Lizenz">
   <img src="https://img.shields.io/badge/rust-2024%20edition-orange" alt="Rust 2024">
@@ -156,7 +155,6 @@ Zwischen UI und SSH/Terminal-Backend gibt es keine Serialisierungsgrenze. Termin
 
 ### Reines Rust-SSH — russh (ring)
 
-
 - **Kein OpenSSL/libssh2 im SSH-Stack** — die SSH-Kryptografie wird von `ring` bereitgestellt
 - Vollständiges SSH2: Key Exchange, Channels, SFTP-Subsystem, Portweiterleitung
 - ChaCha20-Poly1305 / AES-GCM, Ed25519/RSA/ECDSA-Schlüssel
@@ -164,7 +162,6 @@ Zwischen UI und SSH/Terminal-Backend gibt es keine Serialisierungsgrenze. Termin
 - Mehrstufiges ProxyJump mit unabhängiger Authentifizierung pro Hop
 
 ### Smart Reconnect mit Grace Period
-
 
 1. SSH-keepalive timeout erkennen, ohne JavaScript timer throttling
 2. Terminal-Panes, SFTP-Transfers, Forwards und IDE-Dateien snapshotten
@@ -174,7 +171,6 @@ Zwischen UI und SSH/Terminal-Backend gibt es keine Serialisierungsgrenze. Termin
 Pipeline: `queued → snapshot → grace-period → ssh-connect → await-terminal → restore-forwards → retry-or-resume-transfers → restore-ide → verify → done`
 
 ### SSH-Verbindungspool und Node-Routing
-
 
 - Im Standardmodus kann eine physische SSH-Verbindung Terminal-Panes, SFTP, Port-Forwards und IDE-Arbeit bedienen; ein Terminal kann bei Bedarf eine eigene Verbindung verwenden
 - Jede Verbindung durchläuft `connecting → active → idle → link_down → reconnecting`
@@ -230,7 +226,6 @@ Erweiterungen und Support-Flächen folgen klaren Rust-eigenen Grenzen:
 
 ### Portweiterleitung — Lock-Free I/O
 
-
 - Local `-L`, Remote `-R`, Dynamic SOCKS5 `-D`
 - Ein einzelner `ssh_io`-Task besitzt jeden SSH Channel und vermeidet `Arc<Mutex<Channel>>`
 - Reconnect Auto-Restore, Death Reporting und Idle Timeout
@@ -245,7 +240,6 @@ trzsz nutzt weiterhin den Terminal-Stream, ohne zusätzlichen Port oder Remote-A
 - Bidirektional, Verzeichnis-Support, konfigurierbare Limits
 
 ### `.oxide` verschlüsselter Export
-
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations, erhöht die Kosten für GPU-Bruteforce

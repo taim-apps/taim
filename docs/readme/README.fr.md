@@ -10,9 +10,8 @@
   <strong>Sans Electron. Sans WebView embarquée. Sans télémétrie. Sans abonnement. BYOK d'abord. SSH pur Rust sans OpenSSL/libssh2.</strong>
 </p>
 
-
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.26-blue" alt="Version">
+  <img src="https://img.shields.io/badge/version-2.0.30-blue" alt="Version">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Plateforme">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licence">
   <img src="https://img.shields.io/badge/rust-2024%20edition-orange" alt="Rust 2024">
@@ -156,7 +155,6 @@ Il n'y a pas de frontière de sérialisation entre l'UI et le backend SSH/termin
 
 ### SSH pur Rust — russh (ring)
 
-
 - **Sans OpenSSL/libssh2 dans la pile SSH** — `ring` fournit la cryptographie SSH
 - SSH2 complet : échange de clés, canaux, sous-système SFTP, redirection de ports
 - ChaCha20-Poly1305 / AES-GCM, clés Ed25519/RSA/ECDSA
@@ -164,7 +162,6 @@ Il n'y a pas de frontière de sérialisation entre l'UI et le backend SSH/termin
 - ProxyJump multi-hop avec authentification indépendante à chaque saut
 
 ### Reconnexion intelligente avec Grace Period
-
 
 1. Détecter le timeout SSH keepalive sans JavaScript timer throttling
 2. Instantané des panneaux de terminal, transferts SFTP, redirections et fichiers IDE
@@ -174,7 +171,6 @@ Il n'y a pas de frontière de sérialisation entre l'UI et le backend SSH/termin
 Pipeline: `queued → snapshot → grace-period → ssh-connect → await-terminal → restore-forwards → retry-or-resume-transfers → restore-ide → verify → done`
 
 ### Pool de connexions SSH et routage par nœud
-
 
 - En mode par défaut, une connexion SSH physique peut servir les panneaux de terminal, SFTP, redirections de ports et IDE ; un terminal peut utiliser une connexion dédiée si la politique l’exige
 - Chaque connexion passe par `connecting → active → idle → link_down → reconnecting`
@@ -230,7 +226,6 @@ Les extensions et surfaces de support respectent des limites explicites définie
 
 ### Redirection de ports — Lock-Free I/O
 
-
 - Local `-L`, Remote `-R`, Dynamic SOCKS5 `-D`
 - Un seul task `ssh_io` possède chaque SSH Channel et évite `Arc<Mutex<Channel>>`
 - Auto-restauration après reconnexion, rapport de fin et expiration d’inactivité
@@ -245,7 +240,6 @@ trzsz continue d’utiliser le flux terminal, sans port supplémentaire ni agent
 - Transfert bidirectionnel, dossiers, limites configurables
 
 ### Export `.oxide` chiffré
-
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF** : 256 MB memory cost, 4 iterations, augmente le coût du brute force GPU

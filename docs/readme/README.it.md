@@ -10,9 +10,8 @@
   <strong>Senza Electron. Senza WebView incorporata. Senza telemetria. Senza abbonamento. BYOK prima di tutto. SSH puro in Rust senza OpenSSL/libssh2.</strong>
 </p>
 
-
 <p align="center">
-  <img src="https://img.shields.io/badge/version-2.0.26-blue" alt="Versione">
+  <img src="https://img.shields.io/badge/version-2.0.30-blue" alt="Versione">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Piattaforma">
   <img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licenza">
   <img src="https://img.shields.io/badge/rust-2024%20edition-orange" alt="Rust 2024">
@@ -156,7 +155,6 @@ Non c'è confine di serializzazione tra UI e backend SSH/terminal. I byte del te
 
 ### SSH puro Rust — russh (ring)
 
-
 - **Niente OpenSSL/libssh2 nello stack SSH** — `ring` fornisce la crittografia SSH
 - SSH2 completo: key exchange, channels, sottosistema SFTP, inoltro porte
 - ChaCha20-Poly1305 / AES-GCM, chiavi Ed25519/RSA/ECDSA
@@ -164,7 +162,6 @@ Non c'è confine di serializzazione tra UI e backend SSH/terminal. I byte del te
 - ProxyJump multi-hop con autenticazione indipendente per ogni hop
 
 ### Smart Reconnect con Grace Period
-
 
 1. Rilevare SSH keepalive timeout senza JavaScript timer throttling
 2. Creare snapshot di pannelli terminale, trasferimenti SFTP, forwards e file IDE
@@ -174,7 +171,6 @@ Non c'è confine di serializzazione tra UI e backend SSH/terminal. I byte del te
 Pipeline: `queued → snapshot → grace-period → ssh-connect → await-terminal → restore-forwards → retry-or-resume-transfers → restore-ide → verify → done`
 
 ### Pool di connessioni SSH e routing per nodo
-
 
 - In modalità predefinita, una connessione SSH fisica può servire terminali, SFTP, inoltri porte e IDE; il terminale può usare una connessione dedicata quando la policy lo richiede
 - Ogni connessione passa per `connecting → active → idle → link_down → reconnecting`
@@ -230,7 +226,6 @@ Estensioni e superfici di supporto seguono confini espliciti definiti in Rust:
 
 ### Port forwarding — Lock-Free I/O
 
-
 - Local `-L`, Remote `-R`, Dynamic SOCKS5 `-D`
 - Un singolo task `ssh_io` possiede ogni SSH Channel ed evita `Arc<Mutex<Channel>>`
 - Auto-restore al reconnect, notifica di terminazione e timeout inattività
@@ -245,7 +240,6 @@ trzsz continua a usare lo stream del terminale, senza porta extra o agent remoto
 - Trasferimento bidirezionale, supporto directory, limiti configurabili
 
 ### Export `.oxide` cifrato
-
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations, aumenta il costo brute-force GPU

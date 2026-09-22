@@ -3,8 +3,6 @@ use super::*;
 pub(super) struct DetachedTabWindow {
     session: Entity<WorkspaceApp>,
     tab_id: TabId,
-    mount_id: tabs::TabMountId,
-    window_registration: window_registry::WindowRegistration,
     entry_handoff_origin: Option<TabWindowHandoffOrigin>,
     entry_handoff_duration: Duration,
     focus_handle: FocusHandle,
@@ -13,7 +11,7 @@ pub(super) struct DetachedTabWindow {
     background: Entity<window_shell::WorkspaceWindowBackgroundEntity>,
     _session_observation: Subscription,
     _background_observation: Subscription,
-    _release_subscription: Subscription,
+    _close_subscription: Subscription,
 }
 
 impl DetachedTabWindow {
@@ -35,7 +33,13 @@ impl DetachedTabWindow {
         );
         let session_observation = window_shell::observe_window_session(&session, cx);
         let background_observation = window_shell::observe_window_background(&background, cx);
-        let session_on_release = session.clone();
+        let session_on_close = session.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            session_on_close.update(cx, |session, cx| {
+                !session.guard_detached_knowledge_window_close(tab_id, window, cx)
+            })
+        });
+        let session_on_close = session.clone();
         cx.on_next_frame(window, |detached, _window, cx| {
             detached.ready = true;
             if detached.entry_handoff_origin.is_some() && !detached.entry_handoff_duration.is_zero()
@@ -56,23 +60,22 @@ impl DetachedTabWindow {
         });
         // The detached native window owns this tab consumer. Releasing the
         // window closes that tab while shared node-owned transports stay live.
-        let release_subscription = cx.on_release_in(window, move |detached, window, cx| {
-            session_on_release.update(cx, |session, cx| {
-                session.release_detached_tab_window(
-                    detached.tab_id,
-                    detached.mount_id,
-                    detached.window_registration,
-                    window,
-                    cx,
-                );
+        let close_subscription =
+            window_shell::observe_window_close(window, cx, move |window_id, cx| {
+                session_on_close.update(cx, |session, cx| {
+                    session.release_detached_tab_window(
+                        tab_id,
+                        mount_id,
+                        window_registration,
+                        window_id,
+                        cx,
+                    );
+                });
             });
-        });
 
         Self {
             session,
             tab_id,
-            mount_id,
-            window_registration,
             entry_handoff_origin,
             entry_handoff_duration,
             focus_handle,
@@ -81,7 +84,7 @@ impl DetachedTabWindow {
             background,
             _session_observation: session_observation,
             _background_observation: background_observation,
-            _release_subscription: release_subscription,
+            _close_subscription: close_subscription,
         }
     }
 }
@@ -120,6 +123,165 @@ impl Render for DetachedTabWindow {
             .id(("detached-tab-window", tab_id.0))
             .size_full()
             .track_focus(&self.focus_handle)
+            .capture_key_down(cx.listener(|detached, event: &KeyDownEvent, window, cx| {
+                let handled = detached.session.update(cx, |session, cx| {
+                    let window_id = window.window_handle().window_id();
+                    if session
+                        .mermaid_zoom
+                        .as_ref()
+                        .is_some_and(|state| state.window_id == window_id)
+                    {
+                        if event.keystroke.key == "escape" {
+                            session.mermaid_zoom = None;
+                            cx.notify();
+                        }
+                        return true;
+                    }
+                    if !session.app_lock.locked
+                        && let Some(pane_id) = session
+                            .tab_by_id(detached.tab_id, cx)
+                            .and_then(|tab| tab.active_pane_id)
+                    {
+                        let input = session.active_ime_target_for_window(window_id, cx);
+                        if input.is_none_or(|target| {
+                            matches!(target, super::ime::WorkspaceImeTarget::Search(_))
+                        }) && crate::keybindings::keystroke_matches_action(
+                            &event.keystroke,
+                            "terminal.search",
+                            &session.settings_store.settings().keybindings.overrides,
+                        ) {
+                            session.open_search_for_pane(pane_id, window, cx);
+                            return true;
+                        }
+                        if matches!(
+                            session.active_ime_target_for_window(window_id, cx),
+                            Some(super::ime::WorkspaceImeTarget::Search(_))
+                        ) {
+                            if session.defer_active_ime_key(&event.keystroke, window, cx) {
+                                return false;
+                            }
+                            if session.handle_active_text_input_edit_shortcut(&event.keystroke, cx)
+                                || session
+                                    .handle_active_text_input_delete_selection(&event.keystroke, cx)
+                                || session.handle_active_text_input_transpose(&event.keystroke, cx)
+                                || session.handle_active_text_input_navigation(&event.keystroke, cx)
+                            {
+                                return true;
+                            }
+                            match event.keystroke.key.as_str() {
+                                "escape" => {
+                                    session.hide_search(pane_id, cx);
+                                    if let Some(pane) =
+                                        session.tab_host.read(cx).panes().get(&pane_id).cloned()
+                                    {
+                                        pane.update(cx, |pane, cx| pane.focus(window, cx));
+                                    }
+                                    return true;
+                                }
+                                "enter" => {
+                                    session.search_next_for_pane(
+                                        pane_id,
+                                        !event.keystroke.modifiers.shift,
+                                        cx,
+                                    );
+                                    return true;
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    if matches!(
+                        session.active_ime_target_for_window(window_id, cx),
+                        Some(
+                            super::ime::WorkspaceImeTarget::KnowledgeSearch
+                                | super::ime::WorkspaceImeTarget::KnowledgeRename
+                                | super::ime::WorkspaceImeTarget::ReadOnlyText(_)
+                        )
+                    ) {
+                        if session.defer_active_ime_key(&event.keystroke, window, cx) {
+                            return false;
+                        }
+                        if session.handle_active_text_input_edit_shortcut(&event.keystroke, cx)
+                            || session
+                                .handle_active_text_input_delete_selection(&event.keystroke, cx)
+                            || session.handle_active_text_input_newline(&event.keystroke, cx)
+                            || session.handle_active_text_input_transpose(&event.keystroke, cx)
+                            || session.handle_active_text_input_navigation(&event.keystroke, cx)
+                        {
+                            return true;
+                        }
+                        return session.handle_knowledge_input_key(event, window, cx);
+                    }
+                    if session
+                        .ai_entity
+                        .read(cx)
+                        .knowledge_document_dialog_owned_by(window_id)
+                    {
+                        if session.defer_active_ime_key(&event.keystroke, window, cx) {
+                            return false;
+                        }
+                        if session.handle_active_text_input_edit_shortcut(&event.keystroke, cx)
+                            || session
+                                .handle_active_text_input_delete_selection(&event.keystroke, cx)
+                            || session.handle_active_text_input_newline(&event.keystroke, cx)
+                            || session.handle_active_text_input_transpose(&event.keystroke, cx)
+                            || session.handle_active_text_input_navigation(&event.keystroke, cx)
+                        {
+                            return true;
+                        }
+                        return session.handle_knowledge_document_dialog_key(event, cx);
+                    }
+                    let is_knowledge_window = session
+                        .tabs(cx)
+                        .iter()
+                        .any(|tab| tab.id == detached.tab_id && tab.kind == TabKind::Knowledge);
+                    if is_knowledge_window && session.knowledge_leave_confirmation_open(cx) {
+                        session.handle_knowledge_leave_confirmation_key(event, window, cx)
+                    } else {
+                        false
+                    }
+                });
+                if handled {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }))
+            .on_action(cx.listener(|detached, _: &Quit, _window, cx| {
+                let intercepted = detached
+                    .session
+                    .update(cx, |session, cx| session.guard_dirty_knowledge_app_quit(cx));
+                if intercepted {
+                    cx.stop_propagation();
+                } else {
+                    // Detached roots also stop actions during bubbling, so clean exits must reach
+                    // the application-level handler explicitly.
+                    cx.propagate();
+                }
+            }))
+            .map(|root| {
+                // Window creation can paint this root while its Workspace is leased.
+                // Check readiness before reading the shared keyboard-capture owner.
+                if !self.ready {
+                    return root;
+                }
+                let workspace = self.session.read(cx);
+                if workspace.app_lock.locked {
+                    return root;
+                }
+                let Some(session) = workspace.remote_desktop_session_entity(tab_id, cx) else {
+                    return root;
+                };
+                remote_desktop::remote_desktop_keyboard_capture(
+                    root,
+                    session,
+                    workspace
+                        .settings_store
+                        .settings()
+                        .keybindings
+                        .overrides
+                        .clone(),
+                )
+            })
             .child(window_shell::render_resizable_window_content(
                 content, window,
             ))

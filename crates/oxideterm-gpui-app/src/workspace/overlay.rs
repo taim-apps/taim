@@ -6,6 +6,7 @@ use gpui::Task;
 
 const WORKSPACE_NOTICE_TTL: Duration = Duration::from_secs(4);
 const TOOLTIP_DELAY: Duration = Duration::from_millis(300);
+const TOOLTIP_EXIT_DURATION: Duration = Duration::from_millis(90);
 const CONNECTION_TRACE_UPDATE_COALESCE: Duration = Duration::from_millis(300);
 const CONNECTION_TRACE_SUCCESS_TTL: Duration = Duration::from_millis(900);
 const CONNECTION_TRACE_HISTORY_LIMIT: usize = 12;
@@ -130,6 +131,10 @@ struct ActiveConnectionCard {
 
 #[derive(Clone, Debug)]
 struct WorkspaceTooltip {
+    generation: u64,
+    remove_at: Option<Instant>,
+    fade_from: f32,
+    opacity: std::rc::Rc<std::cell::Cell<f32>>,
     id: String,
     label: String,
     x: f32,
@@ -260,7 +265,7 @@ impl WorkspaceOverlayEntity {
             WorkspaceOverlayIntent::QueueTooltip { id, label, x, y } => {
                 self.queue_tooltip(id, label, x, y, Instant::now())
             }
-            WorkspaceOverlayIntent::ClearTooltip { id } => self.clear_tooltip(&id),
+            WorkspaceOverlayIntent::ClearTooltip { id } => self.clear_tooltip(&id, Instant::now()),
             WorkspaceOverlayIntent::ClearAllTooltips => self.clear_all_tooltips(),
             WorkspaceOverlayIntent::ShowZenHint { ttl } => {
                 self.zen_hint_expires_at = Some(Instant::now() + ttl);
@@ -292,6 +297,15 @@ impl WorkspaceOverlayEntity {
     ) {
         if self.control_exit_duration != duration {
             self.control_exit_duration = duration;
+            if duration.is_zero()
+                && self
+                    .tooltip
+                    .as_ref()
+                    .is_some_and(|tooltip| tooltip.remove_at.is_some())
+            {
+                self.tooltip = None;
+                cx.notify();
+            }
             self.schedule_next_deadline(cx);
         }
     }
@@ -505,7 +519,13 @@ impl WorkspaceOverlayEntity {
         if let Some(tooltip) = self.tooltip.as_mut()
             && tooltip.id == id
         {
-            let changed = tooltip.label != label || tooltip.x != x || tooltip.y != y;
+            let resumed = tooltip.remove_at.take().is_some();
+            if resumed {
+                self.tooltip_generation = self.tooltip_generation.wrapping_add(1);
+                tooltip.generation = self.tooltip_generation;
+                tooltip.fade_from = tooltip.opacity.get();
+            }
+            let changed = resumed || tooltip.label != label || tooltip.x != x || tooltip.y != y;
             tooltip.label = label;
             tooltip.x = x;
             tooltip.y = y;
@@ -531,7 +551,7 @@ impl WorkspaceOverlayEntity {
         true
     }
 
-    fn clear_tooltip(&mut self, id: &str) -> bool {
+    fn clear_tooltip(&mut self, id: &str, now: Instant) -> bool {
         let mut changed = false;
         if self
             .tooltip_pending
@@ -542,19 +562,28 @@ impl WorkspaceOverlayEntity {
             self.tooltip_generation = self.tooltip_generation.wrapping_add(1);
             changed = true;
         }
-        if self
-            .tooltip
-            .as_ref()
-            .is_some_and(|tooltip| tooltip.id == id)
+        if let Some(tooltip) = self.tooltip.as_mut()
+            && tooltip.id == id
+            && tooltip.remove_at.is_none()
         {
-            self.tooltip = None;
+            if self.control_exit_duration.is_zero() {
+                self.tooltip = None;
+            } else {
+                self.tooltip_generation = self.tooltip_generation.wrapping_add(1);
+                tooltip.generation = self.tooltip_generation;
+                tooltip.fade_from = tooltip.opacity.get();
+                tooltip.remove_at =
+                    Some(now + self.control_exit_duration.min(TOOLTIP_EXIT_DURATION));
+            }
             changed = true;
         }
         changed
     }
 
     fn clear_all_tooltips(&mut self) -> bool {
-        let changed = self.tooltip.take().is_some() || self.tooltip_pending.take().is_some();
+        let visible = self.tooltip.take().is_some();
+        let pending = self.tooltip_pending.take().is_some();
+        let changed = visible || pending;
         if changed {
             self.tooltip_generation = self.tooltip_generation.wrapping_add(1);
         }
@@ -798,6 +827,14 @@ impl WorkspaceOverlayEntity {
     fn process_due_deadlines(&mut self, now: Instant) -> bool {
         let mut changed = false;
         if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|tooltip| tooltip.remove_at.is_some_and(|deadline| deadline <= now))
+        {
+            self.tooltip = None;
+            changed = true;
+        }
+        if self
             .tooltip_pending
             .as_ref()
             .is_some_and(|pending| pending.show_at <= now)
@@ -805,6 +842,10 @@ impl WorkspaceOverlayEntity {
             && pending.generation == self.tooltip_generation
         {
             self.tooltip = Some(WorkspaceTooltip {
+                generation: pending.generation,
+                remove_at: None,
+                fade_from: 0.0,
+                opacity: std::rc::Rc::new(std::cell::Cell::new(0.0)),
                 id: pending.id,
                 label: pending.label,
                 x: pending.x,
@@ -909,6 +950,10 @@ impl WorkspaceOverlayEntity {
 
     fn next_deadline(&self) -> Option<Instant> {
         let mut next = self.tooltip_pending.as_ref().map(|pending| pending.show_at);
+        next = min_deadline(
+            next,
+            self.tooltip.as_ref().and_then(|tooltip| tooltip.remove_at),
+        );
         next = min_deadline(next, self.zen_hint_expires_at);
         next = min_deadline(next, self.terminal_font_size_hud.map(|hud| hud.expires_at));
         for toast in &self.standard_toasts {
@@ -950,7 +995,11 @@ impl WorkspaceOverlayEntity {
     ) -> Vec<AnyElement> {
         let mut layers = Vec::new();
         if let Some(tooltip) = self.tooltip.clone() {
-            layers.push(render_tooltip(tokens, tooltip));
+            layers.push(render_tooltip(
+                tokens,
+                tooltip,
+                self.control_exit_duration.min(TOOLTIP_EXIT_DURATION),
+            ));
         }
         if self
             .zen_hint_expires_at
@@ -1120,17 +1169,33 @@ fn render_connection_card(
         .then(|| connection_trace_status_text(i18n, event));
     let endpoint = event.endpoint.clone();
     let attempt_id_for_close = attempt_id.to_string();
-    let close = toast_close(tokens)
-        .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
-            let _ = overlay.update(cx, |overlay, cx| {
-                if overlay.dismiss_connection_trace(&attempt_id_for_close, Instant::now()) {
-                    overlay.schedule_next_deadline(cx);
-                    cx.notify();
-                }
-            });
-            cx.stop_propagation();
-        })
-        .into_any_element();
+    // Reserve header space for the close action; the absolute toast control
+    // overlaps connection labels in the narrower corner card.
+    let close = oxideterm_gpui_ui::icon_button(
+        tokens,
+        svg()
+            .path("lucide/x.svg")
+            .size(px(tokens.metrics.ui_toast_close_size))
+            .text_color(rgb(tokens.ui.text))
+            .into_any_element(),
+        oxideterm_gpui_ui::IconButtonOptions::opaque_toolbar(
+            tokens.metrics.ui_toast_close_size + tokens.spacing.two,
+            oxideterm_gpui_ui::button::ButtonRadius::Sm,
+        ),
+    )
+    .flex_none()
+    .self_start()
+    .debug_selector(|| "connection-card-close".to_string())
+    .on_mouse_down(MouseButton::Left, move |_event, _window, cx| {
+        let _ = overlay.update(cx, |overlay, cx| {
+            if overlay.dismiss_connection_trace(&attempt_id_for_close, Instant::now()) {
+                overlay.schedule_next_deadline(cx);
+                cx.notify();
+            }
+        });
+        cx.stop_propagation();
+    })
+    .into_any_element();
 
     let header = div()
         .w_full()
@@ -1157,6 +1222,8 @@ fn render_connection_card(
             div()
                 .min_w_0()
                 .flex_1()
+                .debug_selector(|| "connection-card-heading".to_string())
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(3.0))
@@ -1192,6 +1259,7 @@ fn render_connection_card(
             .padding(oxideterm_gpui_ui::SurfacePadding::Spacious),
     )
     .w_full()
+    .debug_selector(|| "connection-card".to_string())
     .flex()
     .flex_col()
     .gap(px(tokens.spacing.three * 2.0))
@@ -1493,13 +1561,46 @@ pub(super) fn coalesce_connection_trace_running_events(
     coalesced
 }
 
-fn render_tooltip(tokens: &ThemeTokens, tooltip: WorkspaceTooltip) -> AnyElement {
+fn render_tooltip(
+    tokens: &ThemeTokens,
+    tooltip: WorkspaceTooltip,
+    exit_duration: Duration,
+) -> AnyElement {
+    let exiting = tooltip.remove_at.is_some();
+    let target = if exiting { 0.0 } else { 1.0 };
+    let surface = tooltip_surface(tokens, tooltip.label, None);
+    let surface = if !tokens.motion.enabled {
+        tooltip.opacity.set(target);
+        surface.opacity(target).into_any_element()
+    } else {
+        let duration = if exiting {
+            exit_duration
+        } else {
+            oxideterm_gpui_ui::motion::duration(
+                tokens,
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
+            )
+        };
+        let opacity = tooltip.opacity;
+        let from = tooltip.fade_from;
+        surface
+            .with_animation(
+                ("workspace-tooltip-fade", tooltip.generation as usize),
+                Animation::new(duration).with_easing(oxideterm_gpui_ui::motion::ease_out_cubic),
+                move |surface, progress| {
+                    let value = from + (target - from) * progress;
+                    opacity.set(value);
+                    surface.opacity(value)
+                },
+            )
+            .into_any_element()
+    };
     deferred(
         anchored()
             .anchor(Corner::TopLeft)
             .position(gpui::point(px(tooltip.x), px(tooltip.y)))
             .position_mode(AnchoredPositionMode::Window)
-            .child(tooltip_content(tokens, tooltip.label, None)),
+            .child(surface),
     )
     .with_priority(oxideterm_gpui_ui::modal::TAURI_TOOLTIP_LAYER_PRIORITY)
     .into_any_element()
@@ -1687,6 +1788,215 @@ mod tests {
     use gpui::TestAppContext;
 
     use super::*;
+
+    #[gpui::test]
+    fn tooltip_delay_exit_reentry_and_replacement_cancel_stale_deadlines(cx: &mut TestAppContext) {
+        let overlay = cx.new(|cx| WorkspaceOverlayEntity::new(Duration::from_millis(300), cx));
+        overlay.update(cx, |overlay, _| {
+            let start = Instant::now();
+            overlay.queue_tooltip("cloud".into(), "Cloud sync".into(), 10.0, 20.0, start);
+            overlay.process_due_deadlines(start + Duration::from_millis(299));
+            assert!(overlay.tooltip.is_none());
+            let shown = start + TOOLTIP_DELAY;
+            overlay.process_due_deadlines(shown);
+            assert_eq!(overlay.tooltip.as_ref().unwrap().label, "Cloud sync");
+            overlay.clear_tooltip("cloud", shown);
+            assert_eq!(overlay.next_deadline(), Some(shown + TOOLTIP_EXIT_DURATION));
+            overlay.queue_tooltip(
+                "cloud".into(),
+                "Cloud sync".into(),
+                15.0,
+                25.0,
+                shown + Duration::from_millis(30),
+            );
+            overlay.process_due_deadlines(shown + TOOLTIP_EXIT_DURATION);
+            let tooltip = overlay.tooltip.as_ref().unwrap();
+            assert_eq!(
+                (tooltip.label.as_str(), tooltip.x, tooltip.y),
+                ("Cloud sync", 15.0, 25.0)
+            );
+            let switch = shown + Duration::from_millis(100);
+            overlay.queue_tooltip("tools".into(), "Host tools".into(), 30.0, 40.0, switch);
+            assert!(overlay.tooltip.is_none());
+            overlay.clear_tooltip("cloud", switch);
+            overlay.process_due_deadlines(switch + TOOLTIP_DELAY);
+            assert_eq!(overlay.tooltip.as_ref().unwrap().label, "Host tools");
+            let exit = switch + TOOLTIP_DELAY;
+            overlay.clear_tooltip("tools", exit);
+            overlay.clear_tooltip("tools", exit + Duration::from_millis(30));
+            overlay.process_due_deadlines(exit + Duration::from_millis(89));
+            assert_eq!(overlay.tooltip.as_ref().unwrap().id, "tools");
+            overlay.process_due_deadlines(exit + TOOLTIP_EXIT_DURATION);
+            assert!(overlay.tooltip.is_none());
+            overlay.queue_tooltip("cancelled".into(), "Never shown".into(), 0.0, 0.0, exit);
+            overlay.clear_tooltip("cancelled", exit);
+            overlay.process_due_deadlines(exit + TOOLTIP_DELAY);
+            assert!(overlay.tooltip.is_none());
+        });
+    }
+
+    struct TooltipMotionTestRoot {
+        tooltip: WorkspaceTooltip,
+    }
+
+    impl Render for TooltipMotionTestRoot {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(render_tooltip(
+                &oxideterm_theme::default_tokens(),
+                self.tooltip.clone(),
+                TOOLTIP_EXIT_DURATION,
+            ))
+        }
+    }
+
+    #[gpui::test]
+    fn tooltip_exit_fades_from_rendered_opacity_and_can_reverse(cx: &mut TestAppContext) {
+        let opacity = std::rc::Rc::new(std::cell::Cell::new(0.0));
+        let (view, cx) = cx.add_window_view(|_, _| TooltipMotionTestRoot {
+            tooltip: WorkspaceTooltip {
+                generation: 1,
+                remove_at: None,
+                fade_from: 0.0,
+                opacity: opacity.clone(),
+                id: "cloud".into(),
+                label: "Cloud sync".into(),
+                x: 10.0,
+                y: 20.0,
+            },
+        });
+        cx.simulate_resize(gpui::size(px(640.0), px(480.0)));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        cx.executor().advance_clock(Duration::from_millis(60));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!((opacity.get() - 0.875).abs() < 0.0001);
+        view.update(cx, |view, cx| {
+            view.tooltip.generation += 1;
+            view.tooltip.fade_from = opacity.get();
+            view.tooltip.remove_at = Some(Instant::now() + TOOLTIP_EXIT_DURATION);
+            cx.notify();
+        });
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!((opacity.get() - 0.875).abs() < 0.0001);
+        cx.executor().advance_clock(Duration::from_millis(45));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!((opacity.get() - 0.109375).abs() < 0.0001);
+        view.update(cx, |view, cx| {
+            view.tooltip.generation += 1;
+            view.tooltip.fade_from = opacity.get();
+            view.tooltip.remove_at = None;
+            cx.notify();
+        });
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert!((opacity.get() - 0.109375).abs() < 0.0001);
+        cx.executor().advance_clock(Duration::from_millis(120));
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(opacity.get(), 1.0);
+    }
+
+    #[gpui::test]
+    fn tooltip_animation_disabled_clears_visible_and_pending_prompts(cx: &mut TestAppContext) {
+        let overlay = cx.new(|cx| WorkspaceOverlayEntity::new(Duration::ZERO, cx));
+        overlay.update(cx, |overlay, _| {
+            let now = Instant::now();
+            overlay.queue_tooltip("cloud".into(), "Cloud sync".into(), 0.0, 0.0, now);
+            overlay.process_due_deadlines(now + TOOLTIP_DELAY);
+            overlay.clear_tooltip("cloud", now + TOOLTIP_DELAY);
+            assert!(overlay.tooltip.is_none());
+            overlay.queue_tooltip("tools".into(), "Host tools".into(), 0.0, 0.0, now);
+            overlay.clear_all_tooltips();
+            overlay.process_due_deadlines(now + TOOLTIP_DELAY);
+            assert!(overlay.tooltip.is_none());
+        });
+    }
+
+    struct ConnectionCardTestRoot {
+        overlay: Entity<WorkspaceOverlayEntity>,
+    }
+
+    impl Render for ConnectionCardTestRoot {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let mut tokens = oxideterm_theme::default_tokens();
+            tokens.apply_motion(oxideterm_theme::UiMotionProfile::Off);
+            let cards = self.overlay.update(cx, |overlay, cx| {
+                overlay.render_connection_cards(&tokens, &I18n::default(), cx)
+            });
+            div().size_full().children(cards)
+        }
+    }
+
+    #[gpui::test]
+    fn failed_connection_card_close_has_its_own_click_target_and_stays_dismissed(
+        cx: &mut TestAppContext,
+    ) {
+        let overlay = cx.new(|cx| WorkspaceOverlayEntity::new(Duration::ZERO, cx));
+        let event = ConnectionTraceEvent {
+            attempt_id: "failed-reconnect".to_string(),
+            node_id: NodeId::new("node-1"),
+            stage: ConnectionTraceStage::OpeningTransport,
+            status: ConnectionTraceStatus::Failed,
+            progress: 30.0,
+            elapsed_ms: 1000,
+            detail: Some("Connection timed out".to_string()),
+            label: Some("Production server with a long connection name".to_string()),
+            endpoint: Some("operator@long-hostname.example.test:2222".to_string()),
+            step_index: Some(1),
+            total_steps: Some(1),
+            mode: ConnectionTraceMode::Reconnect,
+        };
+        overlay.update(cx, |overlay, _| {
+            overlay.apply_connection_trace_events(vec![event.clone()], Instant::now());
+        });
+        let (_, cx) = cx.add_window_view(|_, _| ConnectionCardTestRoot {
+            overlay: overlay.clone(),
+        });
+        cx.simulate_resize(gpui::size(px(720.0), px(600.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let card = cx.debug_bounds("connection-card").expect("visible card");
+        let heading = cx.debug_bounds("connection-card-heading").expect("heading");
+        let close = cx
+            .debug_bounds("connection-card-close")
+            .expect("close button");
+        assert!(card.contains(&close.origin) && card.contains(&close.bottom_right()));
+        assert!(close.size.width >= px(24.0) && close.size.height >= px(24.0));
+        assert!(
+            close.left() >= heading.right(),
+            "close target overlaps the heading"
+        );
+        cx.simulate_click(close.center(), gpui::Modifiers::default());
+        cx.update(|_, cx| {
+            overlay.update(cx, |overlay, _| {
+                assert!(
+                    !overlay
+                        .connection_trace_cards
+                        .contains_key("failed-reconnect")
+                );
+                overlay.apply_connection_trace_events(
+                    vec![ConnectionTraceEvent {
+                        status: ConnectionTraceStatus::Running,
+                        ..event
+                    }],
+                    Instant::now(),
+                );
+                assert!(
+                    !overlay
+                        .connection_trace_cards
+                        .contains_key("failed-reconnect")
+                );
+            });
+        });
+    }
 
     fn notice(index: usize) -> TerminalNotice {
         TerminalNotice {

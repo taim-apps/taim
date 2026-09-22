@@ -24,7 +24,9 @@
   },
   "markdown": {
     "mermaid_unsupported": "Diagramme Mermaid non pris en charge",
-    "mermaid_expand": "Agrandir"
+    "mermaid_expand": "Agrandir",
+    "mermaid_loading": "Rendu du diagramme…",
+    "html_details": "Détails"
   },
   "layout": {
     "empty": {
@@ -206,6 +208,7 @@
     "cloud_sync": {
       "panel_title": "Synchronisation cloud Oxide",
       "backend": {
+        "local_file": "Fichier local",
         "webdav": "WebDAV",
         "http_json": "HTTP JSON",
         "dropbox": "Dropbox",
@@ -278,6 +281,7 @@
         "sync_scope": "Périmètre de synchronisation",
         "conflict_recovery": "Récupération après conflit",
         "import_preview": "Aperçu de l'import",
+        "export_preview": "Aperçu de l’exportation",
         "upload_preview": "Aperçu de l’envoi",
         "rollback_preview": "Aperçu de la restauration",
         "rollback_backups": "Sauvegardes de restauration",
@@ -336,6 +340,7 @@
         "google_drive_permission_warning": "Si Google indique access_denied, admin_policy_enforced, invalid_client ou Drive API non activée, vérifiez consentement, type de client bureau, état API, politique administrateur et utilisateurs de test."
       },
       "settings": {
+        "sync_method": "Méthode de synchronisation",
         "backend_type": "Type de backend",
         "auth_mode": "Authentification",
         "endpoint": "Endpoint",
@@ -438,6 +443,7 @@
         "summary_line": "{{connections}} connexions, {{forwards}} redirections, {{quickCommands}} commandes rapides, {{serialProfiles}} profils série, {{telnetProfiles}} profils Telnet, {{pluginSettingsCount}} paramètres de plugin, {{sensitiveCredentials}} identifiants sensibles"
       },
       "errors": {
+        "local_forward_requires_connection": "Pour exporter un fichier local, sélectionnez aussi les connexions des règles de transfert sélectionnées.",
         "operation_in_progress": "Une autre opération Cloud Sync est déjà en cours.",
         "missing_endpoint": "Configurez le Endpoint du backend avant de synchroniser.",
         "missing_namespace": "Configurez le Namespace ou le préfixe de chemin avant de synchroniser.",
@@ -523,7 +529,7 @@
         "upload_failed_title": "Échec de l'envoi",
         "pull_success_title": "Snapshot distant importé",
         "pull_success_description": "{{imported}} éléments importés, {{merged}} éléments fusionnés.",
-        "sensitive_restore_description": "{{passwords}} mot(s) de passe, {{keyPassphrases}} phrase(s) secrète(s) de clé, {{managedKeys}} clé(s) gérée(s), {{managedKeyPassphrases}} phrase(s) secrète(s) de clé gérée, {{privilegeCredentials}} identifiant(s) privilégié(s) et {{aiKeys}} clé(s) IA restauré(s). {{skippedCredentials}} identifiant(s) et {{skippedAiKeys}} clé(s) IA ignoré(s).",
+        "sensitive_restore_description": "{{passwords}} mot(s) de passe, {{keyPassphrases}} phrase(s) secrète(s) de clé, {{managedKeys}} clé(s) gérée(s), {{managedKeyPassphrases}} phrase(s) secrète(s) de clé gérée, {{privilegeCredentials}} identifiant(s) privilégié(s) et {{aiKeys}} clé(s) IA restauré(s). {{skippedCredentials}} identifiant(s) et {{skippedAiKeys}} clé(s) IA ignoré(s). Identifiants de session et de proxy : {{profileCredentials}} restaurés, {{clearedProfileCredentials}} supprimés, {{skippedProfileCredentials}} ignorés.",
         "pull_failed_title": "Échec de la récupération",
         "secret_cleared_title": "Secret stocké effacé",
         "secret_cleared_description": "La valeur stockée pour {{label}} a été supprimée.",
@@ -568,6 +574,7 @@
         "downloading": "Downloading objects"
       },
       "preview": {
+        "standalone_sftp_profiles": "Connexions de transfert de fichiers ({{count}})",
         "summary_header": "Résumé de l'aperçu distant",
         "apply_plan_title": "Plan d'application",
         "upload_scope_title": "Périmètre d’envoi",
@@ -621,6 +628,7 @@
         "sensitive_credentials_label": "Identifiants sensibles",
         "toggle_sensitive_credentials": "Importer les identifiants sensibles ({{count}})",
         "sensitive_summary_title": "Identifiants sensibles",
+        "profile_credential_actions": "{{name}} : {{stored}} identifiants enregistrés, {{cleared}} demandes de suppression.",
         "sensitive_remote_summary": "Les identifiants distants chiffrés contiennent {{connections}} enregistrement(s) de connexion et {{portableSecrets}} secret(s) portable(s). Les valeurs restent masquées.",
         "sensitive_upload_summary": "Enverra {{passwords}} mot(s) de passe, {{keyPassphrases}} phrase(s) secrète(s) de clé, {{managedKeys}} clé(s) gérée(s), {{managedKeyPassphrases}} phrase(s) de clé gérée et {{portableSecrets}} secret(s) portable(s)."
       },

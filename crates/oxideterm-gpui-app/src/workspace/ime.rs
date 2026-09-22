@@ -15,7 +15,6 @@ use oxideterm_editor_core::utf16::{
     word_range_for_utf16_offset,
 };
 
-use super::WorkspaceApp;
 use super::connection_monitor::HostToolsTextInput;
 use super::file_manager::FileManagerInput;
 use super::forwards::ForwardInput;
@@ -30,6 +29,7 @@ use super::quick_commands::{
 use super::session_manager::{SessionManagerInput, SessionManagerState};
 use super::sftp::SftpInput;
 use super::terminal_git::TerminalGitPanelSection;
+use super::{PaneId, WorkspaceApp};
 use oxideterm_gpui_settings_view::SettingsInput;
 use oxideterm_gpui_ui::{
     tauri_ui_font_family,
@@ -116,7 +116,10 @@ pub(super) enum WorkspaceImeTarget {
     ReadOnlyText(u64),
     CommandPalette,
     ShortcutsModalSearch,
-    Search,
+    ActiveSessionSearch,
+    KnowledgeSearch,
+    KnowledgeRename,
+    Search(PaneId),
     TerminalCommandSenderCompact,
     TerminalCwdSearch,
     TerminalGitBranchSearch,
@@ -488,7 +491,10 @@ impl WorkspaceImeTarget {
             Self::ReadOnlyText(id) => id.wrapping_add(50_000),
             Self::CommandPalette => 4,
             Self::ShortcutsModalSearch => 5,
-            Self::Search => 1,
+            Self::ActiveSessionSearch => 22,
+            Self::KnowledgeSearch => 23,
+            Self::KnowledgeRename => 24,
+            Self::Search(pane_id) => (1_u64 << 63) | pane_id.0,
             Self::TerminalCommandSenderCompact => 2,
             Self::TerminalCwdSearch => 18,
             Self::TerminalGitBranchSearch => 17,
@@ -531,11 +537,20 @@ impl WorkspaceImeTarget {
 pub(super) struct WorkspaceImeElement {
     view: Entity<WorkspaceApp>,
     focus_handle: FocusHandle,
+    window_id: gpui::WindowId,
 }
 
 impl WorkspaceImeElement {
-    pub(super) fn new(view: Entity<WorkspaceApp>, focus_handle: FocusHandle) -> Self {
-        Self { view, focus_handle }
+    pub(super) fn new(
+        view: Entity<WorkspaceApp>,
+        focus_handle: FocusHandle,
+        window_id: gpui::WindowId,
+    ) -> Self {
+        Self {
+            view,
+            focus_handle,
+            window_id,
+        }
     }
 }
 
@@ -593,12 +608,18 @@ impl Element for WorkspaceImeElement {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if self.view.read(cx).active_ime_target(cx).is_some() {
+        if self
+            .view
+            .read(cx)
+            .active_ime_target_for_window(self.window_id, cx)
+            .is_some()
+        {
             window.handle_input(
                 &self.focus_handle,
                 WorkspaceInputHandler {
                     view: self.view.clone(),
                     fallback_bounds: bounds,
+                    window_id: self.window_id,
                 },
                 cx,
             );
@@ -609,6 +630,15 @@ impl Element for WorkspaceImeElement {
 pub(super) struct WorkspaceInputHandler {
     view: Entity<WorkspaceApp>,
     fallback_bounds: Bounds<Pixels>,
+    window_id: gpui::WindowId,
+}
+
+impl WorkspaceInputHandler {
+    fn active_ime_target(&self, cx: &App) -> Option<WorkspaceImeTarget> {
+        self.view
+            .read(cx)
+            .active_ime_target_for_window(self.window_id, cx)
+    }
 }
 
 pub(super) fn active_ime_should_defer_input_key(
@@ -660,8 +690,8 @@ impl InputHandler for WorkspaceInputHandler {
         _window: &mut Window,
         cx: &mut App,
     ) -> Option<UTF16Selection> {
+        let target = self.active_ime_target(cx)?;
         self.view.update(cx, |view, cx| {
-            let target = view.active_ime_target(cx)?;
             view.text_for_ime_target(target, cx).map(|text| {
                 let text_len = text.encode_utf16().count();
                 let (range, reversed) =
@@ -688,8 +718,8 @@ impl InputHandler for WorkspaceInputHandler {
     }
 
     fn marked_text_range(&mut self, _window: &mut Window, cx: &mut App) -> Option<Range<usize>> {
+        let target = self.active_ime_target(cx)?;
         self.view.update(cx, |view, cx| {
-            let target = view.active_ime_target(cx)?;
             let marked = view.marked_text_state_for_target(target, cx)?;
             (!marked.text.is_empty()).then(|| marked.virtual_range())
         })
@@ -702,8 +732,9 @@ impl InputHandler for WorkspaceInputHandler {
         _window: &mut Window,
         cx: &mut App,
     ) -> Option<String> {
+        let target = self.active_ime_target(cx)?;
         self.view.update(cx, |view, cx| {
-            let text = view.active_ime_text_with_marked_text(cx)?;
+            let text = view.ime_text_with_marked_text_for_target(target, cx)?;
             let end = text.encode_utf16().count();
             let clamped = range_utf16.start.min(end)..range_utf16.end.min(end);
             *adjusted_range = Some(clamped.clone());
@@ -718,8 +749,11 @@ impl InputHandler for WorkspaceInputHandler {
         _window: &mut Window,
         cx: &mut App,
     ) {
+        let Some(target) = self.active_ime_target(cx) else {
+            return;
+        };
         let _ = self.view.update(cx, |view, cx| {
-            view.replace_active_ime_text(replacement_range, text, cx);
+            view.replace_platform_ime_text(target, replacement_range, text, cx);
         });
     }
 
@@ -731,10 +765,10 @@ impl InputHandler for WorkspaceInputHandler {
         _window: &mut Window,
         cx: &mut App,
     ) {
+        let Some(target) = self.active_ime_target(cx) else {
+            return;
+        };
         let _ = self.view.update(cx, |view, cx| {
-            let Some(target) = view.active_ime_target(cx) else {
-                return;
-            };
             if new_text.is_empty() {
                 if view.ime_marked_text.take().is_some() {
                     cx.notify();
@@ -781,8 +815,8 @@ impl InputHandler for WorkspaceInputHandler {
         _window: &mut Window,
         cx: &mut App,
     ) -> Option<Bounds<Pixels>> {
+        let target = self.active_ime_target(cx)?;
         self.view.update(cx, |view, cx| {
-            let target = view.active_ime_target(cx)?;
             let bounds = view
                 .text_input_anchors
                 .bounds(target.anchor_id())
@@ -824,8 +858,8 @@ impl InputHandler for WorkspaceInputHandler {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<usize> {
+        let target = self.active_ime_target(cx)?;
         self.view.update(cx, |view, cx| {
-            let target = view.active_ime_target(cx)?;
             view.ime_index_for_position(target, point, window, cx)
         })
     }
@@ -842,7 +876,9 @@ impl WorkspaceApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(target) = self.active_ime_target(cx) else {
+        let Some(target) =
+            self.active_ime_target_for_window(window.window_handle().window_id(), cx)
+        else {
             return false;
         };
         if self.marked_text_state_for_target(target, cx).is_some()
@@ -969,6 +1005,9 @@ impl WorkspaceApp {
         {
             return Some(WorkspaceImeTarget::Settings(input));
         }
+        if self.knowledge_workspace.read(cx).rename.is_some() {
+            return Some(WorkspaceImeTarget::KnowledgeRename);
+        }
         if self.tab_rename_dialog.is_some() {
             // The blocking rename dialog owns text input ahead of background surfaces.
             return Some(WorkspaceImeTarget::TabRename);
@@ -997,21 +1036,60 @@ impl WorkspaceApp {
         let settings_tab_visible = self
             .active_tab(cx)
             .is_some_and(|tab| tab.kind == oxideterm_workspace::TabKind::Settings);
-        if settings_tab_visible {
-            if let Some(input) = self
+        // Knowledge dialogs may be owned by a detached Knowledge or Settings window. The focused
+        // window's WorkspaceImeElement decides which native window receives the shared draft.
+        let knowledge_dialog_visible = self.ai_entity.read(cx).knowledge_create_dialog_open()
+            || self.ai_entity.read(cx).knowledge_document_dialog_open();
+        if settings_tab_visible
+            && let Some(input) = self
                 .settings_workspace
                 .read(cx)
                 .settings_entity_focused_input()
-            {
-                return Some(WorkspaceImeTarget::Settings(input));
-            }
-
+        {
+            return Some(WorkspaceImeTarget::Settings(input));
+        }
+        if settings_tab_visible || knowledge_dialog_visible {
             if let Some(input) = self.ai_entity.read(cx).focused_settings_input() {
                 return Some(WorkspaceImeTarget::Settings(input));
             }
         }
 
+        if (self.selected_ime_target == Some(WorkspaceImeTarget::KnowledgeSearch)
+            || self
+                .selected_ime_range
+                .as_ref()
+                .is_some_and(|selection| selection.target == WorkspaceImeTarget::KnowledgeSearch))
+            && self
+                .knowledge_workspace
+                .read(cx)
+                .navigator_search_window
+                .is_some_and(|owner| {
+                    let main = self
+                        .window_registry
+                        .handle_for_role(super::window_registry::WindowRole::Main);
+                    !main.is_some_and(|handle| handle.window_id() == owner)
+                        || self
+                            .active_tab(cx)
+                            .is_some_and(|tab| tab.kind == oxideterm_workspace::TabKind::Knowledge)
+                })
+        {
+            return Some(WorkspaceImeTarget::KnowledgeSearch);
+        }
+
+        if self.session_search_open
+            && !self.sidebar_collapsed
+            && !self.session_sort_menu_open
+            && self.effective_sidebar_panel_section() == super::SidebarSection::Sessions
+            && (self.selected_ime_target == Some(WorkspaceImeTarget::ActiveSessionSearch)
+                || self.selected_ime_range.as_ref().is_some_and(|selection| {
+                    selection.target == WorkspaceImeTarget::ActiveSessionSearch
+                }))
+        {
+            return Some(WorkspaceImeTarget::ActiveSessionSearch);
+        }
+
         let legacy_settings_input_visible = settings_tab_visible
+            || knowledge_dialog_visible
             || self
                 .active_tab(cx)
                 .is_some_and(|tab| tab.kind == oxideterm_workspace::TabKind::CloudSync);
@@ -1037,7 +1115,9 @@ impl WorkspaceApp {
         if let Some(input) = quick_command_manager_input {
             // The workspace manager owns IME independently from the compact
             // terminal launcher, which deliberately keeps `open` false.
-            return Some(WorkspaceImeTarget::QuickCommand(input));
+            // Command text uses an entity editor with its own platform input handler.
+            return (input != QuickCommandInput::CommandText)
+                .then_some(WorkspaceImeTarget::QuickCommand(input));
         }
 
         if self.host_tools_visibility(cx).main_window_is_visible()
@@ -1204,7 +1284,73 @@ impl WorkspaceApp {
             return Some(target);
         }
 
-        self.search.visible.then_some(WorkspaceImeTarget::Search)
+        self.focused_search_pane(cx).map(WorkspaceImeTarget::Search)
+    }
+
+    pub(super) fn active_ime_target_for_window(
+        &self,
+        window_id: gpui::WindowId,
+        cx: &App,
+    ) -> Option<WorkspaceImeTarget> {
+        let target = self.active_ime_target(cx)?;
+        let knowledge = self.knowledge_workspace.read(cx);
+        let owner = match target {
+            WorkspaceImeTarget::Search(pane_id) => self
+                .tabs(cx)
+                .iter()
+                .find(|tab| {
+                    tab.root_pane
+                        .as_ref()
+                        .is_some_and(|root| root.contains_pane(pane_id))
+                })
+                .and_then(|tab| {
+                    self.tab_host
+                        .read(cx)
+                        .detached_window_handle(tab.id)
+                        .or_else(|| {
+                            self.window_registry
+                                .handle_for_role(super::window_registry::WindowRole::Main)
+                        })
+                })
+                .map(|handle| handle.window_id()),
+            WorkspaceImeTarget::KnowledgeSearch => knowledge.navigator_search_window,
+            WorkspaceImeTarget::KnowledgeRename => {
+                knowledge.rename.as_ref().map(|rename| rename.window_id)
+            }
+            _ => None,
+        };
+        if matches!(target, WorkspaceImeTarget::Search(_)) && owner != Some(window_id) {
+            return None;
+        }
+        if matches!(
+            target,
+            WorkspaceImeTarget::KnowledgeSearch | WorkspaceImeTarget::KnowledgeRename
+        ) {
+            if owner != Some(window_id) {
+                return None;
+            }
+            let main_window = self
+                .window_registry
+                .handle_for_role(super::window_registry::WindowRole::Main);
+            if main_window.is_some_and(|handle| handle.window_id() == window_id)
+                && !self
+                    .active_tab(cx)
+                    .is_some_and(|tab| tab.kind == oxideterm_workspace::TabKind::Knowledge)
+            {
+                return None;
+            }
+        }
+        if matches!(
+            target,
+            WorkspaceImeTarget::Settings(SettingsInput::KnowledgeDocumentTitle)
+        ) && !self
+            .ai_entity
+            .read(cx)
+            .knowledge_document_dialog_owned_by(window_id)
+        {
+            return None;
+        }
+        Some(target)
     }
 
     pub(super) fn marked_text_for_target(
@@ -1689,6 +1835,7 @@ impl WorkspaceApp {
         match target {
             WorkspaceImeTarget::AiChatInput
             | WorkspaceImeTarget::AiConversationRename
+            | WorkspaceImeTarget::KnowledgeSearch
             | WorkspaceImeTarget::AiMessageEdit
             | WorkspaceImeTarget::Sftp(_)
             | WorkspaceImeTarget::ReadOnlyText(_) => {
@@ -1725,6 +1872,9 @@ impl WorkspaceApp {
                 SettingsInput::TerminalFontSize
                 | SettingsInput::TerminalFontWeight
                 | SettingsInput::TerminalLineHeight
+                | SettingsInput::TerminalPaddingHorizontal
+                | SettingsInput::TerminalPaddingVertical
+                | SettingsInput::IdeFontWeight
                 | SettingsInput::IdeFontSize
                 | SettingsInput::IdeLineHeight,
             ) => TextInputContentAlign::Center,
@@ -1747,11 +1897,6 @@ impl WorkspaceApp {
         // placement follows the visible value.
         let centered_text_left = content_left + (content_width - text_width).max(px(0.0)) * 0.5;
         position_x - centered_text_left
-    }
-
-    fn active_ime_text_with_marked_text(&self, cx: &App) -> Option<String> {
-        let target = self.active_ime_target(cx)?;
-        self.ime_text_with_marked_text_for_target(target, cx)
     }
 
     /// Builds the virtual text buffer seen by the platform while an IME
@@ -1884,9 +2029,14 @@ impl WorkspaceApp {
             strikethrough: None,
             letter_spacing: None,
         };
+        let text_size = if target == WorkspaceImeTarget::ActiveSessionSearch {
+            self.tokens.metrics.sidebar_title_font_size
+        } else {
+            self.tokens.metrics.ui_text_sm
+        };
         window
             .text_system()
-            .shape_line(shared, px(self.tokens.metrics.ui_text_sm), &[run], None)
+            .shape_line(shared, px(text_size), &[run], None)
     }
 
     fn ime_target_font_family(&self, target: WorkspaceImeTarget) -> SharedString {
@@ -1925,7 +2075,24 @@ impl WorkspaceApp {
                 Some(self.command_palette.read(cx).query().to_string())
             }
             WorkspaceImeTarget::ShortcutsModalSearch => Some(self.shortcuts_modal.query.clone()),
-            WorkspaceImeTarget::Search => Some(self.search.query.clone()),
+            WorkspaceImeTarget::ActiveSessionSearch => Some(self.session_search_query.clone()),
+            WorkspaceImeTarget::KnowledgeSearch => Some(
+                self.knowledge_workspace
+                    .read(cx)
+                    .navigator_query
+                    .to_string(),
+            ),
+            WorkspaceImeTarget::KnowledgeRename => self
+                .knowledge_workspace
+                .read(cx)
+                .rename
+                .as_ref()
+                .map(|rename| rename.name.clone()),
+            WorkspaceImeTarget::Search(pane_id) => self
+                .search
+                .panes
+                .get(&pane_id)
+                .map(|search| search.query.clone()),
             WorkspaceImeTarget::TerminalCommandSenderCompact => self
                 .terminal_command_sender
                 .read(cx)
@@ -2158,15 +2325,13 @@ impl WorkspaceApp {
         }
     }
 
-    fn replace_active_ime_text(
+    fn replace_platform_ime_text(
         &mut self,
+        target: WorkspaceImeTarget,
         replacement_range: Option<Range<usize>>,
         text: &str,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = self.active_ime_target(cx) else {
-            return;
-        };
         if platform_text_commit_is_duplicate(&mut self.pending_platform_text_commit, target, text) {
             self.ime_marked_text = None;
             return;
@@ -2712,15 +2877,47 @@ impl WorkspaceApp {
                 self.show_active_input_caret(cx);
                 cx.notify();
             }
+            WorkspaceImeTarget::KnowledgeSearch => {
+                self.knowledge_workspace.update(cx, |state, _| {
+                    let mut query = state.navigator_query.to_string();
+                    replace_utf16(&mut query, replacement_range, text);
+                    state.navigator_query = query.into();
+                });
+                self.queue_knowledge_search(cx);
+                self.show_active_input_caret(cx);
+                cx.notify();
+            }
+            WorkspaceImeTarget::KnowledgeRename => {
+                self.knowledge_workspace.update(cx, |state, _| {
+                    if state.metadata_task.is_none()
+                        && let Some(rename) = state.rename.as_mut()
+                    {
+                        replace_utf16(&mut rename.name, replacement_range, text);
+                    }
+                });
+                self.show_active_input_caret(cx);
+                cx.notify();
+            }
+            WorkspaceImeTarget::ActiveSessionSearch => {
+                replace_utf16(&mut self.session_search_query, replacement_range, text);
+                self.show_active_input_caret(cx);
+                cx.notify();
+            }
             WorkspaceImeTarget::ShortcutsModalSearch => {
+                if self.shortcuts_modal.presence.phase()
+                    == oxideterm_gpui_ui::motion::ExitPhase::Exiting
+                {
+                    return;
+                }
                 replace_utf16(&mut self.shortcuts_modal.query, replacement_range, text);
                 self.shortcuts_modal.scroll_handle = gpui::UniformListScrollHandle::new();
                 self.show_active_input_caret(cx);
                 cx.notify();
             }
-            WorkspaceImeTarget::Search => {
-                replace_utf16(&mut self.search.query, replacement_range, text);
-                self.update_search_query(cx);
+            WorkspaceImeTarget::Search(pane_id) => {
+                if self.search.replace_query(pane_id, replacement_range, text) {
+                    self.update_search_query_for_pane(pane_id, true, cx);
+                }
             }
             WorkspaceImeTarget::TerminalCommandSenderCompact => {
                 let mut draft = Zeroizing::new(
@@ -3038,17 +3235,26 @@ impl WorkspaceApp {
             }
             WorkspaceImeTarget::NewConnection(field) => {
                 let changed = self.update_connection_form_state(cx, |state| {
+                    let editing_saved = state.saved_connection_source_id().is_some()
+                        && state.saved_connection_prompt_action.is_none();
                     let Some(form) = state.form.as_mut() else {
                         return false;
                     };
                     if form.selected_field == Some(field) && replacement_range.is_none() {
-                        *connection_field_value_mut(form, field) = String::new();
+                        // A revealed password may own the old allocation; scrub before replacement.
+                        zeroize::Zeroize::zeroize(connection_field_value_mut(form, field));
                     }
                     replace_utf16(
                         connection_field_value_mut(form, field),
                         replacement_range,
                         text,
                     );
+                    if field == NewConnectionField::Password {
+                        super::new_connection::restore_saved_password_placeholder_if_empty(
+                            form,
+                            editing_saved,
+                        );
+                    }
                     form.selected_field = None;
                     form.error = None;
                     refresh_connection_timeout_seconds(form, field);
@@ -3200,7 +3406,7 @@ fn connection_field_value_mut(
         NewConnectionField::Host => &mut form.host,
         NewConnectionField::Port => &mut form.port,
         NewConnectionField::Username => &mut form.username,
-        NewConnectionField::Password => &mut form.password,
+        NewConnectionField::Password => super::new_connection::password_draft_mut(form),
         NewConnectionField::KeyPath => &mut form.key_path,
         NewConnectionField::ManagedKeyId => &mut form.managed_key_id,
         NewConnectionField::CertPath => &mut form.cert_path,
@@ -3632,6 +3838,19 @@ fn path_completion_owns_vertical_navigation(
 
 #[cfg(test)]
 mod tests {
+    use oxideterm_workspace::PaneId;
+
+    #[test]
+    fn terminal_search_inputs_have_distinct_pane_selection_and_geometry() {
+        let first = super::WorkspaceImeTarget::Search(PaneId(1));
+        let second = super::WorkspaceImeTarget::Search(PaneId(2));
+        assert_ne!(first, second);
+        assert_ne!(first.anchor_id(), second.anchor_id());
+        assert_ne!(
+            first.anchor_id(),
+            super::WorkspaceImeTarget::CommandPalette.anchor_id()
+        );
+    }
     use gpui::{Keystroke, Modifiers};
     use zeroize::{Zeroize, Zeroizing};
 
@@ -3640,16 +3859,12 @@ mod tests {
         NewConnectionField, PendingPlatformTextCommit, QuickCommandInput, SettingsInput, SftpInput,
         TextInputAnchorStore, WorkspaceCaretState, WorkspaceCaretVisibility,
         WorkspaceImeMarkedText, WorkspaceImeTarget, active_ime_should_defer_input_key,
-        collapsed_copy_shortcut_is_owned_by_target, control_k_delete_end,
-        copy_shortcut_owner_for_target, effective_platform_text_replacement_range,
-        ime_target_is_secret, ime_text_snapshot, keystroke_platform_text,
-        keystroke_uses_text_edit_modifier, line_end_for_utf16_offset, line_range_for_utf16_offset,
-        line_start_for_utf16_offset, next_utf16_boundary, next_word_boundary,
+        collapsed_copy_shortcut_is_owned_by_target, copy_shortcut_owner_for_target,
+        effective_platform_text_replacement_range, ime_target_is_secret, ime_text_snapshot,
+        keystroke_platform_text, keystroke_uses_text_edit_modifier,
         normalize_clipboard_text_for_ime_target, path_completion_owns_vertical_navigation,
-        platform_text_commit_is_duplicate, previous_utf16_boundary, previous_word_boundary,
-        secret_ime_proxy, soft_wrapped_line_ranges_utf16, transpose_text_at_utf16_offset,
-        utf16_offset_for_char_index, vertical_line_navigation_destination,
-        word_range_for_utf16_offset, workspace_ime_target_for_plain_host_tools_input,
+        platform_text_commit_is_duplicate, secret_ime_proxy, soft_wrapped_line_ranges_utf16,
+        utf16_offset_for_char_index, workspace_ime_target_for_plain_host_tools_input,
     };
 
     fn key(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Keystroke {
@@ -3689,7 +3904,7 @@ mod tests {
         caret.advance_tick(now + std::time::Duration::from_secs(1));
         assert!(!visibility.visible());
 
-        assert!(caret.sync_active_target(Some(WorkspaceImeTarget::Search)));
+        assert!(caret.sync_active_target(Some(WorkspaceImeTarget::Search(PaneId(1)))));
         assert!(visibility.visible());
         assert_eq!(
             caret.next_tick_delay(now),
@@ -3930,15 +4145,6 @@ mod tests {
     }
 
     #[test]
-    fn utf16_navigation_keeps_emoji_boundaries() {
-        let value = "a😄b";
-        assert_eq!(next_utf16_boundary(value, 0), 1);
-        assert_eq!(next_utf16_boundary(value, 1), 3);
-        assert_eq!(previous_utf16_boundary(value, 3), 1);
-        assert_eq!(previous_utf16_boundary(value, 4), 3);
-    }
-
-    #[test]
     fn secret_ime_proxy_redacts_content_and_preserves_utf16_boundaries() {
         let secret = "a密😄b";
         let proxy = secret_ime_proxy(secret);
@@ -3980,7 +4186,7 @@ mod tests {
             );
         }
         assert_eq!(
-            ime_text_snapshot(WorkspaceImeTarget::Search, secret),
+            ime_text_snapshot(WorkspaceImeTarget::Search(PaneId(1)), secret),
             secret
         );
     }
@@ -4062,33 +4268,6 @@ mod tests {
     }
 
     #[test]
-    fn word_navigation_matches_browser_style_runs() {
-        let value = "alpha beta  gamma";
-        assert_eq!(previous_word_boundary(value, 12), 6);
-        assert_eq!(
-            previous_word_boundary(value, value.encode_utf16().count()),
-            12
-        );
-        assert_eq!(next_word_boundary(value, 0), 5);
-        assert_eq!(next_word_boundary(value, 6), 10);
-    }
-
-    #[test]
-    fn double_click_word_range_handles_edges() {
-        assert_eq!(word_range_for_utf16_offset("root", 1), 0..4);
-        assert_eq!(word_range_for_utf16_offset("alpha beta", 7), 6..10);
-        assert_eq!(word_range_for_utf16_offset("alpha beta", 5), 0..5);
-    }
-
-    #[test]
-    fn multiline_arrow_navigation_preserves_column() {
-        let value = "abc\nde\nfghi";
-        assert_eq!(vertical_line_navigation_destination(value, 2, true), 6);
-        assert_eq!(vertical_line_navigation_destination(value, 6, true), 9);
-        assert_eq!(vertical_line_navigation_destination(value, 9, false), 6);
-    }
-
-    #[test]
     fn visible_path_completion_owns_unmodified_vertical_navigation() {
         for target in [
             WorkspaceImeTarget::FileManager(FileManagerInput::Path),
@@ -4109,7 +4288,7 @@ mod tests {
             ));
         }
         assert!(!path_completion_owns_vertical_navigation(
-            WorkspaceImeTarget::Search,
+            WorkspaceImeTarget::Search(PaneId(1)),
             "arrowdown",
             true,
             false,
@@ -4123,44 +4302,12 @@ mod tests {
     }
 
     #[test]
-    fn multiline_line_ranges_match_textarea_navigation() {
-        let value = "one\ntwo\nthree";
-        assert_eq!(line_range_for_utf16_offset(value, 1), 0..3);
-        assert_eq!(line_range_for_utf16_offset(value, 5), 4..7);
-        assert_eq!(line_start_for_utf16_offset(value, 10), 8);
-        assert_eq!(line_end_for_utf16_offset(value, 10), 13);
-    }
-
-    #[test]
-    fn control_k_matches_textarea_line_delete() {
-        let value = "one\ntwo\nthree";
-        assert_eq!(control_k_delete_end(value, 5), 7);
-        assert_eq!(control_k_delete_end(value, 7), 8);
-    }
-
-    #[test]
-    fn control_t_transposes_utf16_characters() {
-        assert_eq!(
-            transpose_text_at_utf16_offset("abcd", 2),
-            Some(("acbd".to_string(), 3))
-        );
-        assert_eq!(
-            transpose_text_at_utf16_offset("a😄b", 3),
-            Some(("ab😄".to_string(), 4))
-        );
-        assert_eq!(
-            transpose_text_at_utf16_offset("abcd", 4),
-            Some(("abdc".to_string(), 4))
-        );
-    }
-
-    #[test]
     fn collapsed_read_only_copy_falls_through_to_next_owner() {
         assert!(!collapsed_copy_shortcut_is_owned_by_target(
             WorkspaceImeTarget::ReadOnlyText(42)
         ));
         assert!(collapsed_copy_shortcut_is_owned_by_target(
-            WorkspaceImeTarget::Search
+            WorkspaceImeTarget::Search(PaneId(1))
         ));
     }
 
@@ -4171,7 +4318,7 @@ mod tests {
             CopyShortcutOwner::SelectedRange(2..5)
         );
         assert_eq!(
-            copy_shortcut_owner_for_target(WorkspaceImeTarget::Search, Some(&(3..3))),
+            copy_shortcut_owner_for_target(WorkspaceImeTarget::Search(PaneId(1)), Some(&(3..3))),
             CopyShortcutOwner::FocusedEditableInput
         );
         assert_eq!(

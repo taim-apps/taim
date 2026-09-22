@@ -112,7 +112,9 @@ pub mod secret_keys {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum CloudSyncStatus {
+    #[default]
     Idle,
     Uploading,
     Checking,
@@ -121,15 +123,11 @@ pub enum CloudSyncStatus {
     Error,
 }
 
-impl Default for CloudSyncStatus {
-    fn default() -> Self {
-        Self::Idle
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum BackendType {
+    #[default]
     Webdav,
     HttpJson,
     Dropbox,
@@ -140,29 +138,21 @@ pub enum BackendType {
     Git,
 }
 
-impl Default for BackendType {
-    fn default() -> Self {
-        Self::Webdav
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum AuthMode {
+    #[default]
     Bearer,
     Basic,
     None,
 }
 
-impl Default for AuthMode {
-    fn default() -> Self {
-        Self::Bearer
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudSyncSettings {
+    #[serde(default)]
+    pub local_file_mode: bool,
     #[serde(default)]
     pub backend_type: BackendType,
     #[serde(default)]
@@ -196,6 +186,7 @@ pub struct CloudSyncSettings {
 impl Default for CloudSyncSettings {
     fn default() -> Self {
         Self {
+            local_file_mode: false,
             backend_type: BackendType::default(),
             auth_mode: AuthMode::default(),
             endpoint: String::new(),
@@ -216,17 +207,13 @@ impl Default for CloudSyncSettings {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[derive(Default)]
 pub enum ConflictStrategy {
+    #[default]
     Merge,
     Replace,
     Skip,
     Rename,
-}
-
-impl Default for ConflictStrategy {
-    fn default() -> Self {
-        Self::Merge
-    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -530,12 +517,9 @@ pub fn normalize_sync_scope(
         sync_remote_desktop_profiles: scope
             .and_then(|scope| scope.sync_remote_desktop_profiles)
             .unwrap_or(true),
-        // Sensitive credentials currently reuse the encrypted connection archive, so they must not
-        // be synced when connection sync is disabled.
-        sync_sensitive_credentials: sync_connections
-            && scope
-                .and_then(|scope| scope.sync_sensitive_credentials)
-                .unwrap_or(false),
+        sync_sensitive_credentials: scope
+            .and_then(|scope| scope.sync_sensitive_credentials)
+            .unwrap_or(false),
         sync_app_settings: scope
             .and_then(|scope| scope.sync_app_settings)
             .unwrap_or(true),
@@ -976,10 +960,9 @@ pub fn format_revision_timestamp(timestamp: DateTime<Utc>) -> String {
 
 pub fn revision_id(timestamp: DateTime<Utc>, device_id: &str, sequence: u64) -> String {
     format!(
-        "{}-{}-{}",
+        "{}-{}-{sequence:03}",
         format_revision_timestamp(timestamp),
         device_id,
-        format!("{sequence:03}")
     )
 }
 
@@ -1057,6 +1040,9 @@ fn join_key(parts: &[Option<&str>]) -> String {
         .join("/")
 }
 
+mod credentials;
+pub use credentials::profile_credential_count_for_scope;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1089,7 +1075,7 @@ mod tests {
         let scope = normalize_sync_scope(Some(&raw), &[]);
 
         assert!(!scope.sync_connections);
-        assert!(!scope.sync_sensitive_credentials);
+        assert!(scope.sync_sensitive_credentials);
         assert!(scope.sync_forwards);
         assert_eq!(
             scope.app_settings_sections,

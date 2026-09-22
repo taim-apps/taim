@@ -1,11 +1,3 @@
-fn tree_svg_icon(path: &'static str, size: f32, color: u32) -> AnyElement {
-    svg()
-        .path(path)
-        .size(px(size))
-        .text_color(rgb(color))
-        .into_any_element()
-}
-
 fn tree_spinner_icon(
     tokens: &ThemeTokens,
     id: impl Into<gpui::ElementId>,
@@ -55,6 +47,8 @@ fn apply_editor_runtime_settings(
     editor.update(cx, |editor, cx| {
         editor.apply_ide_runtime_settings(
             &tokens,
+            runtime_settings.editor_font_family.clone(),
+            runtime_settings.editor_font_weight,
             runtime_settings.editor_font_fallback.clone(),
             runtime_settings.editor_font_size,
             runtime_settings.editor_line_height,
@@ -85,6 +79,7 @@ async fn open_project_with_root_listing(
 async fn open_text_file(
     fs: NodeAgentIdeFileSystem,
     location: IdeLocation,
+    encoding: Option<String>,
 ) -> Result<FileOpenResult, oxideterm_ide_core::IdeFileError> {
     let (node_id, path) = match &location {
         IdeLocation::Remote { node_id, path } => (node_id.clone(), path.clone()),
@@ -97,15 +92,16 @@ async fn open_text_file(
     };
     match fs.check_file(node_id, path).await? {
         IdeFileCheck::Editable { .. } => {
-            let data = fs.read_file(&location).await?;
+            let data = fs.read_file(&location, encoding.as_deref()).await?;
             Ok(FileOpenResult {
                 location,
                 text: data.text,
+                format: data.format,
                 version: data.version,
             })
         }
         IdeFileCheck::TooLarge { size, limit } => Err(oxideterm_ide_core::IdeFileError::new(
-            oxideterm_ide_core::IdeFileErrorKind::Unsupported,
+            oxideterm_ide_core::IdeFileErrorKind::TooLarge,
             format!("File is too large to edit ({size} > {limit})"),
         )),
         IdeFileCheck::Binary => Err(oxideterm_ide_core::IdeFileError::new(

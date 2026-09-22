@@ -253,6 +253,7 @@ pub(in crate::workspace) fn form_from_saved_connection(
             SavedAuth::Password {
                 keychain_id,
                 plaintext_password,
+                ..
             } => (
                 SshAuthTab::Password,
                 plaintext_password
@@ -375,6 +376,7 @@ pub(in crate::workspace) fn form_from_saved_connection(
     form.gssapi_server_identity = gssapi_server_identity;
     form.gssapi_delegate_credentials = gssapi_delegate_credentials;
     form.save_password = save_password;
+    form.empty_password = conn.auth.uses_empty_password();
     form.group = group_label_for_form(conn.group.as_deref());
     form.notes = conn.notes.clone().unwrap_or_default();
     form.color = conn.color.clone().unwrap_or_default();
@@ -470,6 +472,7 @@ pub(super) fn form_from_standalone_sftp_profile(
     form.port = profile.port.to_string();
     form.username = profile.username.clone();
     form.auth_tab = ssh_auth_tab_from_saved_auth(&profile.auth);
+    form.empty_password = profile.auth.uses_empty_password();
     form.saved_password_keychain_id = match profile.auth.conventional_fallback() {
         SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
         _ => None,
@@ -551,6 +554,7 @@ pub(super) fn form_from_standalone_sftp_profile(
         secondary.port = endpoint.port.to_string();
         secondary.username = endpoint.username.clone();
         secondary.auth_tab = ssh_auth_tab_from_saved_auth(&endpoint.auth);
+        secondary.empty_password = endpoint.auth.uses_empty_password();
         secondary.password_keychain_id = match endpoint.auth.conventional_fallback() {
             SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
             _ => None,
@@ -630,6 +634,8 @@ pub(super) fn connection_has_unloaded_keychain_password(conn: &SavedConnection) 
     matches!(
         &conn.auth,
         SavedAuth::Password {
+            empty_password: false,
+
             keychain_id: Some(_),
             plaintext_password: None,
         }
@@ -739,7 +745,7 @@ pub(in crate::workspace) fn save_request_from_form_with_existing_auth(
     existing_auth: Option<&SavedAuth>,
 ) -> anyhow::Result<SaveConnectionRequest> {
     validate_save_form_non_secret(form, &[])?;
-    let persist_password_draft = form.password_loaded;
+    let persist_password_draft = form.password_loaded && !form.password_from_store;
     let mut request = save_request_from_draft(
         connection_draft_from_form_with_proxy_hop_prefix(form, &mut [], persist_password_draft),
         id,
@@ -754,9 +760,6 @@ fn validate_save_form_non_secret(
     form: &NewConnectionForm,
     proxy_hop_prefix: &[NewConnectionProxyHop],
 ) -> anyhow::Result<()> {
-    if form.name.trim().is_empty() {
-        anyhow::bail!("Connection name is required");
-    }
     if form.host.trim().is_empty() {
         anyhow::bail!("Host is required");
     }
@@ -801,7 +804,12 @@ fn connection_draft_from_form_with_proxy_hop_prefix(
     persist_password_draft: bool,
 ) -> ConnectionDraft {
     ConnectionDraft {
-        name: form.name.clone(),
+        // Both new and edited forms allow an omitted display name; storage requires a label.
+        name: if form.name.trim().is_empty() {
+            format!("{}@{}", form.username.trim(), form.host.trim())
+        } else {
+            form.name.clone()
+        },
         host: form.host.clone(),
         port: form.port.clone(),
         username: form.username.clone(),
@@ -840,6 +848,7 @@ pub(super) fn proxy_hop_draft_from_form(
         username: hop.username.clone(),
         auth: ConnectionAuthDraft {
             kind: auth_draft_kind(hop.auth_tab),
+            empty_password: hop.empty_password,
             gssapi_authentication: hop.gssapi_enabled,
             password: take_secret_from_ui_draft(&mut hop.password),
             key_path: hop.key_path.clone(),
@@ -865,14 +874,18 @@ pub(super) fn auth_draft_from_form(
 ) -> ConnectionAuthDraft {
     ConnectionAuthDraft {
         kind: auth_draft_kind(form.auth_tab),
+        empty_password: form.empty_password,
         gssapi_authentication: form.gssapi_enabled,
-        password: if form.auth_tab == SshAuthTab::Password && persist_password_draft {
+        password: if form.auth_tab == SshAuthTab::Password
+            && persist_password_draft
+            && !form.password_from_store
+        {
             take_secret_from_ui_draft(&mut form.password)
         } else {
             SecretString::default()
         },
         password_keychain_id: form.saved_password_keychain_id.clone(),
-        password_loaded: form.password_loaded,
+        password_loaded: form.password_loaded && !form.password_from_store,
         save_password: form.save_password,
         key_path: form.key_path.clone(),
         managed_key_id: form.managed_key_id.clone(),

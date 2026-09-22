@@ -1,9 +1,7 @@
 use super::*;
 
-pub(in crate::workspace) const SIDEBAR_RESIZE_HOTZONE_PADDING: f32 = 4.0;
 pub(in crate::workspace) const SIDEBAR_RESIZE_DIVIDER_WIDTH: f32 = 1.0;
-pub(in crate::workspace) const SIDEBAR_RESIZE_HOTZONE_WIDTH: f32 =
-    SIDEBAR_RESIZE_DIVIDER_WIDTH + SIDEBAR_RESIZE_HOTZONE_PADDING * 2.0;
+pub(in crate::workspace) const SIDEBAR_RESIZE_HOTZONE_WIDTH: f32 = 9.0;
 const EMBEDDED_SFTP_SPLIT_HANDLE_SIZE: f32 = 7.0;
 const EMBEDDED_SFTP_SPLIT_LINE_SIZE: f32 = 1.0;
 const EMBEDDED_SFTP_SPLIT_HOVER_ALPHA: u32 = 0x1f;
@@ -35,20 +33,22 @@ pub(in crate::workspace) fn context_sidebar_region_chrome() -> gpui::Div {
 pub(in crate::workspace) fn sidebar_resize_hotzone_chrome(
     element_id: &'static str,
     line_color: gpui::Rgba,
+    divider_at_right: bool,
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(element_id)
         .absolute()
         .w(px(SIDEBAR_RESIZE_HOTZONE_WIDTH))
         .cursor_col_resize()
-        // Match browser split panes: the hit target straddles the seam while
-        // remaining fully transparent except for its centered divider.
+        // Keep the full drag target inside the sidebar so terminal column zero
+        // remains selectable even when the terminal has no padding.
         .occlude()
         .bg(rgba(0x00000000))
         .child(
             div()
                 .absolute()
-                .left(px(SIDEBAR_RESIZE_HOTZONE_PADDING))
+                .when(divider_at_right, |divider| divider.right_0())
+                .when(!divider_at_right, |divider| divider.left_0())
                 .top_0()
                 .bottom_0()
                 .w(px(SIDEBAR_RESIZE_DIVIDER_WIDTH))
@@ -59,7 +59,7 @@ pub(in crate::workspace) fn sidebar_resize_hotzone_chrome(
 }
 
 pub(in crate::workspace) fn sidebar_resize_hotzone_origin(seam: f32) -> f32 {
-    seam - SIDEBAR_RESIZE_HOTZONE_PADDING
+    seam - SIDEBAR_RESIZE_HOTZONE_WIDTH
 }
 
 impl WorkspaceApp {
@@ -69,18 +69,21 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let expanded_width = self.sidebar_panel_width();
-        let expanded = !self.sidebar_collapsed;
+        self.sidebar_motion.retarget(if self.sidebar_collapsed {
+            0.0
+        } else {
+            expanded_width
+        });
         let content = div()
             .flex_none()
             .w(px(expanded_width))
             .h_full()
             .child(self.render_sidebar_region(window, cx));
-        oxideterm_gpui_ui::motion::horizontal_reveal(
+        self.sidebar_motion.animate(
             &self.tokens,
             "workspace-left-sidebar-motion",
-            content,
-            expanded_width,
-            expanded,
+            div().h_full().flex_none().overflow_hidden().child(content),
+            |viewport, width| viewport.w(px(width)),
         )
     }
 
@@ -89,18 +92,22 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let expanded_width = self.ai_entity.read(cx).chat_ui().sidebar_width;
-        let expanded = self.context_sidebar_visible();
+        self.context_sidebar_motion
+            .retarget(if self.context_sidebar_visible() {
+                expanded_width
+            } else {
+                0.0
+            });
         let content = div()
             .flex_none()
             .w(px(expanded_width))
             .h_full()
             .child(self.render_context_right_sidebar_frame(cx));
-        oxideterm_gpui_ui::motion::horizontal_reveal(
+        self.context_sidebar_motion.animate(
             &self.tokens,
             "workspace-right-sidebar-motion",
-            content,
-            expanded_width,
-            expanded,
+            div().h_full().flex_none().overflow_hidden().child(content),
+            |viewport, width| viewport.w(px(width)),
         )
     }
 
@@ -172,7 +179,7 @@ impl WorkspaceApp {
                             // cannot fall through to a scrollable tool body.
                             .occlude()
                             .border_b_1()
-                            .border_color(rgb(theme.border))
+                            .border_color(self.workspace_chrome_divider())
                             // Keep the title and collapse button in one real
                             // horizontal flex row. The region width is owned by
                             // the parent frame, so this row must never infer a
@@ -236,13 +243,26 @@ impl WorkspaceApp {
                             // Keep the sidebar tint below the titlebar so the
                             // translucent chrome is composited exactly once.
                             .bg(self.workspace_sidebar_background(theme.bg))
-                            .child(match self.active_context_sidebar_panel {
-                                ContextSidebarPanel::Assistant => {
-                                    self.render_ai_sidebar_content(cx)
-                                }
-                                ContextSidebarPanel::HostTools => {
-                                    self.render_host_tools_context_panel(cx)
-                                }
+                            .child({
+                                let content = match self.active_context_sidebar_panel {
+                                    ContextSidebarPanel::Assistant => {
+                                        self.render_ai_sidebar_content(cx)
+                                    }
+                                    ContextSidebarPanel::HostTools => {
+                                        self.render_host_tools_context_panel(cx)
+                                    }
+                                };
+                                oxideterm_gpui_ui::motion::fade_in(
+                                    &self.tokens,
+                                    match self.active_context_sidebar_panel {
+                                        ContextSidebarPanel::Assistant => "context-panel-assistant",
+                                        ContextSidebarPanel::HostTools => {
+                                            "context-panel-host-tools"
+                                        }
+                                    },
+                                    div().size_full().child(content),
+                                    oxideterm_gpui_ui::motion::MotionDuration::Micro,
+                                )
                             }),
                     ),
             )
@@ -255,16 +275,16 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        let seam = self.tokens.metrics.activity_bar_width + self.sidebar_panel_width();
-        sidebar_resize_hotzone_chrome(
+        let activity_width = self.tokens.metrics.activity_bar_width;
+        let hotzone = sidebar_resize_hotzone_chrome(
             "workspace-left-sidebar-resize-hotzone",
             if self.sidebar_resizing {
                 rgb(theme.accent)
             } else {
                 rgba(0x00000000)
             },
+            true,
         )
-        .left(px(sidebar_resize_hotzone_origin(seam)))
         .top(px(top_offset))
         .bottom_0()
         .on_mouse_down(
@@ -280,8 +300,13 @@ impl WorkspaceApp {
                 this.sidebar_resize_hotzone_hovered = *hovered;
                 cx.notify();
             }
-        }))
-        .into_any_element()
+        }));
+        self.sidebar_motion.animate(
+            &self.tokens,
+            "left-sidebar-edge-motion",
+            hotzone,
+            move |edge, width| edge.left(px(sidebar_resize_hotzone_origin(activity_width + width))),
+        )
     }
 
     pub(in crate::workspace) fn render_context_right_sidebar_resize_hotzone(
@@ -290,17 +315,15 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        sidebar_resize_hotzone_chrome(
+        let hotzone = sidebar_resize_hotzone_chrome(
             "context-right-sidebar-resize-hotzone",
             if self.ai_entity.read(cx).chat_ui().sidebar_resizing {
                 rgb(theme.accent)
             } else {
-                rgb(theme.border)
+                self.workspace_chrome_divider()
             },
+            false,
         )
-        .right(px(sidebar_resize_hotzone_origin(
-            self.ai_entity.read(cx).chat_ui().sidebar_width,
-        )))
         .top(px(top_offset))
         .bottom_0()
         .on_mouse_down(
@@ -316,8 +339,13 @@ impl WorkspaceApp {
                 this.sidebar_resize_hotzone_hovered = *hovered;
                 cx.notify();
             }
-        }))
-        .into_any_element()
+        }));
+        self.context_sidebar_motion.animate(
+            &self.tokens,
+            "right-sidebar-edge-motion",
+            hotzone,
+            |edge, width| edge.right(px(sidebar_resize_hotzone_origin(width))),
+        )
     }
 
     pub(in crate::workspace) fn render_context_sidebar_panel_title(
@@ -372,8 +400,27 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .border_r_1()
-            .border_color(rgb(theme.border))
+            .border_color(self.workspace_chrome_divider())
             .child(self.render_sidebar_header(cx))
+            .when(
+                self.effective_sidebar_panel_section() == SidebarSection::Sessions
+                    && self
+                        .disclosure_motions
+                        .retained("session-search", self.session_search_open),
+                |panel| {
+                    panel.child(
+                        self.disclosure_motions.render(
+                            "session-search",
+                            &self.tokens,
+                            div()
+                                .flex_none()
+                                .overflow_hidden()
+                                .child(self.render_session_search_input(cx)),
+                            Some(36.0),
+                        ),
+                    )
+                },
+            )
             .child(
                 div()
                     .flex_1()
@@ -381,10 +428,14 @@ impl WorkspaceApp {
                     .w_full()
                     .flex()
                     .flex_col()
-                    // Keep the body on the lighter sidebar tint while the
-                    // fixed header independently matches workspace chrome.
-                    .bg(self.workspace_sidebar_background(theme.bg_panel))
+                    // Match the activity bar and context sidebar base surface
+                    // so the full-height navigation body does not read as a card.
+                    .bg(self.workspace_sidebar_background(theme.bg))
                     .child(self.render_sidebar_content(window, cx)),
+            )
+            .when(
+                self.effective_sidebar_panel_section() == SidebarSection::Sessions,
+                |sidebar| sidebar.child(self.render_active_sessions_footer(cx)),
             )
             .into_any_element()
     }
@@ -431,7 +482,7 @@ impl WorkspaceApp {
             // without stacking it over the sidebar body's translucent tint.
             .bg(self.workspace_chrome_background(theme.bg))
             .border_b_1()
-            .border_color(rgb(theme.border))
+            .border_color(self.workspace_chrome_divider())
             .px_2()
             .child(
                 self.render_window_drag_content_region(
@@ -467,6 +518,8 @@ impl WorkspaceApp {
                 }
             };
             header = header
+                .child(self.render_session_search_button(cx))
+                .child(self.render_session_sort_button(cx))
                 .child(self.render_sidebar_action(view_icon, view_action, cx))
                 .child(self.render_sidebar_action(
                     LucideIcon::Plus,
@@ -1612,7 +1665,7 @@ mod sidebar_resize_region_tests {
                         )),
                 )
                 .child(
-                    sidebar_resize_hotzone_chrome("left-hotzone-element", rgba(0x000000ff))
+                    sidebar_resize_hotzone_chrome("left-hotzone-element", rgba(0x000000ff), true)
                         .left(px(sidebar_resize_hotzone_origin(self.total_width)))
                         .top_0()
                         .bottom_0()
@@ -1701,19 +1754,23 @@ mod sidebar_resize_region_tests {
                         ),
                 )
                 .child(
-                    sidebar_resize_hotzone_chrome("context-hotzone-element", rgba(0x000000ff))
-                        .left(px(sidebar_resize_hotzone_origin(seam)))
-                        .top_0()
-                        .bottom_0()
-                        .debug_selector(|| "context-hotzone".to_string())
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.resizing = true;
-                                resize_started.set(true);
-                                cx.notify();
-                            }),
-                        ),
+                    sidebar_resize_hotzone_chrome(
+                        "context-hotzone-element",
+                        rgba(0x000000ff),
+                        false,
+                    )
+                    .left(px(seam))
+                    .top_0()
+                    .bottom_0()
+                    .debug_selector(|| "context-hotzone".to_string())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.resizing = true;
+                            resize_started.set(true);
+                            cx.notify();
+                        }),
+                    ),
                 )
                 .when(self.resizing, |root| {
                     root.child(
@@ -1774,14 +1831,26 @@ mod sidebar_resize_region_tests {
             SIDEBAR_RESIZE_HOTZONE_WIDTH,
         );
         assert_close(
-            "left divider position",
-            f32::from(hotzone.origin.x) + SIDEBAR_RESIZE_HOTZONE_PADDING,
+            "left hotzone ends before terminal content",
+            right_edge(&hotzone),
             right_edge(&frame),
         );
 
+        cx.simulate_mouse_down(
+            Point::new(
+                frame.origin.x + frame.size.width + px(0.5),
+                frame.origin.y + px(20.0),
+            ),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        assert!(
+            !resize_started.get(),
+            "column zero must not start sidebar resize"
+        );
         cx.simulate_mouse_move(
             Point::new(
-                frame.origin.x + frame.size.width + px(3.0),
+                frame.origin.x + frame.size.width - px(3.0),
                 frame.origin.y + px(20.0),
             ),
             None,
@@ -1794,7 +1863,7 @@ mod sidebar_resize_region_tests {
         );
         cx.simulate_mouse_down(
             Point::new(
-                frame.origin.x + frame.size.width + px(3.0),
+                frame.origin.x + frame.size.width - px(3.0),
                 frame.origin.y + px(20.0),
             ),
             MouseButton::Left,
@@ -1857,7 +1926,7 @@ mod sidebar_resize_region_tests {
         assert_close(
             "hotzone origin",
             f32::from(hotzone.origin.x) - f32::from(frame.origin.x),
-            -SIDEBAR_RESIZE_HOTZONE_PADDING,
+            0.0,
         );
         assert_close(
             "hotzone width",
@@ -1865,8 +1934,17 @@ mod sidebar_resize_region_tests {
             SIDEBAR_RESIZE_HOTZONE_WIDTH,
         );
 
+        cx.simulate_mouse_down(
+            Point::new(frame.origin.x - px(0.5), frame.origin.y + px(20.0)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        assert!(
+            !resize_started.get(),
+            "terminal edge must not start sidebar resize"
+        );
         cx.simulate_mouse_move(
-            Point::new(frame.origin.x - px(3.0), frame.origin.y + px(20.0)),
+            Point::new(frame.origin.x + px(3.0), frame.origin.y + px(20.0)),
             None,
             Modifiers::default(),
         );
@@ -1876,7 +1954,7 @@ mod sidebar_resize_region_tests {
             "hovering the context-sidebar hotzone should apply the column-resize cursor"
         );
         cx.simulate_mouse_down(
-            Point::new(frame.origin.x - px(3.0), frame.origin.y + px(20.0)),
+            Point::new(frame.origin.x + px(3.0), frame.origin.y + px(20.0)),
             MouseButton::Left,
             Modifiers::default(),
         );

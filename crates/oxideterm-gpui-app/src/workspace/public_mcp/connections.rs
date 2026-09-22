@@ -408,6 +408,7 @@ fn save_profile(
                 typed_existing_id(existing_key, CONNECTION_KEY_TELNET_PREFIX, "telnet")?;
             let saved = store
                 .upsert_telnet_profile(SaveTelnetProfileRequest {
+                    upstream_proxy: None,
                     id: existing_id.map(ToOwned::to_owned),
                     name: profile.name.clone(),
                     group: profile.group.clone(),
@@ -539,6 +540,7 @@ fn save_remote_desktop_profile(
             port: profile.port,
             username: profile.username.clone(),
             domain: profile.domain.clone(),
+            upstream_proxy: None,
             credential_ref: existing.and_then(|profile| profile.credential_ref.clone()),
             credential: None,
             clear_credential: false,
@@ -571,6 +573,7 @@ fn saved_auth(
 ) -> Result<SavedAuth, String> {
     match input {
         PublicConnectionAuth::Password => Ok(SavedAuth::Password {
+            empty_password: false,
             keychain_id: match existing {
                 Some(SavedAuth::Password { keychain_id, .. }) => keychain_id.clone(),
                 _ => None,

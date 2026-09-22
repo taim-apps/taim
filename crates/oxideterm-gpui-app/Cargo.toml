@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "oxideterm-gpui-app"
 edition.workspace = true
@@ -20,6 +23,8 @@ name = "taim-native"
 path = "src/main.rs"
 
 [dependencies]
+oxideterm-ftp = { path = "../oxideterm-ftp" }
+futures-util.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 base64.workspace = true
@@ -75,6 +80,7 @@ oxideterm-sftp = { path = "../oxideterm-sftp" }
 oxideterm-ssh-launch = { path = "../oxideterm-ssh-launch" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
 oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-terminal-recording = { path = "../oxideterm-terminal-recording" }
 oxideterm-theme = { path = "../oxideterm-theme" }
@@ -99,9 +105,11 @@ url.workspace = true
 walkdir = "2"
 whoami.workspace = true
 zeroize.workspace = true
+zstd = "0.13"
 
 [build-dependencies]
 embed-resource = "3.0.9"
+zstd = "0.13"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

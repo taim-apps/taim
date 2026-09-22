@@ -686,6 +686,15 @@ impl<T> Term<T> {
         &self.grid
     }
 
+    /// Alternate-screen scrolling must not move primary-screen annotations.
+    pub fn primary_scrolled_out_lines(&self) -> usize {
+        if self.mode.contains(TermMode::ALT_SCREEN) {
+            self.inactive_grid.scrolled_out_lines()
+        } else {
+            self.grid.scrolled_out_lines()
+        }
+    }
+
     /// Mutable access to the raw grid data structure.
     pub fn grid_mut(&mut self) -> &mut Grid<Cell> {
         &mut self.grid
@@ -2824,8 +2833,7 @@ mod tests {
     #[test]
     fn batch_ascii_lines_match_scalar_without_scrollback() {
         let size = TermSize::new(6, 2);
-        let mut config = Config::default();
-        config.scrolling_history = 0;
+        let config = Config { scrolling_history: 0, ..Config::default() };
         assert_batch_line_input_matches_scalar(
             config,
             &size,

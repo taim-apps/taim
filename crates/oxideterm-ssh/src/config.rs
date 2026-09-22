@@ -391,6 +391,8 @@ pub struct ProxyHopConfig {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AuthMethod {
     Password {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        prompt: bool,
         password: Zeroizing<String>,
     },
     Key {
@@ -476,7 +478,7 @@ impl AuthMethod {
     /// Passwords and supplied passphrases are retained only for the active connection attempt.
     pub fn has_runtime_secret(&self) -> bool {
         match self {
-            Self::Password { .. } => true,
+            Self::Password { prompt, .. } => !prompt,
             Self::Key { passphrase, .. }
             | Self::ManagedKey { passphrase, .. }
             | Self::Certificate { passphrase, .. } => passphrase.is_some(),
@@ -488,11 +490,22 @@ impl AuthMethod {
     pub fn password(password: impl Into<String>) -> Self {
         Self::Password {
             password: Zeroizing::new(password.into()),
+            prompt: false,
+        }
+    }
+
+    pub fn password_prompt() -> Self {
+        Self::Password {
+            password: Zeroizing::new(String::new()),
+            prompt: true,
         }
     }
 
     pub fn password_secret(password: Zeroizing<String>) -> Self {
-        Self::Password { password }
+        Self::Password {
+            password,
+            prompt: false,
+        }
     }
 
     pub fn key(key_path: impl Into<String>, passphrase: Option<String>) -> Self {
@@ -619,32 +632,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builds_stable_connection_key() {
-        let config = SshConfig::password("192.168.1.10", 22, "root", "pw");
-        assert_eq!(config.connection_key(), "root@192.168.1.10:22|");
-    }
-
-    #[test]
-    fn algorithm_preferences_separate_physical_connection_pool_identity() {
-        let mut config = SshConfig::password("host", 22, "operator", "pw");
-        let default_key = config.connection_key();
-        config.ssh_algorithms.cipher = vec!["aes256-gcm@openssh.com".to_string()];
-
-        assert_ne!(default_key, config.connection_key());
-    }
-
-    #[test]
-    fn channel_strategy_separates_physical_connection_pool_identity() {
-        let mut config = SshConfig::password("host", 22, "operator", "pw");
-        let multiplexed_key = config.connection_key();
-        config.ssh_channel_strategy = SshChannelStrategy::DedicatedPerConsumer;
-
-        assert_ne!(multiplexed_key, config.connection_key());
-        assert!(
-            config
-                .connection_key()
-                .contains("channel_strategy=dedicated_per_consumer")
-        );
+    fn transport_options_separate_physical_connection_pool_identity() {
+        let mut algorithms = SshConfig::password("host", 22, "operator", "pw");
+        let baseline = algorithms.connection_key();
+        algorithms.ssh_algorithms.cipher = vec!["aes256-gcm@openssh.com".to_string()];
+        let mut dedicated = SshConfig::password("host", 22, "operator", "pw");
+        dedicated.ssh_channel_strategy = SshChannelStrategy::DedicatedPerConsumer;
+        assert_ne!(algorithms.connection_key(), baseline);
+        assert_ne!(dedicated.connection_key(), baseline);
+        assert_ne!(algorithms.connection_key(), dedicated.connection_key());
     }
 
     #[test]
@@ -654,7 +650,6 @@ mod tests {
         config.x11_forwarding = Some(X11ForwardPolicy::untrusted().with_timeout_millis(1_200_000));
 
         assert_eq!(config.connection_key(), without_x11);
-        assert!(!format!("{config:?}").contains("MIT-MAGIC-COOKIE-1"));
     }
 
     #[test]

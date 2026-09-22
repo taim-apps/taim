@@ -5,24 +5,6 @@ use super::*;
 use oxideterm_session_adapter::ssh_config_from_saved_connection;
 
 impl WorkspaceApp {
-    pub(in crate::workspace) fn open_remote_desktop_connection_with_gateway(
-        &mut self,
-        profile: RemoteDesktopConnectionProfile,
-        password: Option<RemoteDesktopSecret>,
-        ssh_gateway_connection_id: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_remote_desktop_connection_for_connection(
-            profile,
-            password,
-            ssh_gateway_connection_id,
-            None,
-            window,
-            cx,
-        );
-    }
-
     pub(in crate::workspace) fn open_remote_desktop_connection_for_connection(
         &mut self,
         mut profile: RemoteDesktopConnectionProfile,
@@ -32,6 +14,43 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(attempt) = connection_attempt_id.as_deref() {
+            let launch = if self
+                .connection_store
+                .get_remote_desktop_profile(&profile.id)
+                .is_some()
+            {
+                standalone_connections::StandaloneConnectionLaunch::SavedRemoteDesktop {
+                    profile_id: profile.id.clone(),
+                }
+            } else if let Some(provider) = builtin_provider_registry()
+                .ok()
+                .and_then(|registry| registry.get_for_protocol(profile.protocol).cloned())
+            {
+                standalone_connections::StandaloneConnectionLaunch::RemoteDesktop {
+                    profile: profile.clone(),
+                    provider,
+                    password: password
+                        .as_ref()
+                        .map(RemoteDesktopSecret::duplicate_for_reauthentication),
+                    ssh_gateway_connection_id: ssh_gateway_connection_id.clone(),
+                }
+            } else {
+                self.standalone_connections.mark_attempt_error(attempt);
+                self.push_command_palette_toast(
+                    self.i18n.t("remote_desktop.provider_missing"),
+                    None,
+                    TerminalNoticeVariant::Error,
+                    cx,
+                );
+                return;
+            };
+            self.standalone_connections.replace_launch_for_attempt(
+                attempt,
+                profile.label.clone(),
+                launch,
+            );
+        }
         let Some(ssh_gateway_connection_id) = ssh_gateway_connection_id else {
             self.open_remote_desktop_connection_tab_for_connection(
                 profile,
@@ -44,6 +63,8 @@ impl WorkspaceApp {
             );
             return;
         };
+        // Gateway transport has one route owner; never proxy the loopback tunnel again.
+        profile.socks_proxy = None;
         if connection_attempt_id.is_none() {
             let saved_profile_id = self
                 .connection_store
@@ -177,7 +198,7 @@ impl WorkspaceApp {
             match self.expand_saved_connection_tree(
                 &ssh_gateway_connection_id,
                 config,
-                gateway.name.clone(),
+                gateway.name,
             ) {
                 Ok(expansion) => expansion.target_node_id,
                 Err(error) => {
@@ -187,7 +208,7 @@ impl WorkspaceApp {
         } else {
             self.materialize_ssh_root_node(
                 config,
-                gateway.name.clone(),
+                gateway.name,
                 Some(ssh_gateway_connection_id.clone()),
             )
         };
@@ -460,12 +481,12 @@ impl WorkspaceApp {
                 }
             };
             self.standalone_connections
-                .insert(kind, title.clone(), launch, surface);
+                .insert(kind, title, launch, surface);
         }
         self.set_main_window_active_tab(Some(tab_id), cx);
         self.active_surface = ActiveSurface::Terminal;
         self.needs_active_pane_focus = false;
-        self.focus_remote_desktop_keyboard(window, cx);
+        self.focus_remote_desktop_keyboard(tab_id, window, cx);
         self.reveal_active_tab(window, cx);
         if let Some(session) = self.remote_desktop_session_entity(tab_id, cx) {
             let initial_scale_factor = remote_desktop_scale_factor_percent(window.scale_factor());
@@ -536,7 +557,7 @@ impl WorkspaceApp {
                     ) {
                         cx.notify();
                     }
-                    this.focus_remote_desktop_keyboard(window, cx);
+                    this.focus_remote_desktop_keyboard(tab_id, window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -552,7 +573,7 @@ impl WorkspaceApp {
                     ) {
                         cx.notify();
                     }
-                    this.focus_remote_desktop_keyboard(window, cx);
+                    this.focus_remote_desktop_keyboard(tab_id, window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -568,7 +589,7 @@ impl WorkspaceApp {
                     ) {
                         cx.notify();
                     }
-                    this.focus_remote_desktop_keyboard(window, cx);
+                    this.focus_remote_desktop_keyboard(tab_id, window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -584,7 +605,7 @@ impl WorkspaceApp {
                     ) {
                         cx.notify();
                     }
-                    this.focus_remote_desktop_keyboard(window, cx);
+                    this.focus_remote_desktop_keyboard(tab_id, window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -600,7 +621,7 @@ impl WorkspaceApp {
                     ) {
                         cx.notify();
                     }
-                    this.focus_remote_desktop_keyboard(window, cx);
+                    this.focus_remote_desktop_keyboard(tab_id, window, cx);
                     cx.stop_propagation();
                 }),
             )

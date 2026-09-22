@@ -36,6 +36,13 @@ const WINDOWS_PATH_PATTERN: &str = r#"(?ix)(?:^|[\s(])((?:
 
 const OPTION_ASSIGNMENT_PATTERN: &str = r"(?:^|\s)(--?[A-Za-z][A-Za-z0-9_-]*)(=)([^\s]+)";
 const VARIABLE_ASSIGNMENT_PATTERN: &str = r"(?:^|[\s,])([A-Za-z_][A-Za-z0-9_-]*)(=)([^,\s]+)";
+// UUIDs and complete hex digests share a scan and the same identifier styling.
+const IDENTIFIER_PATTERN: &str = r"(?x)\b[0-9a-fA-F]{8}(?:
+    -[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}
+    |[0-9a-fA-F]{24}(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{24}|[0-9a-fA-F]{32}|[0-9a-fA-F]{64}|[0-9a-fA-F]{96})?
+)\b";
+const ENGLISH_WEEKDAY_PATTERN: &str = r"(?i)\b(?:Mon(?:day)?|Tue(?:sday)?|Wed(?:nesday)?|Thu(?:rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\b";
+const ENGLISH_MONTH_PATTERN: &str = r"(?i)\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b";
 
 #[derive(Clone)]
 struct Rule {
@@ -168,6 +175,14 @@ static BUILT_IN_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             SemanticRuleContext::Any,
         ),
         Rule::new(
+            "identifier",
+            IDENTIFIER_PATTERN,
+            0,
+            SemanticClass::Variable,
+            89,
+            SemanticRuleContext::Any,
+        ),
+        Rule::new(
             "ipv6-address",
             IPV6_ADDRESS_PATTERN,
             1,
@@ -206,6 +221,22 @@ static BUILT_IN_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"(?i)\b(?:0?[1-9]|[12]\d|3[01])(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\d{2}|\d{4})\b",
             0,
             SemanticClass::Timestamp,
+            86,
+            SemanticRuleContext::Any,
+        ),
+        Rule::new(
+            "weekday-name",
+            ENGLISH_WEEKDAY_PATTERN,
+            0,
+            SemanticClass::Weekday,
+            86,
+            SemanticRuleContext::Any,
+        ),
+        Rule::new(
+            "month-name",
+            ENGLISH_MONTH_PATTERN,
+            0,
+            SemanticClass::Month,
             86,
             SemanticRuleContext::Any,
         ),
@@ -291,7 +322,7 @@ static BUILT_IN_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         Rule::new(
             "error-status",
-            r"(?i)\b(?:bad|cannot(?:\s+\w+){0,2}|denied|deprecated|disabled|errors?|failed?|failure|false|incorrect|invalid|no\s+(?:access|permission)|none|not\s+(?:available|configured|connected|enabled|found|installed|running|supported|valid)|(?:ca|could)n't|refused|unknown|unsupported|wrong)\b",
+            r"(?i)\b(?:bad|cannot(?:\s+\w+){0,2}|critical|denied|deprecated|disabled|errors?|failed?|failure|fatal|false|incorrect|invalid|no\s+(?:access|permission)|none|not\s+(?:available|configured|connected|enabled|found|installed|running|supported|valid)|panic|(?:ca|could)n't|refused|unknown|unsupported|wrong)\b",
             0,
             SemanticClass::Error,
             78,
@@ -307,7 +338,7 @@ static BUILT_IN_RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         Rule::new(
             "warning-status",
-            r"(?i)\b(?:closed|debug|disconnected|exited|skipped|stopped|sudo|terminated|warnings?)\b",
+            r"(?i)\b(?:closed|debug|disconnected|exited|skipped|stopped|sudo|terminated|warn|warnings?)\b",
             0,
             SemanticClass::Warning,
             76,
@@ -467,6 +498,19 @@ pub(crate) fn candidates_for_compiled(
         .iter()
         .filter(|rule| rule.applies_to(role))
     {
+        if rule.capture == 0 {
+            // Whole-token rules need only match ranges, not capture-group storage.
+            candidates.extend(
+                rule.matcher
+                    .find_iter(text)
+                    .filter(|matched| !matched.is_empty())
+                    .map(|matched| Candidate {
+                        span: SemanticSpan::new(matched.range(), rule.class),
+                        priority: rule.priority,
+                    }),
+            );
+            continue;
+        }
         for captures in rule.matcher.captures_iter(text) {
             let Some(matched) = captures.get(rule.capture) else {
                 continue;

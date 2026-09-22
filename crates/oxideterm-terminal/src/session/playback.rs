@@ -124,7 +124,7 @@ impl PlaybackTerminalSession {
                 AlacEvent::ClipboardLoad(_format, callback) => {
                     self.pending_events
                         .push(TerminalEvent::ClipboardLoad(Arc::new(move |text| {
-                            callback(text.into())
+                            callback(text)
                         })));
                 }
                 AlacEvent::PtyWrite(_) => {}
@@ -293,6 +293,14 @@ impl TerminalSessionBackend for PlaybackTerminalSession {
             self.term.clone(),
             self.size.cols,
         ))
+    }
+
+    fn set_selection(&self, selection: Option<crate::TerminalSelectionRange>) {
+        crate::selection::set_term_selection(&mut self.term.lock(), selection);
+    }
+
+    fn selection(&self) -> Option<crate::TerminalSelectionRange> {
+        crate::selection::term_selection(&self.term.lock())
     }
 
     fn clear_buffer(&mut self) {

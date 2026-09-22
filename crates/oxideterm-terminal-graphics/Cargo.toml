@@ -1,3 +1,6 @@
+[lints]
+workspace = true
+
 [package]
 name = "oxideterm-terminal-graphics"
 edition.workspace = true
@@ -9,6 +12,7 @@ anyhow.workspace = true
 base64.workspace = true
 icy_sixel.workspace = true
 image.workspace = true
+memchr.workspace = true
 tempfile = "3.23"
 thiserror.workspace = true
 uuid.workspace = true

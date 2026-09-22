@@ -215,6 +215,7 @@ impl ConnectionStore {
         });
         let now = Utc::now();
         let id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::Connection(id.clone()));
         let old_keychain_ids = self
             .get(&id)
             .map(collect_connection_keychain_ids)
@@ -322,6 +323,7 @@ impl ConnectionStore {
         if let Some(group) = group {
             self.ensure_group(group)?;
         }
+        self.record_cleared_credentials(previous_credentials);
         self.normalize();
         self.save()?;
         for keychain_id in old_keychain_ids
@@ -446,6 +448,7 @@ impl ConnectionStore {
         id: &str,
         slot: ConnectionCredentialSlot,
     ) -> Result<bool> {
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::Connection(id.to_string()));
         let Some(connection) = self.get(id) else {
             return Ok(false);
         };
@@ -488,7 +491,8 @@ impl ConnectionStore {
                     plaintext_password: None,
                 };
                 connection.updated_at = Some(Utc::now());
-                self.save()?;
+                self.record_cleared_credentials(previous_credentials);
+        self.save()?;
                 self.delete_or_queue_connection_keychain_entry(reference)?;
                 return Ok(true);
             }
@@ -510,6 +514,7 @@ impl ConnectionStore {
             ConnectionCredentialSlot::UpstreamProxy => unreachable!("handled above"),
         }
         connection.updated_at = Some(Utc::now());
+        self.record_cleared_credentials(previous_credentials);
         self.save()?;
         self.delete_or_queue_connection_keychain_entry(reference)?;
         Ok(true)
@@ -572,6 +577,16 @@ impl ConnectionStore {
             }
         }
         for profile in &mut self.data.telnet_profiles {
+            if profile
+                .group
+                .as_deref()
+                .is_some_and(|group| group_path_is_within(group, &name))
+            {
+                profile.group = None;
+                profile.updated_at = now;
+            }
+        }
+        for profile in &mut self.data.ftp_profiles {
             if profile
                 .group
                 .as_deref()
@@ -673,6 +688,17 @@ impl ConnectionStore {
                 updated += 1;
             }
         }
+        for profile in &mut self.data.ftp_profiles {
+            if let Some(renamed) = profile
+                .group
+                .as_deref()
+                .and_then(|group| rename_group_path(group, &old_name, &new_name))
+            {
+                profile.group = Some(renamed);
+                profile.updated_at = now;
+                updated += 1;
+            }
+        }
         for profile in &mut self.data.mosh_profiles {
             if let Some(renamed) = profile
                 .group
@@ -714,7 +740,7 @@ impl ConnectionStore {
     }
 
     pub fn move_to_group(&mut self, ids: &[String], group: Option<&str>) -> Result<usize> {
-        self.move_session_assets_to_group(ids, &[], &[], &[], &[], &[], group)
+        self.move_session_assets_to_group(ids, &[], &[], &[], &[], &[], &[], group)
     }
 
     /// Moves all saved Session Manager asset types in one metadata save.
@@ -726,6 +752,7 @@ impl ConnectionStore {
         mosh_profile_ids: &[String],
         standalone_sftp_profile_ids: &[String],
         remote_desktop_ids: &[String],
+        ftp_profile_ids: &[String],
         group: Option<&str>,
     ) -> Result<usize> {
         let group = normalize_optional_group_name(group)?;
@@ -736,6 +763,7 @@ impl ConnectionStore {
         let standalone_sftp_profile_id_set =
             standalone_sftp_profile_ids.iter().collect::<HashSet<_>>();
         let remote_desktop_id_set = remote_desktop_ids.iter().collect::<HashSet<_>>();
+        let ftp_profile_id_set = ftp_profile_ids.iter().collect::<HashSet<_>>();
         let now = Utc::now();
         let mut updated = 0;
         for conn in &mut self.data.connections {
@@ -768,6 +796,13 @@ impl ConnectionStore {
         }
         for profile in &mut self.data.standalone_sftp_profiles {
             if standalone_sftp_profile_id_set.contains(&profile.id) {
+                profile.group = group.clone();
+                profile.updated_at = now;
+                updated += 1;
+            }
+        }
+        for profile in &mut self.data.ftp_profiles {
+            if ftp_profile_id_set.contains(&profile.id) {
                 profile.group = group.clone();
                 profile.updated_at = now;
                 updated += 1;
@@ -997,6 +1032,8 @@ impl ConnectionStore {
         let group = normalize_optional_group_name(request.group.as_deref())?;
         let now = Utc::now();
         let id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let previous_credentials =
+            self.stored_credential_targets(&CredentialOwner::Telnet(id.clone()));
         let mut profile = self
             .data
             .telnet_profiles
@@ -1009,7 +1046,7 @@ impl ConnectionStore {
                 profile.id = id.clone();
                 profile
             });
-
+        let old_proxy_ids = collect_keychain_ids_for_upstream_proxy(&profile.upstream_proxy);
         profile.name = request.name.trim().to_string();
         profile.group = group;
         profile.notes = normalize_optional_text(request.notes);
@@ -1018,6 +1055,13 @@ impl ConnectionStore {
         profile.icon_background_color = normalize_optional_text(request.icon_background_color);
         profile.host = request.host.trim().to_string();
         profile.port = request.port;
+        profile.upstream_proxy = self.materialize_upstream_proxy_policy(
+            request
+                .upstream_proxy
+                .unwrap_or_else(|| profile.upstream_proxy.clone()),
+            Some(&profile.upstream_proxy),
+        )?;
+        let next_proxy_ids = collect_keychain_ids_for_upstream_proxy(&profile.upstream_proxy);
         profile.terminal = request.terminal;
         profile.connect_on_open = request.connect_on_open.unwrap_or(false);
         if !self
@@ -1041,17 +1085,34 @@ impl ConnectionStore {
         } else {
             self.data.telnet_profiles.push(profile.clone());
         }
+        self.record_cleared_credentials(previous_credentials);
         self.normalize();
         self.save()?;
+        for id in old_proxy_ids
+            .into_iter()
+            .filter(|id| !next_proxy_ids.contains(id))
+        {
+            self.delete_or_queue_connection_keychain_entry(id)?;
+        }
         Ok(profile)
     }
 
     pub fn delete_telnet_profile(&mut self, id: &str) -> Result<bool> {
+        let proxy_ids = self
+            .data
+            .telnet_profiles
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| collect_keychain_ids_for_upstream_proxy(&p.upstream_proxy))
+            .unwrap_or_default();
         let before = self.data.telnet_profiles.len();
         self.data.telnet_profiles.retain(|profile| profile.id != id);
         let deleted = self.data.telnet_profiles.len() != before;
         if deleted {
             self.save()?;
+            for reference in proxy_ids {
+                self.delete_or_queue_connection_keychain_entry(reference)?;
+            }
         }
         Ok(deleted)
     }
@@ -1087,6 +1148,7 @@ impl ConnectionStore {
         let group = normalize_optional_group_name(request.group.as_deref())?;
         let now = Utc::now();
         let id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::Mosh(id.clone()));
         let existing = self.get_mosh_profile(&id).cloned();
         let old_keychain_ids = existing
             .as_ref()
@@ -1150,6 +1212,7 @@ impl ConnectionStore {
         if let Some(group) = group {
             self.ensure_group(group)?;
         }
+        self.record_cleared_credentials(previous_credentials);
         self.normalize();
         self.save()?;
         for stale_keychain_id in old_keychain_ids
@@ -1253,6 +1316,7 @@ impl ConnectionStore {
 
     /// Forgets a Mosh primary credential without changing its recent-use timestamp.
     pub fn forget_mosh_profile_credential(&mut self, id: &str) -> Result<bool> {
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::Mosh(id.to_string()));
         let Some(profile) = self.get_mosh_profile(id) else {
             return Ok(false);
         };
@@ -1268,6 +1332,7 @@ impl ConnectionStore {
             .expect("Mosh profile checked above");
         profile.auth = next_auth;
         profile.updated_at = Utc::now();
+        self.record_cleared_credentials(previous_credentials);
         self.save()?;
         self.delete_or_queue_connection_keychain_entry(reference)?;
         Ok(true)
@@ -1278,6 +1343,7 @@ impl ConnectionStore {
         id: &str,
         hop_index: usize,
     ) -> Result<bool> {
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::Mosh(id.to_string()));
         let Some(profile) = self.get_mosh_profile(id) else {
             return Ok(false);
         };
@@ -1298,6 +1364,7 @@ impl ConnectionStore {
             .expect("Mosh profile checked above");
         profile.proxy_chain[hop_index].auth = next_auth;
         profile.updated_at = Utc::now();
+        self.record_cleared_credentials(previous_credentials);
         self.save()?;
         self.delete_or_queue_connection_keychain_entry(reference)?;
         Ok(true)
@@ -1337,6 +1404,7 @@ impl ConnectionStore {
         let group = normalize_optional_group_name(request.group.as_deref())?;
         let now = Utc::now();
         let id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::StandaloneSftp(id.clone()));
         // Validate portable metadata before any temporary credential crosses into keychain.
         non_empty(id.trim(), "Standalone SFTP profile id")?;
         non_empty(request.name.trim(), "Standalone SFTP profile name")?;
@@ -1456,6 +1524,7 @@ impl ConnectionStore {
         if let Some(group) = group {
             self.ensure_group(group)?;
         }
+        self.record_cleared_credentials(previous_credentials);
         self.normalize();
         self.save()?;
         for stale_keychain_id in old_keychain_ids
@@ -1581,7 +1650,21 @@ impl ConnectionStore {
         let group = normalize_optional_group_name(request.group.as_deref())?;
         let now = Utc::now();
         let id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::RemoteDesktop(id.clone()));
         let existing = self.get_remote_desktop_profile(&id).cloned();
+        let old_proxy_ids = existing
+            .as_ref()
+            .map(|profile| collect_keychain_ids_for_upstream_proxy(&profile.upstream_proxy))
+            .unwrap_or_default();
+        let policy = request.upstream_proxy.unwrap_or_else(|| {
+            existing
+                .as_ref()
+                .map(|profile| profile.upstream_proxy.clone())
+                .unwrap_or(SavedUpstreamProxyPolicy::Direct)
+        });
+        let existing_proxy = existing
+            .as_ref()
+            .map(|profile| profile.upstream_proxy.clone());
         let old_credential_ref = existing
             .as_ref()
             .and_then(|profile| profile.credential_ref.clone());
@@ -1624,10 +1707,14 @@ impl ConnectionStore {
         profile.ssh_gateway_connection_id =
             normalize_optional_text(request.ssh_gateway_connection_id);
         profile.credential_ref = credential_ref.clone();
+        profile.upstream_proxy = policy;
         profile.read_only = request.read_only;
         profile.session_options = request.session_options;
         profile.updated_at = now;
         profile.validate()?;
+        profile.upstream_proxy = self
+            .materialize_upstream_proxy_policy(profile.upstream_proxy, existing_proxy.as_ref())?;
+        let next_proxy_ids = collect_keychain_ids_for_upstream_proxy(&profile.upstream_proxy);
 
         if let (Some(credential), Some(reference)) =
             (request.credential.as_ref(), credential_ref.as_deref())
@@ -1650,6 +1737,7 @@ impl ConnectionStore {
         if let Some(group) = group {
             self.ensure_group(group)?;
         }
+        self.record_cleared_credentials(previous_credentials);
         self.normalize();
         self.save()?;
 
@@ -1658,10 +1746,20 @@ impl ConnectionStore {
         {
             self.delete_or_queue_connection_keychain_entry(stale_reference)?;
         }
+        for id in old_proxy_ids
+            .into_iter()
+            .filter(|id| !next_proxy_ids.contains(id))
+        {
+            self.delete_or_queue_connection_keychain_entry(id)?;
+        }
         Ok(profile)
     }
 
     pub fn delete_remote_desktop_profile(&mut self, id: &str) -> Result<bool> {
+        let proxy_ids = self
+            .get_remote_desktop_profile(id)
+            .map(|profile| collect_keychain_ids_for_upstream_proxy(&profile.upstream_proxy))
+            .unwrap_or_default();
         let credential_ref = self
             .get_remote_desktop_profile(id)
             .and_then(|profile| profile.credential_ref.clone());
@@ -1672,6 +1770,9 @@ impl ConnectionStore {
         let deleted = self.data.remote_desktop_profiles.len() != before;
         if deleted {
             self.save()?;
+            for reference in proxy_ids {
+                self.delete_or_queue_connection_keychain_entry(reference)?;
+            }
             if let Some(reference) = credential_ref {
                 self.delete_or_queue_connection_keychain_entry(reference)?;
             }
@@ -1732,6 +1833,7 @@ impl ConnectionStore {
     }
 
     pub fn delete_remote_desktop_credential(&mut self, profile_id: &str) -> Result<bool> {
+        let previous_credentials = self.stored_credential_targets(&CredentialOwner::RemoteDesktop(profile_id.to_string()));
         let Some(profile) = self
             .data
             .remote_desktop_profiles
@@ -1744,6 +1846,7 @@ impl ConnectionStore {
             return Ok(false);
         };
         profile.updated_at = Utc::now();
+        self.record_cleared_credentials(previous_credentials);
         self.save()?;
         self.delete_or_queue_connection_keychain_entry(reference)?;
         Ok(true)
@@ -2164,6 +2267,9 @@ impl ConnectionStore {
 
     pub fn get_saved_auth_password(&self, auth: &SavedAuth) -> Result<SecretString> {
         let auth = auth.conventional_fallback();
+        if auth.uses_empty_password() {
+            return Ok(SecretString::default());
+        }
         match auth {
             SavedAuth::Password {
                 keychain_id: Some(keychain_id),
@@ -2267,10 +2373,15 @@ impl ConnectionStore {
     }
 
     pub fn copy_saved_auth_for_new_owner(&self, auth: &SavedAuth) -> Result<SavedAuth> {
+        if auth.uses_empty_password() {
+            return Ok(auth.clone());
+        }
         // The destination receives a temporary zeroizing secret and creates its own keychain
         // entry during upsert; sharing the source keychain id would couple deletion lifetimes.
         match auth {
             SavedAuth::Password { .. } => Ok(SavedAuth::Password {
+                empty_password: false,
+
                 keychain_id: None,
                 plaintext_password: Some(self.get_saved_auth_password(auth)?),
             }),
@@ -2362,22 +2473,30 @@ impl ConnectionStore {
             .context("failed to load ProxyCommand from protected storage")
     }
 
-    pub fn save_global_upstream_proxy_password(&self, password: &SecretString) -> Result<String> {
-        // The global proxy has one stable keychain slot, separate from
-        // connection-scoped oxide_conn_upstream_proxy_* entries.
-        self.keychain
-            .store(GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID, password)?;
-        Ok(GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID.to_string())
+    pub fn save_global_upstream_proxy_password(&mut self, password: &SecretString) -> Result<String> {
+        // Reuse this device's current slot, including one allocated by cloud restore.
+        let reference = self.data.synced_global_proxy_reference.clone()
+            .unwrap_or_else(|| GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID.to_string());
+        self.keychain.store(&reference, password)?;
+        self.data.global_proxy_credential_revision = Uuid::new_v4().to_string();
+        self.data.global_proxy_credential_cleared = false;
+        self.save()?;
+        Ok(reference)
     }
 
-    pub fn delete_global_upstream_proxy_password(&self) -> Result<()> {
-        self.keychain
-            .delete(GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID)
-            .map_err(Into::into)
+    pub fn delete_global_upstream_proxy_password(&mut self) -> Result<()> {
+        self.keychain.delete(GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID)?;
+        if let Some(reference) = self.data.synced_global_proxy_reference.take() {
+            self.keychain.delete(&reference)?;
+        }
+        self.data.global_proxy_credential_revision = Uuid::new_v4().to_string();
+        self.data.global_proxy_credential_cleared = true;
+        self.save()
     }
 
     pub fn get_global_upstream_proxy_password(&self, keychain_id: &str) -> Result<SecretString> {
-        if keychain_id != GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID {
+        if keychain_id != GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID
+            && keychain_id.strip_prefix("oxide_global_proxy_").and_then(|id| Uuid::parse_str(id).ok()).is_none() {
             bail!("Invalid global upstream proxy keychain id");
         }
         self.keychain.get(keychain_id)
@@ -2585,10 +2704,27 @@ impl ConnectionStore {
         auth: SavedAuth,
         existing_auth: Option<&SavedAuth>,
     ) -> Result<(SavedAuth, Option<SecretString>)> {
+        if matches!(
+            &auth,
+            SavedAuth::Password {
+                empty_password: true,
+                ..
+            }
+        ) {
+            return Ok((
+                SavedAuth::Password {
+                    empty_password: true,
+                    keychain_id: None,
+                    plaintext_password: None,
+                },
+                Some(SecretString::default()),
+            ));
+        }
         match auth {
             SavedAuth::Password {
                 keychain_id,
                 plaintext_password,
+                ..
             } => {
                 if let Some(password) = plaintext_password {
                     let keychain_id = existing_password_keychain_id(existing_auth)
@@ -2597,6 +2733,8 @@ impl ConnectionStore {
                     self.keychain.store(&keychain_id, &password)?;
                     Ok((
                         SavedAuth::Password {
+                            empty_password: false,
+
                             keychain_id: Some(keychain_id),
                             plaintext_password: None,
                         },
@@ -2605,6 +2743,8 @@ impl ConnectionStore {
                 } else {
                     Ok((
                         SavedAuth::Password {
+                            empty_password: false,
+
                             keychain_id,
                             plaintext_password: None,
                         },
@@ -3219,6 +3359,9 @@ impl ConnectionStore {
     }
 
     fn clone_auth_secret(&self, auth: &SavedAuth) -> Result<SavedAuth> {
+        if auth.uses_empty_password() {
+            return Ok(auth.clone());
+        }
         match auth {
             SavedAuth::Password {
                 keychain_id: Some(keychain_id),
@@ -3228,6 +3371,8 @@ impl ConnectionStore {
                 let next_keychain_id = new_password_keychain_id();
                 self.keychain.store(&next_keychain_id, &password)?;
                 Ok(SavedAuth::Password {
+                    empty_password: false,
+
                     keychain_id: Some(next_keychain_id),
                     plaintext_password: None,
                 })
@@ -3237,6 +3382,8 @@ impl ConnectionStore {
             } => Ok(SavedAuth::Password {
                 keychain_id: None,
                 plaintext_password: None,
+
+                empty_password: false,
             }),
             SavedAuth::Key {
                 key_path,
@@ -3305,13 +3452,13 @@ impl ConnectionStore {
     fn normalize(&mut self) {
         self.data.connection_tombstones =
             active_connection_tombstones(&self.data.connection_tombstones);
+        self.data.ftp_tombstones = active_connection_tombstones(&self.data.ftp_tombstones);
         self.data
             .recent
             .retain(|recent_id| self.data.connections.iter().any(|conn| &conn.id == recent_id));
         self.data.recent.dedup();
         self.data
-            .groups
-            .sort_by(|left, right| left.to_lowercase().cmp(&right.to_lowercase()));
+            .groups.sort_by_key(|left| left.to_lowercase());
         self.data.groups.dedup();
         let implicit_groups = self
             .data
@@ -3329,6 +3476,7 @@ impl ConnectionStore {
             .serial_profiles
             .iter()
             .filter_map(|profile| profile.group.clone())
+            .chain(self.data.ftp_profiles.iter().filter_map(|profile|profile.group.clone()))
             .chain(
                 self.data
                     .telnet_profiles
@@ -3384,6 +3532,7 @@ impl ConnectionStore {
         self.data
             .standalone_sftp_profiles
             .sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
+        self.data.ftp_profiles.sort_by(|left, right| left.name.to_lowercase().cmp(&right.name.to_lowercase()));
     }
 
     fn add_connection(&mut self, connection: SavedConnection) {
@@ -3450,30 +3599,21 @@ mod persistence_safety_tests {
     }
 
     #[test]
-    fn corrupt_connections_file_is_preserved() {
-        let path = persistence_test_path("corrupt");
-        let corrupt = b"{ not valid connections";
-        fs::write(&path, corrupt).unwrap();
-
-        assert!(ConnectionStore::load(&path).is_err());
-        assert_eq!(fs::read(&path).unwrap(), corrupt);
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn future_connections_file_is_preserved() {
-        let path = persistence_test_path("future");
-        let future = serde_json::to_vec_pretty(&serde_json::json!({
-            "version": CONFIG_VERSION + 1,
-            "connections": [],
-            "groups": []
-        }))
+    fn rejected_store_documents_are_preserved_byte_for_byte() {
+        let future = serde_json::to_vec(
+            &serde_json::json!({"version": CONFIG_VERSION + 1, "connections":[],"groups":[]}),
+        )
         .unwrap();
-        fs::write(&path, &future).unwrap();
-
-        assert!(ConnectionStore::load(&path).is_err());
-        assert_eq!(fs::read(&path).unwrap(), future);
-        let _ = fs::remove_file(path);
+        for bytes in [b"{ not valid json".to_vec(), future] {
+            let path =
+                std::env::temp_dir().join(format!("oxideterm-rejected-{}.json", uuid::Uuid::new_v4()));
+            fs::write(&path, &bytes).unwrap();
+            let result = ConnectionStore::load(&path);
+            let preserved = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            assert!(result.is_err());
+            assert_eq!(preserved, bytes);
+        }
     }
 
     #[test]

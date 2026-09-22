@@ -24,7 +24,9 @@
   },
   "markdown": {
     "mermaid_unsupported": "不支援的 Mermaid 圖",
-    "mermaid_expand": "放大"
+    "mermaid_expand": "放大",
+    "mermaid_loading": "正在繪製圖表…",
+    "html_details": "詳細內容"
   },
   "layout": {
     "empty": {
@@ -206,6 +208,7 @@
     "cloud_sync": {
       "panel_title": "Oxide 雲端同步",
       "backend": {
+        "local_file": "本機檔案",
         "webdav": "WebDAV",
         "http_json": "HTTP JSON",
         "dropbox": "Dropbox",
@@ -278,6 +281,7 @@
         "sync_scope": "同步範圍",
         "conflict_recovery": "衝突復原",
         "import_preview": "匯入預覽",
+        "export_preview": "匯出預覽",
         "upload_preview": "上傳預覽",
         "rollback_preview": "回滾預覽",
         "rollback_backups": "回滾備份",
@@ -336,6 +340,7 @@
         "google_drive_permission_warning": "如果 Google 回報 access_denied、admin_policy_enforced、invalid_client 或 Drive API 未啟用，請檢查同意畫面、桌面用戶端類型、API 狀態、管理員政策與測試使用者。"
       },
       "settings": {
+        "sync_method": "同步方式",
         "backend_type": "後端類型",
         "auth_mode": "驗證方式",
         "endpoint": "Endpoint",
@@ -438,6 +443,7 @@
         "summary_line": "{{connections}} 個連線，{{forwards}} 個轉送，{{quickCommands}} 條快捷命令，{{serialProfiles}} 個序列埠設定，{{telnetProfiles}} 個 Telnet 設定，{{pluginSettingsCount}} 項外掛偏好設定，{{sensitiveCredentials}} 個敏感憑證"
       },
       "errors": {
+        "local_forward_requires_connection": "匯出本機檔案時，請同時選取所選轉送規則所屬的連線。",
         "operation_in_progress": "另一個雲端同步操作正在執行，請稍後再試。",
         "missing_endpoint": "請先設定後端 Endpoint，再執行同步。",
         "missing_namespace": "請先設定命名空間或路徑前綴，再執行同步。",
@@ -523,7 +529,7 @@
         "upload_failed_title": "上傳失敗",
         "pull_success_title": "遠端快照已匯入",
         "pull_success_description": "匯入 {{imported}} 項，合併 {{merged}} 項。",
-        "sensitive_restore_description": "已還原 {{passwords}} 個密碼、{{keyPassphrases}} 個金鑰密碼、{{managedKeys}} 個託管金鑰、{{managedKeyPassphrases}} 個託管金鑰密碼、{{privilegeCredentials}} 個提權憑證和 {{aiKeys}} 個 AI 金鑰。已略過 {{skippedCredentials}} 個憑證和 {{skippedAiKeys}} 個 AI 金鑰。",
+        "sensitive_restore_description": "已還原 {{passwords}} 個密碼、{{keyPassphrases}} 個金鑰密碼、{{managedKeys}} 個託管金鑰、{{managedKeyPassphrases}} 個託管金鑰密碼、{{privilegeCredentials}} 個提權憑證和 {{aiKeys}} 個 AI 金鑰。已略過 {{skippedCredentials}} 個憑證和 {{skippedAiKeys}} 個 AI 金鑰。 工作階段與代理憑證：還原 {{profileCredentials}} 項、清除 {{clearedProfileCredentials}} 項、略過 {{skippedProfileCredentials}} 項。",
         "pull_failed_title": "拉取失敗",
         "secret_cleared_title": "已清除已儲存的 secret",
         "secret_cleared_description": "已刪除 {{label}} 的已儲存值。",
@@ -568,6 +574,7 @@
         "downloading": "下載物件"
       },
       "preview": {
+        "standalone_sftp_profiles": "檔案傳輸連線（{{count}}）",
         "summary_header": "遠端預覽摘要",
         "apply_plan_title": "本次套用計畫",
         "upload_scope_title": "上傳範圍",
@@ -621,6 +628,7 @@
         "sensitive_credentials_label": "敏感憑證",
         "toggle_sensitive_credentials": "匯入敏感憑證（{{count}}）",
         "sensitive_summary_title": "敏感憑證",
+        "profile_credential_actions": "{{name}}：{{stored}} 項已儲存憑證，{{cleared}} 項刪除請求。",
         "sensitive_remote_summary": "遠端加密憑證包含 {{connections}} 個連線記錄和 {{portableSecrets}} 個可攜密鑰。具體值一律隱藏。",
         "sensitive_upload_summary": "將上傳 {{passwords}} 個密碼、{{keyPassphrases}} 個密鑰口令、{{managedKeys}} 個託管密鑰、{{managedKeyPassphrases}} 個託管密鑰口令和 {{portableSecrets}} 個可攜密鑰。"
       },

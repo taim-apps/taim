@@ -31,8 +31,12 @@ use super::{
     TerminalContextMenu, TerminalPane, TerminalPaneEvent, TmuxPromptKind, TmuxPromptState,
     command_mark_ui_available,
 };
+use crate::background_cache::background_display_target;
 use crate::terminal_ui::*;
 use crate::terminal_view::*;
+
+// Bound stale frames under continuous output when the parser repeatedly wins the lock.
+const MAX_SNAPSHOT_DEFER_DURATION: std::time::Duration = std::time::Duration::from_millis(32);
 
 const PASTE_PREVIEW_TEXT_RADIUS: f32 = 4.0;
 const PASTE_CONFIRM_DIALOG_RADIUS: f32 = 8.0;
@@ -172,7 +176,13 @@ impl Render for TerminalPane {
             let snapshot_started = Instant::now();
             #[cfg(feature = "bench")]
             let backend_snapshot_started = Instant::now();
-            let snapshot = self.terminal.lock().snapshot_incremental(&self.snapshot);
+            let allow_defer = self.snapshot_deferred_since.is_none_or(|since| {
+                snapshot_started.duration_since(since) < MAX_SNAPSHOT_DEFER_DURATION
+            });
+            let next = self
+                .terminal
+                .lock()
+                .try_render_snapshot(&self.snapshot, allow_defer);
             #[cfg(feature = "bench")]
             {
                 self.benchmark_backend_snapshot_micros = backend_snapshot_started
@@ -181,25 +191,34 @@ impl Render for TerminalPane {
                     .min(u128::from(u64::MAX))
                     as u64;
             }
-            if snapshot.display_offset == 0 {
-                self.clear_smooth_scroll_remainder();
-            }
-            #[cfg(feature = "bench")]
-            let snapshot_state_started = Instant::now();
-            self.snapshot = self.stamp_snapshot(snapshot);
-            #[cfg(feature = "bench")]
-            {
-                self.benchmark_snapshot_state_micros = snapshot_state_started
+            if let Some((snapshot, selection, mode)) = next {
+                self.render_mode = mode;
+                if snapshot.display_offset == 0 {
+                    self.clear_smooth_scroll_remainder();
+                }
+                #[cfg(feature = "bench")]
+                let snapshot_state_started = Instant::now();
+                self.snapshot = self.stamp_snapshot_with_selection(snapshot, selection);
+                #[cfg(feature = "bench")]
+                {
+                    self.benchmark_snapshot_state_micros = snapshot_state_started
+                        .elapsed()
+                        .as_micros()
+                        .min(u128::from(u64::MAX))
+                        as u64;
+                }
+                self.snapshot_dirty = false;
+                self.render_stats.snapshot_micros = snapshot_started
                     .elapsed()
                     .as_micros()
                     .min(u128::from(u64::MAX))
                     as u64;
+            } else {
+                // The final wakeup may already have been drained. Keep damage pending and
+                // retry next frame even if the producer stops before releasing the lock.
+                self.snapshot_deferred_since.get_or_insert(snapshot_started);
+                window.request_animation_frame();
             }
-            self.snapshot_dirty = false;
-            self.render_stats.snapshot_micros = snapshot_started
-                .elapsed()
-                .as_micros()
-                .min(u128::from(u64::MAX)) as u64;
         }
         if self.preferences.show_performance_overlay {
             // Element timings are published after prepaint and paint, so the pane displays the
@@ -214,10 +233,9 @@ impl Render for TerminalPane {
             self.render_snapshot_for_smooth_scroll();
         snapshot.cursor_shape =
             terminal_cursor_shape_for_render(snapshot.cursor_shape, self.preferences.cursor_shape);
-        let (terminal_mode, tmux_state) = {
-            let terminal = self.terminal.lock();
-            (terminal.mode(), terminal.tmux_state())
-        };
+        // Mode belongs to the displayed grid; re-reading it would wait for the parser again.
+        let terminal_mode = self.render_mode;
+        let tmux_state = self.terminal.lock().tmux_state();
         let tmux_message = tmux_state.as_ref().and_then(|state| {
             (state.message_generation > self.dismissed_tmux_message_generation)
                 .then(|| {
@@ -273,16 +291,26 @@ impl Render for TerminalPane {
             .terminal_timestamps_enabled
             .then(|| self.row_timestamps.clone());
         let search_matches = self.current_search_matches();
+        let selection_highlight_query = self.selection_highlight_query();
 
         let background = self.preferences.background.clone().filter(|_background| {
             // Keep terminal repaint frames off the filesystem hot path; image
-            // fallback and the blurred-image loader handle missing files.
+            // fallback and the background loader handle missing files.
             self.preferences.render_policy.allow_background_images
         });
+        let background_display = self
+            .bounds
+            .map(|bounds| background_display_target(bounds.size, window.scale_factor()))
+            .unwrap_or_else(|| {
+                // The viewport bounds are only known after the first layout pass,
+                // so fall back to the window content area.
+                background_display_target(window.bounds().size, window.scale_factor())
+            });
         let background_layer = background.as_ref().map(|background| {
             terminal_background_layer(
                 background.clone(),
-                self.background_image_cache.render_blurred_image(background),
+                self.background_image_cache
+                    .render_background_image(background, background_display),
             )
         });
         self.ensure_background_image_completion_poll(cx);
@@ -348,6 +376,7 @@ impl Render for TerminalPane {
         )
         .detect_file_paths_as_links(self.settings.detect_file_paths_as_links)
         .precomputed_search_matches()
+        .selection_highlight_query(selection_highlight_query)
         .command_marks(
             if command_mark_ui_visible {
                 self.command_marks_render_cache.clone()
@@ -374,6 +403,7 @@ impl Render for TerminalPane {
         .viewport_rows(viewport_rows)
         .scrollbar_display_offset(scrollbar_display_offset)
         .scroll_y_offset(smooth_scroll_y_offset)
+        .scroll_x_offset(self.horizontal_scroll_offset_px)
         .performance_metrics_enabled(performance_metrics_enabled)
         .command_mark_gutter_width(if command_mark_ui_visible {
             self.command_mark_gutter_width()
@@ -483,10 +513,12 @@ impl Render for TerminalPane {
             .child(
                 div()
                     .absolute()
-                    .top(px(terminal_top))
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
+                    // The element's inset bounds are shared by painting, hit testing and PTY sizing.
+                    .top(px(terminal_top + self.preferences.padding_vertical))
+                    .left(px(self.preferences.padding_horizontal))
+                    .right(px(self.preferences.padding_horizontal))
+                    .bottom(px(self.preferences.padding_vertical))
+                    .overflow_hidden()
                     .child(terminal_element),
             )
             .when(self.is_serial_transport(), |pane| {
@@ -1398,10 +1430,10 @@ fn serial_parity_letter(parity: SerialParity) -> &'static str {
     }
 }
 
-fn serial_flow_label<'a>(
+fn serial_flow_label(
     flow_control: SerialFlowControl,
-    labels: &'a TerminalSerialControlLabels,
-) -> &'a str {
+    labels: &TerminalSerialControlLabels,
+) -> &str {
     match flow_control {
         SerialFlowControl::None => labels.flow_none.as_str(),
         SerialFlowControl::Software => labels.flow_software.as_str(),
@@ -1409,20 +1441,17 @@ fn serial_flow_label<'a>(
     }
 }
 
-fn serial_send_mode_label<'a>(
-    send_mode: SerialSendMode,
-    labels: &'a TerminalSerialControlLabels,
-) -> &'a str {
+fn serial_send_mode_label(send_mode: SerialSendMode, labels: &TerminalSerialControlLabels) -> &str {
     match send_mode {
         SerialSendMode::Text => labels.text_mode.as_str(),
         SerialSendMode::Hex => labels.hex_mode.as_str(),
     }
 }
 
-fn serial_display_mode_label<'a>(
+fn serial_display_mode_label(
     display_mode: SerialDisplayMode,
-    labels: &'a TerminalSerialControlLabels,
-) -> &'a str {
+    labels: &TerminalSerialControlLabels,
+) -> &str {
     match display_mode {
         SerialDisplayMode::Text => labels.text_mode.as_str(),
         SerialDisplayMode::Hex => labels.hex_mode.as_str(),
@@ -1430,10 +1459,10 @@ fn serial_display_mode_label<'a>(
     }
 }
 
-fn serial_line_ending_label<'a>(
+fn serial_line_ending_label(
     line_ending: SerialLineEnding,
-    labels: &'a TerminalSerialControlLabels,
-) -> &'a str {
+    labels: &TerminalSerialControlLabels,
+) -> &str {
     match line_ending {
         SerialLineEnding::Lf => labels.line_ending_lf.as_str(),
         SerialLineEnding::CrLf => labels.line_ending_crlf.as_str(),
@@ -2369,7 +2398,8 @@ impl TerminalPane {
         } else {
             overlay_bottom + gap
         };
-        top.clamp(0.0, (viewport_height - actions_height).max(0.0))
+        self.preferences.padding_vertical
+            + top.clamp(0.0, (viewport_height - actions_height).max(0.0))
     }
 
     fn copy_command_mark_output_to_clipboard(
@@ -2578,21 +2608,20 @@ fn label_with_count(template: &str, count: usize) -> String {
 
 fn terminal_background_layer(
     background: TerminalBackgroundPreferences,
-    blurred_image: Option<Arc<RenderImage>>,
+    image: Option<Arc<RenderImage>>,
 ) -> AnyElement {
-    let image = if let Some(blurred_image) = blurred_image {
-        gpui::img(blurred_image)
-            .size_full()
-            .object_fit(terminal_background_object_fit(background.fit))
-            .opacity(background.opacity.clamp(0.0, 1.0))
-            .into_any_element()
+    let image = if background.fit == TerminalBackgroundFit::Tile && background.blur <= 0.01 {
+        gpui::img(background.path.clone()).with_fallback(|| div().size_full().into_any_element())
+    } else if let Some(image) = image {
+        gpui::img(image)
     } else {
-        gpui::img(background.path)
-            .size_full()
-            .object_fit(terminal_background_object_fit(background.fit))
-            .opacity(background.opacity.clamp(0.0, 1.0))
-            .with_fallback(|| div().size_full().into_any_element())
-            .into_any_element()
+        return div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .into_any_element();
     };
 
     div()
@@ -2602,7 +2631,12 @@ fn terminal_background_layer(
         .right_0()
         .bottom_0()
         .overflow_hidden()
-        .child(image)
+        .child(
+            image
+                .size_full()
+                .object_fit(terminal_background_object_fit(background.fit))
+                .opacity(background.opacity.clamp(0.0, 1.0)),
+        )
         .into_any_element()
 }
 
