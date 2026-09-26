@@ -360,6 +360,7 @@ impl SessionManagerState {
         &mut self,
         selection: impl std::future::Future<Output = Option<Result<(PathBuf, Arc<[u8]>), String>>>
         + 'static,
+        metadata_summary_template: String,
         cx: &mut Context<Self>,
     ) {
         if self.import_file_picker_task.is_some() {
@@ -379,16 +380,18 @@ impl SessionManagerState {
                     Ok((path, bytes)) => match OxideFile::from_bytes(bytes.as_ref()) {
                         Ok(file) => {
                             let metadata = file.metadata;
+                            let exported_at_local = metadata
+                                .exported_at
+                                .with_timezone(&Local)
+                                .format("%Y-%m-%d %H:%M")
+                                .to_string();
                             dialog.file_path = Some(path);
                             dialog.file_data = Some(bytes);
-                            dialog.metadata_summary = Some(format!(
-                                "{} 个连接 · {}",
-                                metadata.num_connections,
-                                metadata
-                                    .exported_at
-                                    .with_timezone(&Local)
-                                    .format("%Y-%m-%d %H:%M")
-                            ));
+                            dialog.metadata_summary = Some(
+                                metadata_summary_template
+                                    .replace("{{count}}", &metadata.num_connections.to_string())
+                                    .replace("{{time}}", &exported_at_local),
+                            );
                             dialog.selected_names =
                                 metadata.connection_names.iter().cloned().collect();
                             dialog.expanded_app_settings_sections.clear();
@@ -972,13 +975,14 @@ impl WorkspaceApp {
             multiple: false,
             prompt: Some(SharedString::from(self.i18n.t("modals.import.select_file"))),
         });
+        let missing_file_message = self.i18n.t("modals.import.missing_file");
         let selection = async move {
             match receiver.await {
                 Ok(Ok(Some(paths))) => Some(
                     paths
                         .into_iter()
                         .next()
-                        .ok_or_else(|| "未选择文件".to_string())
+                        .ok_or_else(|| missing_file_message)
                         .and_then(|path| {
                             fs::read(&path)
                                 .map(|bytes| (path, Arc::<[u8]>::from(bytes)))
@@ -990,8 +994,9 @@ impl WorkspaceApp {
                 Err(error) => Some(Err(error.to_string())),
             }
         };
+        let metadata_summary_template = self.i18n.t("modals.import.metadata_summary");
         self.session_manager.update(cx, |session_manager, cx| {
-            session_manager.start_import_file_picker(selection, cx);
+            session_manager.start_import_file_picker(selection, metadata_summary_template, cx);
         });
     }
 
@@ -1390,18 +1395,29 @@ impl WorkspaceApp {
             skipped_portable_secrets: result.envelope.skipped_portable_secrets,
         };
 
-        let mut parts = vec![format!("✓ 导入成功: {} 个连接", result_view.imported)];
+        let mut parts = vec![self
+            .i18n
+            .t("modals.import.success")
+            .replace("{{count}}", &result_view.imported.to_string())];
         if result_view.imported_forwards > 0 {
-            parts.push(format!("{} 个端口转发", result_view.imported_forwards));
+            parts.push(
+                self.i18n
+                    .t("modals.import.imported_forwards")
+                    .replace("{{count}}", &result_view.imported_forwards.to_string()),
+            );
         }
         if result_view.imported_app_settings {
-            parts.push("应用设置".to_string());
+            parts.push(self.i18n.t("modals.import.imported_app_settings"));
         }
         if result_view.imported_quick_commands > 0 {
-            parts.push(format!(
-                "{} 条快捷命令",
-                result_view.imported_quick_commands
-            ));
+            parts.push(
+                self.i18n
+                    .t("modals.import.imported_quick_commands")
+                    .replace(
+                        "{{count}}",
+                        &result_view.imported_quick_commands.to_string(),
+                    ),
+            );
         }
         if result_view.imported_serial_profiles > 0 {
             parts.push(
@@ -1431,16 +1447,24 @@ impl WorkspaceApp {
             );
         }
         if result_view.imported_plugin_settings > 0 {
-            parts.push(format!(
-                "已恢复 {} 项插件偏好设置。",
-                result_view.imported_plugin_settings
-            ));
+            parts.push(
+                self.i18n
+                    .t("modals.import.imported_plugin_settings")
+                    .replace(
+                        "{{count}}",
+                        &result_view.imported_plugin_settings.to_string(),
+                    ),
+            );
         }
         if result_view.imported_portable_secrets > 0 {
-            parts.push(format!(
-                "已恢复 {} 项便携秘密项。",
-                result_view.imported_portable_secrets
-            ));
+            parts.push(
+                self.i18n
+                    .t("modals.import.imported_portable_secrets")
+                    .replace(
+                        "{{count}}",
+                        &result_view.imported_portable_secrets.to_string(),
+                    ),
+            );
         }
         let auto_close_import_dialog = result_view.errors.is_empty();
         let result_error = (!result_view.errors.is_empty()).then(|| result_view.errors.join("; "));

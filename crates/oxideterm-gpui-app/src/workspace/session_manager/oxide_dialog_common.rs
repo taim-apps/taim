@@ -438,19 +438,25 @@ impl WorkspaceApp {
         if !busy {
             return label;
         }
-        match label.as_str() {
-            "预览" => "加载中...".to_string(),
-            "确认导入" => "导入中...".to_string(),
-            "导出" => "导出中...".to_string(),
-            _ => label,
+        // Use the same i18n keys the buttons use, so busy states match the
+        // visible label in every locale instead of only when Chinese strings
+        // happen to match by literal value.
+        if label == self.i18n.t("modals.import.preview") {
+            self.i18n.t("modals.import.previewing")
+        } else if label == self.i18n.t("modals.import.confirm_import") {
+            self.i18n.t("modals.import.importing")
+        } else if label == self.i18n.t("export.export") {
+            self.i18n.t("export.exporting")
+        } else {
+            label
         }
     }
 
     pub(super) fn render_oxide_cancel_button_label(&self, import_dialog: bool) -> String {
         if import_dialog {
-            "取消".to_string()
+            self.i18n.t("modals.import.cancel")
         } else {
-            "取消".to_string()
+            self.i18n.t("modals.import.cancel")
         }
     }
 

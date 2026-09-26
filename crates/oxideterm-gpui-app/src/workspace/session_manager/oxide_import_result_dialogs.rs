@@ -51,49 +51,60 @@ impl WorkspaceApp {
                     .child(self.render_selectable_text_scoped(
                         "oxide-import-result-title",
                         result.imported,
-                        format!("✓ 导入成功: {} 个连接", result.imported),
+                        self.i18n
+                            .t("modals.import.success")
+                            .replace("{{count}}", &result.imported.to_string()),
                         tone,
                         cx,
                     )),
             );
         if result.skipped > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!("跳过: {}", result.skipped),
+                self.i18n
+                    .t("modals.import.skipped")
+                    .replace("{{count}}", &result.skipped.to_string()),
                 tone,
                 cx,
             ));
         }
         if result.merged > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!("已合并: {}", result.merged),
+                self.i18n
+                    .t("modals.import.merged")
+                    .replace("{{count}}", &result.merged.to_string()),
                 tone,
                 cx,
             ));
         }
         if result.imported_app_settings {
             card = card.child(self.render_oxide_import_result_line(
-                "已恢复全局 OxideTerm 设置。".to_string(),
+                self.i18n.t("modals.import.imported_app_settings"),
                 tone,
                 cx,
             ));
         }
         if skipped_app_settings {
             card = card.child(self.render_oxide_import_result_line(
-                "已跳过应用设置".to_string(),
+                self.i18n.t("modals.import.skipped_app_settings"),
                 tone,
                 cx,
             ));
         }
         if result.imported_quick_commands > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!("已导入 {} 项快捷命令。", result.imported_quick_commands),
+                self.i18n
+                    .t("modals.import.imported_quick_commands")
+                    .replace(
+                        "{{count}}",
+                        &result.imported_quick_commands.to_string(),
+                    ),
                 tone,
                 cx,
             ));
         }
         if result.skipped_quick_commands {
             card = card.child(self.render_oxide_import_result_line(
-                "已跳过快捷命令".to_string(),
+                self.i18n.t("modals.import.skipped_quick_commands"),
                 tone,
                 cx,
             ));
@@ -173,45 +184,54 @@ impl WorkspaceApp {
         }
         if result.imported_plugin_settings > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!(
-                    "已恢复 {} 项插件偏好设置。",
-                    result.imported_plugin_settings
-                ),
+                self.i18n
+                    .t("modals.import.imported_plugin_settings")
+                    .replace(
+                        "{{count}}",
+                        &result.imported_plugin_settings.to_string(),
+                    ),
                 tone,
                 cx,
             ));
         }
         if skipped_plugin_settings {
             card = card.child(self.render_oxide_import_result_line(
-                "已跳过插件偏好设置".to_string(),
+                self.i18n.t("modals.import.skipped_plugin_settings"),
                 tone,
                 cx,
             ));
         }
         if result.imported_portable_secrets > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!("已恢复 {} 项便携秘密项。", result.imported_portable_secrets),
+                self.i18n
+                    .t("modals.import.imported_portable_secrets")
+                    .replace(
+                        "{{count}}",
+                        &result.imported_portable_secrets.to_string(),
+                    ),
                 tone,
                 cx,
             ));
         }
         if skipped_portable_secrets {
             card = card.child(self.render_oxide_import_result_line(
-                "已跳过便携秘密项".to_string(),
+                self.i18n.t("modals.import.skipped_portable_secrets"),
                 tone,
                 cx,
             ));
         }
         if skipped_forwards {
             card = card.child(self.render_oxide_import_result_line(
-                "已跳过端口转发".to_string(),
+                self.i18n.t("modals.import.skipped_forwards"),
                 tone,
                 cx,
             ));
         }
         if result.replaced > 0 {
             card = card.child(self.render_oxide_import_result_line(
-                format!("已替换: {}", result.replaced),
+                self.i18n
+                    .t("modals.import.replaced")
+                    .replace("{{count}}", &result.replaced.to_string()),
                 tone,
                 cx,
             ));
@@ -225,7 +245,9 @@ impl WorkspaceApp {
                     .child(self.render_selectable_text_scoped(
                         "oxide-import-renamed-title",
                         result.renamed,
-                        format!("⚠️ 因冲突被重命名: {}", result.renamed),
+                        self.i18n
+                            .t("modals.import.renamed")
+                            .replace("{{count}}", &result.renamed.to_string()),
                         OXIDE_YELLOW_500,
                         cx,
                     )),
@@ -256,7 +278,7 @@ impl WorkspaceApp {
                     .child(self.render_selectable_text_scoped(
                         "oxide-import-error-title",
                         (),
-                        "错误:",
+                        self.i18n.t("modals.import.errors"),
                         tone,
                         cx,
                     )),
@@ -293,7 +315,7 @@ impl WorkspaceApp {
                         .child(self.render_selectable_text_scoped(
                             "oxide-import-autoclose",
                             (),
-                            "窗口将在 2 秒后自动关闭...",
+                            self.i18n.t("modals.import.auto_close"),
                             self.tokens.ui.text_muted,
                             cx,
                         )),
@@ -335,7 +357,7 @@ impl WorkspaceApp {
             .gap(px(8.0))
             .pt(px(8.0))
             .child(self.render_oxide_footer_click_action(
-                "关闭".to_string(),
+                self.i18n.t("modals.import.close"),
                 ButtonVariant::Default,
                 OxideDialogFooterAction::Primary,
                 focused_action,
@@ -388,7 +410,7 @@ impl WorkspaceApp {
                 .gap(px(8.0))
                 .pt(px(8.0))
                 .child(self.render_oxide_footer_click_action(
-                    "返回".to_string(),
+                    self.i18n.t("modals.import.back"),
                     ButtonVariant::Outline,
                     OxideDialogFooterAction::Secondary,
                     focused_footer_action,
@@ -408,9 +430,9 @@ impl WorkspaceApp {
                 ))
                 .child(self.render_oxide_footer_click_action(
                     if busy {
-                        "导入中...".to_string()
+                        self.i18n.t("modals.import.importing")
                     } else {
-                        "确认导入".to_string()
+                        self.i18n.t("modals.import.confirm_import")
                     },
                     ButtonVariant::Default,
                     OxideDialogFooterAction::Primary,
@@ -433,7 +455,7 @@ impl WorkspaceApp {
                 .gap(px(8.0))
                 .pt(px(8.0))
                 .child(self.render_oxide_footer_click_action(
-                    "重新选择文件".to_string(),
+                    self.i18n.t("modals.import.reselect_file"),
                     ButtonVariant::Outline,
                     OxideDialogFooterAction::Secondary,
                     focused_footer_action,
@@ -446,7 +468,7 @@ impl WorkspaceApp {
                     cx,
                 ))
                 .child(self.render_oxide_footer_click_action(
-                    "取消".to_string(),
+                    self.i18n.t("modals.import.cancel"),
                     ButtonVariant::Outline,
                     OxideDialogFooterAction::Cancel,
                     focused_footer_action,
@@ -464,9 +486,9 @@ impl WorkspaceApp {
                 ))
                 .child(self.render_oxide_footer_click_action(
                     if busy {
-                        "加载中...".to_string()
+                        self.i18n.t("modals.import.previewing")
                     } else {
-                        "预览".to_string()
+                        self.i18n.t("modals.import.preview")
                     },
                     ButtonVariant::Default,
                     OxideDialogFooterAction::Primary,

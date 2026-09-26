@@ -580,14 +580,14 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-export-password",
                         "label",
-                        "加密密码 *",
+                        self.i18n.t("export.password"),
                         self.tokens.ui.text,
                         cx,
                     )),
             )
             .child(self.render_session_password_input(
                 SessionManagerInput::OxideExportPassword,
-                "至少 6 位，推荐 12 位以上并混合大小写字母、数字和符号".to_string(),
+                self.i18n.t("export.password_placeholder"),
                 cx,
             ))
             .when_some(password_strength, |input, strength| {

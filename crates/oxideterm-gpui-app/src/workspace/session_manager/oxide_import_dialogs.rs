@@ -118,7 +118,7 @@ impl WorkspaceApp {
                                         SelectableTextRole::PlainDocument,
                                         "oxide-import-dialog",
                                         "title",
-                                        "从 .oxide 文件导入配置",
+                                        self.i18n.t("modals.import.title"),
                                         theme.text_heading,
                                         cx,
                                     )),
@@ -151,7 +151,7 @@ impl WorkspaceApp {
                                             // file selection; keep the shape on
                                             // the shared button primitive.
                                             self.workspace_toolbar_action_button(
-                                                "选择 .oxide 文件".to_string(),
+                                                self.i18n.t("modals.import.select_file"),
                                                 None,
                                                 ToolbarButtonOptions {
                                                     button: ButtonOptions {
@@ -170,12 +170,12 @@ impl WorkspaceApp {
                                         )
                                         .child(self.render_oxide_tone_notice(
                                             OXIDE_BLUE_500,
-                                            "导入说明".to_string(),
+                                            self.i18n.t("modals.import.instructions_title"),
                                             vec![
-                                                "选择 OxideTerm 导出的 .oxide 文件".to_string(),
-                                                "输入导出时设置的加密密码".to_string(),
-                                                "解密并预览后，可以选择要导入的连接、应用设置分组、插件偏好和端口转发".to_string(),
-                                                "文件中包含的密钥口令会安全存入系统钥匙串；已保存的服务器密码不会出现在文件中".to_string(),
+                                                self.i18n.t("modals.import.instructions_1"),
+                                                self.i18n.t("modals.import.instructions_2"),
+                                                self.i18n.t("modals.import.instructions_3"),
+                                                self.i18n.t("modals.import.instructions_4"),
                                             ],
                                             cx,
                                         )),
@@ -189,10 +189,10 @@ impl WorkspaceApp {
                             })
                             .when(has_file && !has_result, |body| {
                                 body.child(self.render_oxide_labeled_input(
-                                    "解密密码".to_string(),
+                                    self.i18n.t("modals.import.password"),
                                     self.render_session_password_input(
                                         SessionManagerInput::OxideImportPassword,
-                                        "输入导出时设置的密码".to_string(),
+                                        self.i18n.t("modals.import.password_placeholder"),
                                         cx,
                                     ),
                                     cx,
@@ -237,17 +237,19 @@ impl WorkspaceApp {
                 .map(|metadata| {
                     let mut rows = vec![
                         (
-                            "导出时间:".to_string(),
+                            self.i18n.t("modals.import.exported_at"),
                             metadata
                                 .exported_at
                                 .with_timezone(&Local)
                                 .format("%Y-%m-%d %H:%M:%S")
                                 .to_string(),
                         ),
-                        ("导出者:".to_string(), metadata.exported_by.clone()),
+                        (self.i18n.t("modals.import.exported_by"), metadata.exported_by.clone()),
                         (
-                            "包含:".to_string(),
-                            format!("{} 个连接", metadata.num_connections),
+                            self.i18n.t("modals.import.contains"),
+                            self.i18n
+                                .t("modals.import.connections_count")
+                                .replace("{{count}}", &metadata.num_connections.to_string()),
                         ),
                     ];
                     if let Some(description) = metadata
@@ -255,18 +257,23 @@ impl WorkspaceApp {
                         .clone()
                         .filter(|value| !value.trim().is_empty())
                     {
-                        rows.insert(2, ("描述:".to_string(), description));
+                        rows.insert(2, (self.i18n.t("modals.import.description"), description));
                     }
                     if metadata.has_app_settings.unwrap_or(false) {
                         rows.push((
-                            "应用设置:".to_string(),
-                            "应用设置: 预览后可按分组选择导入".to_string(),
+                            self.i18n.t("modals.import.contains_app_settings"),
+                            self.i18n.t("modals.import.contains_app_settings_partial"),
                         ));
                     }
                     if metadata.has_quick_commands.unwrap_or(false) {
                         rows.push((
-                            "快捷命令:".to_string(),
-                            format!("{} 条命令", metadata.quick_commands_count.unwrap_or(0)),
+                            self.i18n.t("modals.import.contains_quick_commands"),
+                            self.i18n
+                                .t("modals.import.quick_commands_count")
+                                .replace(
+                                    "{{count}}",
+                                    &metadata.quick_commands_count.unwrap_or(0).to_string(),
+                                ),
                         ));
                     }
                     if let Some(count) = metadata.serial_profiles_count.filter(|count| *count > 0) {
@@ -294,10 +301,20 @@ impl WorkspaceApp {
                         ));
                     }
                     if let Some(count) = metadata.plugin_settings_count.filter(|count| *count > 0) {
-                        rows.push(("插件偏好设置:".to_string(), format!("{count} 项")));
+                        rows.push((
+                            self.i18n.t("modals.import.contains_plugin_settings"),
+                            self.i18n
+                                .t("modals.import.plugin_settings_count")
+                                .replace("{{count}}", &count.to_string()),
+                        ));
                     }
                     if let Some(count) = metadata.portable_secret_count.filter(|count| *count > 0) {
-                        rows.push(("便携秘密项:".to_string(), format!("{count} 项")));
+                        rows.push((
+                            self.i18n.t("modals.import.contains_portable_secrets"),
+                            self.i18n
+                                .t("modals.import.portable_secrets_count")
+                                .replace("{{count}}", &count.to_string()),
+                        ));
                     }
                     if let Some(count) = metadata.managed_key_count.filter(|count| *count > 0) {
                         rows.push((
@@ -326,7 +343,7 @@ impl WorkspaceApp {
                 .child(self.render_selectable_text_scoped(
                     "oxide-import-file-info-heading",
                     (),
-                    "文件信息",
+                    self.i18n.t("modals.import.file_info"),
                     self.tokens.ui.text,
                     cx,
                 ))
@@ -371,7 +388,7 @@ impl WorkspaceApp {
                 .child(self.render_selectable_text_scoped(
                     "oxide-import-file-info-note",
                     (),
-                    "预览后可按连接、应用设置分组、插件偏好和端口转发进行部分导入",
+                    self.i18n.t("modals.import.partial_import_hint"),
                     self.tokens.ui.text_muted,
                     cx,
                 ))
@@ -410,7 +427,7 @@ impl WorkspaceApp {
                     .child(self.render_selectable_text_scoped(
                         "oxide-import-file-info-connections-heading",
                         (),
-                        "连接列表:",
+                        self.i18n.t("modals.import.connection_list"),
                         self.tokens.ui.text,
                         cx,
                     ))
@@ -455,10 +472,22 @@ impl WorkspaceApp {
             .map(|dialog| dialog.conflict_strategy)
             .unwrap_or(ImportConflictStrategy::Rename);
         let strategies = [
-            (ImportConflictStrategy::Rename, "冲突时重命名"),
-            (ImportConflictStrategy::Skip, "跳过冲突项"),
-            (ImportConflictStrategy::Replace, "替换现有项"),
-            (ImportConflictStrategy::Merge, "合并到现有项"),
+            (
+                ImportConflictStrategy::Rename,
+                self.i18n.t("modals.import.strategy_rename"),
+            ),
+            (
+                ImportConflictStrategy::Skip,
+                self.i18n.t("modals.import.strategy_skip"),
+            ),
+            (
+                ImportConflictStrategy::Replace,
+                self.i18n.t("modals.import.strategy_replace"),
+            ),
+            (
+                ImportConflictStrategy::Merge,
+                self.i18n.t("modals.import.strategy_merge"),
+            ),
         ];
         let mut row = div().grid().grid_cols(2).gap(px(8.0));
         for (strategy, label) in strategies {
@@ -537,7 +566,7 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-import-conflict",
                         "title",
-                        "冲突处理策略",
+                        self.i18n.t("modals.import.conflict_strategy"),
                         self.tokens.ui.text,
                         cx,
                     )),
@@ -566,7 +595,7 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-import-warning",
                         "title",
-                        "⚠️ 注意",
+                        self.i18n.t("modals.import.warning_title"),
                         OXIDE_YELLOW_500,
                         cx,
                     )),
@@ -580,7 +609,7 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-import-warning",
                         "conflict",
-                        "导入会一次处理所有已选连接。名称冲突的处理方式取决于你在下方选择的冲突策略。",
+                        self.i18n.t("modals.import.warning_text"),
                         OXIDE_YELLOW_500,
                         0.9,
                         cx,
@@ -595,7 +624,7 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-import-warning",
                         "passwords",
-                        ".oxide 文件从不包含已保存的服务器密码。使用密码认证的连接导入后，后续可能需要你重新输入密码。",
+                        self.i18n.t("modals.import.passwords_not_included"),
                         OXIDE_YELLOW_500,
                         0.9,
                         cx,

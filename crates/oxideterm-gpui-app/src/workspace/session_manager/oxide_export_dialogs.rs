@@ -85,7 +85,7 @@ impl WorkspaceApp {
                                         SelectableTextRole::PlainDocument,
                                         "oxide-export-dialog",
                                         "title",
-                                        "导出配置到 .oxide 文件",
+                                        self.i18n.t("export.title"),
                                         theme.text_heading,
                                         cx,
                                     )),
@@ -117,11 +117,11 @@ impl WorkspaceApp {
                                 cx,
                             ))
                             .child(self.render_oxide_labeled_input(
-                                "描述（可选）".to_string(),
+                                self.i18n.t("export.description"),
                                 self.render_session_text_input(
                                     SessionManagerInput::OxideExportDescription,
                                     &description,
-                                    "例如：生产服务器".to_string(),
+                                    self.i18n.t("export.description_placeholder"),
                                     cx,
                                 ),
                                 cx,
@@ -130,10 +130,10 @@ impl WorkspaceApp {
                             .child(self.render_oxide_export_content_summary(cx))
                             .child(self.render_oxide_export_password_input(cx))
                             .child(self.render_oxide_labeled_input(
-                                "确认密码 *".to_string(),
+                                self.i18n.t("export.confirm_password"),
                                 self.render_session_password_input(
                                     SessionManagerInput::OxideExportConfirmPassword,
-                                    "重新输入密码".to_string(),
+                                    self.i18n.t("export.confirm_password_placeholder"),
                                     cx,
                                 ),
                                 cx,

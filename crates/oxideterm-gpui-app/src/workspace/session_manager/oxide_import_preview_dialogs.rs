@@ -210,7 +210,7 @@ impl WorkspaceApp {
                                 .child(self.render_selectable_text_scoped(
                                     "oxide-import-preview-heading",
                                     (),
-                                    "导入预览",
+                                    self.i18n.t("modals.import.preview_title"),
                                     theme.text,
                                     cx,
                                 )),
@@ -222,9 +222,9 @@ impl WorkspaceApp {
                         .text_color(rgb(theme.accent))
                         .cursor_pointer()
                         .child(if all_selected {
-                            "取消全选"
+                            self.i18n.t("modals.import.deselect_all")
                         } else {
-                            "全选"
+                            self.i18n.t("modals.import.select_all")
                         })
                         .on_mouse_down(
                             MouseButton::Left,
@@ -256,10 +256,10 @@ impl WorkspaceApp {
                 .child(self.render_selectable_text_scoped(
                     "oxide-import-preview-summary",
                     (),
-                    format!(
-                        "将导入 {} 个连接 — 已选 {} 个",
-                        preview.total_connections, selected_count
-                    ),
+                    self.i18n
+                        .t("modals.import.preview_total_short")
+                        .replace("{{total}}", &preview.total_connections.to_string())
+                        .replace("{{selected}}", &selected_count.to_string()),
                     theme.text,
                     cx,
                 ))
@@ -305,8 +305,8 @@ impl WorkspaceApp {
         if preview.has_embedded_keys {
             children.push(self.render_oxide_tone_notice(
                 OXIDE_BLUE_500,
-                "包含嵌入私钥".to_string(),
-                vec!["私钥将被提取到 ~/.ssh/imported/ 目录".to_string()],
+                self.i18n.t("modals.import.embedded_keys_title"),
+                vec![self.i18n.t("modals.import.preview_embedded_keys")],
                 cx,
             ));
         }
@@ -323,7 +323,9 @@ impl WorkspaceApp {
         if !preview.unchanged.is_empty() {
             groups.push(self.render_oxide_import_name_group(
                 "unchanged",
-                format!("✓ {} 个连接将原样导入:", preview.unchanged.len()),
+                self.i18n
+                    .t("modals.import.preview_unchanged")
+                    .replace("{{count}}", &preview.unchanged.len().to_string()),
                 OXIDE_GREEN_500,
                 None,
                 Arc::clone(&preview),
@@ -334,7 +336,9 @@ impl WorkspaceApp {
         if !preview.will_rename.is_empty() {
             groups.push(self.render_oxide_import_name_group(
                 "rename",
-                format!("{} 个连接因名称冲突将被重命名:", preview.will_rename.len()),
+                self.i18n
+                    .t("modals.import.preview_will_rename")
+                    .replace("{{count}}", &preview.will_rename.len().to_string()),
                 OXIDE_YELLOW_500,
                 Some(LucideIcon::AlertTriangle),
                 Arc::clone(&preview),
@@ -345,7 +349,9 @@ impl WorkspaceApp {
         if !preview.will_merge.is_empty() {
             groups.push(self.render_oxide_import_name_group(
                 "merge",
-                format!("{} 个连接将合并到现有连接:", preview.will_merge.len()),
+                self.i18n
+                    .t("modals.import.preview_will_merge")
+                    .replace("{{count}}", &preview.will_merge.len().to_string()),
                 OXIDE_BLUE_500,
                 Some(LucideIcon::CheckCircle),
                 Arc::clone(&preview),
@@ -356,7 +362,9 @@ impl WorkspaceApp {
         if !preview.will_replace.is_empty() {
             groups.push(self.render_oxide_import_name_group(
                 "replace",
-                format!("{} 个连接将替换现有连接:", preview.will_replace.len()),
+                self.i18n
+                    .t("modals.import.preview_will_replace")
+                    .replace("{{count}}", &preview.will_replace.len().to_string()),
                 OXIDE_ORANGE_500,
                 Some(LucideIcon::AlertTriangle),
                 Arc::clone(&preview),
@@ -367,7 +375,9 @@ impl WorkspaceApp {
         if !preview.will_skip.is_empty() {
             groups.push(self.render_oxide_import_name_group(
                 "skip",
-                format!("{} 个连接将因冲突被跳过:", preview.will_skip.len()),
+                self.i18n
+                    .t("modals.import.preview_will_skip")
+                    .replace("{{count}}", &preview.will_skip.len().to_string()),
                 OXIDE_SLATE_400,
                 Some(LucideIcon::AlertTriangle),
                 Arc::clone(&preview),
@@ -508,8 +518,8 @@ impl WorkspaceApp {
             .map(|section| section.id.clone())
             .collect::<HashSet<_>>();
         let mut children = vec![self.render_oxide_option_row(
-            "应用设置".to_string(),
-            "导入应用设置".to_string(),
+            self.i18n.t("modals.import.section_app_settings"),
+            self.i18n.t("modals.import.toggle_app_settings"),
             import_app_settings,
             cx.listener(move |this, _event, _window, cx| {
                 this.session_manager.update(cx, |manager, cx| {
@@ -547,7 +557,12 @@ impl WorkspaceApp {
                             SelectableTextRole::PlainDocument,
                             "oxide-import-app-settings",
                             "group-count",
-                            format!("设置分组（{}）", preview.app_settings_sections.len()),
+                            self.i18n
+                                .t("modals.import.app_settings_sections_title")
+                                .replace(
+                                    "{{count}}",
+                                    &preview.app_settings_sections.len().to_string(),
+                                ),
                             self.tokens.ui.text,
                             cx,
                         )),
@@ -877,11 +892,15 @@ impl WorkspaceApp {
             .as_ref()
             .is_some_and(|dialog| dialog.import_quick_commands);
         self.render_oxide_import_preview_subcard(vec![self.render_oxide_option_row(
-            format!("快捷命令（{} 条命令）", preview.quick_commands_count),
-            format!(
-                "导入 {} 个快捷命令组。已有冲突会按当前冲突策略处理；替换只替换冲突项。",
-                preview.quick_command_categories_count
-            ),
+            self.i18n
+                .t("modals.import.section_quick_commands")
+                .replace("{{count}}", &preview.quick_commands_count.to_string()),
+            self.i18n
+                .t("modals.import.toggle_quick_commands")
+                .replace(
+                    "{{categories}}",
+                    &preview.quick_command_categories_count.to_string(),
+                ),
             checked,
             cx.listener(|this, _event, _window, cx| {
                 this.session_manager.update(cx, |manager, cx| {
@@ -1004,11 +1023,13 @@ impl WorkspaceApp {
             .as_ref()
             .is_some_and(|dialog| dialog.import_plugin_settings);
         let mut children = vec![self.render_oxide_option_row(
-            format!(
-                "插件偏好设置（{} 个插件）",
-                preview.plugin_settings_by_plugin.len()
-            ),
-            "导入插件偏好设置".to_string(),
+            self.i18n
+                .t("modals.import.section_plugin_settings")
+                .replace(
+                    "{{count}}",
+                    &preview.plugin_settings_by_plugin.len().to_string(),
+                ),
+            self.i18n.t("modals.import.toggle_plugin_settings"),
             import_plugin_settings,
             cx.listener(|this, _event, _window, cx| {
                 this.session_manager.update(cx, |manager, cx| {
@@ -1048,10 +1069,9 @@ impl WorkspaceApp {
                     .child(self.render_selectable_text_scoped(
                         "oxide-import-plugin-settings-summary",
                         (),
-                        format!(
-                            "此文件还会恢复 {} 项插件偏好设置。",
-                            preview.plugin_settings_count
-                        ),
+                        self.i18n
+                            .t("modals.import.preview_plugin_settings")
+                            .replace("{{count}}", &preview.plugin_settings_count.to_string()),
                         self.tokens.ui.text_muted,
                         cx,
                     ))
@@ -1107,7 +1127,9 @@ impl WorkspaceApp {
                         SelectableTextRole::NonSelectable,
                         "oxide-import-plugin-settings-count",
                         plugin_id.as_str(),
-                        format!("{count} 项设置"),
+                        self.i18n
+                            .t("modals.import.plugin_settings_count")
+                            .replace("{{count}}", &count.to_string()),
                         self.tokens.ui.text_muted,
                         cx,
                     )),
@@ -1145,8 +1167,10 @@ impl WorkspaceApp {
             .is_some_and(|dialog| dialog.import_portable_secrets);
         self.render_oxide_import_preview_subcard(vec![
             self.render_oxide_option_row(
-                format!("便携秘密项（{} 项）", preview.portable_secret_count),
-                "导入便携秘密项".to_string(),
+                self.i18n
+                    .t("modals.import.section_portable_secrets")
+                    .replace("{{count}}", &preview.portable_secret_count.to_string()),
+                self.i18n.t("modals.import.toggle_portable_secrets"),
                 checked,
                 cx.listener(|this, _event, _window, cx| {
                     this.session_manager.update(cx, |manager, cx| {
@@ -1161,10 +1185,9 @@ impl WorkspaceApp {
             ),
             self.render_oxide_tone_notice(
                 OXIDE_BLUE_500,
-                format!(
-                    "此文件还包含 {} 项便携秘密项，例如 AI 提供商密钥。",
-                    preview.portable_secret_count
-                ),
+                self.i18n
+                    .t("modals.import.preview_portable_secrets")
+                    .replace("{{count}}", &preview.portable_secret_count.to_string()),
                 Vec::new(),
                 cx,
             ),
@@ -1183,8 +1206,10 @@ impl WorkspaceApp {
             .as_ref()
             .is_some_and(|dialog| dialog.import_forwards);
         let mut children = vec![self.render_oxide_option_row(
-            format!("已保存的端口转发（{}）", preview.total_forwards),
-            "导入已保存的端口转发".to_string(),
+            self.i18n
+                .t("modals.import.section_forwards")
+                .replace("{{count}}", &preview.total_forwards.to_string()),
+            self.i18n.t("modals.import.toggle_forwards"),
             checked,
             cx.listener(|this, _event, _window, cx| {
                 this.session_manager.update(cx, |manager, cx| {

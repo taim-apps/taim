@@ -616,8 +616,8 @@ impl WorkspaceApp {
             .gap(px(OXIDE_MODAL_SECTION_GAP))
             .child(self.render_oxide_forward_card(cx))
             .child(self.render_oxide_option_row(
-                "包含全局设置".to_string(),
-                "导出终端外观、操作习惯和其他 OxideTerm 应用设置。".to_string(),
+                self.i18n.t("export.include_app_settings"),
+                self.i18n.t("export.include_app_settings_description"),
                 include_app_settings,
                 cx.listener(|this, _event, _window, cx| {
                     this.session_manager.update(cx, |manager, cx| {
@@ -646,7 +646,7 @@ impl WorkspaceApp {
                                     SelectableTextRole::PlainDocument,
                                     "oxide-export-app-settings",
                                     "title",
-                                    "应用设置分组",
+                                    self.i18n.t("export.app_settings_sections_title"),
                                     self.tokens.ui.text,
                                     cx,
                                 )),
@@ -659,7 +659,7 @@ impl WorkspaceApp {
                                     SelectableTextRole::PlainDocument,
                                     "oxide-export-app-settings",
                                     "description",
-                                    "选择要包含到 .oxide 文件中的应用设置分组。",
+                                    self.i18n.t("export.app_settings_sections_hint"),
                                     self.tokens.ui.text_muted,
                                     cx,
                                 )),
@@ -673,7 +673,7 @@ impl WorkspaceApp {
                 ];
                 if selected_app_settings_sections.is_empty() {
                     children.push(self.render_oxide_section_empty_warning(
-                        "尚未选择任何应用设置分组".to_string(),
+                        self.i18n.t("export.app_settings_no_sections"),
                         cx,
                     ));
                 }
@@ -685,8 +685,8 @@ impl WorkspaceApp {
                     options.child(self.render_oxide_card(
                         None,
                         vec![self.render_oxide_option_row(
-                            "包含本地终端环境变量".to_string(),
-                            "可能包含机器相关或敏感值。".to_string(),
+                            self.i18n.t("export.app_settings_include_env_vars"),
+                            self.i18n.t("export.app_settings_include_env_vars_description"),
                             include_local_terminal_env_vars,
                             cx.listener(|this, _event, _window, cx| {
                                 this.session_manager.update(cx, |manager, cx| {
@@ -705,8 +705,8 @@ impl WorkspaceApp {
                 },
             )
             .child(self.render_oxide_option_row(
-                "包含快捷命令".to_string(),
-                "快捷命令可能包含主机名、路径或命令中的敏感信息。".to_string(),
+                self.i18n.t("export.include_quick_commands"),
+                self.i18n.t("export.include_quick_commands_description"),
                 include_quick_commands,
                 cx.listener(|this, _event, _window, cx| {
                     this.session_manager.update(cx, |manager, cx| {
@@ -818,8 +818,8 @@ impl WorkspaceApp {
                 ),
             )
             .child(self.render_oxide_option_row(
-                "包含插件偏好设置".to_string(),
-                "导出存放在 OxideTerm 本地存储中的声明式插件 settings。".to_string(),
+                self.i18n.t("export.include_plugin_settings"),
+                self.i18n.t("export.include_plugin_settings_description"),
                 include_plugin_settings,
                 cx.listener(|this, _event, _window, cx| {
                     this.session_manager.update(cx, |manager, cx| {
@@ -840,8 +840,8 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_oxide_option_row(
-                "包含便携秘密项".to_string(),
-                "导出可在导入时恢复的便携安全秘密项，例如 AI 提供商密钥。".to_string(),
+                self.i18n.t("export.include_portable_secrets"),
+                self.i18n.t("export.include_portable_secrets_description"),
                 include_portable_secrets,
                 cx.listener(|this, _event, _window, cx| {
                     this.session_manager.update(cx, |manager, cx| {
@@ -875,7 +875,7 @@ impl WorkspaceApp {
                     SelectableTextRole::PlainDocument,
                     "oxide-export-forwards",
                     "description",
-                    "所选的已保存端口转发会连同其所属的连接配置一起导出。",
+                    self.i18n.t("export.forwards_owner_notice"),
                     self.tokens.ui.text_muted,
                     cx,
                 ))
@@ -890,7 +890,7 @@ impl WorkspaceApp {
                         SelectableTextRole::PlainDocument,
                         "oxide-export-forwards",
                         "empty",
-                        "没有已保存的端口转发",
+                        self.i18n.t("export.no_forwards"),
                         self.tokens.ui.text_muted,
                         cx,
                     ))
@@ -902,7 +902,9 @@ impl WorkspaceApp {
         self.render_oxide_card(
             Some((
                 LucideIcon::Shield,
-                format!("已保存的端口转发（{available_forward_count}）"),
+                self.i18n
+                    .t("export.section_forwards")
+                    .replace("{{count}}", &available_forward_count.to_string()),
             )),
             children,
             cx,
@@ -995,7 +997,7 @@ impl WorkspaceApp {
                             SelectableTextRole::PlainDocument,
                             "oxide-export-plugin-settings",
                             "empty",
-                            "没有可导出的插件偏好设置",
+                            self.i18n.t("export.no_plugin_settings"),
                             self.tokens.ui.text_muted,
                             cx,
                         ))
@@ -1042,10 +1044,13 @@ impl WorkspaceApp {
                                 SelectableTextRole::PlainDocument,
                                 "oxide-export-plugin-settings",
                                 plugin_id.as_str(),
-                                format!("{}（{} 项设置）", plugin_id, count),
-                                self.tokens.ui.text,
-                                cx,
-                            )),
+                            self.i18n
+                                .t("export.section_plugin_by_id")
+                                .replace("{{pluginId}}", &plugin_id)
+                                .replace("{{count}}", &count.to_string()),
+                            self.tokens.ui.text,
+                            cx,
+                        )),
                     )
                     .into_any_element(),
             );
