@@ -1063,28 +1063,38 @@ impl WorkspaceApp {
             && mode == NewConnectionFormMode::NewConnection
         {
             // The modal is only another launch surface; the terminal tab owns the local PTY.
-            let selected_shell = self.resolved_local_shell(local_shell_id.as_deref());
-            self.close_new_connection_form(window, cx);
-            if let Some(shell) = selected_shell {
-                let mut terminal_config = self.local_terminal_config();
-                terminal_config.shell = Some(shell.clone());
-                self.edit_settings(
-                    |settings| {
-                        let recent = &mut settings.local_terminal.recent_shell_ids;
-                        recent.retain(|id| id != &shell.id);
-                        recent.insert(0, shell.id.clone());
-                        recent.truncate(5);
-                    },
-                    cx,
-                );
-                let _ = self.create_local_terminal_tab_with_config(
-                    terminal_config,
-                    shell.label,
-                    window,
-                    cx,
-                );
-            } else {
-                let _ = self.create_local_terminal_tab(window, cx);
+            #[cfg(not(feature = "app-store-distribution"))]
+            {
+                let selected_shell = self.resolved_local_shell(local_shell_id.as_deref());
+                self.close_new_connection_form(window, cx);
+                if let Some(shell) = selected_shell {
+                    let mut terminal_config = self.local_terminal_config();
+                    terminal_config.shell = Some(shell.clone());
+                    self.edit_settings(
+                        |settings| {
+                            let recent = &mut settings.local_terminal.recent_shell_ids;
+                            recent.retain(|id| id != &shell.id);
+                            recent.insert(0, shell.id.clone());
+                            recent.truncate(5);
+                        },
+                        cx,
+                    );
+                    let _ = self.create_local_terminal_tab_with_config(
+                        terminal_config,
+                        shell.label,
+                        window,
+                        cx,
+                    );
+                } else {
+                    let _ = self.create_local_terminal_tab(window, cx);
+                }
+            }
+            #[cfg(feature = "app-store-distribution")]
+            {
+                // App Store builds do not expose local terminals; close the modal
+                // so the Local Terminal transport option does not strand the user.
+                let _ = (local_shell_id, action);
+                self.close_new_connection_form(window, cx);
             }
             return;
         }

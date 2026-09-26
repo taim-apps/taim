@@ -22,12 +22,25 @@ impl WorkspaceApp {
             (SidebarSection::Assistant, LucideIcon::Sparkles),
             (SidebarSection::HostTools, LucideIcon::Wrench),
         ];
-        let bottom_items = [
-            (SidebarSection::Workspace, LucideIcon::Square),
-            (SidebarSection::Files, LucideIcon::FolderOpen),
-            (SidebarSection::Notifications, LucideIcon::Bell),
-            (SidebarSection::Settings, LucideIcon::Settings),
-        ];
+        let bottom_items: Vec<(SidebarSection, LucideIcon)> = {
+            #[cfg(not(feature = "app-store-distribution"))]
+            {
+                vec![
+                    (SidebarSection::Workspace, LucideIcon::Square),
+                    (SidebarSection::Files, LucideIcon::FolderOpen),
+                    (SidebarSection::Notifications, LucideIcon::Bell),
+                    (SidebarSection::Settings, LucideIcon::Settings),
+                ]
+            }
+            #[cfg(feature = "app-store-distribution")]
+            {
+                vec![
+                    (SidebarSection::Files, LucideIcon::FolderOpen),
+                    (SidebarSection::Notifications, LucideIcon::Bell),
+                    (SidebarSection::Settings, LucideIcon::Settings),
+                ]
+            }
+        };
         let mut bar = div()
             .w(px(self.tokens.metrics.activity_bar_width))
             .h_full()
@@ -384,6 +397,7 @@ impl WorkspaceApp {
                                 !this.detached_local_terminals_popover_open;
                             cx.notify();
                         } else {
+                            #[cfg(not(feature = "app-store-distribution"))]
                             let _ = this.create_local_terminal_tab(window, cx);
                         }
                     } else if section == SidebarSection::Files {

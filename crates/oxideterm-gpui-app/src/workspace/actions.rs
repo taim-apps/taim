@@ -611,9 +611,11 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> bool {
         match action_id {
+            #[cfg(not(feature = "app-store-distribution"))]
             "app.newTerminal" => {
                 let _ = self.create_local_terminal_tab(window, cx);
             }
+            #[cfg(not(feature = "app-store-distribution"))]
             "app.shellLauncher" => self.open_local_shell_launcher(cx),
             "app.closeTab" => self.request_close_active_tab(window, cx),
             "app.closeOtherTabs" => self.request_close_other_tabs_or_active_pane(window, cx),
@@ -3219,6 +3221,7 @@ pub(super) fn classify_command_risk(command: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
+#[cfg(not(feature = "app-store-distribution"))]
 mod keybinding_update_tests {
     use super::*;
     use gpui::{FocusHandle, KeyBinding, TestAppContext};

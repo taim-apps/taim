@@ -8,6 +8,11 @@ const DETACHED_TERMINAL_HEADER_ALPHA: u32 = 0x99; // Tauri subtle header.
 const DETACHED_TERMINAL_HOVER_ALPHA: u32 = 0x99; // Tauri hover:bg-theme-bg-hover.
 const DETACHED_TERMINAL_AMBER: u32 = 0xf59e0b; // Tailwind amber-500.
 
+// The detached-local-terminal palette and cleanup actions are not registered
+// in App Store builds (see command_palette.rs and platform.rs cfg guards),
+// so every method here becomes unreachable there. They are retained so that
+// re-enabling the feature in App Store builds stays a config-only change.
+#[cfg_attr(feature = "app-store-distribution", allow(dead_code))]
 impl WorkspaceApp {
     pub(super) fn detach_active_local_terminal_from_palette(
         &mut self,

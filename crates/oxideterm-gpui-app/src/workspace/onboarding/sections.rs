@@ -890,35 +890,7 @@ impl WorkspaceApp {
                 "onboarding.quick_start",
                 "onboarding.quick_start_desc",
             ))
-            .child(
-                div()
-                    .grid()
-                    // Four primary actions stay readable across all shipped locales in two columns.
-                    .grid_cols(2)
-                    .gap(px(12.0))
-                    .child(self.onboarding_action_card(
-                        LucideIcon::Terminal,
-                        "onboarding.open_terminal",
-                        "onboarding.open_terminal_desc",
-                        |this, window, cx| this.onboarding_open_terminal(window, cx),
-                        cx,
-                    ))
-                    .child(self.onboarding_action_card(
-                        LucideIcon::Plus,
-                        "onboarding.new_connection",
-                        "onboarding.new_connection_desc",
-                        |this, window, cx| this.onboarding_open_new_connection(window, cx),
-                        cx,
-                    ))
-                    .child(self.onboarding_import_card(cx))
-                    .child(self.onboarding_action_card(
-                        LucideIcon::AppWindow,
-                        "onboarding.import_apps",
-                        "onboarding.import_apps_desc",
-                        |this, window, cx| this.onboarding_open_connection_importers(window, cx),
-                        cx,
-                    )),
-            )
+            .child(self.onboarding_quick_start_actions_grid(cx))
             .child(div().h(px(1.0)).bg(rgb(self.tokens.ui.border)))
             .child(self.onboarding_shortcut_grid(mod_key, is_mac))
             .child(self.onboarding_tip(
@@ -1030,6 +1002,43 @@ impl WorkspaceApp {
                     .child(self.i18n.t(&format!("onboarding.{desc_key}"))),
             )
             .into_any_element()
+    }
+
+    pub(in crate::workspace) fn onboarding_quick_start_actions_grid(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Four primary actions stay readable across all shipped locales in two columns.
+        // App Store builds omit the local-terminal card to avoid showing a button
+        // that would complete onboarding without opening anything.
+        let mut grid = div().grid().grid_cols(2).gap(px(12.0));
+        #[cfg(not(feature = "app-store-distribution"))]
+        {
+            grid = grid.child(self.onboarding_action_card(
+                LucideIcon::Terminal,
+                "onboarding.open_terminal",
+                "onboarding.open_terminal_desc",
+                |this, window, cx| this.onboarding_open_terminal(window, cx),
+                cx,
+            ));
+        }
+        grid = grid
+            .child(self.onboarding_action_card(
+                LucideIcon::Plus,
+                "onboarding.new_connection",
+                "onboarding.new_connection_desc",
+                |this, window, cx| this.onboarding_open_new_connection(window, cx),
+                cx,
+            ))
+            .child(self.onboarding_import_card(cx))
+            .child(self.onboarding_action_card(
+                LucideIcon::AppWindow,
+                "onboarding.import_apps",
+                "onboarding.import_apps_desc",
+                |this, window, cx| this.onboarding_open_connection_importers(window, cx),
+                cx,
+            ));
+        grid.into_any_element()
     }
 
     pub(in crate::workspace) fn onboarding_import_card(

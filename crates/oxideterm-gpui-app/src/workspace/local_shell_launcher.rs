@@ -10,6 +10,7 @@ const LOCAL_SHELL_LAUNCHER_WIDTH: f32 = 480.0; // Match the Tauri shell launcher
 const LOCAL_SHELL_LAUNCHER_LIST_MAX_HEIGHT: f32 = 300.0; // Keep long shell lists inside the modal.
 
 impl WorkspaceApp {
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn open_local_shell_launcher(&mut self, cx: &mut Context<Self>) {
         let settings = self.settings_store.settings();
         let shells = self.effective_local_shells_for_settings(settings);
@@ -24,12 +25,14 @@ impl WorkspaceApp {
         cx.notify();
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     fn close_local_shell_launcher(&mut self, cx: &mut Context<Self>) {
         self.local_shell_launcher_open = false;
         self.local_shell_launcher_selected_id = None;
         cx.notify();
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn handle_local_shell_launcher_key(
         &mut self,
         event: &KeyDownEvent,
@@ -47,6 +50,7 @@ impl WorkspaceApp {
         true
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     fn launch_selected_local_shell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(selected_id) = self.local_shell_launcher_selected_id.clone() else {
             return;
@@ -77,6 +81,7 @@ impl WorkspaceApp {
             self.create_local_terminal_tab_with_config(terminal_config, shell.label, window, cx);
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn render_local_shell_launcher(
         &self,
         _window: &mut Window,

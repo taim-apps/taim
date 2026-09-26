@@ -9,6 +9,7 @@ use gpui::StatefulInteractiveElement;
 #[derive(Clone, Copy)]
 enum WelcomeToolAction {
     NewConnection,
+    #[cfg(not(feature = "app-store-distribution"))]
     LocalTerminal,
     ImportConnections,
     SessionManager,
@@ -1347,7 +1348,8 @@ impl WorkspaceApp {
     fn render_welcome_guidance(&self, cx: &mut Context<Self>) -> gpui::Div {
         let theme = self.tokens.ui;
         let has_background = self.window_background_preferences().is_some();
-        oxideterm_gpui_ui::semantic_surface(
+        #[allow(unused_mut)]
+        let mut root = oxideterm_gpui_ui::semantic_surface(
             &self.tokens,
             oxideterm_gpui_ui::SurfaceOptions::new(oxideterm_gpui_ui::SurfaceKind::Inspector)
                 .padding(oxideterm_gpui_ui::SurfacePadding::Normal)
@@ -1364,22 +1366,26 @@ impl WorkspaceApp {
                 .text_color(rgb(theme.text))
                 .child(self.i18n.t("layout.empty.get_started")),
         )
-        // Every destination is a flat peer option inside one semantic surface.
         .child(self.render_welcome_tool_row(
             LucideIcon::Plus,
             "layout.empty.new_connection",
             "layout.empty.new_connection_hint",
             WelcomeToolAction::NewConnection,
             cx,
-        ))
-        .child(self.render_welcome_tool_row(
-            LucideIcon::Terminal,
-            "layout.empty.new_local_terminal",
-            "layout.empty.new_local_terminal_hint",
-            WelcomeToolAction::LocalTerminal,
-            cx,
-        ))
-        .child(self.render_welcome_tool_row(
+        ));
+
+        #[cfg(not(feature = "app-store-distribution"))]
+        {
+            root = root.child(self.render_welcome_tool_row(
+                LucideIcon::Terminal,
+                "layout.empty.new_local_terminal",
+                "layout.empty.new_local_terminal_hint",
+                WelcomeToolAction::LocalTerminal,
+                cx,
+            ));
+        }
+
+        root.child(self.render_welcome_tool_row(
             LucideIcon::Download,
             "layout.empty.import_connections",
             "layout.empty.import_connections_hint",
@@ -1458,6 +1464,7 @@ impl WorkspaceApp {
                         WelcomeToolAction::NewConnection => {
                             this.open_new_connection_form(window, cx)
                         }
+                        #[cfg(not(feature = "app-store-distribution"))]
                         WelcomeToolAction::LocalTerminal => {
                             let _ = this.create_local_terminal_tab(window, cx);
                         }
@@ -1514,12 +1521,22 @@ impl WorkspaceApp {
     }
 
     fn render_welcome_shortcuts(&self) -> AnyElement {
-        const WELCOME_SHORTCUTS: [(&str, &str); 4] = [
+        // The "new local terminal" shortcut only exists on builds that can
+        // spawn a local shell, so the App Store build skips it entirely.
+        #[cfg(not(feature = "app-store-distribution"))]
+        let new_terminal_shortcut: Option<(&str, &str)> =
+            Some(("app.newTerminal", "layout.empty.new_local_terminal"));
+        #[cfg(feature = "app-store-distribution")]
+        let new_terminal_shortcut: Option<(&str, &str)> = None;
+
+        let mut welcome_shortcuts: Vec<(&str, &str)> = vec![
             ("app.commandPalette", "command_palette.title"),
             ("app.newConnection", "layout.empty.new_connection"),
-            ("app.newTerminal", "layout.empty.new_local_terminal"),
             ("app.showShortcuts", "layout.empty.keyboard_shortcuts"),
         ];
+        if let Some(entry) = new_terminal_shortcut {
+            welcome_shortcuts.insert(2, entry);
+        }
 
         let overrides = &self.settings_store.settings().keybindings.overrides;
         let has_background = self.window_background_preferences().is_some();
@@ -1540,7 +1557,7 @@ impl WorkspaceApp {
         .gap_y(px(8.0))
         // Invalid registry entries are omitted instead of showing a shortcut that cannot fire.
         .children(
-            WELCOME_SHORTCUTS
+            welcome_shortcuts
                 .into_iter()
                 .filter_map(|(action_id, label_key)| {
                     effective_shortcut_label(action_id, overrides)

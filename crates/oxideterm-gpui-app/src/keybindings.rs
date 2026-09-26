@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{borrow::Cow, sync::LazyLock};
 
+#[allow(unused_imports)]
 use crate::{
     CloseOtherTabs, CloseTab, CommandPalette, Copy, Cut, Find, FontDecrease, FontIncrease,
     FontReset, GoToTab1, GoToTab2, GoToTab3, GoToTab4, GoToTab5, GoToTab6, GoToTab7, GoToTab8,
@@ -227,12 +228,14 @@ impl ActionDefinition {
 
 pub(crate) static ACTION_DEFINITIONS: LazyLock<Vec<ActionDefinition>> = LazyLock::new(|| {
     let mut actions = vec![
+        #[cfg(not(feature = "app-store-distribution"))]
         def(
             "app.newTerminal",
             ActionScope::Global,
             KeyCombo::cmd("t"),
             KeyCombo::ctrl("t"),
         ),
+        #[cfg(not(feature = "app-store-distribution"))]
         def(
             "app.shellLauncher",
             ActionScope::Global,
@@ -1472,7 +1475,9 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
         }};
     }
     match action_id {
+        #[cfg(not(feature = "app-store-distribution"))]
         "app.newTerminal" => push_binding!(NewTerminal),
+        #[cfg(not(feature = "app-store-distribution"))]
         "app.shellLauncher" => push_binding!(ShellLauncher),
         "app.closeTab" => push_binding!(CloseTab),
         "app.closeOtherTabs" => push_binding!(CloseOtherTabs),
@@ -1912,6 +1917,7 @@ mod tests {
         assert!(effective_combo(find, &imported, side).is_none());
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     #[test]
     fn overrides_are_diff_based_per_platform_side() {
         let mut overrides = Map::new();
@@ -2005,6 +2011,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     #[test]
     fn keystroke_matching_uses_effective_override() {
         let mut overrides = Map::new();

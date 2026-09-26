@@ -307,6 +307,7 @@ impl WorkspaceApp {
         self.open_remote_desktop_connection_tab(profile, password, window, cx);
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn create_local_terminal_tab(
         &mut self,
         window: &mut Window,
@@ -317,6 +318,7 @@ impl WorkspaceApp {
         self.create_local_terminal_tab_with_config(terminal_config, title, window, cx)
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn create_local_terminal_tab_with_config(
         &mut self,
         terminal_config: LocalPtyConfig,
@@ -328,6 +330,7 @@ impl WorkspaceApp {
             .map(|_| ())
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn create_local_terminal_tab_with_owned_session(
         &mut self,
         terminal_config: LocalPtyConfig,

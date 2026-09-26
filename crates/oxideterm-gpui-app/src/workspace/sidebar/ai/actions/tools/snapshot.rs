@@ -27,6 +27,7 @@ pub(in crate::workspace) fn ai_model_visible_settings_projection(
     })
 }
 
+#[cfg(not(feature = "app-store-distribution"))]
 fn ai_target_projection(target: &AiOrchestratorTarget) -> oxideterm_ai::AiTargetProjection {
     // Runtime snapshots stay app-owned; only their content-free DTO shape crosses
     // into the AI domain projection layer.
@@ -73,14 +74,26 @@ pub(in crate::workspace) fn ai_sftp_target_for_node(
 }
 
 
+#[cfg_attr(
+    feature = "app-store-distribution",
+    allow(dead_code, unused_variables)
+)]
 pub(in crate::workspace) fn ai_opened_local_terminal_target(
     target: &AiOrchestratorTarget,
 ) -> AiOrchestratorTarget {
     // Tauri returns a synthetic local-terminal target from open_app_surface,
     // not the richer target-discovery snapshot that carries tab metadata.
-    ai_target_from_projection(oxideterm_ai::opened_local_terminal_projection(
-        &ai_target_projection(target),
-    ))
+    #[cfg(not(feature = "app-store-distribution"))]
+    {
+        ai_target_from_projection(oxideterm_ai::opened_local_terminal_projection(
+            &ai_target_projection(target),
+        ))
+    }
+    #[cfg(feature = "app-store-distribution")]
+    {
+        let _ = target;
+        target.clone()
+    }
 }
 
 pub(in crate::workspace) fn ai_ide_workspace_target_for_node(
@@ -3460,6 +3473,7 @@ impl WorkspaceApp {
         let target: Option<AiOrchestratorTarget> = None;
 
         match surface.as_str() {
+            #[cfg(not(feature = "app-store-distribution"))]
             "local_terminal" | "terminal" => match self.create_local_terminal_tab(window, cx) {
                 Ok(()) => {
                     let active_tab_id = self.active_tab_id(cx)

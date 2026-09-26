@@ -3,6 +3,7 @@ pub use oxideterm_gpui_platform::{window_options, workspace_window_options_with_
 use oxideterm_i18n::I18n;
 use oxideterm_settings::PersistedSettings;
 
+#[allow(unused_imports)]
 use crate::{
     CloseOtherTabs, ClosePane, CloseTab, CommandPalette, Copy, Cut, Find, FindNext, FindPrev,
     FontDecrease, FontIncrease, FontReset, NewConnection, NewTerminal, NextTab, OpenSettings,
@@ -46,34 +47,54 @@ pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
         Menu {
             disabled: false,
             name: i18n.t("menu.terminal").into(),
-            items: vec![
-                MenuItem::action(i18n.t("command_palette.cmd_new_terminal"), NewTerminal),
-                MenuItem::action(i18n.t("command_palette.cmd_shell_launcher"), ShellLauncher),
-                MenuItem::action(i18n.t("command_palette.cmd_new_connection"), NewConnection),
-                MenuItem::separator(),
-                MenuItem::action(i18n.t("menu.split_horizontal"), SplitHorizontal),
-                MenuItem::action(i18n.t("menu.split_vertical"), SplitVertical),
-                MenuItem::action(i18n.t("menu.close_pane"), ClosePane),
-                MenuItem::separator(),
-                MenuItem::action(
+            items: {
+                let mut items: Vec<gpui::MenuItem> = Vec::new();
+                #[cfg(not(feature = "app-store-distribution"))]
+                {
+                    items.push(MenuItem::action(
+                        i18n.t("command_palette.cmd_new_terminal"),
+                        NewTerminal,
+                    ));
+                    items.push(MenuItem::action(
+                        i18n.t("command_palette.cmd_shell_launcher"),
+                        ShellLauncher,
+                    ));
+                }
+                items.push(MenuItem::action(
+                    i18n.t("command_palette.cmd_new_connection"),
+                    NewConnection,
+                ));
+                items.push(MenuItem::separator());
+                items.push(MenuItem::action(i18n.t("menu.split_horizontal"), SplitHorizontal));
+                items.push(MenuItem::action(i18n.t("menu.split_vertical"), SplitVertical));
+                items.push(MenuItem::action(i18n.t("menu.close_pane"), ClosePane));
+                items.push(MenuItem::separator());
+                items.push(MenuItem::action(
                     i18n.t("command_palette.cmd_broadcast_toggle"),
                     PaletteBroadcast,
-                ),
-                MenuItem::action(
+                ));
+                items.push(MenuItem::action(
                     i18n.t("settings_view.keybindings.actions.terminal.recording"),
                     TerminalRecording,
-                ),
-                MenuItem::action(
-                    i18n.t("command_palette.cmd_detach_terminal"),
-                    PaletteDetachTerminal,
-                ),
-                MenuItem::action(
-                    i18n.t("command_palette.cmd_cleanup_dead"),
-                    PaletteCleanupDead,
-                ),
-                MenuItem::separator(),
-                MenuItem::action(i18n.t("command_palette.cmd_reset_panes"), PaletteResetPanes),
-            ],
+                ));
+                #[cfg(not(feature = "app-store-distribution"))]
+                {
+                    items.push(MenuItem::action(
+                        i18n.t("command_palette.cmd_detach_terminal"),
+                        PaletteDetachTerminal,
+                    ));
+                    items.push(MenuItem::action(
+                        i18n.t("command_palette.cmd_cleanup_dead"),
+                        PaletteCleanupDead,
+                    ));
+                }
+                items.push(MenuItem::separator());
+                items.push(MenuItem::action(
+                    i18n.t("command_palette.cmd_reset_panes"),
+                    PaletteResetPanes,
+                ));
+                items
+            },
         },
         Menu {
             disabled: false,

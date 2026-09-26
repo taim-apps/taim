@@ -529,6 +529,7 @@ impl AcpWorkspaceEntity {
         Some((thread.session_cwd.clone(), thread.host_policy.clone()))
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn register_terminal(
         &mut self,
         terminal_id: String,

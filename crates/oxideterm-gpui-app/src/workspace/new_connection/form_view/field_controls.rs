@@ -2687,6 +2687,9 @@ impl WorkspaceApp {
             ));
         }
         // Local terminals are one-shot launch targets, so keep them after saved transports.
+        // App Store builds cannot spawn local shells, so the option is omitted entirely
+        // to avoid showing a transport that would close the modal without opening anything.
+        #[cfg(not(feature = "app-store-distribution"))]
         choices.push((
             NewConnectionTransport::LocalTerminal,
             self.i18n

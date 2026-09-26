@@ -756,11 +756,17 @@ impl WorkspaceApp {
                     this.finish_workspace_pointer_captures(event, window, cx);
                 }),
             )
-            .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
-                let _ = this.create_local_terminal_tab(window, cx);
+            .on_action(cx.listener(|this, _: &NewTerminal, _window, _cx| {
+                #[cfg(not(feature = "app-store-distribution"))]
+                let _ = this.create_local_terminal_tab(_window, _cx);
+                #[cfg(feature = "app-store-distribution")]
+                let _ = &*this;
             }))
-            .on_action(cx.listener(|this, _: &ShellLauncher, _window, cx| {
-                this.open_local_shell_launcher(cx);
+            .on_action(cx.listener(|this, _: &ShellLauncher, _window, _cx| {
+                #[cfg(not(feature = "app-store-distribution"))]
+                this.open_local_shell_launcher(_cx);
+                #[cfg(feature = "app-store-distribution")]
+                let _ = &*this;
             }))
             .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
                 this.request_close_active_tab(window, cx);
@@ -922,15 +928,18 @@ impl WorkspaceApp {
                 this.reset_active_tab_to_single_pane(window, cx);
             }))
             .on_action(cx.listener(|this, _: &PaletteDetachTerminal, window, cx| {
+                #[cfg(not(feature = "app-store-distribution"))]
                 this.detach_active_local_terminal_from_palette(window, cx);
+                #[cfg(feature = "app-store-distribution")]
+                let _ = (this, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PaletteCleanupDead, _window, cx| {
+                #[cfg(not(feature = "app-store-distribution"))]
                 this.cleanup_dead_local_terminal_sessions_from_palette(cx);
+                #[cfg(feature = "app-store-distribution")]
+                let _ = (this, _window, cx);
             }))
             .on_action(cx.listener(|this, _: &SwitchLocaleEnglish, _window, cx| {
-                this.switch_locale(Locale::En, cx);
-            }))
-            .on_action(cx.listener(|this, _: &SwitchLocaleChinese, _window, cx| {
                 this.switch_locale(Locale::ZhCn, cx);
             }))
             .on_action(
@@ -1092,9 +1101,22 @@ impl WorkspaceApp {
             .when_some(self.render_sftp_presentation_dialog(cx), |root, dialog| {
                 root.child(dialog)
             })
-            .when(self.local_shell_launcher_open, |root| {
-                root.child(self.render_local_shell_launcher(window, cx))
-            })
+            .when(
+                #[cfg(not(feature = "app-store-distribution"))]
+                self.local_shell_launcher_open,
+                #[cfg(feature = "app-store-distribution")]
+                false,
+                |root| {
+                    #[cfg(not(feature = "app-store-distribution"))]
+                    {
+                        root.child(self.render_local_shell_launcher(window, cx))
+                    }
+                    #[cfg(feature = "app-store-distribution")]
+                    {
+                        root
+                    }
+                },
+            )
             .when(
                 self.connection_form_state(cx)
                     .form

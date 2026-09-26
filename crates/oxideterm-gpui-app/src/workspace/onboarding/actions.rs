@@ -207,6 +207,7 @@ impl WorkspaceApp {
         cx.notify();
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn onboarding_open_terminal(
         &mut self,
         window: &mut Window,

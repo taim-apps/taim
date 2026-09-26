@@ -398,6 +398,10 @@ impl WorkspaceApp {
                         } => {
                             self.flush_pending_ai_stream_text(&mut pending_text, cx);
                             let owner_session_id = request.session_id.to_string();
+                            #[cfg_attr(
+                                feature = "app-store-distribution",
+                                allow(unused_variables)
+                            )]
                             let Some((workspace_root, policy)) =
                                 self.acp_entity
                                     .read(cx)
@@ -414,6 +418,7 @@ impl WorkspaceApp {
                                 )));
                                 continue;
                             }
+                            #[allow(unused_mut)]
                             let mut terminal_spec =
                                 match oxideterm_ai::acp_terminal_create_spec(&request) {
                                     Ok(spec) => spec,
@@ -422,9 +427,25 @@ impl WorkspaceApp {
                                         continue;
                                     }
                                 };
-                            let requested_cwd = terminal_spec.cwd.clone();
-                            let window_handle = window.window_handle();
-                            cx.spawn(async move |weak, cx| {
+                            #[cfg(feature = "app-store-distribution")]
+                            {
+                                // App Store builds do not expose local terminals;
+                                // surface the limitation at the ACP boundary so the
+                                // client does not hang waiting for an open that
+                                // can never complete.
+                                let _ = response_tx.send(Err(
+                                    oxideterm_ai::acp_internal_error(
+                                        "Local terminals are not available in App Store builds",
+                                    ),
+                                ));
+                                let _ = terminal_spec;
+                                continue;
+                            }
+                            #[cfg(not(feature = "app-store-distribution"))]
+                            {
+                                let requested_cwd = terminal_spec.cwd.clone();
+                                let window_handle = window.window_handle();
+                                cx.spawn(async move |weak, cx| {
                                 let resolved_cwd =
                                     oxideterm_ai::resolve_acp_terminal_working_directory(
                                         &workspace_root,
@@ -503,6 +524,7 @@ impl WorkspaceApp {
                                 });
                             })
                             .detach();
+                            }
                         }
                         oxideterm_ai::AcpClientEvent::TerminalOutput {
                             request,

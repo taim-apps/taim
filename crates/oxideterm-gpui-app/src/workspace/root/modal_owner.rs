@@ -932,8 +932,14 @@ impl WorkspaceApp {
             ActiveWindowModalOwner::NewConnection | ActiveWindowModalOwner::JumpServer => {
                 let _ = self.handle_new_connection_key(event, window, cx);
             }
+            #[cfg(not(feature = "app-store-distribution"))]
             ActiveWindowModalOwner::LocalShellLauncher => {
                 let _ = self.handle_local_shell_launcher_key(event, window, cx);
+            }
+            #[cfg(feature = "app-store-distribution")]
+            ActiveWindowModalOwner::LocalShellLauncher => {
+                // App Store builds do not expose the local shell launcher modal.
+                let _ = (event, window, cx);
             }
             ActiveWindowModalOwner::HostKeyChallenge => {
                 if event.keystroke.key.as_str() == "escape" {

@@ -444,6 +444,7 @@ impl WorkspaceApp {
                     Err(error) => request.finish(ToolEnvelope::failed(error.to_string())),
                 }
             }
+            #[cfg(not(feature = "app-store-distribution"))]
             TerminalOpenSource::Local => {
                 let title = requested_title.unwrap_or_else(|| self.local_terminal_tab_title());
                 match self.create_local_terminal_tab_with_owned_session(
@@ -465,6 +466,12 @@ impl WorkspaceApp {
                     ),
                     Err(error) => request.finish(ToolEnvelope::failed(error.to_string())),
                 }
+            }
+            #[cfg(feature = "app-store-distribution")]
+            TerminalOpenSource::Local => {
+                request.finish(ToolEnvelope::failed(
+                    "Local terminals are not available in App Store builds",
+                ));
             }
             TerminalOpenSource::Connection { connection_ref } => {
                 self.apply_public_mcp_saved_terminal_open(

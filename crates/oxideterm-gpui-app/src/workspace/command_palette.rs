@@ -94,7 +94,9 @@ enum PaletteAction {
     CancelReconnect,
     HealthCheck,
     ResetPanes,
+    #[cfg(not(feature = "app-store-distribution"))]
     DetachTerminal,
+    #[cfg(not(feature = "app-store-distribution"))]
     CleanupDead,
     ResetSettings,
     ThemeNext(bool),
@@ -565,9 +567,11 @@ impl WorkspaceApp {
             PaletteAction::CancelReconnect => self.cancel_all_reconnects_from_palette(cx),
             PaletteAction::HealthCheck => self.run_connection_health_check_from_palette(cx),
             PaletteAction::ResetPanes => self.reset_active_tab_to_single_pane(window, cx),
+            #[cfg(not(feature = "app-store-distribution"))]
             PaletteAction::DetachTerminal => {
                 self.detach_active_local_terminal_from_palette(window, cx);
             }
+            #[cfg(not(feature = "app-store-distribution"))]
             PaletteAction::CleanupDead => {
                 self.cleanup_dead_local_terminal_sessions_from_palette(cx)
             }
@@ -1861,53 +1865,58 @@ impl WorkspaceApp {
         let mut categories = vec![
             ShortcutModalCategory::new(
                 self.i18n.t("settings_view.help.category_app"),
-                [
-                    registry_row("app.newTerminal", "settings_view.help.shortcut_new_tab"),
-                    registry_row(
-                        "app.shellLauncher",
-                        "settings_view.help.shortcut_shell_launcher",
-                    ),
-                    registry_row("app.closeTab", "settings_view.help.shortcut_close_tab"),
-                    registry_row(
-                        "app.closeOtherTabs",
-                        "settings_view.help.shortcut_close_other_tabs",
-                    ),
-                    registry_row("app.nextTab", "settings_view.help.shortcut_next_tab"),
-                    registry_row("app.prevTab", "settings_view.help.shortcut_prev_tab"),
-                    tab_range,
-                    registry_row(
-                        "app.newConnection",
-                        "settings_view.help.shortcut_new_connection",
-                    ),
-                    registry_row("app.navBack", "settings_view.help.shortcut_nav_back"),
-                    registry_row("app.navForward", "settings_view.help.shortcut_nav_forward"),
-                    registry_row(
-                        "app.commandPalette",
-                        "settings_view.help.shortcut_command_palette",
-                    ),
-                    registry_row(
-                        "app.toggleSidebar",
-                        "settings_view.help.shortcut_toggle_sidebar",
-                    ),
-                    registry_row("app.settings", "settings_view.help.shortcut_settings"),
-                    registry_row("app.zenMode", "settings_view.help.shortcut_zen_mode"),
-                    registry_row(
-                        "app.showShortcuts",
-                        "settings_view.help.shortcut_keyboard_shortcuts",
-                    ),
-                    registry_row(
-                        "app.fontIncrease",
-                        "settings_view.help.shortcut_font_increase",
-                    ),
-                    registry_row(
-                        "app.fontDecrease",
-                        "settings_view.help.shortcut_font_decrease",
-                    ),
-                    registry_row("app.fontReset", "settings_view.help.shortcut_font_reset"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect(),
+                {
+                    // The App Store build cannot spawn local shells, so we drop
+                    // the "new terminal" and "shell launcher" rows from the
+                    // shortcuts modal entirely instead of showing dead links.
+                    let rows: Vec<Option<ShortcutModalRow>> = vec![
+                        #[cfg(not(feature = "app-store-distribution"))]
+                        registry_row("app.newTerminal", "settings_view.help.shortcut_new_tab"),
+                        #[cfg(not(feature = "app-store-distribution"))]
+                        registry_row(
+                            "app.shellLauncher",
+                            "settings_view.help.shortcut_shell_launcher",
+                        ),
+                        registry_row("app.closeTab", "settings_view.help.shortcut_close_tab"),
+                        registry_row(
+                            "app.closeOtherTabs",
+                            "settings_view.help.shortcut_close_other_tabs",
+                        ),
+                        registry_row("app.nextTab", "settings_view.help.shortcut_next_tab"),
+                        registry_row("app.prevTab", "settings_view.help.shortcut_prev_tab"),
+                        tab_range,
+                        registry_row(
+                            "app.newConnection",
+                            "settings_view.help.shortcut_new_connection",
+                        ),
+                        registry_row("app.navBack", "settings_view.help.shortcut_nav_back"),
+                        registry_row("app.navForward", "settings_view.help.shortcut_nav_forward"),
+                        registry_row(
+                            "app.commandPalette",
+                            "settings_view.help.shortcut_command_palette",
+                        ),
+                        registry_row(
+                            "app.toggleSidebar",
+                            "settings_view.help.shortcut_toggle_sidebar",
+                        ),
+                        registry_row("app.settings", "settings_view.help.shortcut_settings"),
+                        registry_row("app.zenMode", "settings_view.help.shortcut_zen_mode"),
+                        registry_row(
+                            "app.showShortcuts",
+                            "settings_view.help.shortcut_keyboard_shortcuts",
+                        ),
+                        registry_row(
+                            "app.fontIncrease",
+                            "settings_view.help.shortcut_font_increase",
+                        ),
+                        registry_row(
+                            "app.fontDecrease",
+                            "settings_view.help.shortcut_font_decrease",
+                        ),
+                        registry_row("app.fontReset", "settings_view.help.shortcut_font_reset"),
+                    ];
+                    rows.into_iter().flatten().collect::<Vec<_>>()
+                },
             ),
             ShortcutModalCategory::new(
                 self.i18n.t("settings_view.help.category_terminal"),
@@ -2286,7 +2295,9 @@ fn keybinding_command(
 }
 
 fn command_palette_specs() -> Vec<CommandSpec> {
-    vec![
+    #[allow(unused_mut)]
+    let mut specs: Vec<CommandSpec> = vec![
+        #[cfg(not(feature = "app-store-distribution"))]
         keybinding_command(
             "cmd:new_terminal",
             "command_palette.cmd_new_terminal",
@@ -2557,6 +2568,7 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             shortcut_action: None,
             action: PaletteAction::HealthCheck,
         },
+        #[cfg(not(feature = "app-store-distribution"))]
         CommandSpec {
             id: "cmd:shell_launcher",
             label_key: "command_palette.cmd_shell_launcher".into(),
@@ -2564,6 +2576,7 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             shortcut_action: Some("app.shellLauncher"),
             action: PaletteAction::Keybinding("app.shellLauncher"),
         },
+        #[cfg(not(feature = "app-store-distribution"))]
         CommandSpec {
             id: "cmd:detach_terminal",
             label_key: "command_palette.cmd_detach_terminal".into(),
@@ -2571,6 +2584,7 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             shortcut_action: None,
             action: PaletteAction::DetachTerminal,
         },
+        #[cfg(not(feature = "app-store-distribution"))]
         CommandSpec {
             id: "cmd:cleanup_dead",
             label_key: "command_palette.cmd_cleanup_dead".into(),
@@ -2645,7 +2659,8 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             shortcut_action: None,
             action: PaletteAction::ReloadWindow,
         },
-    ]
+    ];
+    specs
 }
 
 fn help_palette_specs() -> Vec<CommandSpec> {

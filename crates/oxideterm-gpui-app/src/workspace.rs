@@ -21,6 +21,7 @@ pub(crate) use history_quit::request_app_quit;
 mod ide;
 mod ime;
 mod knowledge;
+#[cfg(not(feature = "app-store-distribution"))]
 mod local_shell_launcher;
 mod local_terminal_background;
 mod new_connection;
@@ -310,6 +311,7 @@ use self::sidebar::{
 use self::tabs::{TabRemovalTransition, TerminalLocation};
 use self::terminal_entity::{WorkspaceTerminalEntity, WorkspaceTerminalEvent};
 use self::window_intent::WorkspaceWindowIntentEntity;
+#[allow(unused_imports)]
 use crate::{
     CloseOtherTabs, ClosePane, CloseSearch, CloseTab, CommandPalette, Copy, Cut, Find, FindNext,
     FindPrev, FontDecrease, FontIncrease, FontReset, GoToTab1, GoToTab2, GoToTab3, GoToTab4,
@@ -954,7 +956,11 @@ pub(crate) struct WorkspaceApp {
     remote_desktop: Entity<remote_desktop::RemoteDesktopWorkspaceEntity>,
     remote_desktop_resize_menu_tab_id: Option<TabId>,
     local_shells: Vec<ShellInfo>,
+    // App Store builds do not expose the local shell launcher; the fields stay
+    // present so persistence and external code stay shape-compatible.
+    #[allow(dead_code)]
     local_shell_launcher_open: bool,
+    #[allow(dead_code)]
     local_shell_launcher_selected_id: Option<String>,
     terminal: Entity<WorkspaceTerminalEntity>,
     _terminal_subscription: Subscription,

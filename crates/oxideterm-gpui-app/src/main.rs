@@ -26,13 +26,13 @@ use crate::assets::NativeAssets;
 use crate::window_placement::{default_window_bounds, initial_window_bounds};
 use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings};
 
-actions!(
-    oxideterm,
-    [
-        Quit,
-        NewTerminal,
-        ShellLauncher,
-        CloseTab,
+    actions!(
+        oxideterm,
+        [
+            Quit,
+            NewTerminal,
+            ShellLauncher,
+            CloseTab,
         CloseOtherTabs,
         NewConnection,
         ToggleSidebar,
