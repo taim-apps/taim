@@ -8,8 +8,8 @@ use crate::{
     FontDecrease, FontIncrease, FontReset, NewConnection, NewTerminal, NextTab, OpenSettings,
     PaletteAiSidebar, PaletteBroadcast, PaletteCancelReconnect, PaletteCleanupDead,
     PaletteDetachTerminal, PaletteDisconnectAll, PaletteEventLog, PaletteHealthCheck,
-    PaletteReconnectAll, PaletteResetPanes, Paste, PrevTab, Quit, ShellLauncher, ShowShortcuts,
-    SplitHorizontal, SplitVertical, TerminalRecording, ToggleSidebar, ZenMode,
+    PaletteReconnectAll, PaletteResetPanes, Paste, PrevTab, Quit, ShellLauncher, ShowMainWindow,
+    ShowShortcuts, SplitHorizontal, SplitVertical, TerminalRecording, ToggleSidebar, ZenMode,
 };
 
 pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
@@ -141,6 +141,8 @@ pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
             disabled: false,
             name: i18n.t("menu.window").into(),
             items: vec![
+                MenuItem::action(i18n.t("menu.show_main_window"), ShowMainWindow),
+                MenuItem::separator(),
                 MenuItem::action(i18n.t("menu.close_tab"), CloseTab),
                 MenuItem::action(
                     i18n.t("command_palette.cmd_close_other_tabs"),
@@ -174,6 +176,48 @@ mod tests {
             let menus = app_menus(&settings);
             assert_eq!(menus[1].name.as_ref(), edit);
             assert_eq!(menus[2].name.as_ref(), terminal);
+        }
+    }
+
+    #[test]
+    fn window_menu_exposes_show_main_window_in_every_locale() {
+        // App / Edit / Terminal / View / Connections / Window — the Window menu
+        // is the last one in the current top-level layout and the natural home
+        // for the re-open entry per App Store Guideline 4.
+        const WINDOW_MENU_INDEX: usize = 5;
+        let mut settings = PersistedSettings::default();
+        for language in [
+            Language::En,
+            Language::ZhCn,
+            Language::ZhTw,
+            Language::De,
+            Language::EsEs,
+            Language::FrFr,
+            Language::It,
+            Language::Ja,
+            Language::Ko,
+            Language::PtBr,
+            Language::Vi,
+        ] {
+            settings.general.language = language;
+            let menus = app_menus(&settings);
+            let window_menu = menus.get(WINDOW_MENU_INDEX).expect("Window menu should exist");
+            let first = window_menu
+                .items
+                .first()
+                .expect("Window menu should have at least one item");
+            let expected = I18n::new(crate::workspace::locale_from_settings(language))
+                .t("menu.show_main_window");
+            match first {
+                MenuItem::Action { name, .. } => {
+                    assert_eq!(
+                        name.as_ref(),
+                        expected,
+                        "Window menu first item should reflect menu.show_main_window for {language:?}",
+                    );
+                }
+                _ => panic!("expected MenuItem::Action as first Window menu item"),
+            }
         }
     }
 }

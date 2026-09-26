@@ -31,7 +31,7 @@ use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings}
         [
             Quit,
             NewTerminal,
-            ShellLauncher,
+        ShellLauncher,
             CloseTab,
         CloseOtherTabs,
         NewConnection,
@@ -54,6 +54,7 @@ use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings}
         FontDecrease,
         FontReset,
         ShowShortcuts,
+        ShowMainWindow,
         Copy,
         Cut,
         Paste,
@@ -267,6 +268,7 @@ fn main() {
         }
         cx.activate(true);
         cx.on_action(quit);
+        cx.on_action(show_main_window);
         cx.bind_keys(platform::app_key_bindings(&startup_settings));
         keybindings::install_context_keybindings(&startup_settings.keybindings.overrides, cx);
         cx.set_menus(platform::app_menus(&startup_settings));
@@ -474,6 +476,12 @@ fn looks_like_connection_uri(value: &str) -> bool {
 
 fn quit(_: &Quit, cx: &mut App) {
     workspace::request_app_quit(cx);
+}
+
+fn show_main_window(_: &ShowMainWindow, _cx: &mut App) {
+    // The underlying implementation is idempotent and a safe no-op when the
+    // main window is already visible, so the menu entry can stay enabled.
+    oxideterm_desktop_presence::show_main_window();
 }
 
 fn desktop_presence_menu(i18n: &I18n) -> oxideterm_desktop_presence::DesktopPresenceMenu {
