@@ -138,6 +138,7 @@
       "success": "✓ Importazione riuscita: {{count}} connessioni",
       "imported_app_settings": "Le impostazioni globali di Taim sono state ripristinate.",
       "imported_forwards": "Importate {{count}} regola/e di port forwarding salvata/e.",
+      "app_settings_failed": "Importazione delle impostazioni dell'applicazione non riuscita: {{error}}",
       "missing_file": "Nessun file selezionato",
       "metadata_summary": "{{count}} connessioni · {{time}}",
       "imported_plugin_settings": "Ripristinate {{count}} preferenza/e dei plugin.",

@@ -138,6 +138,7 @@
       "success": "✓ インポート成功: {{count}}件の接続",
       "imported_app_settings": "Taim のグローバル設定が復元されました。",
       "imported_forwards": "保存済みポートフォワード {{count}} 件をインポートしました。",
+      "app_settings_failed": "アプリケーション設定のインポートに失敗しました：{{error}}",
       "missing_file": "ファイルが選択されていません",
       "metadata_summary": "{{count}} 件の接続 · {{time}}",
       "imported_plugin_settings": "{{count}} 件のプラグイン設定項目を復元しました。",

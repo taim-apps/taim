@@ -156,7 +156,8 @@
       "delete": "Xóa",
       "open_failed": "Không thể mở kết nối máy tính từ xa",
       "delete_failed": "Không thể xóa kết nối máy tính từ xa",
-      "confirm_delete": "Xóa kết nối máy tính từ xa “{{name}}”?"
+      "confirm_delete": "Xóa kết nối máy tính từ xa “{{name}}”?",
+      "legacy_security_message": "Máy chủ chỉ hỗ trợ bảo mật RDP cũ, nhưng phiên bản OxideTerm này không còn tích hợp công cụ RDP cũ."
     },
     "privilege_credentials": {
       "title": "Thông tin xác thực đặc quyền",

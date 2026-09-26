@@ -572,6 +572,11 @@ pub(in crate::workspace) struct RemoteDesktopSessionEntity {
     wheel_pixel_remainder: RemoteDesktopWheelDelta,
     render_diagnostics: RemoteDesktopRenderDiagnostics,
     vnc_files: RemoteDesktopVncFileBrowserState,
+    // Localized text for the legacy RDP security failure surfaced by the
+    // helper. Held on the entity because the helper events arrive without
+    // an i18n context and the user-facing message must use the workspace
+    // locale at consumption time.
+    legacy_rdp_security_message: Arc<str>,
 }
 
 impl RemoteDesktopSessionEntity {
@@ -597,6 +602,7 @@ impl RemoteDesktopSessionEntity {
         certificate_store_path: PathBuf,
         frame_slot: RemoteDesktopFrameDeliverySlot,
         window_handle: AnyWindowHandle,
+        legacy_rdp_security_message: Arc<str>,
     ) -> Self {
         let (delivery_tx, delivery_rx) = mpsc::channel();
         let mut state = RemoteDesktopViewState::new(profile.label.clone(), profile.protocol)
@@ -648,6 +654,10 @@ impl RemoteDesktopSessionEntity {
             wheel_pixel_remainder: remote_desktop_empty_wheel_delta(),
             render_diagnostics: RemoteDesktopRenderDiagnostics::default(),
             vnc_files: RemoteDesktopVncFileBrowserState::default(),
+            // Localization is provided at construction time so the session
+            // can translate helper-emitted failure messages without holding
+            // a back-reference to the workspace.
+            legacy_rdp_security_message,
         }
     }
 
@@ -899,6 +909,9 @@ mod tests {
                 std::env::temp_dir().join("oxideterm-release-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 window.into(),
+                Arc::<str>::from(
+                    "test placeholder for legacy RDP security message",
+                ),
             );
             session.worker_wake = Some(worker_wake);
             session.worker = Some(RemoteDesktopWorkerOwner::new(
@@ -947,6 +960,7 @@ mod tests {
                 std::env::temp_dir().join("oxideterm-handoff-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 first_window.into(),
+                Arc::<str>::from("test placeholder for legacy RDP security message"),
             );
             session.worker_wake = Some(worker_wake);
             session

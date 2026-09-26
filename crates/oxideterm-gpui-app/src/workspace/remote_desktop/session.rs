@@ -241,9 +241,23 @@ impl RemoteDesktopSessionEntity {
                             ) {
                                 self.begin_automatic_reconnect(generation, window, cx);
                             } else {
+                                // The helper subprocess has no i18n context, so
+                                // its `LEGACY_RDP_SECURITY_MESSAGE` reaches us
+                                // in the helper's developer locale. The
+                                // workspace-localized translation was
+                                // provided at construction time and is
+                                // substituted here so the user sees text in
+                                // their own locale.
+                                let localized_message = if category
+                                    == Some(RemoteDesktopErrorCategory::LegacySecurity)
+                                {
+                                    self.legacy_rdp_security_message.to_string()
+                                } else {
+                                    message
+                                };
                                 self.state.apply_event(
                                     RemoteDesktopHelperEvent::ConnectionFailure {
-                                        message,
+                                        message: localized_message,
                                         category,
                                     },
                                 );
@@ -1930,6 +1944,7 @@ mod tests {
                     std::env::temp_dir().join("unused-auth-test-certs.json"),
                     RemoteDesktopFrameDeliverySlot::new(),
                     window.into(),
+                    Arc::<str>::from("test placeholder for legacy RDP security message"),
                 );
                 session.worker_generation = 1;
                 session
@@ -1997,6 +2012,7 @@ mod tests {
                     )),
                     RemoteDesktopFrameDeliverySlot::new(),
                     window_handle,
+                    Arc::<str>::from("test placeholder for legacy RDP security message"),
                 );
                 session.install_release_handler(cx);
                 session
@@ -2073,6 +2089,7 @@ mod tests {
                     )),
                     RemoteDesktopFrameDeliverySlot::new(),
                     window.into(),
+                    Arc::<str>::from("test placeholder for legacy RDP security message"),
                 );
                 session.worker_generation = 1;
                 session
@@ -2233,6 +2250,7 @@ mod tests {
                 std::env::temp_dir().join("oxideterm-reconnect-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 window.into(),
+                Arc::<str>::from("test placeholder for legacy RDP security message"),
             );
             session.worker_generation = 1;
             session.has_connected = true;
@@ -2325,6 +2343,7 @@ mod tests {
                     )),
                     frame_slot.clone(),
                     window.into(),
+                    Arc::<str>::from("test placeholder for legacy RDP security message"),
                 );
                 session.worker_generation = 1;
                 session
@@ -2417,6 +2436,7 @@ mod tests {
                 std::env::temp_dir().join("oxideterm-shutdown-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 window.into(),
+                Arc::<str>::from("test placeholder for legacy RDP security message"),
             );
             session.worker_wake = Some(worker_wake);
             session.worker = Some(RemoteDesktopWorkerOwner::new(

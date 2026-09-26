@@ -138,6 +138,7 @@
       "success": "✓ Nhập thành công: {{count}} kết nối",
       "imported_app_settings": "Các cài đặt toàn cục của Taim đã được khôi phục.",
       "imported_forwards": "Đã nhập {{count}} chuyển tiếp cổng đã lưu.",
+      "app_settings_failed": "Nhập cài đặt ứng dụng thất bại: {{error}}",
       "missing_file": "Chưa chọn tệp nào",
       "metadata_summary": "{{count}} kết nối · {{time}}",
       "imported_plugin_settings": "Đã khôi phục {{count}} mục tùy chọn plugin.",

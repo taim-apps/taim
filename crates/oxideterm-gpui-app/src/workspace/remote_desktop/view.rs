@@ -421,6 +421,13 @@ impl WorkspaceApp {
                 certificate_store_path,
                 frame_slot,
                 window.window_handle(),
+                // Failure messages are translated to the active locale here
+                // because the helper subprocess has no i18n context of its
+                // own; passing the resolved string keeps helpers decoupled
+                // from the translation catalog.
+                Arc::<str>::from(self.i18n.t(
+                    "sessionManager.remote_desktop_profiles.legacy_security_message",
+                )),
             );
             session.ssh_tunnel = ssh_tunnel;
             session.install_release_handler(cx);

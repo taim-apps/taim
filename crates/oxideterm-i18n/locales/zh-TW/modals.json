@@ -138,6 +138,7 @@
       "success": "✓ 匯入成功：{{count}} 個連線",
       "imported_app_settings": "已還原 Taim 的全域設定。",
       "imported_forwards": "已匯入 {{count}} 個已儲存的連接埠轉送。",
+      "app_settings_failed": "應用程式設定匯入失敗：{{error}}",
       "missing_file": "未選擇檔案",
       "metadata_summary": "{{count}} 個連線 · {{time}}",
       "imported_plugin_settings": "已還原 {{count}} 個外掛偏好設定項目。",

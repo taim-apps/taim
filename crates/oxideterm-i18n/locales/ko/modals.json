@@ -138,6 +138,7 @@
       "success": "✓ 가져오기 성공: {{count}}개 연결",
       "imported_app_settings": "Taim 전역 설정이 복원되었습니다.",
       "imported_forwards": "저장된 포트 포워딩 {{count}}개를 가져왔습니다.",
+      "app_settings_failed": "앱 설정 가져오기 실패: {{error}}",
       "missing_file": "선택된 파일이 없습니다",
       "metadata_summary": "연결 {{count}}개 · {{time}}",
       "imported_plugin_settings": "플러그인 환경설정 {{count}}개 항목을 복원했습니다.",

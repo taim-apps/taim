@@ -138,6 +138,7 @@
       "success": "✓ Import erfolgreich: {{count}} Verbindungen",
       "imported_app_settings": "Globale Taim-Einstellungen wurden wiederhergestellt.",
       "imported_forwards": "{{count}} gespeicherte Portweiterleitung(en) importiert.",
+      "app_settings_failed": "Import der Anwendungseinstellungen fehlgeschlagen: {{error}}",
       "missing_file": "Keine Datei ausgewählt",
       "metadata_summary": "{{count}} Verbindungen · {{time}}",
       "imported_plugin_settings": "{{count}} Plugin-Einstellung(en) wurden wiederhergestellt.",

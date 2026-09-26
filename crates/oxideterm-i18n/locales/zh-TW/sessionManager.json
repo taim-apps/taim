@@ -156,7 +156,8 @@
       "delete": "刪除",
       "open_failed": "開啟遠端桌面連線失敗",
       "delete_failed": "刪除遠端桌面連線失敗",
-      "confirm_delete": "刪除遠端桌面連線「{{name}}」？"
+      "confirm_delete": "刪除遠端桌面連線「{{name}}」？",
+      "legacy_security_message": "該伺服器僅支援舊版 RDP 安全性，但此版本的 OxideTerm 已不再內建 legacy RDP 引擎。"
     },
     "privilege_credentials": {
       "title": "提權憑證",

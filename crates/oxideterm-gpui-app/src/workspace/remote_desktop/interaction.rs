@@ -566,6 +566,9 @@ mod clipboard_tests {
                         std::path::PathBuf::new(),
                         RemoteDesktopFrameDeliverySlot::new(),
                         window.window_handle(),
+                        Arc::<str>::from(
+                            "test placeholder for legacy RDP security message",
+                        ),
                     );
                     session.worker = Some(RemoteDesktopWorkerOwner {
                         request_tx: Some(tx),
@@ -705,6 +708,7 @@ mod clipboard_tests {
             std::path::PathBuf::new(),
             RemoteDesktopFrameDeliverySlot::new(),
             window.into(),
+            Arc::<str>::from("test placeholder for legacy RDP security message"),
         );
         let (tx, rx) = mpsc::channel();
         session.worker = Some(RemoteDesktopWorkerOwner {

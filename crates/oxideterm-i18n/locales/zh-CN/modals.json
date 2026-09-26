@@ -137,6 +137,7 @@
       "success": "✓ 导入成功: {{count}} 个连接",
       "imported_app_settings": "已恢复全局 Taim 设置。",
       "imported_forwards": "已导入 {{count}} 个已保存的端口转发。",
+      "app_settings_failed": "应用设置导入失败：{{error}}",
       "missing_file": "未选择文件",
       "metadata_summary": "{{count}} 个连接 · {{time}}",
       "imported_plugin_settings": "已恢复 {{count}} 项插件偏好设置。",

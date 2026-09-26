@@ -156,7 +156,8 @@
       "delete": "删除",
       "open_failed": "打开远程桌面连接失败",
       "delete_failed": "删除远程桌面连接失败",
-      "confirm_delete": "删除远程桌面连接“{{name}}”？"
+      "confirm_delete": "删除远程桌面连接“{{name}}”？",
+      "legacy_security_message": "该服务器只支持旧版 RDP 安全模式，当前版本不再内置 legacy RDP 引擎。"
     },
     "privilege_credentials": {
       "title": "提权凭据",

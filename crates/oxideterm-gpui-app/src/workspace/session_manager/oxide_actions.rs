@@ -1991,9 +1991,11 @@ impl WorkspaceApp {
             }
             Err(error) => {
                 self.session_manager.update(cx, |session_manager, cx| {
-                    session_manager
-                        .status
-                        .replace(format!("应用设置导入失败: {error}"));
+                    session_manager.status.replace(
+                        self.i18n
+                            .t("modals.import.app_settings_failed")
+                            .replace("{{error}}", &error.to_string()),
+                    );
                     cx.notify();
                 });
                 (false, true)

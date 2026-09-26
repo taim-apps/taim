@@ -156,7 +156,8 @@
       "delete": "Excluir",
       "open_failed": "Não foi possível abrir a conexão de área de trabalho remota",
       "delete_failed": "Não foi possível excluir a conexão de área de trabalho remota",
-      "confirm_delete": "Excluir a conexão de área de trabalho remota \"{{name}}\"?"
+      "confirm_delete": "Excluir a conexão de área de trabalho remota \"{{name}}\"?",
+      "legacy_security_message": "O servidor suporta apenas a segurança RDP legada, mas esta versão do OxideTerm não inclui mais um mecanismo RDP legado."
     },
     "privilege_credentials": {
       "title": "Credenciais de privilégio",

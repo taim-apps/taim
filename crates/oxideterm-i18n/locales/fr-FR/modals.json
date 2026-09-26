@@ -138,6 +138,7 @@
       "success": "✓ Importation réussie : {{count}} connexion(s)",
       "imported_app_settings": "Les paramètres globaux d'Taim ont été restaurés.",
       "imported_forwards": "{{count}} redirection(s) de port enregistrée(s) importée(s).",
+      "app_settings_failed": "Échec de l'importation des paramètres de l'application : {{error}}",
       "missing_file": "Aucun fichier sélectionné",
       "metadata_summary": "{{count}} connexions · {{time}}",
       "imported_plugin_settings": "{{count}} élément(s) de préférences des plugins ont été restaurés.",

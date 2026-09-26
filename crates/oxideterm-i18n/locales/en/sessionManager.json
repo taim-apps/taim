@@ -156,7 +156,8 @@
       "delete": "Delete",
       "open_failed": "Failed to open remote desktop connection",
       "delete_failed": "Failed to delete remote desktop connection",
-      "confirm_delete": "Delete remote desktop connection \"{{name}}\"?"
+      "confirm_delete": "Delete remote desktop connection \"{{name}}\"?",
+      "legacy_security_message": "The server only supports legacy RDP security, but this version of OxideTerm no longer ships a legacy RDP engine."
     },
     "privilege_credentials": {
       "title": "Privilege credentials",

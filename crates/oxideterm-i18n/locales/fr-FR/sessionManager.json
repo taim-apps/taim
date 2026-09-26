@@ -156,7 +156,8 @@
       "delete": "Supprimer",
       "open_failed": "Impossible d’ouvrir la connexion Bureau à distance",
       "delete_failed": "Impossible de supprimer la connexion Bureau à distance",
-      "confirm_delete": "Supprimer la connexion Bureau à distance « {{name}} » ?"
+      "confirm_delete": "Supprimer la connexion Bureau à distance « {{name}} » ?",
+      "legacy_security_message": "Le serveur ne prend en charge que l’ancienne sécurité RDP, mais cette version d’OxideTerm n’intègre plus de moteur RDP hérité."
     },
     "privilege_credentials": {
       "title": "Identifiants de privilège",

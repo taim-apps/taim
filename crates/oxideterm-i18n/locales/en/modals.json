@@ -146,6 +146,7 @@
       "imported_forwards": "Imported {{count}} saved port forward(s).",
       "missing_file": "No file selected",
       "metadata_summary": "{{count}} connections · {{time}}",
+      "app_settings_failed": "Application settings import failed: {{error}}",
       "imported_plugin_settings": "Restored {{count}} plugin preference item(s).",
       "imported_portable_secrets": "Restored {{count}} portable secret item(s).",
       "skipped_app_settings": "Application settings skipped",

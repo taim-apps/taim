@@ -156,7 +156,8 @@
       "delete": "Eliminar",
       "open_failed": "No se pudo abrir la conexión de escritorio remoto",
       "delete_failed": "No se pudo eliminar la conexión de escritorio remoto",
-      "confirm_delete": "¿Eliminar la conexión de escritorio remoto «{{name}}»?"
+      "confirm_delete": "¿Eliminar la conexión de escritorio remoto «{{name}}»?",
+      "legacy_security_message": "El servidor solo admite la seguridad RDP heredada, pero esta versión de OxideTerm ya no incluye un motor RDP heredado."
     },
     "privilege_credentials": {
       "title": "Credenciales de privilegios",
