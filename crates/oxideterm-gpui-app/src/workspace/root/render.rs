@@ -940,6 +940,9 @@ impl WorkspaceApp {
                 let _ = (this, _window, cx);
             }))
             .on_action(cx.listener(|this, _: &SwitchLocaleEnglish, _window, cx| {
+                this.switch_locale(Locale::En, cx);
+            }))
+            .on_action(cx.listener(|this, _: &SwitchLocaleChinese, _window, cx| {
                 this.switch_locale(Locale::ZhCn, cx);
             }))
             .on_action(
