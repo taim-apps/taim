@@ -418,7 +418,6 @@ impl WorkspaceApp {
                                 )));
                                 continue;
                             }
-                            #[allow(unused_mut)]
                             let mut terminal_spec =
                                 match oxideterm_ai::acp_terminal_create_spec(&request) {
                                     Ok(spec) => spec,

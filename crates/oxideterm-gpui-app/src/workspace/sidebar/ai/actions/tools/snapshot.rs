@@ -74,26 +74,15 @@ pub(in crate::workspace) fn ai_sftp_target_for_node(
 }
 
 
-#[cfg_attr(
-    feature = "app-store-distribution",
-    allow(dead_code, unused_variables)
-)]
+#[cfg(not(feature = "app-store-distribution"))]
 pub(in crate::workspace) fn ai_opened_local_terminal_target(
     target: &AiOrchestratorTarget,
 ) -> AiOrchestratorTarget {
     // Tauri returns a synthetic local-terminal target from open_app_surface,
     // not the richer target-discovery snapshot that carries tab metadata.
-    #[cfg(not(feature = "app-store-distribution"))]
-    {
-        ai_target_from_projection(oxideterm_ai::opened_local_terminal_projection(
-            &ai_target_projection(target),
-        ))
-    }
-    #[cfg(feature = "app-store-distribution")]
-    {
-        let _ = target;
-        target.clone()
-    }
+    ai_target_from_projection(oxideterm_ai::opened_local_terminal_projection(
+        &ai_target_projection(target),
+    ))
 }
 
 pub(in crate::workspace) fn ai_ide_workspace_target_for_node(

@@ -3,7 +3,6 @@ pub use oxideterm_gpui_platform::{window_options, workspace_window_options_with_
 use oxideterm_i18n::I18n;
 use oxideterm_settings::PersistedSettings;
 
-#[allow(unused_imports)]
 use crate::{
     CloseOtherTabs, ClosePane, CloseTab, CommandPalette, Copy, Cut, Find, FindNext, FindPrev,
     FontDecrease, FontIncrease, FontReset, NewConnection, NewTerminal, NextTab, OpenSettings,
