@@ -115,6 +115,11 @@ pub struct NativePluginBackendAdapters<'a> {
     pub forwarding_registry: &'a ForwardingRegistry,
     pub forwarding_runtime: &'a Arc<tokio::runtime::Runtime>,
     pub transfer_manager: &'a Arc<SftpTransferManager>,
+    // Provided by the embedding application (e.g. oxideterm-gpui-app).
+    // The host-api crate must not infer it from its own CARGO_PKG_VERSION
+    // because that is the library version, not the application version
+    // surfaced to plugins via get_app_version.
+    pub app_version: &'static str,
 }
 
 pub fn native_plugin_api_invoke_response(
@@ -188,7 +193,7 @@ fn native_plugin_backend_command_response(
             plugin_runtime::PluginResponse::ok(request_id, json!(snapshot.connections.clone()))
         }
         NATIVE_PLUGIN_API_COMMAND_GET_APP_VERSION => {
-            plugin_runtime::PluginResponse::ok(request_id, json!(env!("CARGO_PKG_VERSION")))
+            plugin_runtime::PluginResponse::ok(request_id, json!(adapters.app_version))
         }
         NATIVE_PLUGIN_API_COMMAND_GET_SYSTEM_INFO => {
             plugin_runtime::PluginResponse::ok(request_id, native_plugin_system_info())

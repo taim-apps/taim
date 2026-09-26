@@ -1482,6 +1482,7 @@ impl WorkspaceApp {
                         forwarding_registry: &forwarding_registry,
                         forwarding_runtime: &forwarding_runtime,
                         transfer_manager: &transfer_manager,
+                        app_version: env!("CARGO_PKG_VERSION"),
                     },
                 ));
             }

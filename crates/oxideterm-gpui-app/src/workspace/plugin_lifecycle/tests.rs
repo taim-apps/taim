@@ -988,6 +988,7 @@ fn api_invoke_rejects_undeclared_commands_and_runs_supported_whitelisted_command
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert_eq!(
@@ -1016,6 +1017,7 @@ fn api_invoke_rejects_undeclared_commands_and_runs_supported_whitelisted_command
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert!(matches!(
@@ -1041,6 +1043,7 @@ fn api_invoke_rejects_undeclared_commands_and_runs_supported_whitelisted_command
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert!(matches!(
@@ -1090,6 +1093,7 @@ fn api_invoke_native_adapters_cover_system_transfer_and_capability_paths() {
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert_eq!(
@@ -1117,6 +1121,7 @@ fn api_invoke_native_adapters_cover_system_transfer_and_capability_paths() {
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert_eq!(
@@ -1153,6 +1158,7 @@ fn api_invoke_native_adapters_cover_system_transfer_and_capability_paths() {
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert!(matches!(
@@ -1181,6 +1187,7 @@ fn api_invoke_native_adapters_cover_system_transfer_and_capability_paths() {
             forwarding_registry: &forwarding_registry,
             forwarding_runtime: &runtime,
             transfer_manager: &transfer_manager,
+            app_version: env!("CARGO_PKG_VERSION"),
         },
     );
     assert!(matches!(
