@@ -760,7 +760,7 @@ impl WorkspaceApp {
                 div()
                     .font_family("monospace")
                     .text_color(rgb(self.tokens.ui.text))
-                    .child("~/.oxideterm/shell-integration/"),
+                    .child("~/.taim/shell-integration/"),
             )
             .into_any_element()
     }

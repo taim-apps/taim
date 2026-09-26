@@ -804,7 +804,7 @@
     "open_plugins_dir": "Abrir directorio",
     "wasm_runtime_unavailable": "Esta compilación de Taim no incluye compatibilidad con complementos Wasm.",
     "empty_title": "Complementos instalados",
-    "empty_description": "Coloque carpetas de complementos en ~/.oxideterm/plugins/ para comenzar.",
+    "empty_description": "Coloque carpetas de complementos en ~/.taim/plugins/ para comenzar.",
     "footer": "{{count}} complemento(s) instalado(s)",
     "active_count": "{{count}} activo(s)",
     "by_author": "por {{author}}",

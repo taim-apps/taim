@@ -155,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             agent_error_log_label(&AgentError::Ssh(
-                "connection failed while running ~/.oxideterm/oxideterm-agent".to_string(),
+                "connection failed while running ~/.taim/taim-agent".to_string(),
             )),
             "ssh"
         );

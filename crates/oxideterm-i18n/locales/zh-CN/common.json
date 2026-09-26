@@ -804,7 +804,7 @@
     "open_plugins_dir": "打开目录",
     "wasm_runtime_unavailable": "此 Taim 构建不包含 Wasm 插件支持。",
     "empty_title": "已安装插件",
-    "empty_description": "将插件文件夹放入 ~/.oxideterm/plugins/ 即可开始使用。",
+    "empty_description": "将插件文件夹放入 ~/.taim/plugins/ 即可开始使用。",
     "footer": "已安装 {{count}} 个插件",
     "active_count": "{{count}} 个活跃",
     "by_author": "作者：{{author}}",

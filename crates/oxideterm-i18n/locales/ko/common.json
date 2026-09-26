@@ -804,7 +804,7 @@
     "open_plugins_dir": "디렉토리 열기",
     "wasm_runtime_unavailable": "이 Taim 빌드에는 Wasm 플러그인 지원이 포함되어 있지 않습니다.",
     "empty_title": "설치된 플러그인",
-    "empty_description": "~/.oxideterm/plugins/에 플러그인 폴더를 넣어 시작하세요.",
+    "empty_description": "~/.taim/plugins/에 플러그인 폴더를 넣어 시작하세요.",
     "footer": "{{count}}개 플러그인 설치됨",
     "active_count": "{{count}}개 활성",
     "by_author": "제작: {{author}}",

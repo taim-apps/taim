@@ -40,9 +40,9 @@ use tracing::{debug, info, warn};
 
 use crate::NodeSftpIdeFileSystem;
 
-const AGENT_REMOTE_DIR: &str = ".oxideterm";
-const AGENT_BINARY_NAME: &str = "oxideterm-agent";
-const AGENT_REMOTE_PATH: &str = "~/.oxideterm/oxideterm-agent";
+const AGENT_REMOTE_DIR: &str = ".taim";
+const AGENT_BINARY_NAME: &str = "taim-agent";
+const AGENT_REMOTE_PATH: &str = "~/.taim/taim-agent";
 const AGENT_RPC_TIMEOUT_SECS: u64 = 30;
 const AGENT_COMPRESS_THRESHOLD: usize = 32 * 1024;
 const LEGACY_AGENT_COMPATIBILITY_VERSION: u32 = 1;

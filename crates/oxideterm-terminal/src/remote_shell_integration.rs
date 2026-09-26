@@ -3,7 +3,7 @@ use oxideterm_ssh::{RemoteEnvInfo, SftpError, SftpSession};
 use crate::{EMACS_FREE_TYPE_INTEGRATION_SOURCE, VIM_FREE_TYPE_INTEGRATION_SOURCE};
 
 pub const REMOTE_SHELL_INTEGRATION_VERSION: u32 = 4;
-pub const REMOTE_SHELL_INTEGRATION_RELATIVE_DIR: &str = ".oxideterm/shell-integration";
+pub const REMOTE_SHELL_INTEGRATION_RELATIVE_DIR: &str = ".taim/shell-integration";
 
 const MANAGED_BLOCK_START: &str = ">>> OxideTerm remote shell integration >>>";
 const MANAGED_BLOCK_END: &str = "<<< OxideTerm remote shell integration <<<";
@@ -113,7 +113,7 @@ pub async fn install_remote_shell_integration(
     remote_env: Option<&RemoteEnvInfo>,
 ) -> Result<RemoteShellIntegrationStatus, String> {
     let layout = integration_layout(sftp, remote_env)?;
-    ensure_remote_directory(sftp, &join_remote(&layout.home, ".oxideterm")).await?;
+    ensure_remote_directory(sftp, &join_remote(&layout.home, ".taim")).await?;
     ensure_remote_directory(sftp, &layout.integration_directory).await?;
 
     for (name, content) in integration_files() {
@@ -301,19 +301,19 @@ fn integration_files() -> [(&'static str, &'static str); 8] {
 fn startup_reference(shell: RemoteShellKind) -> String {
     let reference = match shell {
         RemoteShellKind::Bash => {
-            r#"[ -r "$HOME/.oxideterm/shell-integration/bash.sh" ] && . "$HOME/.oxideterm/shell-integration/bash.sh""#
+            r#"[ -r "$HOME/.taim/shell-integration/bash.sh" ] && . "$HOME/.taim/shell-integration/bash.sh""#
         }
         RemoteShellKind::Zsh => {
-            r#"[ -r "$HOME/.oxideterm/shell-integration/zsh.zsh" ] && source "$HOME/.oxideterm/shell-integration/zsh.zsh""#
+            r#"[ -r "$HOME/.taim/shell-integration/zsh.zsh" ] && source "$HOME/.taim/shell-integration/zsh.zsh""#
         }
         RemoteShellKind::Fish => {
-            r#"test -r "$HOME/.oxideterm/shell-integration/fish.fish"; and source "$HOME/.oxideterm/shell-integration/fish.fish""#
+            r#"test -r "$HOME/.taim/shell-integration/fish.fish"; and source "$HOME/.taim/shell-integration/fish.fish""#
         }
         RemoteShellKind::Nushell => {
-            r#"source ($nu.home-path | path join '.oxideterm' 'shell-integration' 'nushell.nu')"#
+            r#"source ($nu.home-path | path join '.taim' 'shell-integration' 'nushell.nu')"#
         }
         RemoteShellKind::PowerShell => {
-            r#". (Join-Path $HOME '.oxideterm/shell-integration/powershell.ps1')"#
+            r#". (Join-Path $HOME '.taim/shell-integration/powershell.ps1')"#
         }
     };
     format!(
@@ -472,8 +472,8 @@ const BASH_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
 if [ -n "${LC_OXIDETERM_SESSION:-}" ] || [ "${OXIDETERM_PRIVATE_OSC:-}" = 1 ]; then
   export OXIDETERM_PRIVATE_OSC=1
-  export OXIDETERM_VIM_INTEGRATION="$HOME/.oxideterm/shell-integration/oxideterm-free-type.vim"
-  export OXIDETERM_EMACS_INTEGRATION="$HOME/.oxideterm/shell-integration/oxideterm-free-type.el"
+  export OXIDETERM_VIM_INTEGRATION="$HOME/.taim/shell-integration/oxideterm-free-type.vim"
+  export OXIDETERM_EMACS_INTEGRATION="$HOME/.taim/shell-integration/oxideterm-free-type.el"
 fi
 unset LC_OXIDETERM_SESSION
 __oxideterm_pct() {
@@ -520,7 +520,7 @@ unset __oxideterm_hook_name
 const ZSH_INTEGRATION: &str = concat!(
     "# OxideTerm remote shell integration v4.\n",
     "# Reports cwd and host through standard OSC 7 and gates private editor adapters.\n",
-    "if [ -n \"${LC_OXIDETERM_SESSION:-}\" ] || [ \"${OXIDETERM_PRIVATE_OSC:-}\" = 1 ]; then\n  export OXIDETERM_PRIVATE_OSC=1\n  export OXIDETERM_VIM_INTEGRATION=\"$HOME/.oxideterm/shell-integration/oxideterm-free-type.vim\"\n  export OXIDETERM_EMACS_INTEGRATION=\"$HOME/.oxideterm/shell-integration/oxideterm-free-type.el\"\nfi\n",
+    "if [ -n \"${LC_OXIDETERM_SESSION:-}\" ] || [ \"${OXIDETERM_PRIVATE_OSC:-}\" = 1 ]; then\n  export OXIDETERM_PRIVATE_OSC=1\n  export OXIDETERM_VIM_INTEGRATION=\"$HOME/.taim/shell-integration/oxideterm-free-type.vim\"\n  export OXIDETERM_EMACS_INTEGRATION=\"$HOME/.taim/shell-integration/oxideterm-free-type.el\"\nfi\n",
     "unset LC_OXIDETERM_SESSION\n",
     "__oxideterm_pct() {\n  printf '%s' \"$1\" | od -An -tx1 -v | tr -d ' \\n' | sed 's/../%&/g'\n}\n",
     "__oxideterm_pct_path() {\n  __oxideterm_pct \"$1\" | sed 's|%2f|/|g'\n}\n",
@@ -538,8 +538,8 @@ else if set -q OXIDETERM_PRIVATE_OSC; and test "$OXIDETERM_PRIVATE_OSC" = 1
 end
 if test "$__oxideterm_private_session" = 1
     set -gx OXIDETERM_PRIVATE_OSC 1
-    set -gx OXIDETERM_VIM_INTEGRATION "$HOME/.oxideterm/shell-integration/oxideterm-free-type.vim"
-    set -gx OXIDETERM_EMACS_INTEGRATION "$HOME/.oxideterm/shell-integration/oxideterm-free-type.el"
+    set -gx OXIDETERM_VIM_INTEGRATION "$HOME/.taim/shell-integration/oxideterm-free-type.vim"
+    set -gx OXIDETERM_EMACS_INTEGRATION "$HOME/.taim/shell-integration/oxideterm-free-type.el"
 end
 set -e LC_OXIDETERM_SESSION
 set -e __oxideterm_private_session
@@ -564,8 +564,8 @@ const NUSHELL_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
 let __oxideterm_private_session = (($env.LC_OXIDETERM_SESSION? | default '') != '') or (($env.OXIDETERM_PRIVATE_OSC? | default '') == '1')
 if $__oxideterm_private_session {
     $env.OXIDETERM_PRIVATE_OSC = '1'
-    $env.OXIDETERM_VIM_INTEGRATION = ($nu.home-path | path join '.oxideterm' 'shell-integration' 'oxideterm-free-type.vim')
-    $env.OXIDETERM_EMACS_INTEGRATION = ($nu.home-path | path join '.oxideterm' 'shell-integration' 'oxideterm-free-type.el')
+    $env.OXIDETERM_VIM_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'oxideterm-free-type.vim')
+    $env.OXIDETERM_EMACS_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'oxideterm-free-type.el')
 }
 hide-env --ignore-errors LC_OXIDETERM_SESSION
 def __oxideterm_pct [value: string] {
@@ -594,8 +594,8 @@ const POWERSHELL_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
 if ($env:LC_OXIDETERM_SESSION -or $env:OXIDETERM_PRIVATE_OSC -eq '1') {
     $env:OXIDETERM_PRIVATE_OSC = '1'
-    $env:OXIDETERM_VIM_INTEGRATION = Join-Path $HOME '.oxideterm/shell-integration/oxideterm-free-type.vim'
-    $env:OXIDETERM_EMACS_INTEGRATION = Join-Path $HOME '.oxideterm/shell-integration/oxideterm-free-type.el'
+    $env:OXIDETERM_VIM_INTEGRATION = Join-Path $HOME '.taim/shell-integration/oxideterm-free-type.vim'
+    $env:OXIDETERM_EMACS_INTEGRATION = Join-Path $HOME '.taim/shell-integration/oxideterm-free-type.el'
 }
 Remove-Item Env:LC_OXIDETERM_SESSION -ErrorAction SilentlyContinue
 if (-not $global:__oxideterm_shell_integration_v4) {
@@ -810,7 +810,7 @@ prompt
         assert!(marked.status.success());
         assert_eq!(
             String::from_utf8_lossy(&marked.stdout),
-            "1|/home/alice/.oxideterm/shell-integration/oxideterm-free-type.vim|"
+            "1|/home/alice/.taim/shell-integration/oxideterm-free-type.vim|"
         );
     }
 

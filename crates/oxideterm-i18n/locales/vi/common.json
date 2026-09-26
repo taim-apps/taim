@@ -804,7 +804,7 @@
     "open_plugins_dir": "Mở thư mục",
     "wasm_runtime_unavailable": "Bản dựng Taim này không hỗ trợ plugin Wasm.",
     "empty_title": "Plugin đã cài đặt",
-    "empty_description": "Đặt thư mục plugin vào ~/.oxideterm/plugins/ để bắt đầu.",
+    "empty_description": "Đặt thư mục plugin vào ~/.taim/plugins/ để bắt đầu.",
     "footer": "Đã cài đặt {{count}} plugin",
     "active_count": "{{count}} đang hoạt động",
     "by_author": "bởi {{author}}",

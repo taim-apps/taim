@@ -129,12 +129,12 @@ pub fn default_settings_path() -> PathBuf {
 fn default_settings_dir() -> PathBuf {
     if cfg!(windows) {
         if let Some(config_home) = std::env::var_os("APPDATA") {
-            return PathBuf::from(config_home).join("OxideTerm");
+            return PathBuf::from(config_home).join("taim");
         }
     }
 
     if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".oxideterm");
+        return PathBuf::from(home).join(".taim");
     }
 
     PathBuf::from(".")
@@ -216,7 +216,7 @@ pub fn set_data_directory(path: &Path) -> Result<()> {
 
     fs::create_dir_all(path).context("Failed to create directory")?;
     let canonical = path.canonicalize().context("Failed to resolve path")?;
-    let test_file = canonical.join(format!(".oxideterm_test_{}", std::process::id()));
+    let test_file = canonical.join(format!(".taim_test_{}", std::process::id()));
     // Tauri verifies writability before writing bootstrap.json; keep the same
     // guard so a restart never points native at an unusable data directory.
     fs::write(&test_file, b"test").context("Directory is not writable")?;

@@ -804,7 +804,7 @@
     "open_plugins_dir": "Verzeichnis öffnen",
     "wasm_runtime_unavailable": "Dieser Taim-Build enthält keine Unterstützung für Wasm-Plugins.",
     "empty_title": "Installierte Plugins",
-    "empty_description": "Legen Sie Plugin-Ordner in ~/.oxideterm/plugins/ ab, um loszulegen.",
+    "empty_description": "Legen Sie Plugin-Ordner in ~/.taim/plugins/ ab, um loszulegen.",
     "footer": "{{count}} Plugin(s) installiert",
     "active_count": "{{count}} aktiv",
     "by_author": "von {{author}}",

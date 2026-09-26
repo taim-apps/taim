@@ -804,7 +804,7 @@
     "open_plugins_dir": "Apri cartella",
     "wasm_runtime_unavailable": "Questa build di Taim non include il supporto per i plugin Wasm.",
     "empty_title": "Plugin installati",
-    "empty_description": "Posiziona le cartelle dei plugin in ~/.oxideterm/plugins/ per iniziare.",
+    "empty_description": "Posiziona le cartelle dei plugin in ~/.taim/plugins/ per iniziare.",
     "footer": "{{count}} plugin installato/i",
     "active_count": "{{count}} attivo/i",
     "by_author": "di {{author}}",

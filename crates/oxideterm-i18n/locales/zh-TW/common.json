@@ -804,7 +804,7 @@
     "open_plugins_dir": "開啟目錄",
     "wasm_runtime_unavailable": "此 Taim 建置不包含 Wasm 外掛支援。",
     "empty_title": "已安裝外掛",
-    "empty_description": "將外掛資料夾放入 ~/.oxideterm/plugins/ 即可開始使用。",
+    "empty_description": "將外掛資料夾放入 ~/.taim/plugins/ 即可開始使用。",
     "footer": "已安裝 {{count}} 個外掛",
     "active_count": "{{count}} 個活躍",
     "by_author": "作者：{{author}}",
