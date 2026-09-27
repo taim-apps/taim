@@ -418,6 +418,10 @@ impl WorkspaceApp {
                                 )));
                                 continue;
                             }
+                            #[cfg_attr(
+                                feature = "app-store-distribution",
+                                allow(unused_mut)
+                            )]
                             let mut terminal_spec =
                                 match oxideterm_ai::acp_terminal_create_spec(&request) {
                                     Ok(spec) => spec,

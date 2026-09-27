@@ -5,12 +5,14 @@ use oxideterm_settings::PersistedSettings;
 
 use crate::{
     CloseOtherTabs, ClosePane, CloseTab, CommandPalette, Copy, Cut, Find, FindNext, FindPrev,
-    FontDecrease, FontIncrease, FontReset, NewConnection, NewTerminal, NextTab, OpenSettings,
-    PaletteAiSidebar, PaletteBroadcast, PaletteCancelReconnect, PaletteCleanupDead,
-    PaletteDetachTerminal, PaletteDisconnectAll, PaletteEventLog, PaletteHealthCheck,
-    PaletteReconnectAll, PaletteResetPanes, Paste, PrevTab, Quit, ShellLauncher, ShowMainWindow,
-    ShowShortcuts, SplitHorizontal, SplitVertical, TerminalRecording, ToggleSidebar, ZenMode,
+    FontDecrease, FontIncrease, FontReset, NewConnection, NextTab, OpenSettings, PaletteAiSidebar,
+    PaletteBroadcast, PaletteCancelReconnect, PaletteDisconnectAll, PaletteEventLog,
+    PaletteHealthCheck, PaletteReconnectAll, PaletteResetPanes, Paste, PrevTab, Quit,
+    ShowMainWindow, ShowShortcuts, SplitHorizontal, SplitVertical, TerminalRecording,
+    ToggleSidebar, ZenMode,
 };
+#[cfg(not(feature = "app-store-distribution"))]
+use crate::{NewTerminal, PaletteCleanupDead, PaletteDetachTerminal, ShellLauncher};
 
 pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
     let i18n = I18n::new(crate::workspace::locale_from_settings(

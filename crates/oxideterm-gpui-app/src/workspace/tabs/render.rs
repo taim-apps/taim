@@ -1348,6 +1348,7 @@ impl WorkspaceApp {
     fn render_welcome_guidance(&self, cx: &mut Context<Self>) -> gpui::Div {
         let theme = self.tokens.ui;
         let has_background = self.window_background_preferences().is_some();
+        #[cfg_attr(feature = "app-store-distribution", allow(unused_mut))]
         let mut root = oxideterm_gpui_ui::semantic_surface(
             &self.tokens,
             oxideterm_gpui_ui::SurfaceOptions::new(oxideterm_gpui_ui::SurfaceKind::Inspector)

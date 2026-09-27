@@ -6,12 +6,13 @@ use std::{borrow::Cow, sync::LazyLock};
 use crate::{
     CloseOtherTabs, CloseTab, CommandPalette, Copy, Cut, Find, FontDecrease, FontIncrease,
     FontReset, GoToTab1, GoToTab2, GoToTab3, GoToTab4, GoToTab5, GoToTab6, GoToTab7, GoToTab8,
-    GoToTab9, NewConnection, NewTerminal, NextTab, OpenSettings, PaletteAiSidebar,
-    PaletteBroadcast, PaletteEventLog, Paste, PrevTab, Quit, ShellLauncher, ShowShortcuts,
-    SplitHorizontal, SplitNavLeft, SplitNavRight, SplitVertical, TerminalAiPanel,
-    TerminalClearScreen, TerminalFreeTypeMode, TerminalRecording, ToggleFullscreen, ToggleSidebar,
-    ZenMode,
+    GoToTab9, NewConnection, NextTab, OpenSettings, PaletteAiSidebar, PaletteBroadcast,
+    PaletteEventLog, Paste, PrevTab, Quit, ShowShortcuts, SplitHorizontal, SplitNavLeft,
+    SplitNavRight, SplitVertical, TerminalAiPanel, TerminalClearScreen, TerminalFreeTypeMode,
+    TerminalRecording, ToggleFullscreen, ToggleSidebar, ZenMode,
 };
+#[cfg(not(feature = "app-store-distribution"))]
+use crate::{NewTerminal, ShellLauncher};
 
 const CONTEXT: &str = "Workspace";
 
