@@ -21,9 +21,26 @@ pub fn home_path() -> String {
 }
 
 pub fn default_download_path() -> String {
-    select_default_download_path(dirs::download_dir(), std::env::temp_dir(), Path::is_dir)
-        .to_string_lossy()
-        .to_string()
+    // The app-store-distribution build deliberately bypasses `dirs::download_dir()`,
+    // which the App Sandbox transparently rewrites to the invisible Downloads
+    // folder inside the app container. We honor the real host ~/Downloads here
+    // so the user-visible path matches the developer build; access is granted by
+    // the `com.apple.security.files.downloads.read-write` entitlement the
+    // App Store build carries (see Taim.entitlements / taim.entitlements).
+    #[cfg(feature = "app-store-distribution")]
+    {
+        std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join("Downloads"))
+            .unwrap_or_else(|| PathBuf::from("/"))
+            .to_string_lossy()
+            .into_owned()
+    }
+    #[cfg(not(feature = "app-store-distribution"))]
+    {
+        select_default_download_path(dirs::download_dir(), std::env::temp_dir(), Path::is_dir)
+            .to_string_lossy()
+            .to_string()
+    }
 }
 
 fn select_default_download_path(
