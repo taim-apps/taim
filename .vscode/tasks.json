@@ -111,24 +111,24 @@
     {
       "label": "prebuild: taim-native for Xcode Run (arm64 only)",
       "type": "shell",
-      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
+      "command": "cargo build --profile xcode-run --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive."
+      "detail": "Produces target/aarch64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive."
     },
     {
       "label": "prebuild: taim-native for Xcode Run (x86_64 only)",
       "type": "shell",
-      "command": "cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
+      "command": "cargo build --profile xcode-run --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces target/x86_64-apple-darwin/app-store-dsym/taim-native. Used as a pre-warm step before Xcode Run (debug) on Intel Macs. compose_appstore_app.sh skips recompile if this binary is fresh. Produces x86_64-only output — not suitable for Archive."
+      "detail": "Produces target/x86_64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug) on Intel Macs. compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces x86_64-only output — not suitable for Archive."
     },
     {
       "label": "prebuild: taim-native for Xcode Archive (universal)",
