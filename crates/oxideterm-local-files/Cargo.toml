@@ -7,6 +7,7 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
 # the workspace is built with `--features app-store-distribution`. The default
 # download path switches between the host Downloads folder (App Sandbox +

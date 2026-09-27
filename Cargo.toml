@@ -404,7 +404,7 @@ panic = "abort"
 opt-level = 3
 
 # App Store archive builds must ship matching `.dSYM` bundles for Crash
-# symbolication.  The `compose_appstore_app.sh` script builds every
+# symbolication.  The `compose_appstore_app.archive.sh` script builds every
 # Mach-O delivered inside the `.app` under this profile so DWARF
 # stays embedded in the binary (cargo skips its final strip); dsymutil
 # runs against the unstripped Cargo originals, then a final `strip -S`
@@ -414,6 +414,22 @@ inherits = "release"
 strip = "none"
 debug = 2
 split-debuginfo = "off"
+
+# Xcode Run (debug) builds the same binary with the App Store feature flag
+# on, but skip LTO and run in parallel codegen units so incremental builds
+# stay in the seconds-to-low-minutes range. Outputs land in
+# target/<arch>/xcode-run/ to avoid clobbering the archive profile's
+# freshness check; the companion script `compose_appstore_app.run.sh`
+# consumes them and skips dSYM/fat-binary packaging.
+[profile.xcode-run]
+inherits = "dev"
+opt-level = 1
+debug = 1
+incremental = true
+lto = "off"
+codegen-units = 256
+strip = "none"
+panic = "abort"
 
 [profile.dev]
 opt-level = 0
