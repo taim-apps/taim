@@ -2824,17 +2824,28 @@ impl Interactivity {
                     .cloned()
             });
             let current_view = window.current_view();
+            // Hover styles are recomputed from the hitbox while painting, so the
+            // repaint that applies them must be scheduled as well. Only elements
+            // that own persistent state can record the previously observed value;
+            // anonymous elements fall back to the value seen during this paint.
+            let painted_hover = self
+                .hover_style
+                .is_some()
+                .then(|| hitbox.is_hovered(window));
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
                 let hovered = hitbox.is_hovered(window);
-                let was_hovered = hover_state
-                    .as_ref()
-                    .is_some_and(|state| state.borrow().element);
+                let was_hovered = match (&hover_state, painted_hover) {
+                    (Some(hover_state), _) => hover_state.borrow().element,
+                    (None, Some(painted_hover)) => painted_hover,
+                    // Cursor and drag-over styles do not depend on a hover repaint.
+                    (None, None) => return,
+                };
                 if phase == DispatchPhase::Capture && hovered != was_hovered {
                     if let Some(hover_state) = &hover_state {
                         hover_state.borrow_mut().element = hovered;
-                        cx.notify(current_view);
                     }
+                    cx.notify(current_view);
                 }
             });
         }
@@ -4644,6 +4655,60 @@ mod tests {
         assert_eq!(render_count.get(), initial_render_count + 2);
         assert_eq!(anonymous_paint_count.get(), 1);
         assert_eq!(stateful_width.get(), px(10.));
+    }
+
+    struct AnonymousHoverProbe {
+        render_count: Rc<Cell<usize>>,
+    }
+
+    impl Render for AnonymousHoverProbe {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            self.render_count.set(self.render_count.get() + 1);
+            // This hover target deliberately has no `.id()`. Hover styling has to
+            // repaint for anonymous elements too, not only stateful ones. It is
+            // offset away from the origin so the initial mouse position is outside it.
+            div().size_full().child(
+                div()
+                    .absolute()
+                    .left(px(100.))
+                    .top(px(100.))
+                    .size(px(100.))
+                    .hover(|style| style.bg(crate::rgb(0xff0000))),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn hover_style_without_element_id_repaints_when_hovered(cx: &mut TestAppContext) {
+        let render_count = Rc::new(Cell::new(0));
+        let window = cx.add_window({
+            let render_count = render_count.clone();
+            move |_, _| AnonymousHoverProbe { render_count }
+        });
+        let window = AnyWindowHandle::from(window);
+
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        let initial_render_count = render_count.get();
+
+        let move_mouse = |cx: &mut TestAppContext, position| {
+            cx.update_window(window, |_, window, cx| {
+                window.simulate_mouse_move(position, cx)
+            })
+            .unwrap()
+        };
+
+        // Entering the target must schedule the repaint that applies the hover style.
+        move_mouse(cx, point(px(150.), px(150.)));
+        assert_eq!(render_count.get(), initial_render_count + 1);
+
+        // Moving inside the target changes nothing, so it must not repaint again.
+        move_mouse(cx, point(px(160.), px(160.)));
+        assert_eq!(render_count.get(), initial_render_count + 1);
+
+        // Leaving the target must repaint to drop the hover style.
+        move_mouse(cx, point(px(400.), px(400.)));
+        assert_eq!(render_count.get(), initial_render_count + 2);
     }
 
     struct HoverListenerLayoutTestView {
