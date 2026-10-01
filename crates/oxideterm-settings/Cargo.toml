@@ -7,8 +7,21 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
+# the workspace is built with `--features app-store-distribution`. The Mac App
+# Store build must anchor user-visible state in the real host home directory
+# (`~/.taim`), not the sandbox container (`~/Library/Containers/<bundle>/Data/`),
+# so persisted state survives App Store reinstalls and satisfies App Store
+# Guideline 2.4.5(i). The host-home resolution itself lives in the
+# `app-store-distribution` crate (which reads passwd when this feature is
+# active); we just forward the feature here. Mirrors the same feature
+# switch used by `oxideterm-local-files::default_download_path`.
+app-store-distribution = ["app-store-distribution/app-store-distribution"]
+
 [dependencies]
 anyhow.workspace = true
+app-store-distribution = { path = "../app-store-distribution" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
 oxideterm-render-policy = { path = "../oxideterm-render-policy" }

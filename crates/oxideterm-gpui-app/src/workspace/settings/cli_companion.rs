@@ -378,8 +378,15 @@ pub(in crate::workspace) fn legacy_cli_install_path() -> std::path::PathBuf {
 fn cli_install_path_for_command(command_name: &str) -> std::path::PathBuf {
     #[cfg(unix)]
     {
-        if let Some(home) = std::env::var_os("HOME") {
-            return std::path::PathBuf::from(home)
+        // Mac App Store builds run under the App Sandbox, which rewrites
+        // `$HOME` into the sandbox container. Resolve the host home via
+        // `app-store-distribution` so the installed CLI symlink lives at
+        // `~/.local/bin/<name>` on the user's disk instead of inside the
+        // invisible container (where no shell can ever find it). The
+        // helper falls back to `$HOME` when the feature is inactive, so
+        // developer builds keep their existing behaviour.
+        if let Some(home) = app_store_distribution::host_home_dir() {
+            return home
                 .join(".local")
                 .join("bin")
                 .join(command_name);

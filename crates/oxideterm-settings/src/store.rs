@@ -133,8 +133,13 @@ fn default_settings_dir() -> PathBuf {
         }
     }
 
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join(".taim");
+    // `host_home_dir` returns the sandboxed `$HOME` in the developer build
+    // and the real host home in the App Store build (see
+    // `crates/app-store-distribution`). Anchoring the data directory to
+    // either value keeps the path string identical across builds so users
+    // don't see the container path leak into the settings UI.
+    if let Some(home) = app_store_distribution::host_home_dir() {
+        return home.join(".taim");
     }
 
     PathBuf::from(".")
@@ -729,5 +734,25 @@ mod tests {
         let future = json!({ "version": SETTINGS_SCHEMA_VERSION + 1 });
 
         assert!(sanitize_settings_value(future).is_err());
+    }
+
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    #[test]
+    fn app_store_default_settings_dir_uses_real_home_not_sandbox_container() {
+        // The sandboxed `$HOME` is rewritten to `~/Library/Containers/<bundle>/Data/`.
+        // The default data directory must anchor in the real host home so user
+        // data lives outside the sandbox container, per App Store Guideline
+        // 2.4.5(i). `host_home_dir` resolves via passwd in this configuration,
+        // so the resulting path must not contain the sandbox container token.
+        let dir = default_settings_dir();
+        let dir_str = dir.to_string_lossy();
+        assert!(
+            !dir_str.contains("/Library/Containers/"),
+            "default settings dir must not be inside the sandbox container: {dir_str}"
+        );
+        assert!(
+            dir.ends_with(".taim"),
+            "default settings dir must end with .taim: {dir_str}"
+        );
     }
 }

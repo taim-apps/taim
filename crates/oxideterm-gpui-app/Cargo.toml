@@ -16,13 +16,19 @@ plugin-wasm-runtime = ["oxideterm-plugin-host-api/wasm-runtime"]
 # the oxideterm-update crate compiled so the underlying portable patch
 # cleanup and Windows installer-confirm paths stay reachable for any future
 # build that needs them. Required by App Store Guideline 2.5.2.
-app-store-distribution = []
+#
+# Also activates `app-store-distribution` in the shared helper crate so
+# path resolution that previously read `$HOME` directly (which the Mac
+# App Sandbox rewrites to the app container) can instead reach the real
+# host home via passwd. Required by App Store Guideline 2.4.5(i).
+app-store-distribution = ["app-store-distribution/app-store-distribution", "oxideterm-ai/app-store-distribution", "oxideterm-settings/app-store-distribution"]
 
 [[bin]]
 name = "taim-native"
 path = "src/main.rs"
 
 [dependencies]
+app-store-distribution = { path = "../app-store-distribution" }
 oxideterm-ftp = { path = "../oxideterm-ftp" }
 futures-util.workspace = true
 anyhow.workspace = true

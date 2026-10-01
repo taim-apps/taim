@@ -441,6 +441,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "app-store-distribution"
+version = "2.0.30"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7411,6 +7419,7 @@ version = "2.0.30"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
+ "app-store-distribution",
  "async-process",
  "base64 0.22.1",
  "bytes",
@@ -7706,6 +7715,7 @@ name = "oxideterm-gpui-app"
 version = "0.0.1"
 dependencies = [
  "anyhow",
+ "app-store-distribution",
  "async-trait",
  "base64 0.22.1",
  "chrono",
@@ -8304,6 +8314,7 @@ name = "oxideterm-settings"
 version = "2.0.30"
 dependencies = [
  "anyhow",
+ "app-store-distribution",
  "oxideterm-atomic-file",
  "oxideterm-portable-runtime",
  "oxideterm-render-policy",

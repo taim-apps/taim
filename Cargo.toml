@@ -1,5 +1,6 @@
 [workspace]
 members = [
+  "crates/app-store-distribution",
   "crates/fernomade/crypto",
   "crates/fernomade/predict",
   "crates/fernomade/runtime",

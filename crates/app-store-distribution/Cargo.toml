@@ -1,0 +1,35 @@
+[lints]
+workspace = true
+
+[package]
+name = "app-store-distribution"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# This crate centralizes helpers that adapt the Mac App Store build to the
+# sandbox model. Anything that needs to reach the user's real host home (the
+# $HOME that the App Sandbox does *not* rewrite) should go through
+# `host_home_dir`, instead of reading `std::env::var_os("HOME")` directly,
+# which the sandbox transparently relocates into the app container.
+#
+# The crate itself is always compiled (no feature gate on the crate
+# itself) so any caller can depend on it unconditionally and call
+# `host_home_dir`. The App-Store-only behaviour switch is internal: when
+# `app-store-distribution` is enabled we resolve via passwd, otherwise
+# we read `$HOME`. Consumers that want the App-Store behaviour just need
+# to activate the feature on their own crate — exactly mirroring the
+# existing `oxideterm-local-files` pattern.
+
+[features]
+# Activating this feature makes `host_home_dir` resolve the real host home
+# via the passwd database on macOS (via `getpwuid_r`), which the sandbox
+# does not rewrite. Without the feature it falls back to `$HOME`,
+# matching the developer build's behaviour.
+app-store-distribution = ["dep:libc"]
+
+[dependencies]
+libc = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile = "3.23"

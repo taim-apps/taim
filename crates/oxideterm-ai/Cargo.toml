@@ -7,10 +7,21 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
+# the workspace is built with `--features app-store-distribution`. The Mac
+# App Store build runs under the App Sandbox, which rewrites `$HOME` to
+# point inside the app container; MCP servers we spawn must instead see
+# the user's real host home so any files they write (e.g. credential
+# caches) land in the host filesystem rather than the sandbox. See
+# `crates/app-store-distribution` for the resolution strategy.
+app-store-distribution = ["app-store-distribution/app-store-distribution"]
+
 [dependencies]
 bytes.workspace = true
 agent-client-protocol.workspace = true
 anyhow.workspace = true
+app-store-distribution = { path = "../app-store-distribution" }
 async-process.workspace = true
 base64.workspace = true
 chrono.workspace = true
