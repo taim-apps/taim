@@ -2,7 +2,6 @@ use std::{
     borrow::Cow,
     collections::{HashMap, VecDeque},
     env,
-    path::PathBuf,
     sync::Arc,
     thread::JoinHandle,
 };
