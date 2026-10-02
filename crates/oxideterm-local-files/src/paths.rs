@@ -45,6 +45,10 @@ pub fn default_download_path() -> String {
     }
 }
 
+// Only present when the App Store `select_default_download_path` is unreachable;
+// the App Store branch resolves `default_download_path` by anchoring at the
+// host home, so this helper would only trigger `dead_code` warnings there.
+#[cfg(not(feature = "app-store-distribution"))]
 fn select_default_download_path(
     download_directory: Option<PathBuf>,
     fallback_directory: PathBuf,
@@ -264,6 +268,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(not(feature = "app-store-distribution"))]
     fn default_download_path_prefers_an_existing_system_downloads_directory() {
         let downloads = PathBuf::from("/home/alice/Downloads");
         let fallback = PathBuf::from("/tmp");
@@ -276,6 +281,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "app-store-distribution"))]
     fn default_download_path_does_not_fall_back_to_the_home_directory() {
         let missing_downloads = PathBuf::from("/home/alice/Downloads");
         let fallback = PathBuf::from("/tmp");
