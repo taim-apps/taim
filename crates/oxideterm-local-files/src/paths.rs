@@ -28,10 +28,12 @@ pub fn default_download_path() -> String {
     //   since the App Sandbox rewrites the inherited Downloads folder.
     // - other builds delegate to the upstream `dirs::download_dir`.
     //
-    // `temp_dir()` is the last-resort fallback when the platform exposes no
-    // Downloads folder; we deliberately do not fall back to the user's home
-    // because SFTP downloads would land next to user configuration files.
+    // `is_dir` keeps us from advertising a Downloads folder that the platform
+    // or the host user does not actually have; we fall back to `temp_dir`
+    // rather than the user's home, because SFTP downloads must not land next
+    // to user configuration files.
     dirs::download_dir()
+        .filter(|path| path.is_dir())
         .unwrap_or_else(|| std::env::temp_dir())
         .to_string_lossy()
         .into_owned()
