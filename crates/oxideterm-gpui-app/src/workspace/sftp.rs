@@ -1122,7 +1122,7 @@ pub(super) struct SftpWorkspaceEntity {
 
 impl Default for SftpWorkspaceEntity {
     fn default() -> Self {
-        let local_path = default_download_path();
+        let local_path = oxideterm_local_files::default_download_path();
         let remote_path = String::new();
         let (worker_tx, worker_rx) = delivery::ActiveDeliverySender::channel();
         Self {
@@ -1873,7 +1873,7 @@ mod transfers;
 // Re-export only the cross-module helpers needed by the SFTP facade and its children.
 pub(in crate::workspace::sftp) use actions::{SftpTransferLaunch, sftp_extract_archive_kind};
 use helpers::{
-    default_download_path, diff_cell, format_conflict_modified, format_file_size, format_modified,
+    diff_cell, format_conflict_modified, format_file_size, format_modified,
     format_sftp_media_time, format_transfer_speed, home_path,
     is_sftp_incomplete_store_compat_error, join_local_path, join_sftp_path, list_local_files,
     load_remote_sftp_completion_listing, load_remote_sftp_listing, load_remote_sftp_preview,

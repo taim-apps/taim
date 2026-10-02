@@ -143,7 +143,7 @@ impl SftpWorkspaceEntity {
             .local_path_by_remote
             .get(&remote_id)
             .cloned()
-            .unwrap_or_else(default_download_path);
+            .unwrap_or_else(oxideterm_local_files::default_download_path);
         self.apply_local_path(local_path);
 
         let remembered_remote = self

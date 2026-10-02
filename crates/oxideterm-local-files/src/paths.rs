@@ -23,42 +23,18 @@ pub fn home_path() -> String {
 }
 
 pub fn default_download_path() -> String {
-    // The app-store-distribution build deliberately bypasses `dirs::download_dir()`,
-    // which the App Sandbox transparently rewrites to the invisible Downloads
-    // folder inside the app container. We honor the real host ~/Downloads here
-    // so the user-visible path matches the developer build; access is granted by
-    // the `com.apple.security.files.downloads.read-write` entitlement the
-    // App Store build carries (see Taim.entitlements / taim.entitlements).
-    #[cfg(feature = "app-store-distribution")]
-    {
-        dirs::home_dir()
-            .map(|home| home.join("Downloads"))
-            .unwrap_or_else(|| PathBuf::from("/"))
-            .to_string_lossy()
-            .into_owned()
-    }
-    #[cfg(not(feature = "app-store-distribution"))]
-    {
-        select_default_download_path(dirs::download_dir(), std::env::temp_dir(), Path::is_dir)
-            .to_string_lossy()
-            .to_string()
-    }
-}
-
-// Only present when the App Store `select_default_download_path` is unreachable;
-// the App Store branch resolves `default_download_path` by anchoring at the
-// host home, so this helper would only trigger `dead_code` warnings there.
-#[cfg(not(feature = "app-store-distribution"))]
-fn select_default_download_path(
-    download_directory: Option<PathBuf>,
-    fallback_directory: PathBuf,
-    is_directory: impl Fn(&Path) -> bool,
-) -> PathBuf {
-    // Prefer the operating system's discoverable Downloads folder, but never
-    // fall back to the user's home directory where configuration files live.
-    download_directory
-        .filter(|path| is_directory(path))
-        .unwrap_or(fallback_directory)
+    // Sandbox-aware resolution lives entirely in `dirs_compat::download_dir`:
+    // - macOS + `app-store-distribution` resolves to `<host home>/Downloads`,
+    //   since the App Sandbox rewrites the inherited Downloads folder.
+    // - other builds delegate to the upstream `dirs::download_dir`.
+    //
+    // `temp_dir()` is the last-resort fallback when the platform exposes no
+    // Downloads folder; we deliberately do not fall back to the user's home
+    // because SFTP downloads would land next to user configuration files.
+    dirs::download_dir()
+        .unwrap_or_else(|| std::env::temp_dir())
+        .to_string_lossy()
+        .into_owned()
 }
 
 pub fn local_sidebar_locations() -> Vec<LocalSidebarLocation> {
@@ -266,31 +242,6 @@ pub fn would_move_directory_into_itself(source: &Path, target: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[cfg(not(feature = "app-store-distribution"))]
-    fn default_download_path_prefers_an_existing_system_downloads_directory() {
-        let downloads = PathBuf::from("/home/alice/Downloads");
-        let fallback = PathBuf::from("/tmp");
-
-        let selected = select_default_download_path(Some(downloads.clone()), fallback, |path| {
-            path == downloads
-        });
-
-        assert_eq!(selected, downloads);
-    }
-
-    #[test]
-    #[cfg(not(feature = "app-store-distribution"))]
-    fn default_download_path_does_not_fall_back_to_the_home_directory() {
-        let missing_downloads = PathBuf::from("/home/alice/Downloads");
-        let fallback = PathBuf::from("/tmp");
-
-        let selected =
-            select_default_download_path(Some(missing_downloads), fallback.clone(), |_| false);
-
-        assert_eq!(selected, fallback);
-    }
 
     #[test]
     fn sidebar_locations_keep_only_available_directories_in_semantic_order() {

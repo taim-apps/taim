@@ -9,14 +9,9 @@ version.workspace = true
 
 [features]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
-# the workspace is built with `--features app-store-distribution`. The Mac App
-# Store build must anchor user-visible state in the real host home directory
-# (`~/.taim`), not the sandbox container (`~/Library/Containers/<bundle>/Data/`),
-# so persisted state survives App Store reinstalls and satisfies App Store
-# Guideline 2.4.5(i). The host-home resolution itself lives in the
-# `app-store-distribution` crate (which reads passwd when this feature is
-# active); we just forward the feature here. Mirrors the same feature
-# switch used by `oxideterm-local-files::default_download_path`.
+# the workspace is built with `--features app-store-distribution`. Forward
+# the feature to `app-store-distribution` so `dirs_compat::home_dir`
+# resolves the host home via passwd on the App Store build (Guideline 2.4.5(i)).
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]

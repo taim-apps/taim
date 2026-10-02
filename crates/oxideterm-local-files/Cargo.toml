@@ -9,12 +9,13 @@ version.workspace = true
 
 [features]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
-# the workspace is built with `--features app-store-distribution`. Sandbox
-# branch:
+# the workspace is built with `--features app-store-distribution`. The
+# sandbox branch:
 # - resolves host home via passwd (via dirs_compat::home_dir)
-# - resolves host Downloads via dirs_compat::download_dir
-# - default download path explicitly opts into the host ~/Downloads
-#   rather than the container's rewritten Downloads folder.
+# - resolves host Downloads via dirs_compat::download_dir, which already
+#   anchors at <host home>/Downloads on macOS; `default_download_path`
+#   therefore stays a single `dirs::download_dir()` call without a
+#   separate cfg-gated branch.
 # Developer branch: the platform-default dirs::* resolution is used.
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
