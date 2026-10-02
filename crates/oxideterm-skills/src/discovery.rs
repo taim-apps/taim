@@ -3,6 +3,8 @@
 
 use std::{collections::HashSet, path::PathBuf};
 
+use app_store_distribution::dirs_compat as dirs;
+
 use crate::{SkillOrigin, SkillScope};
 
 #[derive(Clone, Debug, Default)]

@@ -1,6 +1,8 @@
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
+use app_store_distribution::dirs_compat as dirs;
+
 const SSH_AUTH_SOCK_ENV: &str = "SSH_AUTH_SOCK";
 #[cfg(windows)]
 const WINDOWS_OPENSSH_AGENT_PIPE: &str = r"\\.\pipe\openssh-ssh-agent";

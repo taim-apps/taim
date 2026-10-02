@@ -9,13 +9,17 @@ version.workspace = true
 
 [features]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
-# the workspace is built with `--features app-store-distribution`. The default
-# download path switches between the host Downloads folder (App Sandbox +
-# `files.downloads.read-write` entitlement) and the platform-default
-# `dirs::download_dir()` (developer build, no sandbox).
-app-store-distribution = []
+# the workspace is built with `--features app-store-distribution`. Sandbox
+# branch:
+# - resolves host home via passwd (via dirs_compat::home_dir)
+# - resolves host Downloads via dirs_compat::download_dir
+# - default download path explicitly opts into the host ~/Downloads
+#   rather than the container's rewritten Downloads folder.
+# Developer branch: the platform-default dirs::* resolution is used.
+app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
+app-store-distribution = { path = "../app-store-distribution" }
 chrono.workspace = true
 dirs.workspace = true
 md5 = "0.7"

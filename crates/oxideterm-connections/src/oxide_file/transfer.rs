@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use app_store_distribution::dirs_compat as dirs;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};

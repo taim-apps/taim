@@ -206,10 +206,10 @@ pub fn terminal_autosuggest_fuzzy_score(command: &str, query: &str) -> f64 {
 }
 
 pub fn load_local_shell_history_commands() -> Vec<String> {
-    #[cfg(windows)]
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
-    #[cfg(not(windows))]
-    let home = std::env::var_os("HOME");
+    // `dirs::home_dir` already prefers `%USERPROFILE%` over `$HOME` on
+    // Windows and resolves via the passwd database on the App Store
+    // build, so a single call covers both branches.
+    let home = app_store_distribution::dirs_compat::home_dir();
     #[cfg(windows)]
     let app_data = std::env::var_os("APPDATA");
     #[cfg(not(windows))]

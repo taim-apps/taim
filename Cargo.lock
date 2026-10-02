@@ -444,6 +444,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "app-store-distribution"
 version = "2.0.30"
 dependencies = [
+ "dirs 5.0.1",
  "libc",
  "tempfile",
 ]
@@ -7571,6 +7572,7 @@ name = "oxideterm-connections"
 version = "2.0.30"
 dependencies = [
  "anyhow",
+ "app-store-distribution",
  "argon2 0.5.3",
  "base64 0.22.1",
  "chacha20poly1305",
@@ -7666,6 +7668,7 @@ dependencies = [
 name = "oxideterm-environment"
 version = "2.0.30"
 dependencies = [
+ "app-store-distribution",
  "serde_json",
 ]
 
@@ -8025,6 +8028,7 @@ dependencies = [
 name = "oxideterm-local-files"
 version = "2.0.30"
 dependencies = [
+ "app-store-distribution",
  "chrono",
  "dirs 5.0.1",
  "md5 0.7.0",
@@ -8374,6 +8378,7 @@ dependencies = [
 name = "oxideterm-skills"
 version = "2.0.30"
 dependencies = [
+ "app-store-distribution",
  "dirs 5.0.1",
  "serde",
  "serde_yaml",
@@ -8385,6 +8390,7 @@ dependencies = [
 name = "oxideterm-ssh"
 version = "2.0.30"
 dependencies = [
+ "app-store-distribution",
  "base64 0.22.1",
  "dashmap",
  "dirs 5.0.1",
@@ -8429,6 +8435,7 @@ version = "2.0.30"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "app-store-distribution",
  "async-channel",
  "criterion 0.5.1",
  "crossbeam-channel",

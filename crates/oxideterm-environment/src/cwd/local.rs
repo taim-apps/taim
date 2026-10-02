@@ -5,6 +5,8 @@
 
 use std::{cmp::Ordering, path::PathBuf};
 
+use app_store_distribution::dirs_compat as dirs;
+
 use super::model::{CurrentDirectoryEntry, CurrentDirectoryEntryKind};
 
 /// List a local directory using the same normalized paths exposed to shells.
@@ -76,10 +78,11 @@ fn current_directory_entry_order(
 }
 
 fn local_home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
+    // `dirs::home_dir()` already prefers `%USERPROFILE%` over `$HOME` on
+    // Windows, so MSYS / Git Bash / packaging hosts cannot steer the
+    // result. On the Mac App Store build it resolves via the passwd
+    // database so the App Sandbox does not rewrite it.
+    dirs::home_dir()
 }
 
 fn display_child_path(cwd: &str, absolute_path: &std::path::Path, name: &str) -> String {

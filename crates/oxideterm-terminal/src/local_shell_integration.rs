@@ -184,12 +184,17 @@ fn prepare_zsh(
     directory: &Path,
     env: &mut HashMap<String, String>,
 ) -> Result<Vec<String>> {
+    // Launcher-prepared env is read first (env.get("ZDOTDIR") / env.get("HOME"))
+    // because the launcher injects the values the user explicitly set.
+    // The final fallback reads the sandbox-aware host home rather than the
+    // current process's `$HOME`, so the App Store build anchors the user's
+    // zdotdir in the real host filesystem and not the sandbox container.
     let original_zdotdir = env
         .get("ZDOTDIR")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("ZDOTDIR").map(std::path::PathBuf::from))
         .or_else(|| env.get("HOME").map(std::path::PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from));
+        .or_else(|| app_store_distribution::dirs_compat::home_dir());
     let original = original_zdotdir.as_deref();
     let zshenv = if config.load_profile {
         let user_zdotdir = original
@@ -401,15 +406,13 @@ fn nushell_user_config_path() -> Option<std::path::PathBuf> {
         return Some(std::path::PathBuf::from(app_data).join("nushell/config.nu"));
     }
     #[cfg(target_os = "macos")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return Some(
-            std::path::PathBuf::from(home).join("Library/Application Support/nushell/config.nu"),
-        );
+    if let Some(home) = app_store_distribution::dirs_compat::home_dir() {
+        return Some(home.join("Library/Application Support/nushell/config.nu"));
     }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(".config"))
+            app_store_distribution::dirs_compat::home_dir().map(|home| home.join(".config"))
         })
         .map(|base| base.join("nushell/config.nu"))
 }

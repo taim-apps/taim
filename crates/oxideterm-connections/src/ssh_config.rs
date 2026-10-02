@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail};
+use app_store_distribution::dirs_compat as dirs;
 
 use crate::ssh_paths::{default_ssh_dir, expand_home_path};
 use crate::{

@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
 
+use app_store_distribution::dirs_compat as dirs;
+
 use crate::{LocalPathSegment, LocalSidebarLocation, LocalSidebarLocationKind};
 
 #[cfg(target_os = "macos")]
 const MACOS_APPLICATIONS_PATH: &str = "/Applications";
 
 pub fn home_path() -> String {
-    std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_else(|_| {
+    dirs::home_dir()
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_else(|| {
             #[cfg(windows)]
             {
                 "C:\\".to_string()
@@ -29,8 +31,8 @@ pub fn default_download_path() -> String {
     // App Store build carries (see Taim.entitlements / taim.entitlements).
     #[cfg(feature = "app-store-distribution")]
     {
-        std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join("Downloads"))
+        dirs::home_dir()
+            .map(|home| home.join("Downloads"))
             .unwrap_or_else(|| PathBuf::from("/"))
             .to_string_lossy()
             .into_owned()

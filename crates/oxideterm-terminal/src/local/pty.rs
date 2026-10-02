@@ -110,8 +110,7 @@ impl LocalPtySession {
         let cwd = local_config
             .cwd
             .filter(|path| !path.as_os_str().is_empty())
-            .or_else(|| env::var_os("HOME").map(PathBuf::from))
-            .or_else(|| env::var_os("USERPROFILE").map(PathBuf::from))
+            .or_else(|| app_store_distribution::dirs_compat::home_dir())
             .or_else(|| env::current_dir().ok());
         #[cfg(target_os = "windows")]
         let working_directory = if matches!(shell.id.as_str(), "powershell" | "pwsh") {

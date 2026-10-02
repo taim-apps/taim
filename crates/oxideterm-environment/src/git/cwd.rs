@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use app_store_distribution::dirs_compat as dirs;
+
 use crate::cwd::{CurrentDirectoryScope, CurrentDirectorySnapshot, CurrentDirectorySource};
 
 use super::model::{GitOperationKind, GitProbeScope};
@@ -67,9 +69,10 @@ fn remote_git_cwd_source_is_trusted(source: CurrentDirectorySource) -> bool {
 }
 
 fn local_home() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
+    // `dirs::home_dir()` already prefers `%USERPROFILE%` over `$HOME` on
+    // Windows. On the Mac App Store build it resolves via the passwd
+    // database so the App Sandbox does not rewrite it.
+    dirs::home_dir()
 }
 
 fn expand_local_git_home_with(cwd: &str, home: Option<&Path>) -> String {

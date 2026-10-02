@@ -104,13 +104,14 @@ fn powershell_init_args(config: &LocalPtyConfig, shell: &ShellInfo) -> Option<Ve
 
     init_parts.push("Clear-Host".to_string());
     // PowerShell -LiteralPath does not expand "$HOME"; resolve the default cwd
-    // before building the initialization command.
+    // before building the initialization command. Use `dirs::home_dir` so
+    // the App Store build anchors in the user's real host home instead of
+    // the sandbox container, while Windows still prefers `%USERPROFILE%`.
     let cwd = config
         .cwd
         .as_ref()
         .cloned()
-        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
-        .or_else(|| std::env::var_os("USERPROFILE").map(std::path::PathBuf::from))
+        .or_else(|| app_store_distribution::dirs_compat::home_dir())
         .or_else(|| std::env::current_dir().ok())
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| ".".to_string())

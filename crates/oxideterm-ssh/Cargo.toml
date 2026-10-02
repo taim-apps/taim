@@ -7,8 +7,19 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
+# the workspace is built with `--features app-store-distribution`. The Mac
+# App Store build runs under the App Sandbox, which rewrites `$HOME` to
+# point inside the app container; SSH agent socket discovery must instead
+# resolve to the user's real host home so the agent candidates point at the
+# real `Library/...` paths, not the sandbox container. See
+# `crates/app-store-distribution` for the resolution strategy.
+app-store-distribution = ["app-store-distribution/app-store-distribution"]
+
 [dependencies]
 oxideterm-network-proxy = { path = "../oxideterm-network-proxy" }
+app-store-distribution = { path = "../app-store-distribution" }
 base64.workspace = true
 dashmap.workspace = true
 dirs.workspace = true
