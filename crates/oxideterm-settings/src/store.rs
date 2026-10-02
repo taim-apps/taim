@@ -8,6 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
+use app_store_distribution::dirs_compat as dirs;
 use oxideterm_atomic_file::{durable_remove, durable_write_with_before_replace};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,12 +134,13 @@ fn default_settings_dir() -> PathBuf {
         }
     }
 
-    // `host_home_dir` returns the sandboxed `$HOME` in the developer build
-    // and the real host home in the App Store build (see
-    // `crates/app-store-distribution`). Anchoring the data directory to
-    // either value keeps the path string identical across builds so users
-    // don't see the container path leak into the settings UI.
-    if let Some(home) = app_store_distribution::host_home_dir() {
+    // `dirs::home_dir` resolves to the real host home in the App Store
+    // build and to the sandboxed `$HOME` in the developer build (see
+    // `crates/app-store-distribution::dirs_compat`). Anchoring the data
+    // directory to either value keeps the path string identical across
+    // builds so users don't see the container path leak into the
+    // settings UI.
+    if let Some(home) = dirs::home_dir() {
         return home.join(".taim");
     }
 
@@ -742,8 +744,9 @@ mod tests {
         // The sandboxed `$HOME` is rewritten to `~/Library/Containers/<bundle>/Data/`.
         // The default data directory must anchor in the real host home so user
         // data lives outside the sandbox container, per App Store Guideline
-        // 2.4.5(i). `host_home_dir` resolves via passwd in this configuration,
-        // so the resulting path must not contain the sandbox container token.
+        // 2.4.5(i). `dirs::home_dir` resolves via passwd in this
+        // configuration, so the resulting path must not contain the sandbox
+        // container token.
         let dir = default_settings_dir();
         let dir_str = dir.to_string_lossy();
         assert!(

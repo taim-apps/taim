@@ -9,26 +9,30 @@ version.workspace = true
 
 # This crate centralizes helpers that adapt the Mac App Store build to the
 # sandbox model. Anything that needs to reach the user's real host home (the
-# $HOME that the App Sandbox does *not* rewrite) should go through
-# `host_home_dir`, instead of reading `std::env::var_os("HOME")` directly,
-# which the sandbox transparently relocates into the app container.
+# $HOME that the App Sandbox does *not* rewrite) or any `dirs::*` derived
+# path should go through `dirs_compat` (typically aliased as `dirs` at the
+# call site), instead of reading `std::env::var_os("HOME")` directly or
+# calling the upstream `dirs` crate directly — the App Sandbox transparently
+# relocates `$HOME` into the app container.
 #
 # The crate itself is always compiled (no feature gate on the crate
-# itself) so any caller can depend on it unconditionally and call
-# `host_home_dir`. The App-Store-only behaviour switch is internal: when
-# `app-store-distribution` is enabled we resolve via passwd, otherwise
-# we read `$HOME`. Consumers that want the App-Store behaviour just need
-# to activate the feature on their own crate — exactly mirroring the
-# existing `oxideterm-local-files` pattern.
+# itself) so any caller can depend on it unconditionally. The App-Store-only
+# behaviour switch is internal: when `app-store-distribution` is enabled we
+# resolve the home via passwd and synthesize the host-side Downloads path;
+# otherwise we delegate to the upstream `dirs` crate so Windows's
+# `USERPROFILE`-first ordering is preserved. Consumers that want the
+# App-Store behaviour just need to activate the feature on their own crate.
 
 [features]
-# Activating this feature makes `host_home_dir` resolve the real host home
-# via the passwd database on macOS (via `getpwuid_r`), which the sandbox
-# does not rewrite. Without the feature it falls back to `$HOME`,
-# matching the developer build's behaviour.
+# Activating this feature makes `dirs_compat::home_dir` resolve the real
+# host home via the passwd database on macOS (via `getpwuid_r`), which the
+# sandbox does not rewrite, and makes `dirs_compat::download_dir` anchor
+# at `<host home>/Downloads`. Without the feature the helpers delegate to
+# the upstream `dirs` crate, matching the developer build's behaviour.
 app-store-distribution = ["dep:libc"]
 
 [dependencies]
+dirs.workspace = true
 libc = { workspace = true, optional = true }
 
 [dev-dependencies]

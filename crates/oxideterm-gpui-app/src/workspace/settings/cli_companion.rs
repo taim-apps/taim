@@ -383,9 +383,10 @@ fn cli_install_path_for_command(command_name: &str) -> std::path::PathBuf {
         // `app-store-distribution` so the installed CLI symlink lives at
         // `~/.local/bin/<name>` on the user's disk instead of inside the
         // invisible container (where no shell can ever find it). The
-        // helper falls back to `$HOME` when the feature is inactive, so
-        // developer builds keep their existing behaviour.
-        if let Some(home) = app_store_distribution::host_home_dir() {
+        // helper delegates to the upstream `dirs` crate when the feature
+        // is inactive, so developer builds keep their existing
+        // behaviour.
+        if let Some(home) = app_store_distribution::dirs_compat::home_dir() {
             return home
                 .join(".local")
                 .join("bin")

@@ -1,0 +1,15 @@
+# Workspace-wide clippy configuration.
+#
+# Every `dirs::*` call we wrap in `crates/app-store-distribution/src/dirs_compat.rs`
+# must go through the helper. The helper is sandbox-aware on the App Store build
+# (resolving the host home via passwd and synthesizing the host-side Downloads
+# folder) and delegates to upstream `dirs` everywhere else, so call sites that
+# use `use app_store_distribution::dirs_compat as dirs;` keep their existing
+# call shape but inherit the sandbox-aware resolution.
+
+disallowed-methods = [
+    { path = "dirs::home_dir", reason = "Use `app_store_distribution::dirs_compat as dirs` instead; the App Sandbox rewrites the inherited `$HOME`." },
+    { path = "dirs::download_dir", reason = "Use `app_store_distribution::dirs_compat as dirs` instead; the App Sandbox may rewrite the inherited Downloads folder." },
+    { path = "dirs::desktop_dir", reason = "Use `app_store_distribution::dirs_compat as dirs` for uniform sandbox-aware resolution." },
+    { path = "dirs::document_dir", reason = "Use `app_store_distribution::dirs_compat as dirs` for uniform sandbox-aware resolution." },
+]

@@ -21,7 +21,17 @@ plugin-wasm-runtime = ["oxideterm-plugin-host-api/wasm-runtime"]
 # path resolution that previously read `$HOME` directly (which the Mac
 # App Sandbox rewrites to the app container) can instead reach the real
 # host home via passwd. Required by App Store Guideline 2.4.5(i).
-app-store-distribution = ["app-store-distribution/app-store-distribution", "oxideterm-ai/app-store-distribution", "oxideterm-settings/app-store-distribution"]
+app-store-distribution = [
+    "app-store-distribution/app-store-distribution",
+    "oxideterm-ai/app-store-distribution",
+    "oxideterm-connections/app-store-distribution",
+    "oxideterm-environment/app-store-distribution",
+    "oxideterm-local-files/app-store-distribution",
+    "oxideterm-settings/app-store-distribution",
+    "oxideterm-skills/app-store-distribution",
+    "oxideterm-ssh/app-store-distribution",
+    "oxideterm-terminal/app-store-distribution",
+]
 
 [[bin]]
 name = "taim-native"

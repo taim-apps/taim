@@ -130,7 +130,7 @@ impl McpProcessRegistry {
         if let Ok(path) = std::env::var("PATH") {
             cmd.env("PATH", path);
         }
-        if let Some(home) = app_store_distribution::host_home_dir() {
+        if let Some(home) = app_store_distribution::dirs_compat::home_dir() {
             cmd.env("HOME", home);
         }
 
