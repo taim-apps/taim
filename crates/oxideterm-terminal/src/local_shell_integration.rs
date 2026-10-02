@@ -1,6 +1,7 @@
 use std::{collections::HashMap, fs, path::Path};
 
 use anyhow::{Context, Result};
+use app_store_distribution::dirs_compat as dirs;
 use tempfile::TempDir;
 
 use crate::{
@@ -194,7 +195,7 @@ fn prepare_zsh(
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("ZDOTDIR").map(std::path::PathBuf::from))
         .or_else(|| env.get("HOME").map(std::path::PathBuf::from))
-        .or_else(|| app_store_distribution::dirs_compat::home_dir());
+        .or_else(|| dirs::home_dir());
     let original = original_zdotdir.as_deref();
     let zshenv = if config.load_profile {
         let user_zdotdir = original
@@ -406,13 +407,13 @@ fn nushell_user_config_path() -> Option<std::path::PathBuf> {
         return Some(std::path::PathBuf::from(app_data).join("nushell/config.nu"));
     }
     #[cfg(target_os = "macos")]
-    if let Some(home) = app_store_distribution::dirs_compat::home_dir() {
+    if let Some(home) = dirs::home_dir() {
         return Some(home.join("Library/Application Support/nushell/config.nu"));
     }
     std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
-            app_store_distribution::dirs_compat::home_dir().map(|home| home.join(".config"))
+            dirs::home_dir().map(|home| home.join(".config"))
         })
         .map(|base| base.join("nushell/config.nu"))
 }

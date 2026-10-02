@@ -1,4 +1,5 @@
 use super::*;
+use app_store_distribution::dirs_compat as dirs;
 
 use sha2::{Digest, Sha256};
 
@@ -386,7 +387,7 @@ fn cli_install_path_for_command(command_name: &str) -> std::path::PathBuf {
         // helper delegates to the upstream `dirs` crate when the feature
         // is inactive, so developer builds keep their existing
         // behaviour.
-        if let Some(home) = app_store_distribution::dirs_compat::home_dir() {
+        if let Some(home) = dirs::home_dir() {
             return home
                 .join(".local")
                 .join("bin")

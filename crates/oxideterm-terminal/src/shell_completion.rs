@@ -3,6 +3,7 @@ use std::{
     sync::OnceLock,
     time::SystemTime,
 };
+use app_store_distribution::dirs_compat as dirs;
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Debug)]
@@ -209,7 +210,7 @@ pub fn load_local_shell_history_commands() -> Vec<String> {
     // `dirs::home_dir` already prefers `%USERPROFILE%` over `$HOME` on
     // Windows and resolves via the passwd database on the App Store
     // build, so a single call covers both branches.
-    let home = app_store_distribution::dirs_compat::home_dir();
+    let home = dirs::home_dir();
     #[cfg(windows)]
     let app_data = std::env::var_os("APPDATA");
     #[cfg(not(windows))]
