@@ -29,6 +29,13 @@ zeroize = { workspace = true, features = ["zeroize_derive"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true }
 objc2 = { workspace = true, features = ["exception"] }
+# `NSApplication` and `NSWindow` are used to resolve the foreground
+# `NSWindow` ourselves so the GUI never has to pass it in. The same
+# AppKit features (`NSApplication`, `NSWindow`) are already pulled
+# in transitively via `objc2_authentication_services`, but we declare
+# them explicitly so a future feature flag on that crate cannot
+# silently strip them.
+objc2-app-kit = { workspace = true, features = ["NSApplication", "NSWindow"] }
 # AuthenticationServices requires `MainThread` runtime support on the
 # controller / delegate / presentation context provider, which `objc2`
 # surfaces via the `MainThreadOnly` marker; the `objc2` crate always

@@ -32,6 +32,7 @@ use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{
     define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
+use objc2_app_kit::{NSApplication, NSWindow};
 use objc2_authentication_services::{
     ASAuthorization, ASAuthorizationAppleIDCredential, ASAuthorizationAppleIDProvider,
     ASAuthorizationAppleIDRequest, ASAuthorizationController,
@@ -374,19 +375,61 @@ fn base64url_no_pad(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 
-/// Drive a single Sign in with Apple sheet and return the
-/// `(identityToken, raw_nonce, fullName)` triple the backend needs.
+/// Drive a single Sign in with Apple sheet for the foreground window
+/// and return the `(identityToken, raw_nonce, fullName)` triple the
+/// backend needs.
 ///
 /// Must be called on the macOS main thread: the entire
-/// `ASAuthorization*` API is `MainThreadOnly`. The
-/// `MainThreadMarker` is the runtime proof of that; constructing it
-/// off-main panics inside `objc2` before we ever touch Apple code.
+/// `ASAuthorization*` API is `MainThreadOnly`. The function takes the
+/// `MainThreadMarker` from the runtime and resolves the foreground
+/// `NSWindow` itself so the GUI never has to pass either one in.
+pub async fn request_apple_id_credential_for_current_focus(
+) -> TaimMemberResult<AppleIdCredential> {
+    let mtm = MainThreadMarker::new().ok_or_else(|| {
+        // `MainThreadMarker::new()` returns `None` only when the
+        // caller is not on the main thread. We surface this as a
+        // configuration error so the GUI can fix its wiring rather
+        // than hang on a thread the controller can never reach.
+        TaimMemberError::Misconfigured(
+            "Sign in with Apple must be invoked from the macOS main thread".into(),
+        )
+    })?;
+    let anchor = presentation_anchor(mtm).ok_or_else(|| {
+        // No `NSWindow` is attached to the application yet. Treat as a
+        // configuration error because retrying without a window will
+        // not change the outcome — the GUI has to finish initializing.
+        TaimMemberError::Misconfigured(
+            "no foreground NSWindow is available to anchor Sign in with Apple".into(),
+        )
+    })?;
+    request_apple_id_credential(mtm, anchor).await
+}
+
+/// Locate the `ASPresentationAnchor` (= `NSWindow`) the system should
+/// attach the sheet to.
 ///
-/// `presentation_anchor` is the `NSWindow` the sheet should attach
-/// to. We retain it on the delegate (cloned into the ivars) and
-/// return it to the autorelease pool when the system asks for it, so
-/// the GUI does not need to keep the window alive across `await`
-/// points beyond the call to this function.
+/// Returns the first window reported by `NSApplication`. If the app
+/// has not opened any windows yet, falls back to the key window; if
+/// even that is missing, returns `None` and lets the caller surface
+/// a `Misconfigured` error.
+fn presentation_anchor(mtm: MainThreadMarker) -> Option<Retained<ASPresentationAnchor>> {
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app.windows().into_iter().next().or_else(|| app.keyWindow())?;
+    // `NSWindow` is the concrete type of the platform window; it is
+    // declared as `ASPresentationAnchor`'s supertype via the
+    // AuthenticationServices framework, so an upcast is sound.
+    let raw: Retained<NSWindow> = window;
+    Some(unsafe { Retained::cast_unchecked(raw) })
+}
+
+/// Lower-level driver: produce the credential from a caller-supplied
+/// main thread and presentation anchor.
+///
+/// Kept for tests and for callers that already hold an anchor they
+/// trust (for example, the platform module that hands out the focused
+/// `NSWindow`). The public entry point
+/// [`request_apple_id_credential_for_current_focus`] resolves both
+/// for the GUI.
 pub async fn request_apple_id_credential(
     mtm: MainThreadMarker,
     presentation_anchor: Retained<ASPresentationAnchor>,
