@@ -1294,5 +1294,30 @@
     "setup_pending": "正在建立可攜金鑰庫...",
     "unlock_submit": "解鎖並繼續",
     "unlock_pending": "正在解鎖可攜資料..."
+  },
+  "account": {
+    "sign_in": {
+      "apple": "使用 Apple 登入",
+      "retry": "重試登入",
+      "dismiss": "略過"
+    },
+    "signed_in_as": "已登入,租戶 {{tenant_id}}",
+    "signed_out": "未登入",
+    "sign_in_failed_modal": "登入失敗",
+    "error": {
+      "misconfigured": "帳號登入未正確設定,請聯絡技術支援。",
+      "misconfigured_modal_title": "無法登入",
+      "misauthenticated": "Apple 拒絕了登入請求,請重試。",
+      "misauthenticated_modal_title": "登入遭拒絕",
+      "identity_token_rejected": "Apple 表示登入無效,請重新授權。",
+      "identity_token_modal_title": "登入無效",
+      "backend_rejected": "伺服器拒絕了登入請求。",
+      "conflict": "登入被中斷,請重試。",
+      "timeout": "登入逾時,請重試。",
+      "bridge_expired": "登入視窗已過期,請重試。",
+      "platform": "Apple 登入已取消或失敗。",
+      "cancelled": "登入已取消。",
+      "unknown": "登入失敗,請重試。"
+    }
   }
 }

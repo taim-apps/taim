@@ -1294,5 +1294,30 @@
     "setup_pending": "Criando o cofre portátil...",
     "unlock_submit": "Desbloquear e continuar",
     "unlock_pending": "Desbloqueando os dados portáteis..."
+  },
+  "account": {
+    "sign_in": {
+      "apple": "Entrar com Apple",
+      "retry": "Tentar entrar novamente",
+      "dismiss": "Fechar"
+    },
+    "signed_in_as": "Conectado como tenant {{tenant_id}}",
+    "signed_out": "Não conectado",
+    "sign_in_failed_modal": "Falha ao entrar",
+    "error": {
+      "misconfigured": "O login da conta não está configurado corretamente. Contate o suporte.",
+      "misconfigured_modal_title": "Login indisponível",
+      "misauthenticated": "A Apple recusou a solicitação de login. Tente novamente.",
+      "misauthenticated_modal_title": "Login recusado",
+      "identity_token_rejected": "A Apple informou que o login é inválido. Reautorize.",
+      "identity_token_modal_title": "Login inválido",
+      "backend_rejected": "O servidor recusou a solicitação de login.",
+      "conflict": "Login interrompido. Tente novamente.",
+      "timeout": "O login demorou demais. Tente novamente.",
+      "bridge_expired": "A janela de login expirou. Tente novamente.",
+      "platform": "O login com Apple foi cancelado ou falhou.",
+      "cancelled": "Login cancelado.",
+      "unknown": "Falha ao entrar. Tente novamente."
+    }
   }
 }

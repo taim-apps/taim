@@ -1294,5 +1294,30 @@
     "setup_pending": "Création du coffre portable...",
     "unlock_submit": "Déverrouiller et continuer",
     "unlock_pending": "Déverrouillage des données portables..."
+  },
+  "account": {
+    "sign_in": {
+      "apple": "Se connecter avec Apple",
+      "retry": "Réessayer la connexion",
+      "dismiss": "Fermer"
+    },
+    "signed_in_as": "Connecté au locataire : tenant {{tenant_id}}",
+    "signed_out": "Non connecté",
+    "sign_in_failed_modal": "Échec de la connexion",
+    "error": {
+      "misconfigured": "La connexion au compte n'est pas configurée correctement. Contactez le support.",
+      "misconfigured_modal_title": "Connexion indisponible",
+      "misauthenticated": "Apple a refusé la demande de connexion. Réessayez.",
+      "misauthenticated_modal_title": "Connexion refusée",
+      "identity_token_rejected": "Apple signale une connexion non valide. Réautorisez.",
+      "identity_token_modal_title": "Connexion non valide",
+      "backend_rejected": "Le serveur a refusé la demande de connexion.",
+      "conflict": "Connexion interrompue. Réessayez.",
+      "timeout": "La connexion a pris trop de temps. Réessayez.",
+      "bridge_expired": "La fenêtre de connexion a expiré. Réessayez.",
+      "platform": "La connexion Apple a été annulée ou a échoué.",
+      "cancelled": "Connexion annulée.",
+      "unknown": "Échec de la connexion. Réessayez."
+    }
   }
 }

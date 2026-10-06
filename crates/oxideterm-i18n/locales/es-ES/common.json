@@ -1294,5 +1294,30 @@
     "setup_pending": "Creando el almacén de claves portátil...",
     "unlock_submit": "Desbloquear y continuar",
     "unlock_pending": "Desbloqueando los datos portátiles..."
+  },
+  "account": {
+    "sign_in": {
+      "apple": "Iniciar sesión con Apple",
+      "retry": "Reintentar inicio de sesión",
+      "dismiss": "Cerrar"
+    },
+    "signed_in_as": "Sesión iniciada en el inquilino {{tenant_id}}",
+    "signed_out": "Sesión no iniciada",
+    "sign_in_failed_modal": "Error al iniciar sesión",
+    "error": {
+      "misconfigured": "El inicio de sesión no está configurado correctamente. Contacte con soporte.",
+      "misconfigured_modal_title": "Inicio de sesión no disponible",
+      "misauthenticated": "Apple rechazó la solicitud de inicio de sesión. Inténtelo de nuevo.",
+      "misauthenticated_modal_title": "Inicio de sesión rechazado",
+      "identity_token_rejected": "Apple indica que el inicio de sesión no es válido. Vuelva a autorizar.",
+      "identity_token_modal_title": "Inicio de sesión no válido",
+      "backend_rejected": "El servidor rechazó la solicitud de inicio de sesión.",
+      "conflict": "Inicio de sesión interrumpido. Inténtelo de nuevo.",
+      "timeout": "El inicio de sesión tardó demasiado. Inténtelo de nuevo.",
+      "bridge_expired": "La ventana de inicio de sesión ha caducado. Inténtelo de nuevo.",
+      "platform": "El inicio de sesión con Apple se canceló o falló.",
+      "cancelled": "Inicio de sesión cancelado.",
+      "unknown": "Error al iniciar sesión. Inténtelo de nuevo."
+    }
   }
 }

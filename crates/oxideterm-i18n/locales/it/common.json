@@ -1294,5 +1294,30 @@
     "setup_pending": "Creazione del keystore portatile...",
     "unlock_submit": "Sblocca e continua",
     "unlock_pending": "Sblocco dei dati portatili..."
+  },
+  "account": {
+    "sign_in": {
+      "apple": "Accedi con Apple",
+      "retry": "Riprova l'accesso",
+      "dismiss": "Chiudi"
+    },
+    "signed_in_as": "Accesso effettuato come tenant {{tenant_id}}",
+    "signed_out": "Non connesso",
+    "sign_in_failed_modal": "Accesso non riuscito",
+    "error": {
+      "misconfigured": "L'accesso all'account non è configurato correttamente. Contatta il supporto.",
+      "misconfigured_modal_title": "Accesso non disponibile",
+      "misauthenticated": "Apple ha rifiutato la richiesta di accesso. Riprova.",
+      "misauthenticated_modal_title": "Accesso rifiutato",
+      "identity_token_rejected": "Apple segnala l'accesso come non valido. Riautorizza.",
+      "identity_token_modal_title": "Accesso non valido",
+      "backend_rejected": "Il server ha rifiutato la richiesta di accesso.",
+      "conflict": "Accesso interrotto. Riprova.",
+      "timeout": "L'accesso ha richiesto troppo tempo. Riprova.",
+      "bridge_expired": "La finestra di accesso è scaduta. Riprova.",
+      "platform": "L'accesso con Apple è stato annullato o non è riuscito.",
+      "cancelled": "Accesso annullato.",
+      "unknown": "Accesso non riuscito. Riprova."
+    }
   }
 }
