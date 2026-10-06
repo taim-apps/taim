@@ -8,8 +8,8 @@ use crate::{
     FontDecrease, FontIncrease, FontReset, NewConnection, NextTab, OpenSettings, PaletteAiSidebar,
     PaletteBroadcast, PaletteCancelReconnect, PaletteDisconnectAll, PaletteEventLog,
     PaletteHealthCheck, PaletteReconnectAll, PaletteResetPanes, Paste, PrevTab, Quit,
-    ShowMainWindow, ShowShortcuts, SplitHorizontal, SplitVertical, TerminalRecording,
-    ToggleSidebar, ZenMode,
+    ShowMainWindow, ShowShortcuts, SignInWithApple, SplitHorizontal, SplitVertical,
+    TerminalRecording, ToggleSidebar, ZenMode,
 };
 #[cfg(not(feature = "app-store-distribution"))]
 use crate::{NewTerminal, PaletteCleanupDead, PaletteDetachTerminal, ShellLauncher};
@@ -27,7 +27,13 @@ pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
                 MenuItem::separator(),
                 MenuItem::action(i18n.t("command_palette.title"), CommandPalette),
                 MenuItem::action(i18n.t("menu.settings"), OpenSettings),
-                MenuItem::action(i18n.t("command_palette.cmd_show_shortcuts"), ShowShortcuts),
+                MenuItem::separator(),
+                MenuItem::action(i18n.t("account.sign_in.apple"), SignInWithApple),
+                MenuItem::separator(),
+                MenuItem::action(
+                    i18n.t("command_palette.cmd_show_shortcuts"),
+                    ShowShortcuts,
+                ),
                 MenuItem::separator(),
                 MenuItem::action(i18n.t("menu.quit"), Quit),
             ],

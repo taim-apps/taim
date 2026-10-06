@@ -900,6 +900,25 @@ impl WorkspaceApp {
             _terminal_subscription: terminal_subscription,
             overlay,
             _overlay_observation: overlay_observation,
+            // Taim account sign-in state. `None` means the env vars
+            // required by `TaimMemberConfig::from_env` were not
+            // present; the menu handler reports the misconfiguration
+            // as a notification in that case. Otherwise we restore
+            // any persisted session before the first frame renders.
+            account: match member::AccountState::try_load() {
+                Ok(mut state) => {
+                    state.restore_persisted_session();
+                    Some(state)
+                }
+                Err(err) => {
+                    eprintln!(
+                        "Taim account sign-in is unavailable at startup: {err}. \
+                         The menu entry will surface the same error when invoked."
+                    );
+                    None
+                }
+            },
+            signin_task: None,
         };
         let workspace_window_bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.clamp_sidebar_widths_to_viewport(current_window_size(window).0, cx);

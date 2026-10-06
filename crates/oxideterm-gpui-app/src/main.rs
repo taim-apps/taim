@@ -92,7 +92,8 @@ use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings}
         PaletteHealthCheck,
         PaletteResetPanes,
         PaletteDetachTerminal,
-        PaletteCleanupDead
+        PaletteCleanupDead,
+        SignInWithApple,
     ]
 );
 
@@ -269,6 +270,7 @@ fn main() {
         cx.activate(true);
         cx.on_action(quit);
         cx.on_action(show_main_window);
+        cx.on_action(sign_in_with_apple);
         cx.bind_keys(platform::app_key_bindings(&startup_settings));
         keybindings::install_context_keybindings(&startup_settings.keybindings.overrides, cx);
         cx.set_menus(platform::app_menus(&startup_settings));
@@ -474,6 +476,30 @@ fn looks_like_connection_uri(value: &str) -> bool {
         })
 }
 
+/// Menu entry point for "Sign in with Apple". Dispatches to every
+/// open workspace window so the action works even before the first
+/// window has focus or when the workspace window has not yet been
+/// constructed (e.g. during first-launch bootstrap).
+pub(crate) fn start_taim_member_sign_in(cx: &mut App) {
+    // Find every workspace window and route the action through the
+    // workspace entity. Pattern mirrors `request_app_quit` in
+    // `workspace/history_quit.rs`.
+    let sessions: Vec<_> = cx
+        .windows()
+        .into_iter()
+        .filter_map(|window| {
+            window
+                .downcast::<WorkspaceWindowShell>()
+                .and_then(|shell| shell.read(cx).ok().map(|s| s.session_entity()))
+        })
+        .collect();
+    for session in sessions {
+        let _ = session.update(cx, |workspace, cx| {
+            workspace.begin_taim_member_sign_in(cx);
+        });
+    }
+}
+
 fn quit(_: &Quit, cx: &mut App) {
     workspace::request_app_quit(cx);
 }
@@ -482,6 +508,16 @@ fn show_main_window(_: &ShowMainWindow, _cx: &mut App) {
     // The underlying implementation is idempotent and a safe no-op when the
     // main window is already visible, so the menu entry can stay enabled.
     oxideterm_desktop_presence::show_main_window();
+}
+
+fn sign_in_with_apple(_: &SignInWithApple, cx: &mut App) {
+    // The menu entry is the entry point documented in
+    // `鉴权和用户数据加密/taim-member-GUI-集成.md` §1.2: the user explicitly
+    // chooses to authenticate. The handler is registered at the `App`
+    // level rather than the workspace level because the action has to
+    // be reachable before any workspace window is opened (for example
+    // during first-launch when the only window may not have focus yet).
+    start_taim_member_sign_in(cx);
 }
 
 fn desktop_presence_menu(i18n: &I18n) -> oxideterm_desktop_presence::DesktopPresenceMenu {

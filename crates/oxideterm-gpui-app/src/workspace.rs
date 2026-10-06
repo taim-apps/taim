@@ -24,6 +24,7 @@ mod knowledge;
 #[cfg(not(feature = "app-store-distribution"))]
 mod local_shell_launcher;
 mod local_terminal_background;
+mod member;
 mod new_connection;
 mod notification_center;
 mod onboarding;
@@ -898,6 +899,18 @@ pub(crate) struct WorkspaceApp {
     notification_sidebar_list_state: ListState,
     notification_sidebar_list_cache: RefCell<VirtualListSignatureCache>,
     event_log_sidebar_scroll_handle: UniformListScrollHandle,
+    /// Taim account sign-in state (Apple OAuth). `None` until the
+    /// workspace finishes loading; once populated, it owns the bearer
+    /// token and is the only source the rest of the app should read
+    /// session tokens from (doc `鉴权和用户数据加密/taim-member-GUI-集成.md`
+    /// §3.2). The `None` state means configuration could not be
+    /// loaded; selecting the menu in that state surfaces a
+    /// `Misconfigured` notification.
+    account: Option<member::AccountState>,
+    /// In-flight Taim sign-in task. `None` while no attempt is
+    /// running. The task self-completes and the workspace clears the
+    /// slot on resolution.
+    signin_task: Option<gpui::Task<()>>,
     ssh_nodes: HashMap<NodeId, WorkspaceSshNode>,
     saved_ssh_nodes: HashMap<String, NodeId>,
     expanded_ssh_nodes: HashSet<NodeId>,
