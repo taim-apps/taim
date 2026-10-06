@@ -1,0 +1,62 @@
+[lints]
+workspace = true
+
+[package]
+name = "taim-member"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+chrono.workspace = true
+oxideterm-secret-store = { path = "../oxideterm-secret-store" }
+rand.workspace = true
+reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+url.workspace = true
+webbrowser.workspace = true
+zeroize = { workspace = true, features = ["zeroize_derive"] }
+
+# Sign in with Apple lives inside the AuthenticationServices framework, which is
+# only available on macOS. Keep it inside a target cfg so the other two targets
+# keep compiling without dragging the framework headers in.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { workspace = true }
+objc2 = { workspace = true, features = ["exception"] }
+# AuthenticationServices requires `MainThread` runtime support on the
+# controller / delegate / presentation context provider, which `objc2`
+# surfaces via the `MainThreadOnly` marker; the `objc2` crate always
+# implements it on macOS so no feature toggle is needed there. The
+# `MainThreadMarker` type and the `MainThread` feature on objc2 expose
+# the runtime check we use to assert the caller invoked us from the
+# main thread before touching AppKit / AuthenticationServices.
+objc2-foundation = { workspace = true, features = [
+    "NSArray",
+    "NSData",
+    "NSError",
+    "NSNotification",
+    "NSObject",
+    "NSPersonNameComponents",
+    "NSString",
+    "NSURL",
+] }
+# ASAuthorizationError and ASAuthorizationOpenIDRequest are pulled in by
+# the four core features but we list them explicitly so a future
+# `default-features = false` on this crate cannot silently strip them.
+objc2-authentication-services = { version = "0.3", features = [
+    "ASAuthorization",
+    "ASAuthorizationAppleIDCredential",
+    "ASAuthorizationAppleIDProvider",
+    "ASAuthorizationAppleIDRequest",
+    "ASAuthorizationController",
+    "ASAuthorizationError",
+    "ASAuthorizationOpenIDRequest",
+    "ASAuthorizationProvider",
+    "ASFoundation",
+] }

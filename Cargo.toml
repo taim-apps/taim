@@ -82,6 +82,7 @@ members = [
   "crates/oxideterm-x11-forwarding",
   "crates/alacritty-terminal",
   "crates/vte",
+  "crates/taim-member",
   "crates/gpui-ce/gpui",
   "crates/gpui-ce/gpui_apple",
   "crates/gpui-ce/gpui_ce_util",
@@ -375,6 +376,7 @@ windows = { version = "0.61", features = [
 ] }
 windows-core = "0.61"
 web-time = "1.1.0"
+webbrowser = "1.2"
 wgpu = "29.0.3"
 whoami = "1.6"
 zeroize = { version = "1.8", features = ["serde"] }
