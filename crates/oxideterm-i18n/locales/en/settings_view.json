@@ -939,7 +939,15 @@
       "import_success": "Imported managed key \"{{name}}\".",
       "rename_success": "Renamed managed key to \"{{name}}\".",
       "delete_success": "Deleted managed key.",
-      "action_failed": "Managed key operation failed: {{error}}"
+      "action_failed": "Managed key operation failed: {{error}}",
+      "app_store_authorize_title": "Authorize ~/.ssh/ access",
+      "app_store_authorize_description": "Taim runs inside the Mac App Store sandbox. Pick ~/.ssh/ once so SSH config and known_hosts load on every launch.",
+      "app_store_authorize_button": "Authorize ~/.ssh/",
+      "app_store_revoke_button": "Revoke ~/.ssh/ authorization",
+      "app_store_status_authorized": "~/.ssh/ is authorized at {{path}}.",
+      "app_store_status_stale": "The saved ~/.ssh/ bookmark is stale. Re-authorize to refresh.",
+      "app_store_status_unauthorized": "~/.ssh/ is not authorized yet. Local key discovery is disabled in the Mac App Store build.",
+      "app_store_revoke_success": "Revoked ~/.ssh/ authorization. Taim will ask again next launch."
     },
     "ai": {
 "automatic_placeholder": "Automatic",

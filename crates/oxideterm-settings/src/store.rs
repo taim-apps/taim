@@ -134,13 +134,21 @@ fn default_settings_dir() -> PathBuf {
         }
     }
 
-    // `dirs::home_dir` resolves to the real host home in the App Store
-    // build and to the sandboxed `$HOME` in the developer build (see
-    // `crates/app-store-distribution::dirs_compat`). Anchoring the data
-    // directory to either value keeps the path string identical across
-    // builds so users don't see the container path leak into the
-    // settings UI.
-    if let Some(home) = dirs::home_dir() {
+    // In the Mac App Store build the sandbox rewrites `$HOME` to the
+    // app's container (`~/Library/Containers/<bundle>/Data/`), which is
+    // the only home the sandboxed process can create directories in.
+    // `dirs_compat::sandbox_writable_home()` reads that container
+    // `$HOME`; the host-home `dirs::home_dir()` would point at
+    // `/Users/<name>/.taim/`, which the sandbox refuses to write to.
+    // In every other build the process is not sandboxed, so anchoring
+    // at `dirs::home_dir()` keeps the developer and direct-installer
+    // builds writing to the same `~/.taim/` as before.
+    let home = if cfg!(feature = "app-store-distribution") {
+        dirs::sandbox_writable_home()
+    } else {
+        dirs::home_dir()
+    };
+    if let Some(home) = home {
         return home.join(".taim");
     }
 
@@ -740,22 +748,23 @@ mod tests {
 
     #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
     #[test]
-    fn app_store_default_settings_dir_uses_real_home_not_sandbox_container() {
-        // The sandboxed `$HOME` is rewritten to `~/Library/Containers/<bundle>/Data/`.
-        // The default data directory must anchor in the real host home so user
-        // data lives outside the sandbox container, per App Store Guideline
-        // 2.4.5(i). `dirs::home_dir` resolves via passwd in this
-        // configuration, so the resulting path must not contain the sandbox
-        // container token.
+    fn app_store_default_settings_dir_uses_sandbox_writable_home() {
+        // In the App Store build the sandbox rewrites `$HOME` to
+        // `~/Library/Containers/<bundle>/Data/`. The default data
+        // directory must anchor in that sandbox-writable home (via
+        // `dirs_compat::sandbox_writable_home`), so the single-instance
+        // lock and settings file land where the sandbox allows writes.
+        // Pin the contract that App Store builds no longer depend on
+        // any `home-relative-path` entitlement.
         let dir = default_settings_dir();
         let dir_str = dir.to_string_lossy();
         assert!(
-            !dir_str.contains("/Library/Containers/"),
-            "default settings dir must not be inside the sandbox container: {dir_str}"
+            dir_str.contains("/Library/Containers/"),
+            "App Store data dir must resolve to the sandbox container, got {dir_str}",
         );
         assert!(
             dir.ends_with(".taim"),
-            "default settings dir must end with .taim: {dir_str}"
+            "default settings dir must end with .taim: {dir_str}",
         );
     }
 }

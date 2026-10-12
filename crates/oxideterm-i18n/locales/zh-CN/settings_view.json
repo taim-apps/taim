@@ -939,7 +939,15 @@
       "import_success": "已导入托管密钥“{{name}}”。",
       "rename_success": "已将托管密钥重命名为“{{name}}”。",
       "delete_success": "已删除托管密钥。",
-      "action_failed": "托管密钥操作失败：{{error}}"
+      "action_failed": "托管密钥操作失败：{{error}}",
+      "app_store_authorize_title": "授权访问 ~/.ssh/",
+      "app_store_authorize_description": "Taim 在 Mac App Store 沙盒中运行。请选择 ~/.ssh/ 一次，以便每次启动时加载 SSH config 与 known_hosts。",
+      "app_store_authorize_button": "授权 ~/.ssh/",
+      "app_store_revoke_button": "撤销 ~/.ssh/ 授权",
+      "app_store_status_authorized": "已授权 ~/.ssh/，路径 {{path}}。",
+      "app_store_status_stale": "已保存的 ~/.ssh/ 书签已失效。请重新授权以刷新。",
+      "app_store_status_unauthorized": "尚未授权 ~/.ssh/。Mac App Store 版已停用本地密钥自动发现。",
+      "app_store_revoke_success": "已撤销 ~/.ssh/ 授权。下次启动时 Taim 将再次询问。"
     },
     "ai": {
 "automatic_placeholder": "自动",

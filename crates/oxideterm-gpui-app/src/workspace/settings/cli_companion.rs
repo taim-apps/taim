@@ -179,11 +179,31 @@ pub(in crate::workspace) fn cli_companion_status() -> Result<CliCompanionStatus,
 }
 
 pub(in crate::workspace) fn cli_companion_install() -> Result<(), String> {
-    let bundle_path =
-        find_bundled_cli().ok_or_else(|| "CLI binary is not included in this build".to_string())?;
-    let target = cli_install_path();
+    // The App Store sandbox does not grant write access to `~/.local/bin/`
+    // (the legacy `home-relative-path` entitlement that previously let
+    // the App Store build drop a symlink there was rejected by Apple in
+    // the 0.0.1 (5) review). Refuse the operation up front so the UI can
+    // surface a meaningful message instead of a generic
+    // EACCES from `std::os::unix::fs::symlink`. Direct downloads and
+    // developer builds keep their existing behaviour.
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    {
+        return Err(
+            "the CLI companion symlink is unavailable in the Mac App Store build: \
+             install the companion manually by running \
+             `ln -s <Taim.app>/Contents/Resources/taim ~/.local/bin/taim` \
+             or invoking the bundled binary directly."
+                .to_string(),
+        );
+    }
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    {
+        let bundle_path = find_bundled_cli()
+            .ok_or_else(|| "CLI binary is not included in this build".to_string())?;
+        let target = cli_install_path();
 
-    install_cli_at_path(&bundle_path, &target)
+        install_cli_at_path(&bundle_path, &target)
+    }
 }
 
 fn install_cli_at_path(
@@ -215,7 +235,19 @@ fn install_cli_at_path(
 }
 
 pub(in crate::workspace) fn cli_companion_uninstall() -> Result<(), String> {
-    remove_managed_cli(&cli_install_path())
+    // Symmetric with `cli_companion_install`: the App Store build never
+    // creates the symlink, so there is nothing to remove. Returning a
+    // specific error keeps the UI message consistent with install.
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    {
+        return Err(
+            "the CLI companion symlink is unavailable in the Mac App Store build.".to_string(),
+        );
+    }
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    {
+        remove_managed_cli(&cli_install_path())
+    }
 }
 
 pub(in crate::workspace) fn legacy_cli_companion_uninstall() -> Result<(), String> {

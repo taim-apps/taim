@@ -13,19 +13,35 @@ pub struct SshKeyInfo {
 }
 
 pub fn list_available_ssh_keys() -> Vec<SshKeyInfo> {
-    default_private_key_paths_in_ssh_dir(default_ssh_dir())
-        .into_iter()
-        .filter_map(|path| {
-            let status = default_private_key_status(&path, None)?;
-            let name = path.file_name()?.to_str()?;
-            Some(SshKeyInfo {
-                name: name.to_string(),
-                path: path.to_string_lossy().into_owned(),
-                key_type: ssh_key_type_from_name(name).to_string(),
-                has_passphrase: status == DefaultPrivateKeyStatus::RequiresPassphrase,
+    // The App Store sandbox does not grant access to `~/.ssh/id_*`
+    // private keys (the entitlement that used to allow this —
+    // `home-relative-path` — was rejected by Apple in the 0.0.1 (5)
+    // review). Returning an empty list keeps the settings UI from
+    // showing a list of keys the sandboxed process cannot read.
+    // Future versions will adopt a Termius-style flow: users import
+    // their own keys into the app's vault (and, when the app earns
+    // it, the macOS Keychain); the sandboxed build will never read
+    // `~/.ssh/id_*` automatically.
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    {
+        return Vec::new();
+    }
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    {
+        default_private_key_paths_in_ssh_dir(default_ssh_dir())
+            .into_iter()
+            .filter_map(|path| {
+                let status = default_private_key_status(&path, None)?;
+                let name = path.file_name()?.to_str()?;
+                Some(SshKeyInfo {
+                    name: name.to_string(),
+                    path: path.to_string_lossy().into_owned(),
+                    key_type: ssh_key_type_from_name(name).to_string(),
+                    has_passphrase: status == DefaultPrivateKeyStatus::RequiresPassphrase,
+                })
             })
-        })
-        .collect()
+            .collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

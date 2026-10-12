@@ -939,7 +939,15 @@
       "import_success": "Đã nhập key được quản lý \"{{name}}\".",
       "rename_success": "Đã đổi tên key được quản lý thành \"{{name}}\".",
       "delete_success": "Đã xóa key được quản lý.",
-      "action_failed": "Thao tác với key được quản lý thất bại: {{error}}"
+      "action_failed": "Thao tác với key được quản lý thất bại: {{error}}",
+      "app_store_authorize_title": "Cấp quyền truy cập ~/.ssh/",
+      "app_store_authorize_description": "Taim chạy trong sandbox của Mac App Store. Hãy chọn ~/.ssh/ một lần để cấu hình SSH và known_hosts được tải mỗi lần khởi động.",
+      "app_store_authorize_button": "Cấp quyền ~/.ssh/",
+      "app_store_revoke_button": "Thu hồi quyền ~/.ssh/",
+      "app_store_status_authorized": "~/.ssh/ đã được cấp quyền tại {{path}}.",
+      "app_store_status_stale": "Bookmark ~/.ssh/ đã lưu đã cũ. Hãy cấp quyền lại để làm mới.",
+      "app_store_status_unauthorized": "~/.ssh/ chưa được cấp quyền. Tự động phát hiện key cục bộ bị tắt trong bản Mac App Store.",
+      "app_store_revoke_success": "Đã thu hồi quyền ~/.ssh/. Taim sẽ hỏi lại ở lần khởi động tiếp theo."
     },
     "ai": {
 "automatic_placeholder": "Tự động",

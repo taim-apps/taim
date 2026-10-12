@@ -1,5 +1,7 @@
 use super::*;
 
+use app_store_distribution::dirs_compat;
+
 pub(in crate::workspace) const CONNECTION_IDLE_TIMEOUT_CONTROL_WIDTH: f32 = 320.0; // Keep the standalone idle-timeout select from expanding into side panels.
 pub(in crate::workspace) const CONNECTION_RESPONSIVE_FIELD_BASIS: f32 = 240.0; // Preferred field width before a settings row redistributes space.
 pub(in crate::workspace) const CONNECTION_IMPORT_SOURCE_BASIS: f32 = 220.0; // Match the desktop source column while allowing narrow panes to wrap.
@@ -634,6 +636,11 @@ impl WorkspaceApp {
         if section_index != 0 {
             return div().into_any_element();
         }
+        // App Store build only: show the NSOpenPanel + security-scoped
+        // bookmark authorization card so the user can grant the
+        // sandbox access to `~/.ssh/`. The dev build skips it because
+        // the sandbox does not restrict it.
+        let app_store_card = self.ssh_app_store_authorization_card(cx);
         let keys = list_available_ssh_keys();
         let managed_keys = self.connection_store.managed_ssh_keys();
         let mut local_list = div().w_full().min_w_0().flex().flex_col();
@@ -686,10 +693,18 @@ impl WorkspaceApp {
                 managed_list.into_any_element()
             });
 
+        // On the App Store build, prepend the NSOpenPanel + bookmark
+        // authorization card. On other builds the card is a no-op
+        // empty div that we drop here so the layout stays unchanged.
+        let mut sections = Vec::new();
+        if dirs_compat::is_app_store_build() {
+            sections.push(app_store_card);
+        }
+        sections.push(content.into_any_element());
         self.settings_card(
             "settings_view.ssh_keys.title",
             "settings_view.ssh_keys.description",
-            vec![content.into_any_element()],
+            sections,
         )
     }
 

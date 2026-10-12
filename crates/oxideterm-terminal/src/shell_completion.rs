@@ -207,18 +207,35 @@ pub fn terminal_autosuggest_fuzzy_score(command: &str, query: &str) -> f64 {
 }
 
 pub fn load_local_shell_history_commands() -> Vec<String> {
-    // `dirs::home_dir` already prefers `%USERPROFILE%` over `$HOME` on
-    // Windows and resolves via the passwd database on the App Store
-    // build, so a single call covers both branches.
-    let home = dirs::home_dir();
-    #[cfg(windows)]
-    let app_data = std::env::var_os("APPDATA");
-    #[cfg(not(windows))]
-    let app_data: Option<std::ffi::OsString> = None;
-    load_local_shell_history_commands_from_paths(&local_shell_history_paths(
-        home.as_deref().map(Path::new),
-        app_data.as_deref().map(Path::new),
-    ))
+    // The App Store sandbox does not grant access to `~/.zsh_history`,
+    // `~/.bash_history`, `.zhistory`, or `~/.local/share/fish/fish_history`
+    // (the entitlement that used to allow this — `home-relative-path` —
+    // was rejected by Apple in the 0.0.1 (5) review). Returning an empty
+    // list keeps the completion helper from reading files the sandbox
+    // cannot reach, and the caller already treats an empty list as
+    // "no history available" (see the stub paths in the local shell
+    // integration helpers). On the developer and direct-installer
+    // builds the behaviour is unchanged: the user's shell history is
+    // read exactly as before.
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    {
+        return Vec::new();
+    }
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    {
+        // `dirs::home_dir` already prefers `%USERPROFILE%` over `$HOME` on
+        // Windows and resolves via the passwd database on the App Store
+        // build, so a single call covers both branches.
+        let home = dirs::home_dir();
+        #[cfg(windows)]
+        let app_data = std::env::var_os("APPDATA");
+        #[cfg(not(windows))]
+        let app_data: Option<std::ffi::OsString> = None;
+        load_local_shell_history_commands_from_paths(&local_shell_history_paths(
+            home.as_deref().map(Path::new),
+            app_data.as_deref().map(Path::new),
+        ))
+    }
 }
 
 fn local_shell_history_paths(home: Option<&Path>, app_data: Option<&Path>) -> Vec<PathBuf> {

@@ -939,7 +939,15 @@
       "import_success": "Verwalteter Schlüssel „{{name}}“ wurde importiert.",
       "rename_success": "Verwalteter Schlüssel wurde in „{{name}}“ umbenannt.",
       "delete_success": "Verwalteter Schlüssel wurde gelöscht.",
-      "action_failed": "Vorgang für verwalteten Schlüssel fehlgeschlagen: {{error}}"
+      "action_failed": "Vorgang für verwalteten Schlüssel fehlgeschlagen: {{error}}",
+      "app_store_authorize_title": "Zugriff auf ~/.ssh/ autorisieren",
+      "app_store_authorize_description": "Taim läuft in der Mac-App-Store-Sandbox. Wähle ~/.ssh/ einmalig aus, damit SSH-Config und known_hosts bei jedem Start geladen werden.",
+      "app_store_authorize_button": "~/.ssh/ autorisieren",
+      "app_store_revoke_button": "~/.ssh/-Autorisierung widerrufen",
+      "app_store_status_authorized": "~/.ssh/ ist unter {{path}} autorisiert.",
+      "app_store_status_stale": "Das gespeicherte ~/.ssh/-Lesezeichen ist veraltet. Bitte erneut autorisieren.",
+      "app_store_status_unauthorized": "~/.ssh/ ist noch nicht autorisiert. Die automatische Erkennung lokaler Schlüssel ist in der Mac-App-Store-Version deaktiviert.",
+      "app_store_revoke_success": "Autorisierung für ~/.ssh/ widerrufen. Beim nächsten Start wird Taim erneut fragen."
     },
     "ai": {
 "automatic_placeholder": "Automatisch",

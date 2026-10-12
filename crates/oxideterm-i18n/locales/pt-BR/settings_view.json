@@ -939,7 +939,15 @@
       "import_success": "Chave gerenciada \"{{name}}\" importada.",
       "rename_success": "Chave gerenciada renomeada para \"{{name}}\".",
       "delete_success": "Chave gerenciada excluída.",
-      "action_failed": "Falha na operação de chave gerenciada: {{error}}"
+      "action_failed": "Falha na operação de chave gerenciada: {{error}}",
+      "app_store_authorize_title": "Autorizar acesso a ~/.ssh/",
+      "app_store_authorize_description": "O Taim roda no sandbox da Mac App Store. Selecione ~/.ssh/ uma vez para que a configuração SSH e o known_hosts carreguem a cada inicialização.",
+      "app_store_authorize_button": "Autorizar ~/.ssh/",
+      "app_store_revoke_button": "Revogar autorização de ~/.ssh/",
+      "app_store_status_authorized": "~/.ssh/ está autorizado em {{path}}.",
+      "app_store_status_stale": "O marcador salvo de ~/.ssh/ está desatualizado. Reautorize para atualizar.",
+      "app_store_status_unauthorized": "~/.ssh/ ainda não foi autorizado. A descoberta local de chaves está desativada na versão da Mac App Store.",
+      "app_store_revoke_success": "Autorização de ~/.ssh/ revogada. O Taim perguntará novamente na próxima inicialização."
     },
     "ai": {
 "automatic_placeholder": "Automático",

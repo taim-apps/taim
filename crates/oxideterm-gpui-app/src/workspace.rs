@@ -53,6 +53,7 @@ mod root {
 mod disclosure_motion;
 mod selectable_text;
 mod selection_motion;
+mod sandbox_authorization;
 mod session_icons;
 mod session_manager;
 mod settings;
