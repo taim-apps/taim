@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ ist unter {{path}} autorisiert.",
       "app_store_status_stale": "Das gespeicherte ~/.ssh/-Lesezeichen ist veraltet. Bitte erneut autorisieren.",
       "app_store_status_unauthorized": "~/.ssh/ ist noch nicht autorisiert. Die automatische Erkennung lokaler Schlüssel ist in der Mac-App-Store-Version deaktiviert.",
-      "app_store_revoke_success": "Autorisierung für ~/.ssh/ widerrufen. Beim nächsten Start wird Taim erneut fragen."
+      "app_store_status_available": "Es wurde ein ~/.ssh/-Verzeichnis auf diesem Mac gefunden. Klicke auf „Autorisieren“, damit Taim deine SSH-Config, known_hosts und Schlüsseldateien lesen kann.",
+      "app_store_status_missing": "Im Home-Verzeichnis wurde kein ~/.ssh/-Verzeichnis gefunden. Lege es zuerst an (z. B. mit ssh-keygen) und öffne diese Seite erneut, um es zu autorisieren.",
+      "app_store_revoke_success": "Autorisierung für ~/.ssh/ widerrufen. Beim nächsten Start wird Taim erneut fragen.",
+      "app_store_panel_title": "Taim benötigt Zugriff auf dein SSH-Verzeichnis",
+      "app_store_panel_message": "Wähle im Dialog den .ssh-Ordner in deinem Home-Verzeichnis aus, damit Taim SSH-Config, known_hosts und Schlüsseldateien lesen kann. Versteckte Dateien werden angezeigt.",
+      "app_store_panel_prompt": "Autorisieren"
     },
     "ai": {
 "automatic_placeholder": "Automatisch",

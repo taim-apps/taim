@@ -975,22 +975,13 @@ impl WorkspaceApp {
         })
         .detach();
 
-        // App Store sandbox: on first launch (no bookmark yet), pop the
-        // NSOpenPanel so the user can authorize `~/.ssh/` without needing
-        // to discover the Settings → SSH Keys page first. If the user has
-        // already authorized it, this is a fast no-op that just activates
-        // the stored scope. `cx.defer` schedules this for the next event
-        // loop turn so the panel attaches to a fully-launched main window
-        // rather than the in-progress init.
-        #[cfg(target_os = "macos")]
-        if app_store_distribution::dirs_compat::is_app_store_build() {
-            let handle = cx.entity().clone();
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |workspace, cx| {
-                    workspace.start_ssh_app_store_authorization(cx);
-                });
-            });
-        }
+        // App Store sandbox: do not auto-pop the NSOpenPanel here.
+        // The settings card now probes `~/.ssh/` and only invites
+        // the user to authorize when the directory is present. The
+        // previous auto-pop behavior was confusing because the
+        // panel opened on top of an unrelated part of the UI and
+        // because the GPUI-routed picker did not let us pre-set
+        // the starting directory or show hidden files.
 
         Ok(workspace)
     }

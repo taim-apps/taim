@@ -30,15 +30,23 @@ impl WorkspaceApp {
         }
         // Detect authorization state at render time. The bookmark
         // lives inside the sandbox container so checking for its
-        // presence is enough to drive the UI.
+        // presence is enough to drive the UI. The host `~/.ssh/`
+        // existence probe is best-effort: the sandbox usually
+        // refuses it, so the card treats `ssh_dir_exists() == false`
+        // as "unknown" rather than "definitely missing".
         let has_bookmark = self.has_ssh_dir_bookmark();
+        let ssh_dir_present = !has_bookmark
+            && crate::workspace::sandbox_authorization::ssh_auth_picker::ssh_dir_exists();
         let status_text = if has_bookmark {
             self.i18n
                 .t("settings_view.ssh_keys.app_store_status_authorized")
                 .replace("{{path}}", "~/.ssh/")
+        } else if ssh_dir_present {
+            self.i18n
+                .t("settings_view.ssh_keys.app_store_status_available")
         } else {
             self.i18n
-                .t("settings_view.ssh_keys.app_store_status_unauthorized")
+                .t("settings_view.ssh_keys.app_store_status_missing")
         };
         div()
             .w_full()
@@ -184,8 +192,23 @@ impl WorkspaceApp {
             // Pop the NSOpenPanel now. The receiver is the only
             // piece of state that needs to cross the await
             // boundary, so we keep the panel call synchronous and
-            // hand the receiver to a foreground task.
-            let receiver = crate::workspace::sandbox_authorization::ssh_auth_picker::prompt_user_for_ssh_dir(cx);
+            // hand the receiver to a foreground task. The
+            // pre-translated panel strings come from the active
+            // i18n catalog so the user sees a localized prompt
+            // even though `prompt_user_for_ssh_dir` runs outside
+            // the workspace's `I18n` context.
+            let texts = crate::workspace::sandbox_authorization::ssh_auth_picker::SshDirPromptTexts {
+                panel_title: self
+                    .i18n
+                    .t("settings_view.ssh_keys.app_store_panel_title"),
+                panel_message: self
+                    .i18n
+                    .t("settings_view.ssh_keys.app_store_panel_message"),
+                panel_prompt: self
+                    .i18n
+                    .t("settings_view.ssh_keys.app_store_panel_prompt"),
+            };
+            let receiver = crate::workspace::sandbox_authorization::ssh_auth_picker::prompt_user_for_ssh_dir(cx, texts);
             cx.spawn(async move |entity, cx| {
                 let outcome = crate::workspace::sandbox_authorization::ssh_auth_picker::await_ssh_dir_pick(
                     receiver,

@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ está autorizado em {{path}}.",
       "app_store_status_stale": "O marcador salvo de ~/.ssh/ está desatualizado. Reautorize para atualizar.",
       "app_store_status_unauthorized": "~/.ssh/ ainda não foi autorizado. A descoberta local de chaves está desativada na versão da Mac App Store.",
-      "app_store_revoke_success": "Autorização de ~/.ssh/ revogada. O Taim perguntará novamente na próxima inicialização."
+      "app_store_status_available": "Foi detectado o diretório ~/.ssh/ neste Mac. Clique em Autorizar para que o taim possa ler sua configuração SSH, known_hosts e arquivos de chaves.",
+      "app_store_status_missing": "Nenhum diretório ~/.ssh/ foi encontrado na pasta pessoal. Crie o diretório primeiro (por exemplo, com ssh-keygen) e abra esta página novamente para autorizá-lo.",
+      "app_store_revoke_success": "Autorização de ~/.ssh/ revogada. O Taim perguntará novamente na próxima inicialização.",
+      "app_store_panel_title": "taim precisa acessar seu diretório SSH",
+      "app_store_panel_message": "Selecione a pasta .ssh na sua pasta pessoal para que o taim possa ler sua configuração SSH, known_hosts e arquivos de chaves. Arquivos ocultos são exibidos.",
+      "app_store_panel_prompt": "Autorizar"
     },
     "ai": {
 "automatic_placeholder": "Automático",

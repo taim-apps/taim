@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ 권한이 {{path}}에 부여되어 있습니다.",
       "app_store_status_stale": "저장된 ~/.ssh/ 북마크가 오래되었습니다. 권한을 다시 부여하세요.",
       "app_store_status_unauthorized": "~/.ssh/에 대한 권한이 아직 없습니다. Mac App Store 빌드에서는 로컬 키 자동 검색이 비활성화됩니다.",
-      "app_store_revoke_success": "~/.ssh/ 권한이 취소되었습니다. 다음 실행 시 다시 묻습니다."
+      "app_store_status_available": "이 Mac에서 ~/.ssh/ 디렉터리를 찾았습니다. \"권한 부여\"를 클릭하면 taim이 SSH config, known_hosts, 키 파일을 읽을 수 있습니다.",
+      "app_store_status_missing": "홈 디렉터리에서 ~/.ssh/ 디렉터리를 찾을 수 없습니다. 먼저 디렉터리를 만든 뒤(예: ssh-keygen) 이 페이지를 다시 열어 권한을 부여하세요.",
+      "app_store_revoke_success": "~/.ssh/ 권한이 취소되었습니다. 다음 실행 시 다시 묻습니다.",
+      "app_store_panel_title": "taim이(가) SSH 디렉터리에 접근해야 합니다",
+      "app_store_panel_message": "홈 디렉터리의 .ssh 폴더를 선택해 주세요. taim이 SSH config, known_hosts, 키 파일을 읽을 수 있도록 합니다. 숨김 파일이 표시되도록 설정되어 있습니다.",
+      "app_store_panel_prompt": "권한 부여"
     },
     "ai": {
 "automatic_placeholder": "자동",

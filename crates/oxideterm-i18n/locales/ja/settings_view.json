@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ は {{path}} で認可済みです。",
       "app_store_status_stale": "保存済みの ~/.ssh/ ブックマークは古くなっています。再度認可してください。",
       "app_store_status_unauthorized": "~/.ssh/ はまだ認可されていません。Mac App Store ビルドではローカル鍵の自動検出は無効です。",
-      "app_store_revoke_success": "~/.ssh/ の認可を取り消しました。次回起動時に再度求められます。"
+      "app_store_status_available": "この Mac に ~/.ssh/ ディレクトリが見つかりました。「認可」をクリックすると、Taim が SSH config・known_hosts・鍵ファイルを読み取れるようになります。",
+      "app_store_status_missing": "ホームディレクトリに ~/.ssh/ ディレクトリが見つかりません。先にディレクトリを作成（例: ssh-keygen で鍵を生成）し、このページを再度開いて認可してください。",
+      "app_store_revoke_success": "~/.ssh/ の認可を取り消しました。次回起動時に再度求められます。",
+      "app_store_panel_title": "Taim が SSH ディレクトリへのアクセスを求めています",
+      "app_store_panel_message": "ホームディレクトリの .ssh フォルダを選択してください。Taim は SSH config・known_hosts・鍵ファイルを読み取るためにこれが必要です。隠しファイルは表示されるように設定されています。",
+      "app_store_panel_prompt": "認可"
     },
     "ai": {
 "automatic_placeholder": "自動",

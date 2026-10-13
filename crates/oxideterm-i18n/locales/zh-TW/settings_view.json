@@ -947,7 +947,12 @@
       "app_store_status_authorized": "已授權 ~/.ssh/，路徑 {{path}}。",
       "app_store_status_stale": "已儲存的 ~/.ssh/ 書籤已失效。請重新授權以刷新。",
       "app_store_status_unauthorized": "尚未授權 ~/.ssh/。Mac App Store 版本已停用本機金鑰自動探索。",
-      "app_store_revoke_success": "已撤銷 ~/.ssh/ 授權。下次啟動時 Taim 將再次詢問。"
+      "app_store_status_available": "已在這台 Mac 上偵測到 ~/.ssh/ 目錄。請點擊「授權」讓 Taim 讀取你的 SSH config、known_hosts 和金鑰檔案。",
+      "app_store_status_missing": "未在主目錄中找到 ~/.ssh/ 目錄。請先建立該目錄（例如用 ssh-keygen 產生金鑰），然後重新開啟此頁面進行授權。",
+      "app_store_revoke_success": "已撤銷 ~/.ssh/ 授權。下次啟動時 Taim 將再次詢問。",
+      "app_store_panel_title": "Taim 需要存取你的 SSH 目錄",
+      "app_store_panel_message": "請在彈出視窗中選擇主目錄下的 .ssh 資料夾，以便 Taim 讀取你的 SSH config、known_hosts 和金鑰檔案。已開啟顯示隱藏檔案。",
+      "app_store_panel_prompt": "授權"
     },
     "ai": {
 "automatic_placeholder": "自動",

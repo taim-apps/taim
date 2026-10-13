@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ đã được cấp quyền tại {{path}}.",
       "app_store_status_stale": "Bookmark ~/.ssh/ đã lưu đã cũ. Hãy cấp quyền lại để làm mới.",
       "app_store_status_unauthorized": "~/.ssh/ chưa được cấp quyền. Tự động phát hiện key cục bộ bị tắt trong bản Mac App Store.",
-      "app_store_revoke_success": "Đã thu hồi quyền ~/.ssh/. Taim sẽ hỏi lại ở lần khởi động tiếp theo."
+      "app_store_status_available": "Đã phát hiện thư mục ~/.ssh/ trên máy Mac này. Bấm Cấp quyền để taim có thể đọc cấu hình SSH, known_hosts và các file key của bạn.",
+      "app_store_status_missing": "Không tìm thấy thư mục ~/.ssh/ trong thư mục home. Hãy tạo thư mục trước (ví dụ bằng ssh-keygen), rồi mở lại trang này để cấp quyền.",
+      "app_store_revoke_success": "Đã thu hồi quyền ~/.ssh/. Taim sẽ hỏi lại ở lần khởi động tiếp theo.",
+      "app_store_panel_title": "taim cần truy cập thư mục SSH của bạn",
+      "app_store_panel_message": "Hãy chọn thư mục .ssh trong thư mục home để taim đọc cấu hình SSH, known_hosts và các file key. Các file ẩn đang được hiển thị.",
+      "app_store_panel_prompt": "Cấp quyền"
     },
     "ai": {
 "automatic_placeholder": "Tự động",

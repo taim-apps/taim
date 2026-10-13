@@ -7,18 +7,22 @@
 //! we persist a security-scoped bookmark for subsequent launches.
 //!
 //! The whole flow is split into three pieces so the click handler
-//! can fire the synchronous parts (bookmark resolution,
-//! NSOpenPanel kick-off) inline, then bridge into a foreground
-//! task that awaits the user's pick and persists the resulting
-//! bookmark.
+//! can fire the synchronous parts (bookmark resolution, panel
+//! kick-off) inline, then bridge into a foreground task that
+//! awaits the user's pick and persists the resulting bookmark.
+//! The NSOpenPanel itself is created via the typed `objc2_app_kit`
+//! wrapper rather than the GPUI-routed `prompt_for_paths`, so we
+//! can pre-set the panel's title, message, hidden-files flag, and
+//! starting directory.
 
 #![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow};
+use app_store_distribution::dirs_compat;
 use futures::channel::oneshot;
-use gpui::{App, PathPromptOptions};
+use objc2::rc::Retained;
 use objc2_foundation::NSURL;
 use tracing::{info, warn};
 
@@ -27,6 +31,20 @@ use super::ssh_bookmark::{
     make_app_scope_bookmark, resolve_app_scope_bookmark, revoke_ssh_dir_authorization,
     save_ssh_dir_bookmark,
 };
+
+/// Returns `true` when the host `~/.ssh/` directory exists.
+///
+/// This is a host-filesystem probe; under the App Store sandbox the
+/// kernel usually refuses the stat, so callers that want to surface a
+/// "directory exists" hint to the user should treat `false` as "unknown"
+/// rather than as a definitive answer. The card uses this to give
+/// "found / not found" hints, not to gate any privileged operation.
+pub fn ssh_dir_exists() -> bool {
+    let Some(home) = dirs_compat::home_dir() else {
+        return false;
+    };
+    directory_exists(&home.join(".ssh"))
+}
 
 /// Synchronous half. If a usable persisted bookmark is present and
 /// resolves to a real `~/.ssh/`, returns the authorized path.
@@ -89,25 +107,140 @@ pub fn try_resolve_persisted_ssh_dir() -> Option<AuthorizedSshDir> {
     })
 }
 
-/// Synchronous half. Pops the NSOpenPanel (via GPUI's
-/// `prompt_for_paths` on the `App` context that `Context<T>` derefs
-/// to) and returns a oneshot receiver that resolves with the user's
-/// pick. The caller is responsible for `await`-ing the receiver on
-/// the foreground executor.
+/// Textual content the caller has pre-rendered in the user's active
+/// locale and forwards to the `NSOpenPanel` driver. The panel is
+/// driven by the typed `objc2_app_kit` wrapper rather than GPUI's
+/// `prompt_for_paths`, so the panel labels have to be supplied as
+/// pre-translated strings at call time.
+#[derive(Debug, Clone)]
+pub struct SshDirPromptTexts {
+    pub panel_title: String,
+    pub panel_message: String,
+    pub panel_prompt: String,
+}
+
+/// Synchronous half. Spawns a foreground task that pops the
+/// NSOpenPanel directly via the typed `objc2_app_kit` wrapper and
+/// returns a oneshot receiver that resolves with the user's pick.
+///
+/// Unlike the previous GPUI-routed version, the panel is built here
+/// so we can pre-set:
+///   - `setDirectoryURL` to the host's `~/.ssh/` so the user does not
+///     have to navigate from `~/Desktop` every time,
+///   - `setShowsHiddenFiles(true)` as a safety net for hosts where the
+///     user has not symlinked `.ssh` to a visible name,
+///   - `setTitle` and `setMessage` so the panel reads as a deliberate
+///     "authorize SSH directory" prompt rather than a generic file
+///     picker.
+///
+/// `texts` carries the already-translated strings for `setTitle`,
+/// `setMessage`, and `setPrompt`; the panel must be displayed in
+/// the user's active locale, and `prompt_user_for_ssh_dir` has no
+/// access to the workspace's `I18n` state, so the caller (the
+/// settings card) resolves the strings before invoking this helper.
+///
+/// `cx` is the GPUI app context; we schedule the call on its
+/// foreground executor so the panel runs on the main thread. The
+/// panel uses `NSOpenPanel::runModal()`, which blocks the thread
+/// until the user picks a directory or cancels; AppKit pumps its
+/// own run loop while the modal is up, so other UI events continue
+/// to be processed. We do not use `beginWithCompletionHandler:`
+/// because that would require parking the executor on a sync
+/// channel and would deadlock the run loop.
 pub fn prompt_user_for_ssh_dir(
-    cx: &App,
+    cx: &gpui::App,
+    texts: SshDirPromptTexts,
 ) -> oneshot::Receiver<anyhow::Result<Option<Vec<PathBuf>>>> {
-    // GPUI's `App::prompt_for_paths` returns a
-    // `tokio::sync::oneshot::Receiver` whose payload is the
-    // `anyhow::Result<Option<Vec<PathBuf>>>` produced by the
-    // platform picker; we forward it as-is so the caller can
-    // `await` it on whichever executor it is currently parked on.
-    cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: None,
-    })
+    let (done_tx, done_rx) = oneshot::channel();
+    let executor = cx.foreground_executor();
+    executor
+        .spawn(async move {
+            // Resolve the host home on the foreground executor so
+            // `NSOpenPanel::runModal` is invoked from a main-thread
+            // AppKit context.
+            let home = dirs_compat::home_dir();
+            let outcome = unsafe { run_ssh_dir_open_panel(home.as_deref(), texts) };
+            let _ = done_tx.send(outcome);
+        })
+        .detach();
+    done_rx
+}
+
+/// Builds the NSOpenPanel and runs it synchronously via
+/// `runModal()`. Must run on the main thread; the caller above
+/// guarantees this by scheduling through `cx.foreground_executor()`.
+///
+/// # Safety
+///
+/// `NSOpenPanel::runModal` must run on the main thread. It blocks
+/// the thread until the user picks a directory or cancels. AppKit
+/// still pumps its own run loop while the panel is up, so other UI
+/// events continue to be processed. We do not use
+/// `beginWithCompletionHandler:` because that would require parking
+/// the executor on a sync channel, which would deadlock.
+unsafe fn run_ssh_dir_open_panel(
+    home: Option<&std::path::Path>,
+    texts: SshDirPromptTexts,
+) -> anyhow::Result<Option<Vec<PathBuf>>> {
+    use objc2::MainThreadMarker;
+    use objc2::msg_send;
+    use objc2_app_kit::{NSModalResponse, NSOpenPanel};
+    use objc2_foundation::{NSString, NSURL};
+
+    // `NSModalResponseOk` is the `NSFileHandlingPanelOKButton` value
+    // (1). It is not re-exported from `objc2-app-kit 0.3` so we use
+    // the numeric constant directly; the only other values the
+    // panel returns are the cancel button (0) and the sheet stop
+    // constants (`-1000..=-1002`) which are all distinct from `1`.
+    const NS_MODAL_RESPONSE_OK: NSModalResponse = 1;
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Err(anyhow!("NSOpenPanel requires the main thread"));
+    };
+    let panel = NSOpenPanel::openPanel(mtm);
+    panel.setCanChooseDirectories(true);
+    panel.setCanChooseFiles(false);
+    panel.setAllowsMultipleSelection(false);
+    panel.setCanCreateDirectories(false);
+    panel.setResolvesAliases(false);
+    panel.setShowsHiddenFiles(true);
+    panel.setTitle(Some(&NSString::from_str(&texts.panel_title)));
+    panel.setMessage(Some(&NSString::from_str(&texts.panel_message)));
+    panel.setPrompt(Some(&NSString::from_str(&texts.panel_prompt)));
+    if let Some(home) = home {
+        let ssh_url = NSURL::fileURLWithPath(&NSString::from_str(
+            &home.join(".ssh").to_string_lossy(),
+        ));
+        panel.setDirectoryURL(Some(&ssh_url));
+    }
+
+    let response: NSModalResponse = panel.runModal();
+    if response != NS_MODAL_RESPONSE_OK {
+        info!("user cancelled NSOpenPanel; relying on Powerbox implicit scope");
+        return Ok(None);
+    }
+    // `URLs` is autoreleased and only valid inside the current run
+    // loop iteration; read the paths out eagerly and drop the array
+    // before returning so we do not keep stale Foundation objects
+    // alive across the await.
+    let urls = panel.URLs();
+    let mut paths = Vec::new();
+    for index in 0..urls.count() {
+        let url: Retained<NSURL> = urls.objectAtIndex(index);
+        // `isFileURL` returns `bool` in this crate, so we can compare
+        // directly without going through `msg_send!`.
+        let is_file: bool = unsafe { msg_send![&*url, isFileURL] };
+        if is_file {
+            if let Some(path) = url.path() {
+                paths.push(PathBuf::from(path.to_string()));
+            }
+        }
+    }
+    if paths.is_empty() {
+        info!("NSOpenPanel returned no paths");
+        return Ok(None);
+    }
+    Ok(Some(paths))
 }
 
 /// Async half. Awaits the NSOpenPanel receiver and converts the raw

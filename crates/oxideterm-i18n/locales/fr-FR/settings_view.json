@@ -947,7 +947,12 @@
       "app_store_status_authorized": "~/.ssh/ est autorisé à {{path}}.",
       "app_store_status_stale": "Le signet ~/.ssh/ enregistré est obsolète. Réautorisez pour l’actualiser.",
       "app_store_status_unauthorized": "~/.ssh/ n’est pas encore autorisé. La découverte locale des clés est désactivée dans la version Mac App Store.",
-      "app_store_revoke_success": "Autorisation de ~/.ssh/ révoquée. Taim redemandera au prochain lancement."
+      "app_store_status_available": "Un dossier ~/.ssh/ a été détecté sur ce Mac. Cliquez sur Autoriser pour que Taim lise votre configuration SSH, known_hosts et vos fichiers de clés.",
+      "app_store_status_missing": "Aucun dossier ~/.ssh/ n’a été trouvé dans le répertoire personnel. Créez-le d’abord (par exemple via ssh-keygen), puis rouvrez cette page pour l’autoriser.",
+      "app_store_revoke_success": "Autorisation de ~/.ssh/ révoquée. Taim redemandera au prochain lancement.",
+      "app_store_panel_title": "Taim a besoin d’accéder à votre dossier SSH",
+      "app_store_panel_message": "Sélectionnez le dossier .ssh dans votre répertoire personnel pour que Taim puisse lire la configuration SSH, known_hosts et les fichiers de clés. Les fichiers cachés sont affichés.",
+      "app_store_panel_prompt": "Autoriser"
     },
     "ai": {
 "automatic_placeholder": "Automatique",
