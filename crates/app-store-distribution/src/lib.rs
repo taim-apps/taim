@@ -35,6 +35,10 @@
 //! Downloads resolution, container-path remapping) belong in this
 //! crate.
 
+#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+pub mod authorized_ssh_dir;
 pub mod dirs_compat;
 
+#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+pub use authorized_ssh_dir::authorized_ssh_dir;
 pub use dirs_compat::{desktop_dir, document_dir, download_dir, home_dir};

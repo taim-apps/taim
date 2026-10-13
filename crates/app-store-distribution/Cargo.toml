@@ -29,11 +29,23 @@ version.workspace = true
 # sandbox does not rewrite, and makes `dirs_compat::download_dir` anchor
 # at `<host home>/Downloads`. Without the feature the helpers delegate to
 # the upstream `dirs` crate, matching the developer build's behaviour.
-app-store-distribution = ["dep:libc"]
+#
+# On macOS the feature also unlocks the `authorized_ssh_dir` helper,
+# which reads the security-scoped bookmark persisted by the settings UI
+# and returns the host `~/.ssh/` path the user has authorized. The
+# bookmark machinery is macOS-only; on other targets the helper
+# unconditionally returns `None`, matching the developer build.
+app-store-distribution = ["dep:libc", "dep:objc2", "dep:objc2-foundation"]
 
 [dependencies]
 dirs.workspace = true
 libc = { workspace = true, optional = true }
+# macOS-only: the security-scoped bookmark machinery used by
+# `authorized_ssh_dir` to read the persisted `~/.ssh/` bookmark.
+# Pulled in unconditionally but only linked on macOS targets; the
+# optional gate keeps the crate linkable on Windows/Linux.
+objc2 = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3.23"

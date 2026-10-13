@@ -446,6 +446,8 @@ version = "2.0.30"
 dependencies = [
  "dirs 5.0.1",
  "libc",
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
  "tempfile",
 ]
 

@@ -164,10 +164,15 @@ impl WorkspaceApp {
         #[cfg(target_os = "macos")]
         {
             // Fast path: a usable bookmark is already on disk, so
-            // the user does not need to re-pick. Just notify.
+            // the user does not need to re-pick. Just notify and
+            // activate the security scope so subsequent SSH IO
+            // against the authorized directory is permitted.
             if let Some(authorized) =
                 crate::workspace::sandbox_authorization::ssh_auth_picker::try_resolve_persisted_ssh_dir()
             {
+                if let Some(url) = authorized.url.as_ref() {
+                    self.activate_ssh_dir_scope(url);
+                }
                 let path_str = authorized.path.display().to_string();
                 let message = self
                     .i18n
@@ -199,6 +204,13 @@ impl WorkspaceApp {
                                         "failed to persist bookmark after NSOpenPanel pick: {error}"
                                     );
                                 }
+                                // Activate the security scope on
+                                // the NSURL we just persisted so
+                                // subsequent SSH config /
+                                // known_hosts / identity IO is
+                                // permitted by the sandbox for the
+                                // remainder of the process.
+                                this.activate_ssh_dir_scope(url);
                             }
                             let path_str = authorized.path.display().to_string();
                             this.i18n
@@ -235,6 +247,14 @@ impl WorkspaceApp {
         }
         #[cfg(target_os = "macos")]
         {
+            // Release the active security scope first so the user
+            // sees the access revocation take effect immediately
+            // rather than at process exit. The URL stored in
+            // `ssh_dir_active_scope` is dropped afterwards, which
+            // decrements the Foundation refcount; the paired stop
+            // call above is what actually closes the security
+            // scope.
+            self.clear_ssh_dir_active_scope();
             let result = crate::workspace::sandbox_authorization::ssh_bookmark::revoke_ssh_dir_authorization();
             let message = match result {
                 Ok(()) => self
@@ -252,6 +272,47 @@ impl WorkspaceApp {
             let _ = cx;
         }
     }
+
+    /// Activate the security-scoped resource for the user-authorized
+    /// `~/.ssh/` directory. Once active, every subsequent
+    /// `fs::File::open` against `config` / `known_hosts` / identity
+    /// files inside this directory is permitted by the sandbox for
+    /// the remainder of the process lifetime (or until
+    /// [`Self::clear_ssh_dir_active_scope`] runs). On non-macOS or
+    /// in non-App-Store builds this is a no-op.
+    #[cfg(target_os = "macos")]
+    pub(in crate::workspace) fn activate_ssh_dir_scope(&mut self, url: &objc2_foundation::NSURL) {
+        use objc2::Message;
+
+        // Release any previously active scope first so the
+        // Foundation refcount stays balanced across reauthorisations.
+        if let Some(previous) = self.ssh_dir_active_scope.take() {
+            crate::workspace::sandbox_authorization::ssh_bookmark::stop_security_scope(&previous);
+        }
+        // SAFETY: `url` is a fresh NSURL that just came back from
+        // NSOpenPanel (or a freshly resolved security-scoped
+        // bookmark); starting its scope is safe.
+        unsafe { crate::workspace::sandbox_authorization::ssh_bookmark::start_security_scope(url) };
+        self.ssh_dir_active_scope = Some(url.retain());
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[allow(dead_code)]
+    pub(in crate::workspace) fn activate_ssh_dir_scope(&mut self, _url: &()) {}
+
+    /// Release the active security scope for `~/.ssh/`, if any.
+    /// Idempotent. On non-macOS or in non-App-Store builds this is
+    /// a no-op.
+    #[cfg(target_os = "macos")]
+    pub(in crate::workspace) fn clear_ssh_dir_active_scope(&mut self) {
+        if let Some(url) = self.ssh_dir_active_scope.take() {
+            crate::workspace::sandbox_authorization::ssh_bookmark::stop_security_scope(&url);
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[allow(dead_code)]
+    pub(in crate::workspace) fn clear_ssh_dir_active_scope(&mut self) {}
 
     /// Emit a status line into the settings view. The settings module
     /// does not yet have a text-bearing toast channel, so we route the

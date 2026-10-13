@@ -77,7 +77,16 @@ pub fn try_resolve_persisted_ssh_dir() -> Option<AuthorizedSshDir> {
         }
     }
     info!("using persisted bookmark for {}", path.display());
-    Some(AuthorizedSshDir { path, url: None })
+    // The caller (the settings card) is responsible for pairing
+    // this URL with a `start_security_scope` call when it wants
+    // subsequent file IO against the authorized directory to be
+    // permitted by the sandbox. Keeping the URL in the return value
+    // lets the caller hold onto it for the lifetime of the active
+    // scope and stop it explicitly.
+    Some(AuthorizedSshDir {
+        path,
+        url: Some(url),
+    })
 }
 
 /// Synchronous half. Pops the NSOpenPanel (via GPUI's

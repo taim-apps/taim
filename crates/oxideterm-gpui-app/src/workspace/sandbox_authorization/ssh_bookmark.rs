@@ -34,8 +34,8 @@ use tracing::{info, warn};
 
 const SSH_DIR_BOOKMARK_FILENAME: &str = "ssh_dir.bookmark";
 
-/// Bridges the NSOpenPanel-returned `NSURL` to the rest of the
-/// codebase that works with `PathBuf`.
+/// Bridges the NSURL that resolves the `~/.ssh/` directory to
+/// the rest of the codebase that works with `PathBuf`.
 ///
 /// The path is the only stable anchor the settings UI needs;
 /// subsequent launches use the persisted bookmark to recover the
@@ -43,11 +43,10 @@ const SSH_DIR_BOOKMARK_FILENAME: &str = "ssh_dir.bookmark";
 #[derive(Debug)]
 pub(crate) struct AuthorizedSshDir {
     pub path: PathBuf,
-    /// The NSURL is also returned for paths obtained via NSOpenPanel
-    /// so the caller can persist a fresh bookmark via
-    /// `persist_ssh_dir_authorization`. `None` for paths derived
-    /// from a resolved bookmark (the caller has nothing new to
-    /// persist).
+    /// The NSURL that produced the path. Always `Some` — both the
+    /// NSOpenPanel pick path and the persisted-bookmark path hold
+    /// onto the resolved URL so the caller can pair it with a
+    /// `start_security_scope` / `stop_security_scope` round-trip.
     pub url: Option<Retained<NSURL>>,
 }
 
@@ -189,6 +188,39 @@ pub fn is_user_authorized_ssh_dir(path: &Path) -> bool {
         return false;
     };
     file_name == ".ssh"
+}
+
+/// Calls `startAccessingSecurityScopedResource` on the given URL.
+///
+/// The caller is responsible for keeping the URL alive (e.g. by
+/// holding the `Retained<NSURL>` that produced it) until
+/// [`stop_security_scope`] is called, otherwise the system may
+/// reclaim the underlying resource before the scope is released.
+///
+/// # Safety
+///
+/// `url` must be a security-scoped URL whose scope has not yet
+/// been started by this process. Pair every call to this function
+/// with a call to [`stop_security_scope`] for the same URL when
+/// the caller no longer needs the resource; otherwise repeated
+/// reauthorisations will leak scope slots until the process exits.
+pub unsafe fn start_security_scope(url: &NSURL) {
+    // SAFETY: see the function-level contract.
+    let _started: bool = unsafe { url.startAccessingSecurityScopedResource() };
+}
+
+/// Calls `stopAccessingSecurityScopedResource` on the given URL.
+///
+/// # Safety
+///
+/// `url` must have been previously passed to [`start_security_scope`]
+/// in the same process and must not already have been stopped.
+pub fn stop_security_scope(url: &NSURL) {
+    // SAFETY: see the contract on `start_security_scope`. The
+    // caller is required to pair every start with exactly one
+    // stop; passing an already-stopped URL would leave the
+    // Foundation refcount mis-paired but is otherwise harmless.
+    unsafe { url.stopAccessingSecurityScopedResource() };
 }
 
 /// Copies an `NSData`'s contents into a freshly allocated `Vec<u8>`.
