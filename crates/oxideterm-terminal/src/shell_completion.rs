@@ -1,9 +1,10 @@
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 use std::{
     path::{Path, PathBuf},
     sync::OnceLock,
     time::SystemTime,
 };
-use app_store_distribution::dirs_compat as dirs;
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 use zeroize::{Zeroize, Zeroizing};
 
 #[derive(Clone, Debug)]
@@ -24,12 +25,14 @@ pub struct TerminalShellParseResult {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 struct HistoryFileSnapshot {
     path: std::path::PathBuf,
     modified: Option<SystemTime>,
     len: u64,
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 struct LocalShellHistoryCache {
     files: Vec<HistoryFileSnapshot>,
     commands: Zeroizing<Vec<String>>,
@@ -226,6 +229,7 @@ pub fn load_local_shell_history_commands() -> Vec<String> {
         // `dirs::home_dir` already prefers `%USERPROFILE%` over `$HOME` on
         // Windows and resolves via the passwd database on the App Store
         // build, so a single call covers both branches.
+        use app_store_distribution::dirs_compat as dirs;
         let home = dirs::home_dir();
         #[cfg(windows)]
         let app_data = std::env::var_os("APPDATA");
@@ -238,6 +242,7 @@ pub fn load_local_shell_history_commands() -> Vec<String> {
     }
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn local_shell_history_paths(home: Option<&Path>, app_data: Option<&Path>) -> Vec<PathBuf> {
     let mut files = Vec::new();
     if let Some(home) = home {
@@ -258,6 +263,7 @@ fn local_shell_history_paths(home: Option<&Path>, app_data: Option<&Path>) -> Ve
     files
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn load_local_shell_history_commands_from_paths(files: &[PathBuf]) -> Vec<String> {
     const MAX_HISTORY_BYTES: usize = 512 * 1024;
     const MAX_COMMANDS: usize = 500;
@@ -300,6 +306,7 @@ fn load_local_shell_history_commands_from_paths(files: &[PathBuf]) -> Vec<String
     commands
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn history_file_snapshots(files: &[PathBuf]) -> Vec<HistoryFileSnapshot> {
     files
         .iter()
@@ -314,6 +321,7 @@ fn history_file_snapshots(files: &[PathBuf]) -> Vec<HistoryFileSnapshot> {
         .collect()
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn parse_terminal_history_file(path: &str, content: &str) -> Vec<String> {
     if path == "ConsoleHost_history.txt" {
         let mut commands = Vec::new();
@@ -355,7 +363,7 @@ fn parse_terminal_history_file(path: &str, content: &str) -> Vec<String> {
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(feature = "app-store-distribution", target_os = "macos"))))]
 mod tests {
     use super::*;
 

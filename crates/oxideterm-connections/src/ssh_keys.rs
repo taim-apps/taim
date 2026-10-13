@@ -2,8 +2,6 @@ use std::path::PathBuf;
 
 use zeroize::Zeroizing;
 
-use crate::ssh_paths::default_ssh_dir;
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SshKeyInfo {
     pub name: String,
@@ -28,6 +26,7 @@ pub fn list_available_ssh_keys() -> Vec<SshKeyInfo> {
     }
     #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
     {
+        use crate::ssh_paths::default_ssh_dir;
         default_private_key_paths_in_ssh_dir(default_ssh_dir())
             .into_iter()
             .filter_map(|path| {
@@ -133,6 +132,7 @@ pub(crate) fn private_key_error_is_passphrase_related(error: &russh::keys::Error
         || normalized.contains("cryptographic")
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn ssh_key_type_from_name(name: &str) -> &'static str {
     if name.contains("ed25519") {
         "ED25519"
