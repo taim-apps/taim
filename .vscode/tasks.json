@@ -131,15 +131,15 @@
       "detail": "Produces target/x86_64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug) on Intel Macs. compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces x86_64-only output — not suitable for Archive."
     },
     {
-      "label": "prebuild: taim-native for Xcode Archive (universal)",
+      "label": "prebuild: Xcode Archive (universal, app + helpers + CLI)",
       "type": "shell",
-      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-cli -p oxideterm-rdp-helper -p oxideterm-vnc-helper && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-cli -p oxideterm-rdp-helper -p oxideterm-vnc-helper",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces both arm64 and x86_64 slices in target/. Run this before Xcode Archive so compose_appstore_app.sh can lipo them into a universal fat binary without triggering a recompile inside the Xcode Run Script phase."
+      "detail": "Produces every binary the Xcode Archive pipeline needs (both arm64 and x86_64 slices in target/): taim-native, oxideterm-cli, oxideterm-rdp-helper, oxideterm-vnc-helper. Run this before Xcode Archive so compose_appstore_app.archive.sh can lipo them into universal fat binaries without triggering a recompile inside the Xcode Run Script phase. The archive script hard-errors if any of these binaries is missing – it no longer auto-rebuilds."
     },
     {
       "label": "package: macOS .app (arm64)",
