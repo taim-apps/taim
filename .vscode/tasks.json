@@ -117,7 +117,7 @@
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces target/aarch64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive."
+      "detail": "Produces target/aarch64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive. The .app launched by Xcode Run does not set TAIM_ENV in its environment, so taim-member's from_env() defaults to the prod profile: backend=https://app-api.betop.vip, landing_page=https://taim-apple-sign.shiningapps.top. Switch to local by exporting TAIM_ENV=local from the launcher."
     },
     {
       "label": "prebuild: taim-native for Xcode Run (x86_64 only)",
@@ -139,7 +139,7 @@
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces both arm64 and x86_64 slices in target/. Run this before Xcode Archive so compose_appstore_app.sh can lipo them into a universal fat binary without triggering a recompile inside the Xcode Run Script phase."
+      "detail": "Produces both arm64 and x86_64 slices in target/. Run this before Xcode Archive so compose_appstore_app.sh can lipo them into a universal fat binary without triggering a recompile inside the Xcode Run Script phase. The .app's Info.plist must carry LSEnvironment for taim-member's runtime TAIM_* reads to be satisfied; the taim-member/config.rs path uses std::env::var (runtime), so the build-time env inherited by this cargo invocation does not reach the binary. Env injection is owned by compose_appstore_app.archive.sh PHASE 3c."
     },
     {
       "label": "package: macOS .app (arm64)",
