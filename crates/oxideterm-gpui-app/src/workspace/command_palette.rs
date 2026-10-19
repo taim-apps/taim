@@ -2344,6 +2344,12 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             "app.settings",
             LucideIcon::Settings,
         ),
+        keybinding_command(
+            "cmd:sign_in",
+            "command_palette.cmd_sign_in_apple",
+            "app.signInWithApple",
+            LucideIcon::KeyRound,
+        ),
         CommandSpec {
             id: "cmd:manage_terminal_triggers",
             label_key: Cow::Borrowed("command_palette.cmd_manage_terminal_triggers"),

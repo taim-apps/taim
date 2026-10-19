@@ -54,6 +54,20 @@ impl WorkspaceApp {
                 .flex_none(),
             )
             .child(
+                self.render_toolbar_button(
+                    LucideIcon::KeyRound,
+                    self.i18n.t("account.sign_in.apple"),
+                    ButtonVariant::Ghost,
+                    has_background,
+                    show_primary_labels,
+                    cx.listener(|this, _event, _window, cx| {
+                        this.begin_taim_member_sign_in(cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .flex_none(),
+            )
+            .child(
                 div()
                     .flex_none()
                     .border_l_1()

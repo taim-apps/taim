@@ -317,10 +317,6 @@ fn person_name_components_to_display_string(name: &NSPersonNameComponents) -> St
 fn map_nserror(error: &NSError) -> TaimMemberError {
     let raw_code = error.code();
     let domain = error.domain().to_string();
-    // `NSError::localizedDescription` is the user-facing copy Apple
-    // ships with every well-formed error; it is non-optional in this
-    // `objc2` version, but we still keep the fallback in case Apple
-    // ever returns a bare error with no description.
     let description = error.localizedDescription().to_string();
     if description.is_empty() {
         return TaimMemberError::Platform(format!(
@@ -386,18 +382,11 @@ fn base64url_no_pad(bytes: &[u8]) -> String {
 pub async fn request_apple_id_credential_for_current_focus(
 ) -> TaimMemberResult<AppleIdCredential> {
     let mtm = MainThreadMarker::new().ok_or_else(|| {
-        // `MainThreadMarker::new()` returns `None` only when the
-        // caller is not on the main thread. We surface this as a
-        // configuration error so the GUI can fix its wiring rather
-        // than hang on a thread the controller can never reach.
         TaimMemberError::Misconfigured(
             "Sign in with Apple must be invoked from the macOS main thread".into(),
         )
     })?;
     let anchor = presentation_anchor(mtm).ok_or_else(|| {
-        // No `NSWindow` is attached to the application yet. Treat as a
-        // configuration error because retrying without a window will
-        // not change the outcome — the GUI has to finish initializing.
         TaimMemberError::Misconfigured(
             "no foreground NSWindow is available to anchor Sign in with Apple".into(),
         )
