@@ -58,6 +58,35 @@ pub fn document_dir() -> Option<PathBuf> {
     document_dir_inner()
 }
 
+/// Returns the home directory the App Sandbox actually allows writing to.
+///
+/// In the Mac App Store build the sandbox rewrites `$HOME` to point at
+/// the app's container
+/// (`~/Library/Containers/<bundle>/Data/`); that value is the only home
+/// the sandboxed process can create directories in. Reading it via this
+/// helper avoids calling `dirs::home_dir`, which on the App Store build
+/// resolves the *host* home through the passwd database
+/// (`home_dir_inner` -> `real_user_home_dir`) and would therefore try
+/// to write outside the sandbox.
+///
+/// Use this wherever a write to a writable home directory is required
+/// (settings, bootstrap, single-instance lock, the security-scoped SSH
+/// bookmark). Use `home_dir()` whenever the path is shown to the user
+/// as a host-anchored location (settings UI, SFTP pane, SSH config
+/// display) and is therefore not written to.
+pub fn sandbox_writable_home() -> Option<PathBuf> {
+    sandbox_writable_home_inner()
+}
+
+/// Returns `true` when the current binary was compiled with the
+/// `app-store-distribution` feature and is therefore running under
+/// the Mac App Store sandbox. Use this to gate UI affordances that
+/// only make sense in the sandboxed build (for example, the
+/// NSOpenPanel-based `~/.ssh/` authorization card).
+pub fn is_app_store_build() -> bool {
+    cfg!(all(feature = "app-store-distribution", target_os = "macos"))
+}
+
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
 fn home_dir_inner() -> Option<PathBuf> {
     real_user_home_dir().or_else(|| std::env::var_os("HOME").map(PathBuf::from))
@@ -109,6 +138,29 @@ fn document_dir_inner() -> Option<PathBuf> {
 #[allow(clippy::disallowed_methods)]
 fn document_dir_inner() -> Option<PathBuf> {
     dirs::document_dir()
+}
+
+#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+fn sandbox_writable_home_inner() -> Option<PathBuf> {
+    // The sandbox rewrites `$HOME` to the container (`~/Library/Containers/
+    // <bundle>/Data/`), which the sandboxed process can always write to.
+    // Prefer the env var because the App Store simulator also rewrites it
+    // when launching the binary for review; fall back to `dirs::home_dir`
+    // only if the env var is empty or unset (e.g. when invoked from
+    // `tccutil` or a child process started without inheriting `$HOME`).
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .or_else(home_dir_inner)
+}
+
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+#[allow(clippy::disallowed_methods)]
+fn sandbox_writable_home_inner() -> Option<PathBuf> {
+    // In a developer build `$HOME` is the real host home and the process
+    // is not sandboxed, so delegating to upstream `dirs::home_dir()`
+    // preserves the existing behavior (Windows prefers `%USERPROFILE%`).
+    dirs::home_dir()
 }
 
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
@@ -183,6 +235,24 @@ mod tests {
             assert!(
                 home.is_absolute(),
                 "host home must be absolute: {}",
+                home.display()
+            );
+        }
+    }
+
+    #[test]
+    fn sandbox_writable_home_off_feature_matches_dirs_home_dir() {
+        // In a non-app-store build the process is not sandboxed, so the
+        // sandbox-writable home is simply the host home.
+        assert_eq!(sandbox_writable_home(), dirs::home_dir());
+    }
+
+    #[test]
+    fn sandbox_writable_home_is_absolute_when_available() {
+        if let Some(home) = sandbox_writable_home() {
+            assert!(
+                home.is_absolute(),
+                "sandbox-writable home must be absolute: {}",
                 home.display()
             );
         }

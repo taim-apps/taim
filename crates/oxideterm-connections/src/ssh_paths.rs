@@ -7,6 +7,18 @@ pub(crate) fn default_ssh_dir() -> PathBuf {
         return ssh_dir;
     }
 
+    // In the App Store build the user must explicitly authorize
+    // `~/.ssh/` via the sandbox authorization flow before the
+    // process is allowed to read its files. When the user has
+    // granted access, prefer the path they pointed Powerbox at so
+    // `config` / `known_hosts` / identity files resolve inside
+    // the authorized scope rather than the host home the sandbox
+    // cannot read.
+    #[cfg(feature = "app-store-distribution")]
+    if let Some(authorized) = app_store_distribution::authorized_ssh_dir() {
+        return authorized;
+    }
+
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".ssh")

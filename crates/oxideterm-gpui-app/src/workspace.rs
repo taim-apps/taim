@@ -54,6 +54,7 @@ mod root {
 mod disclosure_motion;
 mod selectable_text;
 mod selection_motion;
+mod sandbox_authorization;
 mod session_icons;
 mod session_manager;
 mod settings;
@@ -786,6 +787,16 @@ pub(crate) struct WorkspaceApp {
     // Non-SSH connection records outlive their current terminal or desktop surface.
     standalone_connections: standalone_connections::StandaloneConnectionRegistry,
     detached_local_terminals_popover_open: bool,
+    // macOS App Store sandbox: holds the security-scoped NSURL for the
+    // user-authorized `~/.ssh/` directory once the user has granted
+    // access via NSOpenPanel. Keeping the scope alive here means
+    // every subsequent `fs::File::open` against `config` /
+    // `known_hosts` / identity files inside this directory is
+    // permitted by the sandbox for the remainder of the process
+    // lifetime. The Drop impl releases the scope explicitly; if the
+    // process crashes first, macOS reclaims it on exit.
+    #[cfg(target_os = "macos")]
+    ssh_dir_active_scope: Option<objc2::rc::Retained<objc2_foundation::NSURL>>,
     command_palette: Entity<command_palette::CommandPaletteEntity>,
     _command_palette_observation: Subscription,
     version_migration: VersionMigrationState,
@@ -985,6 +996,17 @@ impl Drop for WorkspaceApp {
         // App Lock and Cloud Sync move the focused secret into this window IME
         // adapter, so window destruction must zeroize it even without a blur event.
         zeroize::Zeroize::zeroize(&mut self.settings_input_draft);
+        // macOS App Store sandbox: release the security-scoped NSURL
+        // for the user-authorized `~/.ssh/` so the scope is freed
+        // promptly rather than waiting for process exit. This is the
+        // single paired stop for every start performed via
+        // `activate_ssh_dir_scope` / `clear_ssh_dir_scope`.
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(url) = self.ssh_dir_active_scope.take() {
+                crate::workspace::sandbox_authorization::ssh_bookmark::stop_security_scope(&url);
+            }
+        }
         // WorkspaceApp owns the shared session runtime. Window, tab, and page
         // release must not stop transfers or tunnels; final owner drop must.
         self.shutdown_final_session_services();

@@ -939,7 +939,20 @@
       "import_success": "Imported managed key \"{{name}}\".",
       "rename_success": "Renamed managed key to \"{{name}}\".",
       "delete_success": "Deleted managed key.",
-      "action_failed": "Managed key operation failed: {{error}}"
+      "action_failed": "Managed key operation failed: {{error}}",
+      "app_store_authorize_title": "Authorize ~/.ssh/ access",
+      "app_store_authorize_description": "Taim runs inside the Mac App Store sandbox. Pick ~/.ssh/ once so SSH config and known_hosts load on every launch.",
+      "app_store_authorize_button": "Authorize ~/.ssh/",
+      "app_store_revoke_button": "Revoke ~/.ssh/ authorization",
+      "app_store_status_authorized": "~/.ssh/ is authorized at {{path}}.",
+      "app_store_status_stale": "The saved ~/.ssh/ bookmark is stale. Re-authorize to refresh.",
+      "app_store_status_unauthorized": "~/.ssh/ is not authorized yet. Local key discovery is disabled in the Mac App Store build.",
+      "app_store_status_available": "Detected ~/.ssh/ on this Mac. Click Authorize to let taim read your SSH config, known_hosts, and identity files.",
+      "app_store_status_missing": "No ~/.ssh/ directory was found in the home folder. Create it (e.g. by generating a key with ssh-keygen) and reopen this page to authorize it.",
+      "app_store_revoke_success": "Revoked ~/.ssh/ authorization. Taim will ask again next launch.",
+      "app_store_panel_title": "taim needs access to your SSH directory",
+      "app_store_panel_message": "Select the .ssh folder in your home directory so taim can read your SSH config, known_hosts, and identity files. Hidden files are shown.",
+      "app_store_panel_prompt": "Authorize"
     },
     "ai": {
 "automatic_placeholder": "Automatic",

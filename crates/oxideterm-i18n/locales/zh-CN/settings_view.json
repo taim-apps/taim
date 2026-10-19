@@ -939,7 +939,20 @@
       "import_success": "已导入托管密钥“{{name}}”。",
       "rename_success": "已将托管密钥重命名为“{{name}}”。",
       "delete_success": "已删除托管密钥。",
-      "action_failed": "托管密钥操作失败：{{error}}"
+      "action_failed": "托管密钥操作失败：{{error}}",
+      "app_store_authorize_title": "授权访问 ~/.ssh/",
+      "app_store_authorize_description": "Taim 在 Mac App Store 沙盒中运行。请选择 ~/.ssh/ 一次，以便每次启动时加载 SSH config 与 known_hosts。",
+      "app_store_authorize_button": "授权 ~/.ssh/",
+      "app_store_revoke_button": "撤销 ~/.ssh/ 授权",
+      "app_store_status_authorized": "已授权 ~/.ssh/，路径 {{path}}。",
+      "app_store_status_stale": "已保存的 ~/.ssh/ 书签已失效。请重新授权以刷新。",
+      "app_store_status_unauthorized": "尚未授权 ~/.ssh/。Mac App Store 版已停用本地密钥自动发现。",
+      "app_store_status_available": "已在这台 Mac 上检测到 ~/.ssh/ 目录。点击“授权”以让 Taim 读取你的 SSH config、known_hosts 和密钥文件。",
+      "app_store_status_missing": "未在主目录中找到 ~/.ssh/ 目录。请先创建该目录（例如用 ssh-keygen 生成密钥），然后重新打开此页面进行授权。",
+      "app_store_revoke_success": "已撤销 ~/.ssh/ 授权。下次启动时 Taim 将再次询问。",
+      "app_store_panel_title": "Taim 需要访问你的 SSH 目录",
+      "app_store_panel_message": "请在弹出窗口中选择主目录下的 .ssh 文件夹，以便 Taim 读取你的 SSH config、known_hosts 和密钥文件。已开启显示隐藏文件。",
+      "app_store_panel_prompt": "授权"
     },
     "ai": {
 "automatic_placeholder": "自动",

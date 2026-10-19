@@ -939,7 +939,20 @@
       "import_success": "Chiave gestita \"{{name}}\" importata.",
       "rename_success": "Chiave gestita rinominata in \"{{name}}\".",
       "delete_success": "Chiave gestita eliminata.",
-      "action_failed": "Operazione sulla chiave gestita non riuscita: {{error}}"
+      "action_failed": "Operazione sulla chiave gestita non riuscita: {{error}}",
+      "app_store_authorize_title": "Autorizza l’accesso a ~/.ssh/",
+      "app_store_authorize_description": "Taim viene eseguito nella sandbox del Mac App Store. Seleziona ~/.ssh/ una sola volta per caricare la configurazione SSH e known_hosts a ogni avvio.",
+      "app_store_authorize_button": "Autorizza ~/.ssh/",
+      "app_store_revoke_button": "Revoca autorizzazione ~/.ssh/",
+      "app_store_status_authorized": "~/.ssh/ è autorizzato in {{path}}.",
+      "app_store_status_stale": "Il segnalibro ~/.ssh/ salvato non è aggiornato. Autorizza di nuovo per aggiornarlo.",
+      "app_store_status_unauthorized": "~/.ssh/ non è ancora autorizzato. Il rilevamento locale delle chiavi è disattivato nella build del Mac App Store.",
+      "app_store_status_available": "È stata rilevata la cartella ~/.ssh/ su questo Mac. Fai clic su Autorizza per consentire a taim di leggere la configurazione SSH, known_hosts e i file delle chiavi.",
+      "app_store_status_missing": "Nessuna cartella ~/.ssh/ trovata nella home. Crea prima la cartella (ad esempio con ssh-keygen) e riapri questa pagina per autorizzarla.",
+      "app_store_revoke_success": "Autorizzazione ~/.ssh/ revocata. Taim chiederà di nuovo al prossimo avvio.",
+      "app_store_panel_title": "taim ha bisogno di accedere alla tua cartella SSH",
+      "app_store_panel_message": "Seleziona la cartella .ssh nella tua home così taim può leggere la configurazione SSH, known_hosts e i file delle chiavi. I file nascosti sono mostrati.",
+      "app_store_panel_prompt": "Autorizza"
     },
     "ai": {
 "automatic_placeholder": "Automatico",

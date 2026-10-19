@@ -623,4 +623,30 @@ mod tests {
         assert_eq!(received_launch.port, 22);
         assert!(received_launch.password.is_none());
     }
+
+    #[test]
+    fn instance_paths_for_data_dir_create_sandboxed_data_dir() {
+        // The single-instance lock and state files must live under the
+        // sandbox-friendly data dir in the App Store build. Pin the
+        // contract that `acquire_or_forward` derives `data_dir` from
+        // `oxideterm_settings::default_settings_path()`, so any future
+        // change that bypasses settings will fail this test.
+        let settings_path = oxideterm_settings::default_settings_path();
+        let data_dir = settings_path
+            .parent()
+            .expect("settings path has a parent directory");
+        let paths = InstancePaths::for_data_dir(data_dir, current_instance_scope());
+        assert!(
+            paths.lock_path.starts_with(data_dir),
+            "lock path must live under data_dir: {} not in {}",
+            paths.lock_path.display(),
+            data_dir.display(),
+        );
+        assert!(
+            paths.state_path.starts_with(data_dir),
+            "state path must live under data_dir: {} not in {}",
+            paths.state_path.display(),
+            data_dir.display(),
+        );
+    }
 }

@@ -642,6 +642,8 @@ impl WorkspaceApp {
             telnet_terminal_profile_ids: HashMap::new(),
             standalone_connections: standalone_connections::StandaloneConnectionRegistry::default(),
             detached_local_terminals_popover_open: false,
+            #[cfg(target_os = "macos")]
+            ssh_dir_active_scope: None,
             command_palette,
             _command_palette_observation: command_palette_observation,
             version_migration,
@@ -920,6 +922,25 @@ impl WorkspaceApp {
             },
             signin_task: None,
         };
+        // App Store sandbox: if the user has previously authorized
+        // `~/.ssh/` (the persisted security-scoped bookmark is
+        // present), open the security scope now so that the
+        // onboarding SSH host count and other pre-settings
+        // code paths can read `~/.ssh/config` and
+        // `~/.ssh/known_hosts` without hitting EPERM. The scope
+        // is held for the remainder of the process via
+        // `WorkspaceApp::ssh_dir_active_scope` and released by its
+        // `Drop` impl.
+        #[cfg(target_os = "macos")]
+        if app_store_distribution::dirs_compat::is_app_store_build() {
+            if let Some(authorized) =
+                crate::workspace::sandbox_authorization::ssh_auth_picker::try_resolve_persisted_ssh_dir()
+            {
+                if let Some(url) = authorized.url.as_ref() {
+                    workspace.activate_ssh_dir_scope(url);
+                }
+            }
+        }
         let workspace_window_bounds = cx.observe_window_bounds(window, |this, window, cx| {
             this.clamp_sidebar_widths_to_viewport(current_window_size(window).0, cx);
             this.update_ai_sidebar_overlay_for_window_bounds(window, cx);
@@ -972,6 +993,15 @@ impl WorkspaceApp {
             });
         })
         .detach();
+
+        // App Store sandbox: do not auto-pop the NSOpenPanel here.
+        // The settings card now probes `~/.ssh/` and only invites
+        // the user to authorize when the directory is present. The
+        // previous auto-pop behavior was confusing because the
+        // panel opened on top of an unrelated part of the UI and
+        // because the GPUI-routed picker did not let us pre-set
+        // the starting directory or show hidden files.
+
         Ok(workspace)
     }
 
