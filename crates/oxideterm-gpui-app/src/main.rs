@@ -97,6 +97,26 @@ use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings}
 );
 
 fn main() {
+    // Initialize the global Tokio runtime before any HTTP-using code runs.
+    // The runtime's worker threads are completely independent of the macOS
+    // main thread (which is permanently occupied by NSApp.run() below), so
+    // they do not interfere with GPUI's own scheduler.
+    //
+    // We deliberately leak the runtime via `Box::leak` so it is never dropped.
+    // Dropping a `tokio::runtime::Runtime` at shutdown causes worker threads
+    // that are mid-sleep to panic, which produces noisy errors with no benefit
+    // for a desktop app that runs once and exits once.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build OxideTerm global Tokio runtime");
+    // Leak the runtime so it lives for the process lifetime, then share a
+    // `Handle` (cheap reference-counted view) with `taim-member`. The
+    // `taim-member` side stores the `Handle` so it can spawn Tokio tasks
+    // without taking ownership of (and later dropping) the `Runtime`.
+    let leaked: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
+    taim_member::runtime::set_global_handle(leaked.handle().clone());
+
     oxideterm_acp_adapter::run_from_env_if_requested();
     let native_launch_args = native_launch_args().unwrap_or_else(|error| {
         eprintln!("failed to read native connection launch argument: {error}");

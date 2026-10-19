@@ -43,7 +43,12 @@ use objc2_authentication_services::{
 use objc2_foundation::{NSArray, NSData, NSError, NSPersonNameComponents, NSString};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use tokio::sync::oneshot;
+use futures::channel::oneshot;
+// `futures::channel::oneshot` is used instead of `tokio::sync::oneshot`
+// because the delegate's completion callback is delivered on the macOS
+// main thread, which is not driven by a tokio runtime. `Receiver::await`
+// on the futures channel has no runtime requirement, so the main-thread
+// listener inside `request_apple_id_credential` can poll it directly.
 
 use crate::error::{TaimMemberError, TaimMemberResult};
 

@@ -32,7 +32,8 @@ pub mod backend;
 pub mod callbacks;
 pub mod config;
 pub mod error;
-pub mod os;
+mod os;
+pub mod runtime;
 
 pub use apple::AppleIdCredential;
 pub use backend::session::AccountSession;
@@ -42,6 +43,7 @@ pub use os::AppleLoginPath;
 
 use crate::apple::web::WebLoginHandle;
 use crate::backend::http_client;
+use crate::runtime::spawn;
 
 /// Drive the sign-in flow for the current platform and return a
 /// session.
@@ -56,17 +58,55 @@ use crate::backend::http_client;
 ///
 /// Must be first `await`-ed on the macOS main thread; calling it from
 /// a background task surfaces [`TaimMemberError::Misconfigured`].
+///
+/// ## Runtime placement
+///
+/// The desktop app runs on GPUI's own scheduler (`gpui_scheduler`
+/// inside `gpui-ce`), which is an independent executor with no Tokio
+/// integration. The HTTP paths this entry point reaches (reqwest
+/// plus the web bridge's `tokio::time::interval`) need a Tokio
+/// `Handle` to await, or they panic the first time
+/// `tokio::time::sleep` runs.
+///
+/// Two cooperating pieces keep the outer contract `async` while
+/// satisfying that requirement:
+///
+/// * [`start_taim_sign_in`] itself runs on the caller's executor
+///   (`gpui_scheduler` workers on the GUI side). The macOS native
+///   credential step stays here because `MainThreadMarker` and the
+///   `ASAuthorization*` types are `!Send` and cannot cross runtime
+///   boundaries.
+/// * The HTTP calls [`http_client::post_oauth_callback`] and
+///   [`crate::apple::web::WebLoginHandle::await_session`] need the
+///   runtime. They are dispatched onto the **process-wide Tokio
+///   runtime** owned by `oxideterm-gpui-app` (see
+///   [`crate::runtime`]) and brought back through a
+///   [`futures::channel::oneshot`], whose `Receiver::await` does not
+///   require a Tokio runtime on the receiving side.
+///
+/// The Tokio runtime itself is leaked on shutdown to avoid noisy
+/// worker-thread panics — see [`crate::runtime`] for the rationale.
 pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<AccountSession> {
     let http = http_client::build_http_client(config)?;
+    let config = config.clone();
 
     match AppleLoginPath::detect() {
         AppleLoginPath::Native => {
             #[cfg(target_os = "macos")]
             {
-                let credential =
-                    crate::apple::native::request_apple_id_credential_for_current_focus().await?;
-                let issued =
-                    http_client::post_oauth_callback(&http, config, &credential).await?;
+                // Main-thread step: stays on the caller's executor.
+                let credential = crate::apple::native::request_apple_id_credential_for_current_focus()
+                    .await?;
+                // HTTP step: needs a Tokio runtime. We move owned
+                // clones of the shared state (`http`, `config`) and
+                // a reference to `credential` into the closure so
+                // the resulting future is `'static`.
+                let http_owned = http.clone();
+                let config_owned = config.clone();
+                let issued = run_on_signin_runtime(move || async move {
+                    http_client::post_oauth_callback(&http_owned, &config_owned, &credential).await
+                })
+                .await??;
                 Ok(AccountSession::from_issued(issued, config.tenant_id))
             }
             #[cfg(not(target_os = "macos"))]
@@ -78,9 +118,65 @@ pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<A
             }
         }
         AppleLoginPath::Web => {
-            let handle = WebLoginHandle::start(config).await?;
-            let issued = handle.await_session(&http, config).await?;
+            let handle = WebLoginHandle::start(&config).await?;
+            // The whole poll loop uses `tokio::time::interval`, so it
+            // also has to run on the Tokio runtime. The double `?`
+            // unwraps both the runtime-bridge layer and the HTTP
+            // result produced by the inner await.
+            let http_owned = http.clone();
+            let config_owned = config.clone();
+            let issued = run_on_signin_runtime(move || async move {
+                handle.await_session(&http_owned, &config_owned).await
+            })
+            .await??;
             Ok(AccountSession::from_issued(issued, config.tenant_id))
         }
     }
+}
+
+/// Drive a future factory on the global Tokio runtime and
+/// return its output to the caller.
+///
+/// `make_fut` is a closure that returns a fresh `Future`. It is
+/// called inside the runtime task so that everything it captures
+/// (`make_fut` itself plus whatever the returned future borrows from
+/// `make_fut`) can move into the `'static`-bounded `Runtime::spawn`
+/// task. The pattern the caller uses is:
+///
+/// ```ignore
+/// let owned_a = a.clone();
+/// let owned_b = b.clone();
+/// run_on_signin_runtime(move || async move {
+///     inner_future(&owned_a, &owned_b).await
+/// })
+/// ```
+///
+/// The closure lets us avoid exposing the awkward
+/// `Future + Send + 'static` bound on a future that takes borrowed
+/// inputs; we only require `Send + 'static` on the closure itself.
+///
+/// `Handle::spawn` on the global Tokio runtime only panics if the
+/// runtime's workers are gone — i.e. at process exit, which the
+/// leak on shutdown (see `runtime.rs`) rules out for the sign-in
+/// flow's lifetime.
+async fn run_on_signin_runtime<F, Fut>(make_fut: F) -> TaimMemberResult<Fut::Output>
+where
+    F: FnOnce() -> Fut + Send + 'static,
+    Fut: std::future::Future + Send + 'static,
+    Fut::Output: Send + 'static,
+{
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let task = move || async move {
+        let _ = tx.send(make_fut().await);
+    };
+    spawn(task());
+    rx.await.map_err(|_| {
+        // The receiver was dropped before the runtime produced a
+        // result; the caller bailed out before the HTTP round-trip
+        // finished. Surface this as a generic failure rather than
+        // panicking so the GUI can decide how to render it.
+        TaimMemberError::Other(anyhow::anyhow!(
+            "sign-in HTTP task was cancelled before producing a result"
+        ))
+    })
 }
