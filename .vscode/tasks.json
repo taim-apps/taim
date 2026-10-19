@@ -142,6 +142,17 @@
       "detail": "Produces both arm64 and x86_64 slices in target/. Run this before Xcode Archive so compose_appstore_app.sh can lipo them into a universal fat binary without triggering a recompile inside the Xcode Run Script phase. The .app's Info.plist must carry LSEnvironment for taim-member's runtime TAIM_* reads to be satisfied; the taim-member/config.rs path uses std::env::var (runtime), so the build-time env inherited by this cargo invocation does not reach the binary. Env injection is owned by compose_appstore_app.archive.sh PHASE 3c."
     },
     {
+      "label": "prebuild: taim-native for Xcode Archive (arm64 only)",
+      "type": "shell",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution",
+      "group": "build",
+      "problemMatcher": ["$rustc"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "detail": "Produces target/aarch64-apple-darwin/app-store-dsym/taim-native. Run this before Xcode Archive when only an arm64-only build is needed (e.g. local smoke archive on Apple Silicon); compose_appstore_app.sh will skip lipo for the missing x86_64 slice. The .app's Info.plist must carry LSEnvironment for taim-member's runtime TAIM_* reads to be satisfied; the taim-member/config.rs path uses std::env::var (runtime), so the build-time env inherited by this cargo invocation does not reach the binary. Env injection is owned by compose_appstore_app.archive.sh PHASE 3c."
+    },
+    {
       "label": "package: macOS .app (arm64)",
       "type": "shell",
       "command": "python3 scripts/release/package_native.py aarch64-apple-darwin",
