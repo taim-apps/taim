@@ -1,41 +1,34 @@
-//! Persistent session container.
+//! In-memory shape of a signed-in Taim session.
 //!
-//! The session token is the only thing the rest of the application needs
-//! after sign-in. It is stored in the platform keychain via
-//! `oxideterm-secret-store`; everything else (issued_at, expires_at) is
-//! computed from the token's metadata and is purely informational.
+//! After the `token-store` rewrite, persistence of the bearer token
+//! lives in the `token-store` crate (see
+//! `taim-doc/鉴权和用户数据加密/rust-api-token/rust-api-token.md` §3.1 and
+//! invariant 8). This module only owns the in-memory value object the
+//! rest of the application reads after a successful sign-in:
 //!
-//! The keychain service / account pair is a *deployment contract*: the
-//! plan §5.5 documents it as `com.taim.account` / `session-token`. Renaming
-//! either side will orphan every existing user's stored session and force
-//! them to re-authorize.
+//! * expiry wall-clock check via [`AccountSession::is_expired_at`]
+//! * tenant-id display via the `tenant_id` field
+//! * hand-off to `token-store` via [`From<AccountSession> for
+//!   token_store::SessionBlob`]
+//!
+//! The keychain entry, the deployment contract for the entry name,
+//! and the expiry gate on load are deliberately out of scope.
 
 use chrono::{DateTime, Utc};
-use oxideterm_secret_store::NativeSecretStore;
-use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::backend::apple_oauth::IssuedSession;
-use crate::error::{TaimMemberError, TaimMemberResult};
 
-/// Service identifier used in the platform keychain.
+/// A signed-in Taim account session, in memory only.
 ///
-/// Must remain stable across releases (see module docs).
-pub const ACCOUNT_KEYCHAIN_SERVICE: &str = "com.taim.account";
-
-/// Account identifier used in the platform keychain. Pairs with
-/// [`ACCOUNT_KEYCHAIN_SERVICE`].
-pub const ACCOUNT_KEYCHAIN_ACCOUNT: &str = "session-token";
-
-/// A signed-in Taim account session.
-///
-/// The token field is `Zeroizing<String>` so that a `Drop` on this struct
-/// wipes the buffer before the heap frees it. The other fields carry no
-/// secret material and use owned `String` for simplicity. We do not
-/// `#[derive(Zeroize)]` because `chrono::DateTime` does not implement
-/// the trait, and forcing the rest of the struct into a zeroable
-/// representation would either be a lie (the dates would still be
-/// readable) or require dropping them from the struct entirely.
+/// The token field is `Zeroizing<String>` so that a `Drop` on this
+/// struct wipes the buffer before the heap frees it. The other fields
+/// carry no secret material and use owned `String` for simplicity. We
+/// do not `#[derive(Zeroize)]` because `chrono::DateTime` does not
+/// implement the trait, and forcing the rest of the struct into a
+/// zeroable representation would either be a lie (the dates would
+/// still be readable) or require dropping them from the struct
+/// entirely.
 pub struct AccountSession {
     /// Bearer token, format `IdUtil.fastSimpleUUID()` (32 lowercase hex chars).
     pub token: Zeroizing<String>,
@@ -75,9 +68,9 @@ impl Drop for AccountSession {
 }
 
 impl AccountSession {
-    /// Build a session from the HTTP-layer result, stamping in the tenant
-    /// id from the runtime config so the rest of the app does not have to
-    /// chase the value through closures.
+    /// Build a session from the HTTP-layer result, stamping in the
+    /// tenant id from the runtime config so the rest of the app does
+    /// not have to chase the value through closures.
     pub fn from_issued(issued: IssuedSession, tenant_id: u64) -> Self {
         Self {
             token: Zeroizing::new(issued.token),
@@ -87,75 +80,39 @@ impl AccountSession {
         }
     }
 
-    /// Persist the session into the platform keychain.
-    ///
-    /// Existing entries under the same (service, account) pair are
-    /// overwritten. The secret store handles the platform-specific blob
-    /// format (UTF-16 chunking on Windows, `kSecAttrSynchronizable=false`
-    /// on macOS) — we only need to hand it the opaque payload.
-    pub fn persist(&self) -> TaimMemberResult<()> {
-        let store = keychain_store();
-        // We persist only the token: the rest can be reconstructed from
-        // `system_oauth2_access_token` if the GUI ever needs it. Storing
-        // the smallest possible blob keeps keychain size predictable and
-        // makes the secret store's encryption cover the only secret field.
-        let payload = serde_json::to_string(&PersistedBlob {
-            token: (*self.token).clone(),
-            expires_at: self.expires_at,
-            issued_at: self.issued_at,
-            tenant_id: self.tenant_id,
-        })
-        .map_err(|err| TaimMemberError::Other(anyhow::anyhow!(err)))?;
-        store
-            .store(ACCOUNT_KEYCHAIN_ACCOUNT, &payload)
-            .map_err(|err| TaimMemberError::Other(anyhow::anyhow!(err)))
-    }
-
-    /// Load the session from the platform keychain, if any.
-    ///
-    /// Returns `Ok(None)` when the keychain has no entry for the contract
-    /// key — the normal first-launch state. Returns `Err` only on real I/O
-    /// problems or on a payload that fails to deserialize (which would
-    /// indicate a deployment-level key bump).
-    pub fn load() -> TaimMemberResult<Option<Self>> {
-        let store = keychain_store();
-        let raw = match store.get(ACCOUNT_KEYCHAIN_ACCOUNT) {
-            Ok(Some(value)) => value,
-            Ok(None) => return Ok(None),
-            Err(err) => return Err(TaimMemberError::Other(anyhow::anyhow!(err))),
-        };
-        let blob: PersistedBlob = serde_json::from_str(&raw)
-            .map_err(|err| TaimMemberError::Other(anyhow::anyhow!(err)))?;
-        Ok(Some(Self {
-            token: Zeroizing::new(blob.token),
+    /// Build a session from a `SessionBlob` loaded out of
+    /// `token-store`. The blob's `expires_at` is already known
+    /// non-expired by the time this constructor runs (invariant 8),
+    /// so we trust the values verbatim.
+    pub fn from_blob(blob: &token_store::SessionBlob) -> Self {
+        Self {
+            token: blob.token.clone(),
             expires_at: blob.expires_at,
             issued_at: blob.issued_at,
             tenant_id: blob.tenant_id,
-        }))
+        }
     }
 
-    /// True if the backend-reported expiry is still in the future. Pure
-    /// wall-clock check; does not reach the network.
+    /// True if the backend-reported expiry is still in the future.
+    /// Pure wall-clock check; does not reach the network.
     pub fn is_expired_at(&self, now: DateTime<Utc>) -> bool {
         self.expires_at <= now
     }
 }
 
-/// JSON shape of what we put in the keychain.
-///
-/// Separated from [`AccountSession`] so the on-disk shape can evolve
-/// without touching the in-memory struct. The current schema serializes
-/// every field; if a future release wants to add e.g. a refresh token, it
-/// can extend the struct and keychain entries written by the previous
-/// version will still deserialize.
-#[derive(Debug, Serialize, Deserialize)]
-struct PersistedBlob {
-    token: String,
-    expires_at: DateTime<Utc>,
-    issued_at: DateTime<Utc>,
-    tenant_id: u64,
+impl From<&token_store::SessionBlob> for AccountSession {
+    fn from(blob: &token_store::SessionBlob) -> Self {
+        Self::from_blob(blob)
+    }
 }
 
-fn keychain_store() -> NativeSecretStore {
-    NativeSecretStore::new(ACCOUNT_KEYCHAIN_SERVICE)
+impl From<&AccountSession> for token_store::SessionBlob {
+    fn from(session: &AccountSession) -> Self {
+        token_store::SessionBlob {
+            token: session.token.clone(),
+            expires_at: session.expires_at,
+            issued_at: session.issued_at,
+            tenant_id: session.tenant_id,
+        }
+    }
 }

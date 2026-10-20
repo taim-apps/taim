@@ -26,6 +26,17 @@
 //! name `taim-account` is reserved for a future crate that will own
 //! paid-membership / billing flows, which the current sign-in crate
 //! has no business with.
+//!
+//! ## Session persistence
+//!
+//! Session persistence is not this crate's job — see the
+//! `rust-api-token` document. After the `token-store` rewrite this
+//! crate produces a fresh `AccountSession` on every sign-in and hands
+//! it back to the GUI; the GUI forwards it to `token-store` via
+//! `install_session`. `AccountSession` is the in-memory value object
+//! the GUI uses for `expires_at` / `tenant_id` / `is_signed_in()`;
+//! the keychain write format, the deployment contract, and the
+//! expiry gate live in `token-store`.
 
 pub mod apple;
 pub mod backend;
@@ -86,6 +97,12 @@ use crate::runtime::spawn;
 ///
 /// The Tokio runtime itself is leaked on shutdown to avoid noisy
 /// worker-thread panics — see [`crate::runtime`] for the rationale.
+///
+/// ## Token handoff
+///
+/// Returns a value-object [`AccountSession`] that the GUI is expected
+/// to hand to `token_store::install_session`. This crate does **not**
+/// persist the session itself.
 pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<AccountSession> {
     let http = apple_oauth::build_http_client(config)?;
     let config = config.clone();

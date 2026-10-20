@@ -22,6 +22,7 @@ use std::rc::Rc;
 use taim_member::{
     AccountSession, TaimMemberConfig, TaimMemberError, start_taim_sign_in,
 };
+use token_store as token_store;
 #[cfg(test)]
 use zeroize::Zeroizing;
 
@@ -58,9 +59,6 @@ pub(crate) enum SignInOutcome {
     /// The system sign-in sheet was closed before a credential was
     /// produced, or the SPA bridge browser was closed mid-flow.
     Platform,
-    /// Sign-in attempt completed but the keychain write failed.
-    /// We treat this as a failed login.
-    PersistFailed,
     /// Generic catch-all for I/O / serialization / network errors.
     Other(String),
 }
@@ -93,10 +91,6 @@ impl SignInOutcome {
                 "account.error.misconfigured",
             ),
             Self::Platform => ("account.error.platform", "account.error.platform"),
-            Self::PersistFailed => (
-                "account.error.misconfigured_modal_title",
-                "account.error.misconfigured",
-            ),
             Self::Other(_) => ("account.error.unknown", "account.error.unknown"),
         }
     }
@@ -133,10 +127,23 @@ impl AccountState {
     /// at workspace construction; a load failure surfaces as
     /// `SignInOutcome::PersistedSessionInvalid` but does **not**
     /// block startup (doc §6).
+    ///
+    /// The keychain write format and the expiry gate live in
+    /// `token-store`; here we only convert the loaded `SessionBlob`
+    /// back into the in-memory `AccountSession` value object the GUI
+    /// uses to read `expires_at` / `tenant_id`. An expired entry is
+    /// already gone by the time we get here — `token-store::load_session`
+    /// drops it as a side effect (invariant 8).
     pub fn restore_persisted_session(&mut self) -> Option<SignInOutcome> {
-        match AccountSession::load() {
-            Ok(Some(session)) => {
+        match token_store::load_session() {
+            Ok(Some(blob)) => {
+                let session = AccountSession::from_blob(&blob);
+                let tenant_id = session.tenant_id;
                 *self.session.borrow_mut() = Some(session);
+                // Loading a previously-persisted session counts as a
+                // successful sign-in for the notification surface —
+                // we never want to pop a "you're signed in" toast here.
+                let _ = tenant_id;
                 None
             }
             Ok(None) => None,
@@ -169,27 +176,42 @@ impl AccountState {
     /// and hand back a [`SignInOutcome`]. The workspace uses this
     /// inside its own `cx.spawn` block so it controls the executor
     /// and the notification push.
+    ///
+    /// On success, the new session is handed to `token-store`
+    /// (which owns the keychain write and the in-memory store). The
+    /// in-memory `AccountSession` here is only retained so the GUI
+    /// can read `expires_at` / `tenant_id`.
     pub async fn run_sign_in(self) -> SignInOutcome {
         let config = self.config.clone();
         let session_ref = Rc::clone(&self.session);
         let result = start_taim_sign_in(&config).await;
         match result {
-            Ok(new_session) => match new_session.persist() {
-                Ok(()) => {
-                    let tenant_id = new_session.tenant_id;
-                    *session_ref.borrow_mut() = Some(new_session);
-                    SignInOutcome::Success(tenant_id)
+            Ok(new_session) => {
+                // Hand the new session to `token-store` first; the
+                // HTTP client picks up the bearer transparently on
+                // the next request because `AuthHeaderMiddleware`
+                // reads `token-store::current_token()` per request.
+                match token_store::install_session(&token_store::SessionBlob::from(&new_session)) {
+                    Ok(()) => {
+                        let tenant_id = new_session.tenant_id;
+                        *session_ref.borrow_mut() = Some(new_session);
+                        SignInOutcome::Success(tenant_id)
+                    }
+                    Err(err) => SignInOutcome::Other(format!(
+                        "failed to persist session in token-store: {err}"
+                    )),
                 }
-                Err(_) => SignInOutcome::PersistFailed,
-            },
+            }
             Err(err) => map_error(&err),
         }
     }
 
-    /// Drop the current session in memory.
+    /// Drop the current session in memory and clear the process-wide
+    /// `token-store` entry (keychain + memory).
     #[allow(dead_code)]
     pub fn clear(&mut self) {
         *self.session.borrow_mut() = None;
+        let _ = token_store::clear();
     }
 }
 
@@ -220,7 +242,6 @@ fn outcome_label(outcome: &SignInOutcome) -> &'static str {
         SignInOutcome::BackendRejected => "backend-rejected",
         SignInOutcome::Misconfigured => "misconfigured",
         SignInOutcome::Platform => "platform",
-        SignInOutcome::PersistFailed => "persist-failed",
         SignInOutcome::Other(_) => "other",
     }
 }
@@ -274,8 +295,7 @@ impl super::WorkspaceApp {
             }
             SignInOutcome::PersistedSessionInvalid(_)
             | SignInOutcome::Misconfigured
-            | SignInOutcome::IdentityTokenRejected
-            | SignInOutcome::PersistFailed => {
+            | SignInOutcome::IdentityTokenRejected => {
                 oxideterm_notification_center::NotificationSeverity::Critical
             }
             _ => oxideterm_notification_center::NotificationSeverity::Error,

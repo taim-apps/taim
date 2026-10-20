@@ -13,12 +13,12 @@ base64.workspace = true
 chrono.workspace = true
 futures.workspace = true
 handle-api-client = { path = "../handle-api-client" }
-oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+token-store = { path = "../token-store" }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 url.workspace = true
 webbrowser.workspace = true

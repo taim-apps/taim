@@ -9,6 +9,11 @@
 //! * [`client`] — a `reqwest`-based client with a `tenant-id` header
 //!   middleware and tracing instrumentation.
 //!
+//! The bearer token never sits on the client — it lives in
+//! `token-store`, and `AuthHeaderMiddleware` reads it on every request.
+//! See `taim-doc/鉴权和用户数据加密/rust-api-token/rust-api-token.md` for the
+//! full justification.
+//!
 //! The crate deliberately stops at the typed-error boundary. How a caller
 //! surfaces each error variant (toast, dialog, inline label, log entry) is
 //! the caller's responsibility — it lives outside this crate so that the

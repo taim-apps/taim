@@ -7,11 +7,13 @@
 //!     immutable parts of [`ClientConfig`]. Tenant id is fixed for the
 //!     lifetime of the client.
 //!   - [`AuthHeaderMiddleware`] attaches `Authorization: Bearer <token>`
-//!     when a session token has been installed (see [`ApiClient::with_token`]).
-//!     Token presence rotates when the user signs in or out.
+//!     by reading the current bearer token from `token-store` (see
+//!     [`token_store::current_token`]) on every outgoing request. The
+//!     middleware holds no token state of its own, so rotation happens
+//!     by writing to `token-store` — never by rebuilding the client.
 //! * Tracing instrumentation through `reqwest-tracing` so every outbound
-//!   request shows up in the operator-side log with its URL, method,
-//!   status, and elapsed time.
+//!     request shows up in the operator-side log with its URL, method,
+//!     status, and elapsed time.
 //!
 //! `Redirect` following is disabled: this client talks to a JSON API and
 //! a redirect here would be a server bug, not something we want to
@@ -19,19 +21,14 @@
 //!
 //! ## Token rotation
 //!
-//! OAuth tokens live at the session layer. We deliberately do **not**
-//! share the token across all in-flight clients via an `ArcSwap`:
-//!
-//! * User sign-in / sign-out is a coarse-grained event (seconds, not
-//!   microseconds), so cloning the entire middleware stack to install
-//!   the new token is cheap.
-//! * Cloning keeps the zeroized token inside the new client alone, so
-//!   drop on the previous client is the moment the old token is wiped.
-//! * This matches the pattern used by `oauth2-rs`, `tower-http`'s
-//!   auth layers, and `reqwest-middleware`'s own examples.
-//!
-//! Callers either build a client once with [`ApiClient::with_token`] or
-//! rotate via the helper methods.
+//! Sign-in / sign-out writes the new token to `token-store`. The HTTP
+//! client picks it up on the next request from `current_token()`. There
+//! is no `with_token` / `clear_token` / rebuild path on the client —
+//! rotating the session never requires rebuilding the `ApiClient`. This
+//! matches the pattern used by `kube-rs` (`Arc<ArcSwap<String>>` +
+//! per-request load) and Azure SDK for Rust
+//! (`BearerTokenAuthorizationPolicy` reading the credential on
+//! `send()`).
 
 use std::time::Duration;
 
@@ -45,8 +42,7 @@ use reqwest_middleware::{
 };
 use reqwest_tracing::TracingMiddleware;
 use serde::de::DeserializeOwned;
-use zeroize::Zeroizing;
-
+use token_store;
 use crate::error::{ApiError, ApiResult};
 
 const TENANT_ID_HEADER: HeaderName = HeaderName::from_static("tenant-id");
@@ -84,15 +80,10 @@ impl ClientConfig {
 /// spin one up per call. The tracing + header layers remain in place
 /// either way.
 ///
-/// The struct holds:
-///
-/// * an immutable [`ClientConfig`] half (tenant id, timeouts), and
-/// * an optional bearer token wrapped in `Zeroizing<String>`.
-///
-/// Callers that need to rotate the token should re-build the client via
-/// [`ApiClient::with_token`] / [`ApiClient::clear_token`] instead of
-/// mutating the inner handle. That keeps every drop of the previous
-/// client the explicit wipe point for the previous token.
+/// After the `token-store` rewrite the struct holds no secret material.
+/// The bearer token is read by `AuthHeaderMiddleware` straight from the
+/// process-wide `token-store::current_token()` slot at every request —
+/// rotation never requires rebuilding this client.
 #[derive(Clone)]
 pub struct ApiClient {
     config: ClientConfig,
@@ -100,11 +91,11 @@ pub struct ApiClient {
 }
 
 impl ApiClient {
-    /// Build an [`ApiClient`] for the given config and an optional bearer
-    /// token. If `token` is `Some`, every outbound request will carry an
-    /// `Authorization: Bearer <token>` header (see
-    /// [`AuthHeaderMiddleware`]).
-    pub fn new(config: &ClientConfig, token: Option<Zeroizing<String>>) -> Result<Self, ApiError> {
+    /// Build an [`ApiClient`] for the given config. No bearer token is
+    /// carried inside the client: every outbound request reads the
+    /// current token from `token-store` through
+    /// [`AuthHeaderMiddleware`].
+    pub fn new(config: &ClientConfig) -> Result<Self, ApiError> {
         let raw = InnerClient::builder()
             .timeout(config.timeout)
             .connect_timeout(config.connect_timeout)
@@ -118,7 +109,7 @@ impl ApiClient {
         let inner = ClientBuilder::new(raw)
             .with(TracingMiddleware::default())
             .with(TenantHeaderMiddleware::new(config.tenant_id))
-            .with(AuthHeaderMiddleware::new(token))
+            .with(AuthHeaderMiddleware)
             .build();
 
         Ok(Self {
@@ -127,22 +118,9 @@ impl ApiClient {
         })
     }
 
-    /// Rebuild the client with a fresh bearer token. The previous
-    /// [`ApiClient`] (and its middleware chain, if any) is dropped by the
-    /// caller — at that point the zeroized token inside that previous
-    /// client is wiped.
-    ///
-    /// The clone is intentional: cloning keeps ownership at the call
-    /// site, so the caller can choose how to scope the lifetime of the
-    /// old client.
-    pub fn with_token(&self, token: Zeroizing<String>) -> Result<Self, ApiError> {
-        ApiClient::new(&self.config, Some(token))
-    }
-
-    /// Rebuild the client with the bearer token cleared. Useful when the
-    /// user signs out or the session is otherwise invalidated.
-    pub fn without_token(&self) -> Result<Self, ApiError> {
-        ApiClient::new(&self.config, None)
+    /// Access the immutable configuration this client was built with.
+    pub fn config(&self) -> &ClientConfig {
+        &self.config
     }
 
     /// Convenience wrapper to issue a POST with a JSON body.
@@ -309,56 +287,21 @@ impl Middleware for TenantHeaderMiddleware {
 }
 
 /// Attaches `Authorization: Bearer <token>` to every outbound request
-/// when a session token has been installed on the [`ApiClient`].
+/// by reading the current token from `token-store`.
 ///
-/// Tokens are wrapped in `Zeroizing<String>` and live only inside this
-/// middleware. They never appear in logs, error messages, or debugging
-/// structures — see the Oxidation secret-zeroize rules.
+/// Tokens are wrapped in `Zeroizing<String>` inside `token-store` and
+/// never appear in logs, error messages, or debugging structures — see
+/// the OxideTerm secret-zeroize rules.
 ///
-/// We do not refresh or rotate tokens here: rotation belongs to the
-/// session layer (`taim-member::backend::session`), which calls
-/// [`ApiClient::with_token`] / [`ApiClient::without_token`] to rebuild
-/// the client. Trying to hot-swap tokens inside this middleware would
-/// require an `ArcSwap` and concurrent interior mutability, which both
-/// complicate ownership without buying anything — sign-in / sign-out
-/// happens at human timescales, not request timescales.
-#[derive(Clone)]
-pub struct AuthHeaderMiddleware {
-    token: Option<Zeroizing<String>>,
-}
-
-impl std::fmt::Debug for AuthHeaderMiddleware {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AuthHeaderMiddleware")
-            .field("token", &"<redacted>")
-            .finish()
-    }
-}
-
-impl AuthHeaderMiddleware {
-    pub fn new(token: Option<Zeroizing<String>>) -> Self {
-        Self { token }
-    }
-
-    /// Borrow the token for inspection without leaking it. The returned
-    /// reference is owned by the middleware; clone only inside controlled
-    /// code paths.
-    pub fn token(&self) -> Option<&Zeroizing<String>> {
-        self.token.as_ref()
-    }
-}
-
-// Manual `Debug` keeps the bearer token out of any `{:?}` output, which
-// matches the lifetime rules in the OxideTerm secret-zeroize guidance.
-impl std::fmt::Debug for ApiClient {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ApiClient")
-            .field("config", &self.config)
-            .field("token", &"<redacted>")
-            .field("inner", &"<reqwest-middleware client>")
-            .finish()
-    }
-}
+/// The middleware holds **no** token state of its own: every request
+/// re-reads `token_store::current_token()`. Rotation happens by writing
+/// to `token-store` (via `token_store::install_session`) and is visible
+/// to subsequent requests lock-free without any client rebuild.
+///
+/// This is a zero-sized type: it owns no state at all, so there is no
+/// constructor. Use the unit value (`AuthHeaderMiddleware`) directly.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AuthHeaderMiddleware;
 
 #[async_trait]
 impl Middleware for AuthHeaderMiddleware {
@@ -368,12 +311,13 @@ impl Middleware for AuthHeaderMiddleware {
         extensions: &mut http::Extensions,
         next: Next<'_>,
     ) -> MwResult<reqwest::Response> {
-        if let Some(token) = self.token.as_ref() {
+        if let Some(token) = token_store::current_token() {
             // Header-value validation rejects non-visible-ASCII bytes.
-            // Bearer tokens from the backend are confirmed-ASCII hex /
-            // base64 shapes; if that ever changes we should propagate
-            // the error rather than silently drop the header.
-            let value = HeaderValue::from_str(&format!("Bearer {}", &**token)).map_err(|_| {
+            // Bearer tokens from the backend are confirmed-ASCII hex
+            // / base64 shapes; if that ever changes we should
+            // propagate the error rather than silently drop the
+            // header.
+            let value = HeaderValue::from_str(&format!("Bearer {}", &*token)).map_err(|_| {
                 reqwest_middleware::Error::Middleware(anyhow::anyhow!(
                     "session token is not a valid Authorization header value"
                 ))
@@ -383,6 +327,19 @@ impl Middleware for AuthHeaderMiddleware {
             }
         }
         next.run(req, extensions).await
+    }
+}
+
+// Manual `Debug` keeps the bearer token (which is read from
+// `token-store`, not stored on the client) out of any `{:?}` output,
+// matching the lifetime rules in the OxideTerm secret-zeroize
+// guidance.
+impl std::fmt::Debug for ApiClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ApiClient")
+            .field("config", &self.config)
+            .field("inner", &"<reqwest-middleware client>")
+            .finish()
     }
 }
 
@@ -416,57 +373,8 @@ mod tests {
     }
 
     #[test]
-    fn auth_middleware_holds_token_until_drop() {
-        let token = Zeroizing::new("redacted-token".to_string());
-        let mw = AuthHeaderMiddleware::new(Some(token));
-        assert_eq!(mw.token().map(|t| t.as_str()), Some("redacted-token"));
-        drop(mw);
-        // Nothing to assert on after drop without unsafe poking into the
-        // allocator, but the `Drop` impl prevents double-use.
-    }
-
-    #[test]
-    fn auth_middleware_without_token_is_inert() {
-        let mw = AuthHeaderMiddleware::new(None);
-        assert!(mw.token().is_none());
-    }
-
-    #[test]
-    fn api_client_without_token_constructs() {
-        let cfg = ClientConfig::for_tenant(7);
-        let _client = ApiClient::new(&cfg, None).expect("api client builds");
-    }
-
-    #[test]
-    fn api_client_with_token_round_trips_through_with_token() {
+    fn api_client_no_longer_takes_a_token_parameter() {
         let cfg = ClientConfig::for_tenant(11);
-        let initial = ApiClient::new(
-            &cfg,
-            Some(Zeroizing::new("session-token".to_string())),
-        )
-        .expect("api client builds");
-        // `with_token` must produce a fresh client. The deep claim
-        // ("header is absent on real requests") needs a network
-        // integration test, not a unit test.
-        let rotated = initial
-            .with_token(Zeroizing::new("rotated-token".to_string()))
-            .expect("with_token rebuild works");
-        let _ = rotated;
-    }
-
-    #[test]
-    fn api_client_without_token_round_trips_through_clear_token() {
-        let cfg = ClientConfig::for_tenant(11);
-        let initial = ApiClient::new(
-            &cfg,
-            Some(Zeroizing::new("session-token".to_string())),
-        )
-        .expect("api client builds");
-        // The rebuild must not carry the old token. We can only assert
-        // that the builder accepted the new shape; the deeper claim
-        // ("header is absent on real requests") needs a network
-        // integration test, not a unit test.
-        let cleared = initial.without_token().expect("clear-token rebuild works");
-        let _ = cleared;
+        let _client = ApiClient::new(&cfg).expect("api client builds without a token");
     }
 }

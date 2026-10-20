@@ -52,6 +52,7 @@ members = [
   "crates/oxideterm-preview",
   "crates/oxideterm-portable-runtime",
   "crates/oxideterm-secret-store",
+  "crates/token-store",
   "crates/oxideterm-update",
   "crates/oxideterm-i18n",
   "crates/oxideterm-local-files",

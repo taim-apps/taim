@@ -1,0 +1,17 @@
+[lints]
+workspace = true
+
+[package]
+name = "token-store"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+arc-swap = "1.7"
+chrono.workspace = true
+oxideterm-secret-store = { path = "../oxideterm-secret-store" }
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true

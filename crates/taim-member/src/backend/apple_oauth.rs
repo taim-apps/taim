@@ -21,7 +21,6 @@ use base64::Engine;
 use chrono::{DateTime, Utc};
 use handle_api_client::{ApiClient, ApiError, ClientConfig};
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroizing;
 
 use crate::apple::AppleIdCredential;
 use crate::config::TaimMemberConfig;
@@ -113,34 +112,23 @@ pub struct IssuedSession {
     pub issued_at: DateTime<Utc>,
 }
 
-/// Build an [`ApiClient`] configured for the Taim sign-in flow without a
-/// bearer token.
+/// Build an [`ApiClient`] configured for the Taim sign-in flow.
 ///
 /// Sign-in itself is an unauthenticated flow (Apple's identity token is
 /// the credential, not a session token), so the client starts in the
-/// pre-session state. After a successful sign-in callers move to
-/// [`build_http_client_with_token`] and use the returned client for any
-/// authenticated endpoint.
+/// pre-session state. After a successful sign-in callers hand the
+/// returned [`IssuedSession`] to [`taim_member::AccountSession::from_issued`]
+/// and then call `token_store::install_session(&blob)` — the next
+/// request through this `ApiClient` will pick up the bearer
+/// automatically because `AuthHeaderMiddleware` reads it from
+/// `token-store` on every request.
 ///
 /// The underlying client disables redirect following, sets a 15s total /
 /// 5s connect timeout, attaches tracing, and routes `tenant-id` into every
 /// request through `handle-api-client`'s `TenantHeaderMiddleware`.
 pub fn build_http_client(config: &TaimMemberConfig) -> Result<ApiClient, TaimMemberError> {
     let client_config = ClientConfig::for_tenant(config.tenant_id);
-    ApiClient::new(&client_config, None).map_err(TaimMemberError::from)
-}
-
-/// Build a signed-in [`ApiClient`] for the Taim sign-in flow.
-///
-/// `issued.token` is moved into the new client's `Authorization` header.
-/// The previous (anonymous) client is left to the caller — drop it on
-/// completion to zeroize the pre-session state.
-pub fn build_http_client_with_token(
-    config: &TaimMemberConfig,
-    token: Zeroizing<String>,
-) -> Result<ApiClient, TaimMemberError> {
-    let client_config = ClientConfig::for_tenant(config.tenant_id);
-    ApiClient::new(&client_config, Some(token)).map_err(TaimMemberError::from)
+    ApiClient::new(&client_config).map_err(TaimMemberError::from)
 }
 
 /// Exchange a native `identityToken` for a session.
