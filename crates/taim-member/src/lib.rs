@@ -89,8 +89,9 @@ use crate::runtime::spawn;
 pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<AccountSession> {
     let http = http_client::build_http_client(config)?;
     let config = config.clone();
+    let path = AppleLoginPath::detect();
 
-    match AppleLoginPath::detect() {
+    match path {
         AppleLoginPath::Native => {
             #[cfg(target_os = "macos")]
             {

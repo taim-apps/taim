@@ -49,16 +49,28 @@ impl TaimMemberConfig {
         Ok(())
     }
 
+    /// `POST /app-api/member/auth/oauth-callback` for the native path.
+    ///
+    /// The path segment is `/app-api/...` because yudao exposes member
+    /// authentication on the `app-api` controller prefix
+    /// (`AppAuthAppleController#oauthCallback`); without it, nginx /
+    /// gateway routes the request into the admin-api interceptor chain
+    /// and the SPA-bridge login flow — even though that one uses
+    /// `/member/auth/apple/callback`, which is also served by the
+    /// `app-api` context.
     pub fn oauth_callback_url(&self) -> String {
         format!(
-            "{}/member/auth/oauth-callback",
+            "{}/app-api/member/auth/oauth-callback",
             self.backend_base_url.trim_end_matches('/')
         )
     }
 
+    /// `GET /app-api/member/auth/apple/login-status` for the web/SPA
+    /// poll path. Same `/app-api` prefix reasoning as
+    /// [`Self::oauth_callback_url`].
     pub fn login_status_url(&self) -> String {
         format!(
-            "{}/member/auth/apple/login-status",
+            "{}/app-api/member/auth/apple/login-status",
             self.backend_base_url.trim_end_matches('/')
         )
     }
@@ -170,6 +182,17 @@ mod tests {
             cfg.landing_page_url,
             "https://taim-apple-sign.shiningapps.top"
         );
+        assert_eq!(
+            cfg.oauth_callback_url(),
+            "https://app-api.betop.vip/app-api/member/auth/oauth-callback",
+            "native URL must hit the app-api controller prefix; \
+             without /app-api the request is silently routed into \
+             admin-api and rejected with `账号未登录`"
+        );
+        assert_eq!(
+            cfg.login_status_url(),
+            "https://app-api.betop.vip/app-api/member/auth/apple/login-status",
+        );
     }
 
     #[test]
@@ -181,6 +204,14 @@ mod tests {
         assert_eq!(
             cfg.landing_page_url,
             "https://taim-apple-sign.shiningapps.top"
+        );
+        assert_eq!(
+            cfg.oauth_callback_url(),
+            "http://127.0.0.1:48080/app-api/member/auth/oauth-callback",
+        );
+        assert_eq!(
+            cfg.login_status_url(),
+            "http://127.0.0.1:48080/app-api/member/auth/apple/login-status",
         );
     }
 

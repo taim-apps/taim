@@ -22,6 +22,7 @@ use crate::error::{TaimMemberError, TaimMemberResult};
 /// not carry a `tenant-id` header (the form_post endpoint cannot rely on
 /// one either, see plan §3.3.1 step 6b).
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OAuthCallbackRequest<'a> {
     pub provider: &'a str,
     pub id_token: &'a str,
@@ -160,6 +161,12 @@ pub async fn post_oauth_callback(
 
     let response = client
         .post(config.oauth_callback_url())
+        // The native client does carry a `tenant-id` header now. The
+        // header is what `TenantContextWebFilter` reads to populate
+        // `TenantContextHolder`; the body field remains for backward
+        // compatibility with older backend deployments that read
+        // `tenant_id` off the request body.
+        .header("tenant-id", config.tenant_id.to_string())
         .json(&body)
         .send()
         .await
@@ -228,6 +235,7 @@ pub async fn poll_login_status_once(
     let url = config.login_status_url();
     let response = client
         .get(&url)
+        .header("tenant-id", config.tenant_id.to_string())
         .query(&[("login_id", login_id)])
         .send()
         .await
