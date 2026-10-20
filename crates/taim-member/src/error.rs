@@ -57,5 +57,32 @@ pub enum TaimMemberError {
     Other(#[from] anyhow::Error),
 }
 
+/// Bridge from `handle_api_client::ApiError` into [`TaimMemberError`].
+///
+/// This is the single point where business-level envelope outcomes travel
+/// into the GUI-facing enum. We translate, do not wrap, the variants that
+/// have a clear meaning in this crate; everything else stays as
+/// [`TaimMemberError::Other`] so the rest of the crate gets a typed
+/// `thiserror` chain without leaking the underlying enum into the public
+/// API.
+impl From<handle_api_client::ApiError> for TaimMemberError {
+    fn from(err: handle_api_client::ApiError) -> Self {
+        use handle_api_client::ApiError as External;
+        match err {
+            External::IdentityTokenRejected { code } => TaimMemberError::IdentityTokenRejected(code),
+            External::BackendRejected { code } => TaimMemberError::BackendRejected(code),
+            External::Transport { context, source } => {
+                // The upstream `source` is already an `anyhow::Error`;
+                // rebuild a fresh one so the layered context reads
+                // cleanly down the chain.
+                TaimMemberError::Other(anyhow::anyhow!("{context}: {source:#}"))
+            }
+            External::EnvelopeParse { context, source } => TaimMemberError::Other(anyhow::anyhow!(
+                "envelope parse at {context}: {source}"
+            )),
+        }
+    }
+}
+
 /// Convenience alias used throughout the crate.
 pub type TaimMemberResult<T> = Result<T, TaimMemberError>;

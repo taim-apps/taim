@@ -34,7 +34,8 @@ use tokio::time;
 use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::backend::http_client::{self, IssuedSession, LoginStatusResponse};
+use crate::backend::apple_oauth::{self, IssuedSession, LoginStatusResponse};
+use handle_api_client::ApiClient;
 use crate::config::TaimMemberConfig;
 use crate::error::{TaimMemberError, TaimMemberResult};
 
@@ -149,11 +150,13 @@ impl WebLoginHandle {
     /// bridge reports a terminal failure, or the configured timeout
     /// elapses.
     ///
-    /// The `http_client` is shared with the native path so the GUI
-    /// only pays for one TLS connection per backend.
+    /// The `client` is an `ApiClient` shared with the native path so the
+    /// `handle-api-client` crate owns the single connection pool per
+    /// process; the tenant-header middleware fires on every request
+    /// regardless of which entry point opened it.
     pub async fn await_session(
         self,
-        client: &reqwest::Client,
+        client: &ApiClient,
         config: &TaimMemberConfig,
     ) -> TaimMemberResult<IssuedSession> {
         let deadline = Instant::now() + config.web_poll_timeout;
@@ -176,14 +179,14 @@ impl WebLoginHandle {
 
     async fn poll_loop(
         &self,
-        client: &reqwest::Client,
+        client: &ApiClient,
         config: &TaimMemberConfig,
         deadline: Instant,
         mut interval: time::Interval,
     ) -> TaimMemberResult<IssuedSession> {
         while Instant::now() < deadline {
             interval.tick().await;
-            let response = http_client::poll_login_status_once(client, config, &self.login_id)
+            let response = apple_oauth::poll_login_status_once(client, config, &self.login_id)
                 .await?;
             match classify_response(response) {
                 PollOutcome::Pending => continue,

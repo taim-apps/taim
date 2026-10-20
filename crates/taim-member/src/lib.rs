@@ -42,7 +42,7 @@ pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;
 
 use crate::apple::web::WebLoginHandle;
-use crate::backend::http_client;
+use crate::backend::apple_oauth;
 use crate::runtime::spawn;
 
 /// Drive the sign-in flow for the current platform and return a
@@ -76,7 +76,7 @@ use crate::runtime::spawn;
 ///   credential step stays here because `MainThreadMarker` and the
 ///   `ASAuthorization*` types are `!Send` and cannot cross runtime
 ///   boundaries.
-/// * The HTTP calls [`http_client::post_oauth_callback`] and
+/// * The HTTP calls [`crate::backend::apple_oauth::post_oauth_callback`] and
 ///   [`crate::apple::web::WebLoginHandle::await_session`] need the
 ///   runtime. They are dispatched onto the **process-wide Tokio
 ///   runtime** owned by `oxideterm-gpui-app` (see
@@ -87,7 +87,7 @@ use crate::runtime::spawn;
 /// The Tokio runtime itself is leaked on shutdown to avoid noisy
 /// worker-thread panics — see [`crate::runtime`] for the rationale.
 pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<AccountSession> {
-    let http = http_client::build_http_client(config)?;
+    let http = apple_oauth::build_http_client(config)?;
     let config = config.clone();
     let path = AppleLoginPath::detect();
 
@@ -105,7 +105,7 @@ pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<A
                 let http_owned = http.clone();
                 let config_owned = config.clone();
                 let issued = run_on_signin_runtime(move || async move {
-                    http_client::post_oauth_callback(&http_owned, &config_owned, &credential).await
+                    apple_oauth::post_oauth_callback(&http_owned, &config_owned, &credential).await
                 })
                 .await??;
                 Ok(AccountSession::from_issued(issued, config.tenant_id))

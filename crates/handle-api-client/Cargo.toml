@@ -1,0 +1,27 @@
+[lints]
+workspace = true
+
+[package]
+name = "handle-api-client"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+http.workspace = true
+reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }
+reqwest-middleware = { version = "=0.4.2", features = ["json"] }
+reqwest-tracing = "=0.5.8"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# Internal tests use `tokio::test` only for utilities that don't need a
+# runtime — the runtime is not actually started in the current tests,
+# but the crate is referenced transitively for completeness.
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

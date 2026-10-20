@@ -15,7 +15,7 @@ use oxideterm_secret_store::NativeSecretStore;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::backend::http_client::IssuedSession;
+use crate::backend::apple_oauth::IssuedSession;
 use crate::error::{TaimMemberError, TaimMemberResult};
 
 /// Service identifier used in the platform keychain.

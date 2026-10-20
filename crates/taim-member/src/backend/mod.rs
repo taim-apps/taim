@@ -5,7 +5,8 @@
 //! places where I/O happens after the platform-specific Apple sign-in dance
 //! has produced its raw artifacts.
 
-pub mod http_client;
+pub mod apple_oauth;
 pub mod session;
 
+pub use apple_oauth::IssuedSession;
 pub use session::{AccountSession, ACCOUNT_KEYCHAIN_ACCOUNT, ACCOUNT_KEYCHAIN_SERVICE};

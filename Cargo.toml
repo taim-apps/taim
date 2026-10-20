@@ -7,6 +7,7 @@ members = [
   "crates/fernomade/session",
   "crates/fernomade/state",
   "crates/fernomade/wire",
+  "crates/handle-api-client",
   "crates/oxideterm-mosh",
   "crates/oxideterm-atomic-file",
   "crates/oxideterm-app-lock",
