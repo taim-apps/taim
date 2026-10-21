@@ -114,8 +114,8 @@ fn issued_session_from_payload(
             source: anyhow::anyhow!("issued_at out of range"),
         })
     })?;
-    let expires_at =
-        DateTime::<Utc>::from_timestamp(payload.issued_at + payload.expires_in, 0).ok_or_else(|| {
+    let expires_at = DateTime::<Utc>::from_timestamp(payload.issued_at + payload.expires_in, 0)
+        .ok_or_else(|| {
             TaimMemberError::from(ApiError::Transport {
                 context: format!("oauth-callback payload expires_in ({url})"),
                 source: anyhow::anyhow!("expires_in out of range"),
@@ -137,9 +137,7 @@ pub async fn poll_login_status_once(
     login_id: &str,
 ) -> Result<LoginStatusResponse, TaimMemberError> {
     let url = config.login_status_url();
-    let response = client
-        .get_with_query(&url, "login_id", login_id)
-        .await?;
+    let response = client.get_with_query(&url, "login_id", login_id).await?;
     let http_status = response.status();
 
     let body_text = ApiClient::read_body(response, "poll_login_status_once").await?;

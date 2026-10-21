@@ -18,7 +18,7 @@ mod os;
 
 pub use apple::AppleIdCredential;
 pub use backend::session::AccountSession;
-pub use config::TaimMemberConfig;
+pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;
 
@@ -49,8 +49,8 @@ pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<A
         AppleLoginPath::Native => {
             #[cfg(target_os = "macos")]
             {
-                let credential = crate::apple::native::request_apple_id_credential_for_current_focus()
-                    .await?;
+                let credential =
+                    crate::apple::native::request_apple_id_credential_for_current_focus().await?;
                 // Owned clones keep the resulting future `'static` without making
                 // the credential cross the runtime boundary.
                 let http_owned = http.clone();

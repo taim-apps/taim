@@ -13,9 +13,9 @@ use url::Url;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::backend::apple_oauth::{self, IssuedSession, LoginStatusResponse};
-use handle_api_client::ApiClient;
 use crate::config::TaimMemberConfig;
 use crate::error::{TaimMemberError, TaimMemberResult};
+use handle_api_client::ApiClient;
 
 /// A live Web sign-in handle. Holds the bridge `login_id` so the caller can
 /// `await` the result and then drop the handle (which zeroizes the buffer).
@@ -46,12 +46,14 @@ impl From<WebLoginError> for TaimMemberError {
     fn from(err: WebLoginError) -> Self {
         match err {
             WebLoginError::BridgeExpired => TaimMemberError::BridgeExpired,
-            WebLoginError::BridgeFailed { error_code, trace_id } => {
+            WebLoginError::BridgeFailed {
+                error_code,
+                trace_id,
+            } => {
                 // Without an error code there is no more specific variant, so
                 // code 0 lets the GUI show a generic "sign-in failed". The trace
                 // is preserved in the message so it survives into logs.
-                TaimMemberError::BackendRejected(error_code.unwrap_or(0))
-                    .with_trace(trace_id)
+                TaimMemberError::BackendRejected(error_code.unwrap_or(0)).with_trace(trace_id)
             }
         }
     }
@@ -119,14 +121,21 @@ impl WebLoginHandle {
     ) -> TaimMemberResult<IssuedSession> {
         while Instant::now() < deadline {
             interval.tick().await;
-            let response = apple_oauth::poll_login_status_once(client, config, &self.login_id)
-                .await?;
+            let response =
+                apple_oauth::poll_login_status_once(client, config, &self.login_id).await?;
             match classify_response(response) {
                 PollOutcome::Pending => continue,
                 PollOutcome::Issued(issued) => return Ok(issued),
                 PollOutcome::TerminalExpired => return Err(WebLoginError::BridgeExpired.into()),
-                PollOutcome::TerminalFailed { error_code, trace_id } => {
-                    return Err(WebLoginError::BridgeFailed { error_code, trace_id }.into())
+                PollOutcome::TerminalFailed {
+                    error_code,
+                    trace_id,
+                } => {
+                    return Err(WebLoginError::BridgeFailed {
+                        error_code,
+                        trace_id,
+                    }
+                    .into());
                 }
             }
         }

@@ -1,24 +1,22 @@
 //! macOS native sign-in via `ASAuthorizationAppleIDProvider`.
 
 use base64::Engine;
+use futures::channel::oneshot;
 use objc2::ffi::NSInteger;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{
-    define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly,
-};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSWindow};
 use objc2_authentication_services::{
     ASAuthorization, ASAuthorizationAppleIDCredential, ASAuthorizationAppleIDProvider,
-    ASAuthorizationAppleIDRequest, ASAuthorizationController,
-    ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding,
-    ASAuthorizationError, ASAuthorizationRequest, ASAuthorizationScope, ASAuthorizationScopeEmail,
+    ASAuthorizationAppleIDRequest, ASAuthorizationController, ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding, ASAuthorizationError,
+    ASAuthorizationRequest, ASAuthorizationScope, ASAuthorizationScopeEmail,
     ASAuthorizationScopeFullName, ASPresentationAnchor,
 };
 use objc2_foundation::{NSArray, NSData, NSError, NSPersonNameComponents, NSString};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
-use futures::channel::oneshot;
 // `futures::channel::oneshot` instead of `tokio::sync::oneshot`: the delegate's
 // completion callback is delivered on the macOS main thread, which no tokio
 // runtime drives, while `Receiver::await` on the futures channel has no runtime
@@ -97,9 +95,7 @@ define_class!(
         }
     }
 
-    unsafe impl ASAuthorizationControllerPresentationContextProviding
-        for AuthorizationDelegate
-    {
+    unsafe impl ASAuthorizationControllerPresentationContextProviding for AuthorizationDelegate {
         // The macro cannot express `Retained<...>` as a `define_class!` return, so
         // we return the raw pointer and wrap with `autorelease_return` to honor
         // the `+0`-autoreleased convention.
@@ -181,9 +177,9 @@ fn extract_authorization(authorization: &ASAuthorization) -> DelegateResult {
     let credential_abstract = unsafe { authorization.credential() };
     let credential = credential_abstract
         .downcast::<ASAuthorizationAppleIDCredential>()
-        .map_err(|_| TaimMemberError::Platform(
-            "authorization completed with a non-Apple credential".into(),
-        ))?;
+        .map_err(|_| {
+            TaimMemberError::Platform("authorization completed with a non-Apple credential".into())
+        })?;
 
     let identity_token = unsafe { credential.identityToken() }.ok_or_else(|| {
         TaimMemberError::Platform("ASAuthorizationAppleIDCredential has no identityToken".into())
@@ -267,8 +263,8 @@ fn base64url_no_pad(bytes: &[u8]) -> String {
 /// Drive a single Sign in with Apple sheet for the foreground window. Must be
 /// called on the macOS main thread: the entire `ASAuthorization*` API is
 /// `MainThreadOnly`.
-pub async fn request_apple_id_credential_for_current_focus(
-) -> TaimMemberResult<AppleIdCredential> {
+pub async fn request_apple_id_credential_for_current_focus() -> TaimMemberResult<AppleIdCredential>
+{
     let mtm = MainThreadMarker::new().ok_or_else(|| {
         TaimMemberError::Misconfigured(
             "Sign in with Apple must be invoked from the macOS main thread".into(),
@@ -284,7 +280,11 @@ pub async fn request_apple_id_credential_for_current_focus(
 
 fn presentation_anchor(mtm: MainThreadMarker) -> Option<Retained<ASPresentationAnchor>> {
     let app = NSApplication::sharedApplication(mtm);
-    let window = app.windows().into_iter().next().or_else(|| app.keyWindow())?;
+    let window = app
+        .windows()
+        .into_iter()
+        .next()
+        .or_else(|| app.keyWindow())?;
     // `NSWindow` is the platform type behind `ASPresentationAnchor` on macOS, so
     // the upcast is sound.
     let raw: Retained<NSWindow> = window;
@@ -317,8 +317,9 @@ pub async fn request_apple_id_credential(
         // `ASAuthorizationController` itself is `AnyThread`; the main-thread bound
         // applies to the delegate / presentation context methods, not to `alloc`.
         let allocated = ASAuthorizationController::alloc();
-        let controller =
-            unsafe { ASAuthorizationController::initWithAuthorizationRequests(allocated, &requests) };
+        let controller = unsafe {
+            ASAuthorizationController::initWithAuthorizationRequests(allocated, &requests)
+        };
 
         // The controller stores both references weakly, so the strong `Retained`
         // stays alive via `_delegate` for the rest of this scope.

@@ -1,10 +1,8 @@
 #![deny(unsafe_code)]
 
 mod api;
-mod oauth2;
 
 pub use api::ApiProfile;
-pub use oauth2::Oauth2Profile;
 
 /// Which deployment this binary talks to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
