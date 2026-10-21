@@ -1,7 +1,7 @@
-//! Process-wide bearer token store backed by the platform keychain.
+//! 基于平台钥匙串的进程级 bearer token 存储。
 //!
-//! Sole owner of the bearer-token memory state and keychain I/O. No HTTP and no
-//! dependency on `handle-api-client` / `taim-member`.
+//! 独占 bearer token 的内存状态与钥匙串 I/O。不涉及 HTTP，也不依赖
+//! `handle-api-client` / `taim-member`。
 
 use std::sync::Arc;
 use std::sync::LazyLock;
@@ -12,15 +12,13 @@ use oxideterm_secret_store::NativeSecretStore;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-/// Renaming either value would orphan every existing user's stored session and
-/// force them to re-authorize, so they are a deployment contract. `pub(crate)`
-/// keeps them reachable from the integration tests without widening the API.
+/// 改名会使所有已存会话对现有用户全部失效、被迫重新授权，因此它们属于部署
+/// 合同。`pub(crate)` 让集成测试仍可访问，同时不扩大公开 API。
 pub(crate) const KEYCHAIN_SERVICE: &str = "com.taim.token";
 pub(crate) const KEYCHAIN_ACCOUNT: &str = "bearer-token";
 
-/// `token` is `Zeroizing<String>` so the buffer is wiped on `Drop`. `Clone`
-/// allocates a fresh buffer that is itself wiped, so it does not leave the
-/// original token in allocator slack.
+/// `token` 使用 `Zeroizing<String>`，缓冲区在 `Drop` 时被擦除。`Clone` 会分配
+/// 一份同样会被擦除的新缓冲区，因此不会在分配器残留中留下原始 token。
 #[derive(Clone)]
 pub struct SessionBlob {
     pub token: Zeroizing<String>,
@@ -31,8 +29,7 @@ pub struct SessionBlob {
 
 impl std::fmt::Debug for SessionBlob {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A leaked token in a log line is the kind of bug we want to make
-        // impossible to ship by accident.
+        // 日志里泄露 token 是我们要从机制上杜绝的那类缺陷。
         f.debug_struct("SessionBlob")
             .field("token", &"<redacted>")
             .field("expires_at", &self.expires_at)
@@ -44,13 +41,13 @@ impl std::fmt::Debug for SessionBlob {
 
 impl Drop for SessionBlob {
     fn drop(&mut self) {
-        // Defensive against a future refactor that swaps the inner type.
+        // 防御未来重构替换内部类型的情况。
         self.token.zeroize();
     }
 }
 
-/// Kept separate from [`SessionBlob`] so the on-disk shape can evolve (e.g. a
-/// future refresh-token field) without touching the in-memory struct.
+/// 与 [`SessionBlob`] 分开存放，使磁盘上的结构可以演进（例如将来加入
+/// refresh-token 字段）而不必改动内存结构。
 #[derive(Debug, Serialize, Deserialize)]
 struct PersistedSession {
     token: String,
@@ -59,14 +56,12 @@ struct PersistedSession {
     tenant_id: u64,
 }
 
-/// `None` means not yet signed in / signed out / restored session had expired and
-/// was dropped.
+/// `None` 表示尚未登录 / 已登出 / 恢复的会话已过期并被丢弃。
 static CURRENT: LazyLock<ArcSwap<Option<Arc<SessionBlob>>>> =
     LazyLock::new(|| ArcSwap::from(Arc::new(None)));
 
-/// This is the **only** sign-in entry point. The keychain write happens before
-/// the in-memory store is updated; on keychain failure the in-memory state is
-/// left untouched so concurrent requests keep the previous session.
+/// 这是**唯一**的登录入口。先写钥匙串，再更新内存存储；钥匙串写入失败时
+/// 内存状态保持不变，使并发请求继续使用上一个会话。
 pub fn install_session(session: &SessionBlob) -> Result<(), anyhow::Error> {
     let payload = serde_json::to_string(&PersistedSession {
         token: (*session.token).clone(),
@@ -87,24 +82,23 @@ pub fn install_session(session: &SessionBlob) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-/// Best-effort on keychain delete: a missing entry counts as success so sign-out
-/// is clean when called twice.
+/// 删除钥匙串条目按尽力而为处理：条目不存在也算成功，因此重复调用登出也能
+/// 干净结束。
 pub fn clear() -> Result<(), anyhow::Error> {
     let _ = keychain().delete(KEYCHAIN_ACCOUNT);
     CURRENT.store(Arc::new(None));
     Ok(())
 }
 
-/// * `Ok(Some(blob))` — keychain had a non-expired blob; in-memory store is loaded.
-/// * `Ok(None)` — no keychain entry, or the entry is past `expires_at` in which
-///   case it is removed as a side effect. The in-memory store is not touched.
-/// * `Err(_)` — real I/O / parse failure.
+/// * `Ok(Some(blob))` —— 钥匙串中存在未过期的会话，内存存储已被加载。
+/// * `Ok(None)` —— 钥匙串中没有条目，或条目已超过 `expires_at`，后者会顺带被
+///   删除。内存存储不受影响。
+/// * `Err(_)` —— 真正的 I/O / 解析失败。
 pub fn load_session() -> Result<Option<SessionBlob>, anyhow::Error> {
     load_from(keychain(), KEYCHAIN_ACCOUNT)
 }
 
-/// Decoupled from the singleton keychain handle so tests can drive it against a
-/// non-production account name.
+/// 与单例钥匙串句柄解耦，使测试可以针对非生产账号名驱动它。
 fn load_from(
     store: &NativeSecretStore,
     account: &str,
@@ -129,8 +123,8 @@ fn load_from(
     };
 
     if is_expired(&blob) {
-        // An expired session must never enter the in-memory store. Drop the stale
-        // entry so the next restart does not pay the same parse/expire cost.
+        // 过期会话绝不能进入内存存储。删除失效条目，避免下次启动重复付出同样的
+        // 解析与过期判断开销。
         let _ = store.delete(account);
         return Ok(None);
     }
@@ -178,9 +172,8 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    // The on-disk keychain is shared with the development environment, so tests
-    // must serialize and use distinct account names to avoid clobbering the
-    // user's session.
+    // 磁盘上的钥匙串与开发环境共用，因此测试必须串行执行并使用互不相同的
+    // 账号名，避免覆盖用户自己的会话。
     static KEYCHAIN_LOCK: Mutex<()> = Mutex::new(());
 
     fn test_keychain() -> NativeSecretStore {
@@ -205,25 +198,25 @@ mod tests {
         .unwrap();
         store
             .store(account, &payload)
-            .expect("storing the seed blob must succeed");
+            .expect("写入种子会话必须成功");
 
         CURRENT.store(Arc::new(None));
 
         let result = load_from(&store, account)
-            .expect("loader must surface no I/O error on a parseable blob");
+            .expect("可解析的会话不得产生 I/O 错误");
 
         assert!(
             result.is_none(),
-            "expired blob must not be returned, got {:?}",
+            "过期会话不得被返回，实际得到 {:?}",
             result.map(|b| b.tenant_id)
         );
         assert!(
-            store.get(account).expect("get after load").is_none(),
-            "expired keychain entry must be removed by the loader"
+            store.get(account).expect("加载后读取").is_none(),
+            "加载器必须删除过期的钥匙串条目"
         );
         assert!(
             current_token().is_none(),
-            "expired blob must not enter the process-wide store"
+            "过期会话不得进入进程级存储"
         );
 
         let _ = store.delete(account);
@@ -247,13 +240,13 @@ mod tests {
         .unwrap();
         store
             .store(account, &payload)
-            .expect("storing the seed blob must succeed");
+            .expect("写入种子会话必须成功");
 
         CURRENT.store(Arc::new(None));
 
         let blob = load_from(&store, account)
-            .expect("loader must surface no I/O error on a parseable blob")
-            .expect("future-dated blob must be returned");
+            .expect("可解析的会话不得产生 I/O 错误")
+            .expect("未过期的会话必须被返回");
 
         assert_eq!(blob.tenant_id, 3);
         assert_eq!(&*blob.token, "live-token");
@@ -264,7 +257,7 @@ mod tests {
         assert_eq!(
             current_session().map(|s| s.tenant_id),
             Some(3),
-            "loader must publish into the process-wide store"
+            "加载器必须把会话发布到进程级存储中"
         );
 
         let _ = store.delete(account);
@@ -275,9 +268,8 @@ mod tests {
         let _g = KEYCHAIN_LOCK.lock().unwrap();
         CURRENT.store(Arc::new(None));
 
-        // Exercises the in-memory store directly because `install_session` writes
-        // to the production keychain account, which we cannot share with
-        // concurrent tests.
+        // 直接操作内存存储，因为 `install_session` 会写入生产钥匙串账号，不能与
+        // 并发测试共用。
         let future = Utc::now() + chrono::Duration::seconds(120);
         let arc = Arc::new(SessionBlob {
             token: Zeroizing::new("live-token".into()),
@@ -287,8 +279,8 @@ mod tests {
         });
         CURRENT.store(Arc::new(Some(arc)));
 
-        // `current_token` must round-trip the bearer without touching the keychain.
-        let current = current_token().expect("token must be present");
+        // `current_token` 必须能在不触碰钥匙串的情况下往返取回 bearer。
+        let current = current_token().expect("token 必须存在");
         assert_eq!(&*current, "live-token");
         assert_eq!(current_session().map(|s| s.tenant_id), Some(1));
 
@@ -309,11 +301,11 @@ mod tests {
         let rendered = format!("{blob:?}");
         assert!(
             !rendered.contains("live-token"),
-            "Debug output must not leak the token: {rendered}"
+            "Debug 输出不得泄露 token：{rendered}"
         );
         assert!(
             rendered.contains("redacted"),
-            "Debug output must mark the token redacted: {rendered}"
+            "Debug 输出必须标记 token 已脱敏：{rendered}"
         );
     }
 }
