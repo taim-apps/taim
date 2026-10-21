@@ -121,7 +121,7 @@ impl WebLoginHandle {
     /// desktop client just polls.
     pub async fn start(config: &TaimMemberConfig) -> TaimMemberResult<Self> {
         let login_id = generate_login_id();
-        let landing_url = build_landing_url(&config.landing_page_url, &login_id)?;
+        let landing_url = build_landing_url(&config.oauth2.landing_page_url, &login_id)?;
 
         // Hand off to the OS. The `webbrowser` crate picks the right
         // platform command (`open` on macOS, `xdg-open` on Linux,
@@ -159,8 +159,8 @@ impl WebLoginHandle {
         client: &ApiClient,
         config: &TaimMemberConfig,
     ) -> TaimMemberResult<IssuedSession> {
-        let deadline = Instant::now() + config.web_poll_timeout;
-        let mut interval = time::interval(config.web_poll_interval);
+        let deadline = Instant::now() + config.oauth2.web_poll_timeout;
+        let mut interval = time::interval(config.oauth2.web_poll_interval);
         // The first tick of `tokio::time::interval` fires immediately,
         // which would short-circuit our "polling" semantics. Skip the
         // first tick so the first request is at `poll_interval`
@@ -197,7 +197,7 @@ impl WebLoginHandle {
                 }
             }
         }
-        Err(TaimMemberError::Timeout(config.web_poll_timeout))
+        Err(TaimMemberError::Timeout(config.oauth2.web_poll_timeout))
     }
 }
 

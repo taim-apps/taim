@@ -11,8 +11,16 @@
 //!
 //! Both are derived from the same [`base_config::TaimEnv`], resolved
 //! once from `TAIM_ENV` (defaults to `Prod`). This crate contributes no
-//! profile of its own; it only flattens the two into the shape the
-//! sign-in flow wants and validates the result.
+//! profile of its own; it holds both intact and validates the result.
+//!
+//! ## Why the profiles are not flattened
+//!
+//! An earlier revision copied each profile's fields into this struct.
+//! That is what let `ApiProfile`'s timeouts stop reaching `reqwest`:
+//! nobody copied them, nothing failed to compile, and the profile table
+//! grew a column that silently did nothing. Holding the profiles whole
+//! means a field added to `base-config` starts flowing through here
+//! without a matching edit in a consumer crate.
 //!
 //! ## Validation
 //!
@@ -20,22 +28,32 @@
 //! misconfigured deployment fails loudly at startup rather than silently
 //! producing broken redirect URLs or sending requests to the wrong host.
 
-use std::time::Duration;
-
 use base_config::{ApiProfile, Oauth2Profile, TaimEnv};
 
+/// Sign-in configuration: the two deployment profiles, held whole.
+///
+/// The profiles are kept intact rather than copied field-by-field
+/// because a flattened copy silently drops whatever field nobody
+/// remembered to copy — that is exactly how the transport timeouts
+/// stopped reaching `reqwest`. Anything that needs an individual value
+/// reads it off [`Self::api`] / [`Self::oauth2`].
 #[derive(Clone, Debug)]
 pub struct TaimMemberConfig {
-    /// Backend root URL, sourced from [`base_config::ApiProfile`].
-    pub backend_base_url: String,
-    /// Tenant id, sourced from [`base_config::ApiProfile`].
-    pub tenant_id: u64,
-    /// Apple OAuth landing page URL. Used by [`super::apple::web::WebLoginHandle::build_landing_url`].
-    pub landing_page_url: String,
-    /// How long to keep polling `/apple/login-status` before giving up.
-    pub web_poll_timeout: Duration,
-    /// Interval between successive `/apple/login-status` polls.
-    pub web_poll_interval: Duration,
+    /// Backend identity: base URL, tenant id, and HTTP timeouts.
+    pub api: ApiProfile,
+    /// Apple-OAuth landing page and web-poll cadence.
+    pub oauth2: Oauth2Profile,
+}
+
+impl std::ops::Deref for TaimMemberConfig {
+    type Target = ApiProfile;
+
+    /// Read-through to the API profile so the many existing
+    /// `config.tenant_id` / `config.backend_base_url` call sites keep
+    /// working without a local alias at each one.
+    fn deref(&self) -> &Self::Target {
+        &self.api
+    }
 }
 
 impl TaimMemberConfig {
@@ -57,14 +75,9 @@ impl TaimMemberConfig {
     /// asserted the prod profile through it would fail on any machine
     /// where a developer happens to have `TAIM_ENV=local` exported.
     pub fn for_env(env: TaimEnv) -> Result<Self, crate::error::TaimMemberError> {
-        let api = ApiProfile::for_env(env);
-        let oauth = Oauth2Profile::for_env(env);
         let config = Self {
-            backend_base_url: api.backend_base_url,
-            tenant_id: api.tenant_id,
-            landing_page_url: oauth.landing_page_url,
-            web_poll_timeout: oauth.web_poll_timeout,
-            web_poll_interval: oauth.web_poll_interval,
+            api: ApiProfile::for_env(env),
+            oauth2: Oauth2Profile::for_env(env),
         };
         config.validate()?;
         Ok(config)
@@ -91,17 +104,17 @@ impl TaimMemberConfig {
                 "TAIM_BACKEND_BASE_URL must start with http:// or https://".into(),
             ));
         }
-        if !self.landing_page_url.starts_with("https://") {
+        if !self.oauth2.landing_page_url.starts_with("https://") {
             return Err(TaimMemberError::Misconfigured(
                 "TAIM_LANDING_PAGE_URL must use https://".into(),
             ));
         }
-        if self.web_poll_interval.is_zero() {
+        if self.oauth2.web_poll_interval.is_zero() {
             return Err(TaimMemberError::Misconfigured(
                 "TAIM_WEB_POLL_INTERVAL_MS must be > 0".into(),
             ));
         }
-        if self.web_poll_timeout < self.web_poll_interval {
+        if self.oauth2.web_poll_timeout < self.oauth2.web_poll_interval {
             return Err(TaimMemberError::Misconfigured(
                 "TAIM_WEB_POLL_TIMEOUT_SECS must be >= TAIM_WEB_POLL_INTERVAL_MS".into(),
             ));
@@ -139,6 +152,7 @@ impl TaimMemberConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn prod_env_merges_api_and_oauth_profiles() {
@@ -146,11 +160,16 @@ mod tests {
         assert_eq!(cfg.backend_base_url, "https://app-api.betop.vip");
         assert_eq!(cfg.tenant_id, 162);
         assert_eq!(
-            cfg.landing_page_url,
+            cfg.oauth2.landing_page_url,
             "https://taim-apple-sign.shiningapps.top"
         );
-        assert_eq!(cfg.web_poll_timeout, Duration::from_secs(120));
-        assert_eq!(cfg.web_poll_interval, Duration::from_millis(1000));
+        assert_eq!(cfg.oauth2.web_poll_timeout, Duration::from_secs(120));
+        assert_eq!(cfg.oauth2.web_poll_interval, Duration::from_millis(1000));
+        // The transport timeouts travel inside the profile now; they
+        // are what `build_http_client` hands to `reqwest`, so a
+        // flattened copy that dropped them would leave this unreachable.
+        assert_eq!(cfg.api.timeout, Duration::from_secs(15));
+        assert_eq!(cfg.api.connect_timeout, Duration::from_secs(5));
     }
 
     #[test]
@@ -189,7 +208,7 @@ mod tests {
         // The profile table is hand-written, so a trailing slash would
         // silently produce `//app-api/...` URLs.
         let mut cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
-        cfg.backend_base_url.push('/');
+        cfg.api.backend_base_url.push('/');
         assert_eq!(
             cfg.oauth_callback_url(),
             "https://app-api.betop.vip/app-api/member/auth/oauth-callback",

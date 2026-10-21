@@ -123,11 +123,12 @@ pub struct IssuedSession {
 /// automatically because `AuthHeaderMiddleware` reads it from
 /// `token-store` on every request.
 ///
-/// The underlying client disables redirect following, sets a 15s total /
-/// 5s connect timeout, attaches tracing, and routes `tenant-id` into every
-/// request through `handle-api-client`'s `TenantHeaderMiddleware`.
+/// The underlying client disables redirect following, takes both its
+/// timeouts from the deployment [`ApiProfile`](base_config::ApiProfile),
+/// attaches tracing, and routes `tenant-id` into every request through
+/// `handle-api-client`'s `TenantHeaderMiddleware`.
 pub fn build_http_client(config: &TaimMemberConfig) -> Result<ApiClient, TaimMemberError> {
-    let client_config = ClientConfig::for_tenant(config.tenant_id);
+    let client_config = ClientConfig::from_profile(&config.api);
     ApiClient::new(&client_config).map_err(TaimMemberError::from)
 }
 
@@ -225,4 +226,47 @@ pub async fn poll_login_status_once(
 /// of truth for the alphabet.
 pub fn base64url_no_pad(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base_config::TaimEnv;
+    use std::time::Duration;
+
+    #[test]
+    fn http_client_takes_its_timeouts_from_the_deployment_profile() {
+        // Regression guard for a real defect: `build_http_client` used
+        // to rebuild a `ClientConfig` from `config.tenant_id` alone via
+        // `ClientConfig::for_tenant`, which hardcoded 15s / 5s. Every
+        // `ApiProfile` timeout was therefore dead configuration and
+        // `ClientConfig::from_profile` had no caller at all. Reverting
+        // this function to a field-by-field rebuild still compiles and
+        // still passes any test that only checks the tenant id, so the
+        // assertions below deliberately pin a profile whose timeouts
+        // differ from the historical literals.
+        let mut config = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        config.api.timeout = Duration::from_secs(42);
+        config.api.connect_timeout = Duration::from_secs(7);
+
+        let client = build_http_client(&config).expect("client builds");
+        assert_eq!(
+            client.config().timeout,
+            Duration::from_secs(42),
+            "the reqwest client must carry the profile's timeout, not a \
+             hardcoded default"
+        );
+        assert_eq!(client.config().connect_timeout, Duration::from_secs(7));
+    }
+
+    #[test]
+    fn http_client_routes_the_profile_tenant_into_the_header_middleware() {
+        // Same defect class, other field: a rebuild that carried the
+        // timeouts but lost the tenant would sign requests as a
+        // different application than the profile was resolved for.
+        let mut config = TaimMemberConfig::for_env(TaimEnv::Local).unwrap();
+        config.api.tenant_id = 9999;
+        let client = build_http_client(&config).expect("client builds");
+        assert_eq!(client.config().tenant_id, 9999);
+    }
 }
