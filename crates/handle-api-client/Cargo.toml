@@ -10,6 +10,7 @@ version.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+base-config = { path = "../base-config" }
 http.workspace = true
 reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }
 reqwest-middleware = { version = "=0.4.2", features = ["json"] }

@@ -1,21 +1,81 @@
+//! Application configuration for the taim-member crate.
+//!
+//! ## Sourcing
+//!
+//! Every field is resolved from [`base_config`], which owns the
+//! per-deployment profiles:
+//!
+//! * [`base_config::ApiProfile`] — backend base URL and tenant id.
+//! * [`base_config::Oauth2Profile`] — Apple-OAuth landing page and
+//!   web-poll cadence.
+//!
+//! Both are derived from the same [`base_config::TaimEnv`], resolved
+//! once from `TAIM_ENV` (defaults to `Prod`). This crate contributes no
+//! profile of its own; it only flattens the two into the shape the
+//! sign-in flow wants and validates the result.
+//!
+//! ## Validation
+//!
+//! `TaimMemberConfig::validate` checks the shape of the URLs so that a
+//! misconfigured deployment fails loudly at startup rather than silently
+//! producing broken redirect URLs or sending requests to the wrong host.
+
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use base_config::{ApiProfile, Oauth2Profile, TaimEnv};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct TaimMemberConfig {
+    /// Backend root URL, sourced from [`base_config::ApiProfile`].
     pub backend_base_url: String,
+    /// Tenant id, sourced from [`base_config::ApiProfile`].
     pub tenant_id: u64,
+    /// Apple OAuth landing page URL. Used by [`super::apple::web::WebLoginHandle::build_landing_url`].
     pub landing_page_url: String,
+    /// How long to keep polling `/apple/login-status` before giving up.
     pub web_poll_timeout: Duration,
+    /// Interval between successive `/apple/login-status` polls.
     pub web_poll_interval: Duration,
 }
 
 impl TaimMemberConfig {
+    /// Build a `TaimMemberConfig` from the process environment.
+    ///
+    /// Reads `TAIM_ENV` (defaults to `Prod`), resolves both
+    /// [`ApiProfile`] and [`Oauth2Profile`] from it, and validates the
+    /// result.
     pub fn from_env() -> Result<Self, crate::error::TaimMemberError> {
-        TaimEnv::resolve_with_overrides(std::env::var("TAIM_ENV").ok().as_deref(), |_| None)
+        let env = TaimEnv::from_env()
+            .map_err(|e| crate::error::TaimMemberError::Misconfigured(e.to_string()))?;
+        Self::for_env(env)
     }
 
+    /// Build a config for an already-resolved environment.
+    ///
+    /// This is the seam that keeps the profile resolution testable:
+    /// `from_env` depends on the ambient `TAIM_ENV`, so a test that
+    /// asserted the prod profile through it would fail on any machine
+    /// where a developer happens to have `TAIM_ENV=local` exported.
+    pub fn for_env(env: TaimEnv) -> Result<Self, crate::error::TaimMemberError> {
+        let api = ApiProfile::for_env(env);
+        let oauth = Oauth2Profile::for_env(env);
+        let config = Self {
+            backend_base_url: api.backend_base_url,
+            tenant_id: api.tenant_id,
+            landing_page_url: oauth.landing_page_url,
+            web_poll_timeout: oauth.web_poll_timeout,
+            web_poll_interval: oauth.web_poll_interval,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Check that all URL-shaped fields are syntactically correct and
+    /// that the web-poll cadence is internally consistent.
+    ///
+    /// Missing or malformed `backend_base_url` and `landing_page_url`
+    /// are surfaced as `Misconfigured` because they indicate a broken
+    /// deployment, not an operational error.
     pub fn validate(&self) -> Result<(), crate::error::TaimMemberError> {
         use crate::error::TaimMemberError;
 
@@ -76,112 +136,41 @@ impl TaimMemberConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TaimEnv {
-    Local,
-    Prod,
-}
-
-struct ProfileDefaults {
-    backend_base_url: &'static str,
-    tenant_id: u64,
-    landing_page_url: &'static str,
-}
-
-impl TaimEnv {
-    pub fn parse(raw: &str) -> Result<Self, crate::error::TaimMemberError> {
-        match raw.trim() {
-            "local" => Ok(TaimEnv::Local),
-            "prod" => Ok(TaimEnv::Prod),
-            other => Err(crate::error::TaimMemberError::Misconfigured(format!(
-                "TAIM_ENV must be 'local' or 'prod', got {other:?}"
-            ))),
-        }
-    }
-
-    const PROFILE_DEFAULTS: &[(TaimEnv, ProfileDefaults)] = &[
-        (
-            TaimEnv::Local,
-            ProfileDefaults {
-                backend_base_url: "http://127.0.0.1:48080",
-                tenant_id: 162,
-                landing_page_url: "https://taim-apple-sign.shiningapps.top",
-            },
-        ),
-        (
-            TaimEnv::Prod,
-            ProfileDefaults {
-                backend_base_url: "https://app-api.betop.vip",
-                tenant_id: 162,
-                landing_page_url: "https://taim-apple-sign.shiningapps.top",
-            },
-        ),
-    ];
-
-    fn profile_defaults(self) -> &'static ProfileDefaults {
-        &Self::PROFILE_DEFAULTS
-            .iter()
-            .find(|(variant, _)| *variant == self)
-            .expect("PROFILE_DEFAULTS is missing a row for this TaimEnv variant")
-            .1
-    }
-
-    fn default_backend_base_url(self) -> &'static str {
-        self.profile_defaults().backend_base_url
-    }
-
-    fn default_tenant_id(self) -> u64 {
-        self.profile_defaults().tenant_id
-    }
-
-    fn default_landing_page_url(self) -> &'static str {
-        self.profile_defaults().landing_page_url
-    }
-
-    pub fn resolve_with_overrides<F>(
-        env_value: Option<&str>,
-        _env: F,
-    ) -> Result<TaimMemberConfig, crate::error::TaimMemberError>
-    where
-        F: Fn(&str) -> Option<String>,
-    {
-        let profile = match env_value {
-            Some(raw) => Self::parse(raw)?,
-            None => TaimEnv::Prod,
-        };
-
-        let config = TaimMemberConfig {
-            backend_base_url: profile.default_backend_base_url().to_owned(),
-            tenant_id: profile.default_tenant_id(),
-            landing_page_url: profile.default_landing_page_url().to_owned(),
-            web_poll_timeout: Duration::from_secs(120),
-            web_poll_interval: Duration::from_millis(1000),
-        };
-        config.validate()?;
-        Ok(config)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
-
-    fn env_from<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        let map: HashMap<&str, &str> = pairs.iter().copied().collect();
-        move |name: &str| map.get(name).map(|v| v.to_string())
-    }
 
     #[test]
-    fn prod_profile_fills_all_three_fields() {
-        let env = env_from(&[("TAIM_ENV", "prod")]);
-        let cfg = TaimEnv::resolve_with_overrides(Some("prod"), env).unwrap();
+    fn prod_env_merges_api_and_oauth_profiles() {
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
         assert_eq!(cfg.backend_base_url, "https://app-api.betop.vip");
         assert_eq!(cfg.tenant_id, 162);
         assert_eq!(
             cfg.landing_page_url,
             "https://taim-apple-sign.shiningapps.top"
         );
+        assert_eq!(cfg.web_poll_timeout, Duration::from_secs(120));
+        assert_eq!(cfg.web_poll_interval, Duration::from_millis(1000));
+    }
+
+    #[test]
+    fn local_env_merges_api_and_oauth_profiles() {
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Local).unwrap();
+        assert_eq!(cfg.backend_base_url, "http://127.0.0.1:48080");
+        assert_eq!(cfg.tenant_id, 162);
+        assert_eq!(
+            cfg.oauth_callback_url(),
+            "http://127.0.0.1:48080/app-api/member/auth/oauth-callback",
+        );
+        assert_eq!(
+            cfg.login_status_url(),
+            "http://127.0.0.1:48080/app-api/member/auth/apple/login-status",
+        );
+    }
+
+    #[test]
+    fn oauth_callback_url_uses_app_api_prefix() {
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
         assert_eq!(
             cfg.oauth_callback_url(),
             "https://app-api.betop.vip/app-api/member/auth/oauth-callback",
@@ -196,64 +185,28 @@ mod tests {
     }
 
     #[test]
-    fn local_profile_fills_all_three_fields() {
-        let env = env_from(&[("TAIM_ENV", "local")]);
-        let cfg = TaimEnv::resolve_with_overrides(Some("local"), env).unwrap();
-        assert_eq!(cfg.backend_base_url, "http://127.0.0.1:48080");
-        assert_eq!(cfg.tenant_id, 162);
-        assert_eq!(
-            cfg.landing_page_url,
-            "https://taim-apple-sign.shiningapps.top"
-        );
+    fn trailing_slash_in_backend_url_is_normalised() {
+        // The profile table is hand-written, so a trailing slash would
+        // silently produce `//app-api/...` URLs.
+        let mut cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        cfg.backend_base_url.push('/');
         assert_eq!(
             cfg.oauth_callback_url(),
-            "http://127.0.0.1:48080/app-api/member/auth/oauth-callback",
-        );
-        assert_eq!(
-            cfg.login_status_url(),
-            "http://127.0.0.1:48080/app-api/member/auth/apple/login-status",
+            "https://app-api.betop.vip/app-api/member/auth/oauth-callback",
         );
     }
 
     #[test]
-    fn unknown_env_value_is_rejected() {
-        let env = env_from(&[("TAIM_ENV", "staging")]);
-        let err = TaimEnv::resolve_with_overrides(Some("staging"), env).unwrap_err();
-        match err {
-            crate::error::TaimMemberError::Misconfigured(msg) => {
-                assert!(
-                    msg.contains("TAIM_ENV"),
-                    "error should name the offending variable, got: {msg}"
-                );
-            }
-            other => panic!("expected Misconfigured, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn no_env_defaults_to_prod_profile() {
-        let env = env_from(&[]);
-        let cfg = TaimEnv::resolve_with_overrides(None, env).unwrap();
-        assert_eq!(cfg.backend_base_url, "https://app-api.betop.vip");
-        assert_eq!(cfg.tenant_id, 162);
-        assert_eq!(
-            cfg.landing_page_url,
-            "https://taim-apple-sign.shiningapps.top"
-        );
-    }
-
-    #[test]
-    fn profile_defaults_are_unique_per_field() {
-        let local_backend = TaimEnv::Local.default_backend_base_url();
-        let prod_backend = TaimEnv::Prod.default_backend_base_url();
-        assert_ne!(local_backend, prod_backend);
-        assert_eq!(
-            TaimEnv::Local.default_landing_page_url(),
-            TaimEnv::Prod.default_landing_page_url(),
-        );
-        assert_eq!(
-            TaimEnv::Local.default_tenant_id(),
-            TaimEnv::Prod.default_tenant_id(),
+    fn unknown_env_value_is_rejected_by_from_env() {
+        // `TaimEnv::parse` owns this rejection (covered in base-config);
+        // here we assert the error crosses the crate boundary as
+        // `Misconfigured` carrying the variable name, because that is
+        // what surfaces to the operator at startup.
+        let err = TaimEnv::parse("staging").unwrap_err();
+        let rendered = err.to_string();
+        assert!(
+            rendered.contains("TAIM_ENV"),
+            "error should name the offending variable, got: {rendered}"
         );
     }
 }

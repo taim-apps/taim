@@ -32,10 +32,11 @@
 
 use std::time::Duration;
 
+use crate::error::{ApiError, ApiResult};
 use async_trait::async_trait;
 use reqwest::{
-    header::{HeaderName, HeaderValue, AUTHORIZATION},
     Client as InnerClient, Request, Response as InnerResponse,
+    header::{AUTHORIZATION, HeaderName, HeaderValue},
 };
 use reqwest_middleware::{
     ClientBuilder, ClientWithMiddleware, Middleware, Next, Result as MwResult,
@@ -43,7 +44,6 @@ use reqwest_middleware::{
 use reqwest_tracing::TracingMiddleware;
 use serde::de::DeserializeOwned;
 use token_store;
-use crate::error::{ApiError, ApiResult};
 
 const TENANT_ID_HEADER: HeaderName = HeaderName::from_static("tenant-id");
 
@@ -69,6 +69,22 @@ impl ClientConfig {
             tenant_id,
             timeout: Duration::from_secs(15),
             connect_timeout: Duration::from_secs(5),
+        }
+    }
+
+    /// Build a config from the deployment profile so the process-wide
+    /// backend identity and the per-connection timeouts come from one
+    /// source instead of two that can drift.
+    ///
+    /// [`ApiProfile`](base_config::ApiProfile) carries the tenant id
+    /// *and* the timeout defaults; without this bridge the timeouts
+    /// pinned on the profile would be dead configuration and callers
+    /// would silently keep using the literal 15s / 5s values above.
+    pub fn from_profile(profile: &base_config::ApiProfile) -> Self {
+        Self {
+            tenant_id: profile.tenant_id,
+            timeout: profile.timeout,
+            connect_timeout: profile.connect_timeout,
         }
     }
 }
@@ -376,5 +392,34 @@ mod tests {
     fn api_client_no_longer_takes_a_token_parameter() {
         let cfg = ClientConfig::for_tenant(11);
         let _client = ApiClient::new(&cfg).expect("api client builds without a token");
+    }
+
+    #[test]
+    fn from_profile_carries_tenant_and_timeouts_across() {
+        let profile = base_config::ApiProfile::for_env(base_config::TaimEnv::Prod);
+        let cfg = ClientConfig::from_profile(&profile);
+        assert_eq!(
+            cfg.tenant_id, profile.tenant_id,
+            "the tenant-id header must come from the deployment profile, \
+             otherwise a process could sign requests as a different \
+             application than the one its profile was resolved for"
+        );
+        assert_eq!(cfg.timeout, profile.timeout);
+        assert_eq!(cfg.connect_timeout, profile.connect_timeout);
+    }
+
+    #[test]
+    fn from_profile_timeouts_are_not_silently_reset_to_defaults() {
+        // Regression guard: `for_tenant` hardcodes 15s / 5s. If a
+        // deployment ever needs different timeouts, `from_profile`
+        // must carry them; a copy-paste that called `for_tenant` and
+        // then overwrote only the tenant id would pass the previous
+        // test while silently ignoring the profile's timeouts.
+        let mut profile = base_config::ApiProfile::for_env(base_config::TaimEnv::Prod);
+        profile.timeout = Duration::from_secs(42);
+        profile.connect_timeout = Duration::from_secs(7);
+        let cfg = ClientConfig::from_profile(&profile);
+        assert_eq!(cfg.timeout, Duration::from_secs(42));
+        assert_eq!(cfg.connect_timeout, Duration::from_secs(7));
     }
 }

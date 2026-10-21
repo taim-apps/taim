@@ -28,4 +28,4 @@ pub mod error;
 
 pub use client::{ApiClient, ClientConfig};
 pub use envelope::{Envelope, EnvelopeError};
-pub use error::{decode, ApiError, ApiResult, map_envelope, map_http_status};
+pub use error::{ApiError, ApiResult, decode, map_envelope, map_http_status};

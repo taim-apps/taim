@@ -13,6 +13,7 @@ base64.workspace = true
 chrono.workspace = true
 futures.workspace = true
 handle-api-client = { path = "../handle-api-client" }
+base-config = { path = "../base-config" }
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
