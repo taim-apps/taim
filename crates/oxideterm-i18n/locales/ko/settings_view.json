@@ -1708,6 +1708,7 @@
         "app.settings": "설정 열기",
         "app.quit": "Taim 종료",
         "app.toggleSidebar": "사이드바 전환",
+        "app.showMainWindow": "기본 창 표시",
         "app.commandPalette": "명령 팔레트",
         "app.zenMode": "젠 모드 전환",
         "app.toggleFullscreen": "전체 화면 전환",

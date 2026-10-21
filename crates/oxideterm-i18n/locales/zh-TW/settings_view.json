@@ -1708,6 +1708,7 @@
         "app.settings": "開啟設定",
         "app.quit": "退出 Taim",
         "app.toggleSidebar": "切換側邊欄",
+        "app.showMainWindow": "顯示主視窗",
         "app.commandPalette": "指令面板",
         "app.zenMode": "切換禪模式",
         "app.toggleFullscreen": "切換全螢幕",

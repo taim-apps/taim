@@ -23,6 +23,8 @@ pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
             disabled: false,
             name: i18n.t("menu.app").into(),
             items: vec![
+                MenuItem::action(i18n.t("menu.show_main_window"), ShowMainWindow),
+                MenuItem::separator(),
                 MenuItem::os_submenu(i18n.t("menu.services"), SystemMenuType::Services),
                 MenuItem::separator(),
                 MenuItem::action(i18n.t("command_palette.title"), CommandPalette),
@@ -223,6 +225,49 @@ mod tests {
                     );
                 }
                 _ => panic!("expected MenuItem::Action as first Window menu item"),
+            }
+        }
+    }
+
+    #[test]
+    fn app_menu_opens_with_show_main_window_as_the_first_item_in_every_locale() {
+        // App Store Guideline 4 要求重新打开主窗口的入口便于发现，
+        // macOS HIG 把"Show Main Window"放在 App 菜单的最顶端：离开
+        // 主菜单标题最近、且不会出现被 Services / Quit 挤到中间的情况。
+        const APP_MENU_INDEX: usize = 0;
+        let mut settings = PersistedSettings::default();
+        for language in [
+            Language::En,
+            Language::ZhCn,
+            Language::ZhTw,
+            Language::De,
+            Language::EsEs,
+            Language::FrFr,
+            Language::It,
+            Language::Ja,
+            Language::Ko,
+            Language::PtBr,
+            Language::Vi,
+        ] {
+            settings.general.language = language;
+            let menus = app_menus(&settings);
+            let app_menu = menus.get(APP_MENU_INDEX).expect("App menu should exist");
+            let expected_show = I18n::new(crate::workspace::locale_from_settings(language))
+                .t("menu.show_main_window");
+
+            let first = app_menu
+                .items
+                .first()
+                .expect("App menu should have at least one item");
+            match first {
+                MenuItem::Action { name, .. } => assert_eq!(
+                    name.as_ref(),
+                    expected_show,
+                    "App menu should open with Show Main Window for {language:?}",
+                ),
+                _ => panic!(
+                    "expected MenuItem::Action as the first App menu item for {language:?}"
+                ),
             }
         }
     }

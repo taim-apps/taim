@@ -7,9 +7,9 @@ use crate::{
     CloseOtherTabs, CloseTab, CommandPalette, Copy, Cut, Find, FontDecrease, FontIncrease,
     FontReset, GoToTab1, GoToTab2, GoToTab3, GoToTab4, GoToTab5, GoToTab6, GoToTab7, GoToTab8,
     GoToTab9, NewConnection, NextTab, OpenSettings, PaletteAiSidebar, PaletteBroadcast,
-    PaletteEventLog, Paste, PrevTab, Quit, ShowShortcuts, SplitHorizontal, SplitNavLeft,
-    SplitNavRight, SplitVertical, TerminalAiPanel, TerminalClearScreen, TerminalFreeTypeMode,
-    TerminalRecording, ToggleFullscreen, ToggleSidebar, ZenMode,
+    PaletteEventLog, Paste, PrevTab, Quit, ShowMainWindow, ShowShortcuts, SplitHorizontal,
+    SplitNavLeft, SplitNavRight, SplitVertical, TerminalAiPanel, TerminalClearScreen,
+    TerminalFreeTypeMode, TerminalRecording, ToggleFullscreen, ToggleSidebar, ZenMode,
 };
 #[cfg(not(feature = "app-store-distribution"))]
 use crate::{NewTerminal, ShellLauncher};
@@ -278,6 +278,12 @@ pub(crate) static ACTION_DEFINITIONS: LazyLock<Vec<ActionDefinition>> = LazyLock
             ActionScope::Global,
             KeyCombo::cmd("\\"),
             KeyCombo::ctrl("\\"),
+        ),
+        def(
+            "app.showMainWindow",
+            ActionScope::Global,
+            KeyCombo::cmd("`"),
+            KeyCombo::ctrl("`"),
         ),
         def(
             "app.commandPalette",
@@ -1399,7 +1405,7 @@ pub(crate) fn startup_key_bindings(overrides: &Map<String, Value>) -> Vec<KeyBin
                 NoAction {},
                 Some(CONTEXT),
             ));
-            if matches!(definition.id.as_ref(), "app.commandPalette" | "app.quit") {
+            if needs_global_chord(&definition.id) {
                 bindings.push(KeyBinding::new(&default_keystroke, NoAction {}, None));
             }
         }
@@ -1437,7 +1443,7 @@ pub(crate) fn runtime_rebind_key_bindings(
                 NoAction {},
                 Some(CONTEXT),
             ));
-            if matches!(action_id, "app.commandPalette" | "app.quit") {
+            if needs_global_chord(action_id) {
                 bindings.push(KeyBinding::new(&previous_keystroke, NoAction {}, None));
             }
         }
@@ -1458,6 +1464,18 @@ pub(crate) fn runtime_rebind_key_bindings(
     }
     push_action_binding(&mut bindings, action_id, next);
     bindings
+}
+
+/// 快捷键需要同时注册全局作用域。
+///
+/// 主窗口被关闭（仅隐藏）时没有活动窗口，只有全局作用域的绑定仍会命中，
+/// 用户才能用键盘重新打开主窗口。macOS 菜单渲染快捷键时也只回查无
+/// predicate 的绑定，所以这些 action 必须有无作用域的版本。
+fn needs_global_chord(action_id: &str) -> bool {
+    matches!(
+        action_id,
+        "app.commandPalette" | "app.quit" | "app.showMainWindow"
+    )
 }
 
 fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &KeyCombo) {
@@ -1484,6 +1502,7 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
         "app.newConnection" => push_binding!(NewConnection),
         "app.settings" => push_binding!(OpenSettings),
         "app.quit" => push_binding!(Quit, workspace_and_global),
+        "app.showMainWindow" => push_binding!(ShowMainWindow, workspace_and_global),
         "app.toggleSidebar" => push_binding!(ToggleSidebar),
         "app.commandPalette" => push_binding!(CommandPalette, workspace_and_global),
         "app.zenMode" => push_binding!(ZenMode),
@@ -1528,7 +1547,7 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Keystroke, Modifiers};
+    use gpui::{Action, Keystroke, Modifiers};
 
     #[gpui::test]
     fn terminal_word_shortcuts_can_be_rebound_and_disabled(cx: &mut gpui::TestAppContext) {
@@ -1877,6 +1896,60 @@ mod tests {
             assert_eq!(host.editor.read(cx).buffer().text(), "newbase");
             assert_eq!(host.zen, 0);
         });
+    }
+
+    /// Show Main Window 必须同时在 Workspace + 全局作用域都有绑定：
+    /// 主窗口被关闭（仅隐藏）后没有活动窗口，只有全局绑定仍能命中，
+    /// 这样 macOS 菜单项旁能渲染 ⌘`、审核员按 ⌘` 也能恢复窗口。
+    #[gpui::test]
+    fn show_main_window_is_bound_in_both_workspace_and_global_scopes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let side = KeybindingSide::current();
+        let definition = action_definition("app.showMainWindow")
+            .expect("app.showMainWindow must be registered");
+        let default_keystroke = combo_to_gpui(definition.default_combo(side));
+
+        let overrides = Map::new();
+        cx.update(|cx| install_context_keybindings(&overrides, cx));
+        let bindings = startup_key_bindings(&overrides);
+        let action_name = ShowMainWindow::name_for_type();
+
+        let mut workspace_hit = false;
+        let mut global_hit = false;
+        for binding in &bindings {
+            if binding.action().name() != action_name {
+                continue;
+            }
+            if binding.predicate().is_some() {
+                workspace_hit = true;
+            } else {
+                global_hit = true;
+            }
+        }
+
+        assert!(
+            workspace_hit,
+            "Show Main Window must have a Workspace-scoped binding (keystroke={default_keystroke:?})",
+        );
+        assert!(
+            global_hit,
+            "Show Main Window must have a global binding so ⌘` works after the main window is hidden (keystroke={default_keystroke:?})",
+        );
+
+        // 确保至少有一个绑定用 ⌘` 这条 keystroke，否则 macOS 菜单项旁就
+        // 不会渲染这个组合键。`Keystroke::parse` 与 `key_to_native` 都接受
+        // 反引号字符，所以只要键形态正确即可，不依赖额外 mapping。
+        let expected_keystroke =
+            Keystroke::parse(&default_keystroke).expect("default keystroke must parse");
+        assert_eq!(expected_keystroke.key, "`");
+        assert!(bindings.iter().any(|binding| {
+            binding.action().name() == action_name
+                && binding
+                    .keystrokes()
+                    .iter()
+                    .any(|target| target.key() == "`")
+        }));
     }
 
     #[test]

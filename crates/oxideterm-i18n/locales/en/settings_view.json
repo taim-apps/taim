@@ -1708,6 +1708,7 @@
         "app.settings": "Open Settings",
         "app.quit": "Quit Taim",
         "app.toggleSidebar": "Toggle Sidebar",
+        "app.showMainWindow": "Show Main Window",
         "app.commandPalette": "Command Palette",
         "app.zenMode": "Toggle Zen Mode",
         "app.toggleFullscreen": "Toggle Full Screen",

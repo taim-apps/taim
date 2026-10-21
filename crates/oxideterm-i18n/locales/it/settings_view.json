@@ -1708,6 +1708,7 @@
         "app.settings": "Apri impostazioni",
         "app.quit": "Esci da Taim",
         "app.toggleSidebar": "Mostra/nascondi barra laterale",
+        "app.showMainWindow": "Mostra finestra principale",
         "app.commandPalette": "Tavolozza comandi",
         "app.zenMode": "Modalità zen",
         "app.toggleFullscreen": "Attiva/disattiva schermo intero",

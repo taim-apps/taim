@@ -1708,6 +1708,7 @@
         "app.settings": "Abrir configurações",
         "app.quit": "Sair do Taim",
         "app.toggleSidebar": "Alternar barra lateral",
+        "app.showMainWindow": "Mostrar janela principal",
         "app.commandPalette": "Paleta de comandos",
         "app.zenMode": "Alternar modo zen",
         "app.toggleFullscreen": "Alternar tela cheia",

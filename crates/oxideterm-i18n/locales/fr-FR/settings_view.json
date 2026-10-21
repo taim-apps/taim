@@ -1708,6 +1708,7 @@
         "app.settings": "Ouvrir les paramètres",
         "app.quit": "Quitter Taim",
         "app.toggleSidebar": "Basculer la barre latérale",
+        "app.showMainWindow": "Afficher la fenêtre principale",
         "app.commandPalette": "Palette de commandes",
         "app.zenMode": "Basculer le mode zen",
         "app.toggleFullscreen": "Activer ou désactiver le plein écran",

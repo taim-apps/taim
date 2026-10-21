@@ -1708,6 +1708,7 @@
         "app.settings": "Einstellungen öffnen",
         "app.quit": "Taim beenden",
         "app.toggleSidebar": "Seitenleiste umschalten",
+        "app.showMainWindow": "Hauptfenster anzeigen",
         "app.commandPalette": "Befehlspalette",
         "app.zenMode": "Zen-Modus umschalten",
         "app.toggleFullscreen": "Vollbild umschalten",
