@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "Autorisieren"
     },
     "ai": {
-"automatic_placeholder": "Automatisch",
+      "automatic_placeholder": "Automatisch",
       "conversation_agents_hint": "Diese Optionen gelten nur für die aktuelle KI-Unterhaltung. Die maximale Anzahl paralleler Unteragenten wird in der globalen Werkzeugrichtlinie festgelegt.",
       "conversation_agents": "Unteragenten der aktuellen Unterhaltung",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "Remote-Desktop"
+  },
+  "account": {
+    "error.cancelled": "Anmeldung wurde abgebrochen",
+    "error.timeout": "Anmeldung hat das Zeitlimit überschritten",
+    "error.bridge_expired": "Anmeldebrücke abgelaufen, bitte erneut versuchen",
+    "error.identity_token_rejected": "Apple-Anmeldedaten abgelehnt",
+    "error.identity_token_modal_title": "Apple-Anmeldedaten abgelehnt",
+    "error.backend_rejected": "Backend hat die Anmeldung abgelehnt",
+    "error.misconfigured": "Taim-Mitgliedskonfiguration unvollständig",
+    "error.misconfigured_modal_title": "Taim-Mitgliedskonfiguration fehlerhaft",
+    "error.platform": "Anmeldefenster wurde vor Abschluss geschlossen",
+    "error.unknown": "Ein unbekannter Fehler ist aufgetreten",
+    "signed_in_as": "Angemeldet",
+    "signed_in_label": "Angemeldet",
+    "signed_out_label": "Nicht angemeldet",
+    "login_with_apple": "Mit Apple anmelden",
+    "log_out": "Abmelden",
+    "loading_account": "Konto wird geladen…",
+    "account_unavailable": "Nicht verfügbar"
   }
 }

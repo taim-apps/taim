@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "授權"
     },
     "ai": {
-"automatic_placeholder": "自動",
+      "automatic_placeholder": "自動",
       "conversation_agents_hint": "以下選項僅作用於目前的 AI 對話。子 Agent 並行上限在全域工具原則中設定。",
       "conversation_agents": "目前對話的子 Agent",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "遠端桌面"
+  },
+  "account": {
+    "error.cancelled": "登入已取消",
+    "error.timeout": "登入逾時",
+    "error.bridge_expired": "登入橋接已過期，請重試",
+    "error.identity_token_rejected": "Apple 憑證被拒絕",
+    "error.identity_token_modal_title": "Apple 憑證被拒絕",
+    "error.backend_rejected": "後端拒絕此次登入",
+    "error.misconfigured": "Taim 成員設定不完整",
+    "error.misconfigured_modal_title": "Taim 成員設定錯誤",
+    "error.platform": "登入視窗在完成前被關閉",
+    "error.unknown": "發生未知錯誤",
+    "signed_in_as": "已登入",
+    "signed_in_label": "已登入",
+    "signed_out_label": "未登入",
+    "login_with_apple": "使用 Apple 登入",
+    "log_out": "登出",
+    "loading_account": "正在載入帳號…",
+    "account_unavailable": "暫時無法使用"
   }
 }

@@ -156,6 +156,19 @@ impl TaimMemberConfig {
             self.backend_base_url.trim_end_matches('/')
         )
     }
+
+    /// `GET /app-api/member/user/get`. Used by the v1.1 Account page to read the
+    /// signed-in member's email and platform id.
+    ///
+    /// Same `/app-api` prefix reasoning as [`Self::oauth_callback_url`]: the
+    /// member user controller is mounted on the `app-api` prefix and without
+    /// it nginx routes the request into admin-api, where it is rejected.
+    pub fn account_url(&self) -> String {
+        format!(
+            "{}/app-api/member/user/get",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
 }
 
 #[cfg(test)]

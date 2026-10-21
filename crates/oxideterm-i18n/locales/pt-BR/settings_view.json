@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "Autorizar"
     },
     "ai": {
-"automatic_placeholder": "Automático",
+      "automatic_placeholder": "Automático",
       "conversation_agents_hint": "Estas opções se aplicam apenas à conversa de IA atual. Defina o limite de subagentes simultâneos na política global de ferramentas.",
       "conversation_agents": "Subagentes da conversa atual",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "Área de trabalho remota"
+  },
+  "account": {
+    "error.cancelled": "Login cancelado",
+    "error.timeout": "Tempo limite de login esgotado",
+    "error.bridge_expired": "Ponte de login expirada, tente novamente",
+    "error.identity_token_rejected": "Credenciais Apple rejeitadas",
+    "error.identity_token_modal_title": "Credenciais Apple rejeitadas",
+    "error.backend_rejected": "O backend rejeitou o login",
+    "error.misconfigured": "Configuração de membro do Taim incompleta",
+    "error.misconfigured_modal_title": "Configuração de membro do Taim incorreta",
+    "error.platform": "Janela de login fechada antes da conclusão",
+    "error.unknown": "Ocorreu um erro desconhecido",
+    "signed_in_as": "Conectado",
+    "signed_in_label": "Conectado",
+    "signed_out_label": "Desconectado",
+    "login_with_apple": "Entrar com Apple",
+    "log_out": "Sair",
+    "loading_account": "Carregando conta…",
+    "account_unavailable": "Indisponível"
   }
 }

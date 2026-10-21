@@ -9,22 +9,64 @@
 //!   [`taim_member::TaimMemberConfig::from_env`].
 //! * The current [`AccountSession`], if any, loaded from the platform
 //!   keychain at startup and refreshed after a successful sign-in.
+//! * The current [`taim_member::AccountInfoPayload`], fetched from
+//!   `/app-api/member/user/get` after sign-in and dropped on sign-out.
+//!   Per project decision (§F0), this is **not** persisted: the UI
+//!   displays a `—` placeholder until a fresh fetch lands after start.
 //! * The async sign-in task that runs when the user invokes the
 //!   "Sign in with Apple" menu action.
 //!
 //! The heavy lifting (Apple protocol details, backend request
 //! bodies, keychain write format) is in `taim-member` itself. This
 //! module only owns the GUI-side integration per the doc
-//! `鉴权和用户数据加密/taim-member-GUI-集成.md`.
+//! `鉴权和用户数据加密/taim-member-GUI-集成.md` and
+//! `帐号页/Account-MVP.md`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 use taim_member::{
-    AccountSession, TaimMemberConfig, TaimMemberError, start_taim_sign_in,
+    AccountInfoPayload, AccountSession, TaimMemberConfig, TaimMemberError, fetch_account_info,
+    start_taim_sign_in,
 };
 use token_store as token_store;
 #[cfg(test)]
 use zeroize::Zeroizing;
+
+/// 在 UI 里展示 `AccountInfoPayload` 的中间形态。`Loaded` 之外的三态承载
+/// "有登录 session 但 fetch 还没成功" 的状态机,UI 读这一层而不是直接读
+/// `Option<AccountInfoPayload>`,避免异步拉取过程中把"加载中"和"已加载"
+/// 压成同一个值。
+///
+/// **持久化边界**:本枚举只活在 `AccountState.member` 这个 `Rc<RefCell<_>>`
+/// 里,不进 `token-store`、不进 `SessionBlob`、不进 AppKit preferences。
+/// 重启后回到 `Refresh::Idle`,UI 自然落到 `—` 占位,后台发起一次 fetch。
+///
+/// 整个枚举在当前 PR 内 A4(状态机)阶段实现,A5/A6 (UI 接入) 阶段被读,
+/// 因此允许当前 PR 期间处于"已写但未消费" —— `#[allow(dead_code)]` 跟随
+/// 公开 API 的 `member_handle()` 路径上的消费方落地后即可收回。
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub(crate) enum MemberAccountRefresh {
+    /// 重启后、或登出后,等待 UI/事件触发 fetch。
+    Idle,
+    /// 已经在异步拉取 `fetch_account_info` 上,UI 可渲染 `loading_account`。
+    InFlight,
+    /// 最近一次 fetch 失败;UI 维持 `—` 占位,不弹通知中心。
+    /// 失败原因通常由 `failed_at` 给出,但 `Debug` 之外**不**外露到 UI。
+    Failed { failed_at: chrono::DateTime<chrono::Utc> },
+    /// 最近一次 fetch 成功,带 email + id。
+    Loaded(AccountInfoPayload),
+}
+
+impl MemberAccountRefresh {
+    #[allow(dead_code)]
+    pub fn loaded(&self) -> Option<&AccountInfoPayload> {
+        match self {
+            Self::Loaded(payload) => Some(payload),
+            _ => None,
+        }
+    }
+}
 
 /// Outcome of a sign-in attempt. The notification helper maps each
 /// variant onto the i18n keys the GUI should surface.
@@ -100,6 +142,10 @@ impl SignInOutcome {
 pub struct AccountState {
     config: TaimMemberConfig,
     session: Rc<RefCell<Option<AccountSession>>>,
+    /// v1.1 Account 页签的状态机。**不持久化**:
+    /// `try_load` 时初始化为 `Idle`,`clear()` 时重置为 `Idle`,
+    /// `start_taim_sign_in` 成功后由调用方驱动一次 `refresh_member`。
+    member: Rc<RefCell<MemberAccountRefresh>>,
 }
 
 impl AccountState {
@@ -109,6 +155,7 @@ impl AccountState {
         Ok(Self {
             config,
             session: Rc::new(RefCell::new(None)),
+            member: Rc::new(RefCell::new(MemberAccountRefresh::Idle)),
         })
     }
 
@@ -120,6 +167,7 @@ impl AccountState {
         Some(Self {
             config,
             session: Rc::new(RefCell::new(None)),
+            member: Rc::new(RefCell::new(MemberAccountRefresh::Idle)),
         })
     }
 
@@ -155,6 +203,13 @@ impl AccountState {
     #[allow(dead_code)]
     pub fn session_handle(&self) -> Rc<RefCell<Option<AccountSession>>> {
         Rc::clone(&self.session)
+    }
+
+    /// v1.1:Account 页签的可观察状态。UI 用这一个 `Rc` 在渲染时读
+    /// `MemberAccountRefresh::Loaded/Idle/InFlight/Failed` 决定显示什么。
+    #[allow(dead_code)]
+    pub fn member_handle(&self) -> Rc<RefCell<MemberAccountRefresh>> {
+        Rc::clone(&self.member)
     }
 
     /// True if a session exists and has not expired yet.
@@ -211,7 +266,48 @@ impl AccountState {
     #[allow(dead_code)]
     pub fn clear(&mut self) {
         *self.session.borrow_mut() = None;
+        // member 字段跟随 session 一起复位:登出后不可能继续持有
+        // 已登录态的 email / id。两条 borrow_mut **不重叠**,用顺序
+        // borrow 即可,不会触发 RefCell 的动态借用检查。
+        *self.member.borrow_mut() = MemberAccountRefresh::Idle;
         let _ = token_store::clear();
+    }
+
+    /// v1.1:fetch 当前登录用户的 `AccountInfoPayload`,把结果写回
+    /// `member` 字段。
+    ///
+    /// 设计上保持"只发起一次、不自动重试、不消费失败预算"的语义:
+    /// - 进入函数时把状态推到 `InFlight`,UI 渲染 `loading_account`;
+    /// - 调用 [`fetch_account_info`];成功写回 `Loaded`,失败写回 `Failed { failed_at }`;
+    /// - **不**自动重连,§F0 文档对齐:失败就保持占位 `—`,
+    ///   由下一次显式触发(打开 Account 页签 / 点击"刷新"按钮 / 登录成功)
+    ///   再发起。
+    ///
+    /// 这个函数是同步阻塞的;调用方应在 `cx.spawn` 块里调用,函数本身不引用
+    /// `cx`,避免测试时需要构建 GPUI 的 `Context`。
+    ///
+    /// HTTP 句柄不通过参数注入 —— `process_runtime::api_client()` 是 `taim-member`
+    /// 内部的进程级单例,签名在这里刻意收紧以阻止 GUI 侧把外部句柄塞进来,
+    /// `oxideterm-gpui-app` 没有也不应当有 `handle-api-client` 的直接依赖
+    /// (Cargo 边界核对;`taim-app/Cargo.toml` 与 `taim-member/Cargo.toml` 不重叠)。
+    #[allow(dead_code)]
+    pub async fn refresh_member(&self) -> Result<(), TaimMemberError> {
+        // 在拉取开始前先把状态推到 InFlight,即便同步返回错误,
+        // UI 也能看到"刚刚拉过,失败了"而不是停留 Idle。
+        *self.member.borrow_mut() = MemberAccountRefresh::InFlight;
+        let client = process_runtime::api_client();
+        match fetch_account_info(&client, &self.config).await {
+            Ok(payload) => {
+                *self.member.borrow_mut() = MemberAccountRefresh::Loaded(payload);
+                Ok(())
+            }
+            Err(err) => {
+                *self.member.borrow_mut() = MemberAccountRefresh::Failed {
+                    failed_at: chrono::Utc::now(),
+                };
+                Err(err)
+            }
+        }
     }
 }
 

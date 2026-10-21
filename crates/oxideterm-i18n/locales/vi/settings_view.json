@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "Cấp quyền"
     },
     "ai": {
-"automatic_placeholder": "Tự động",
+      "automatic_placeholder": "Tự động",
       "conversation_agents_hint": "Các tùy chọn này chỉ áp dụng cho cuộc hội thoại AI hiện tại. Đặt giới hạn tác tử phụ chạy đồng thời trong chính sách công cụ toàn cục.",
       "conversation_agents": "Tác tử phụ của cuộc hội thoại hiện tại",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "Máy tính từ xa"
+  },
+  "account": {
+    "error.cancelled": "Đăng nhập đã bị huỷ",
+    "error.timeout": "Đăng nhập quá thời gian",
+    "error.bridge_expired": "Cầu đăng nhập đã hết hạn, vui lòng thử lại",
+    "error.identity_token_rejected": "Thông tin Apple bị từ chối",
+    "error.identity_token_modal_title": "Thông tin Apple bị từ chối",
+    "error.backend_rejected": "Máy chủ từ chối đăng nhập",
+    "error.misconfigured": "Cấu hình thành viên Taim chưa đầy đủ",
+    "error.misconfigured_modal_title": "Cấu hình thành viên Taim bị lỗi",
+    "error.platform": "Cửa sổ đăng nhập bị đóng trước khi hoàn tất",
+    "error.unknown": "Đã xảy ra lỗi không xác định",
+    "signed_in_as": "Đã đăng nhập",
+    "signed_in_label": "Đã đăng nhập",
+    "signed_out_label": "Chưa đăng nhập",
+    "login_with_apple": "Đăng nhập bằng Apple",
+    "log_out": "Đăng xuất",
+    "loading_account": "Đang tải tài khoản…",
+    "account_unavailable": "Không khả dụng"
   }
 }

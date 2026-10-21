@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "Authorize"
     },
     "ai": {
-"automatic_placeholder": "Automatic",
+      "automatic_placeholder": "Automatic",
       "conversation_agents_hint": "These options apply only to the current AI conversation. Set the subagent concurrency limit in the global tool policy.",
       "conversation_agents": "Current Conversation Subagents",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "Remote Desktop"
+  },
+  "account": {
+    "error.cancelled": "Sign in was cancelled",
+    "error.timeout": "Login timed out",
+    "error.bridge_expired": "Login bridge expired, please retry",
+    "error.identity_token_rejected": "Apple ID credential rejected",
+    "error.identity_token_modal_title": "Apple ID rejected",
+    "error.backend_rejected": "Backend rejected the login",
+    "error.misconfigured": "Taim member configuration is incomplete",
+    "error.misconfigured_modal_title": "Taim member misconfigured",
+    "error.platform": "System sign-in sheet was closed before completion",
+    "error.unknown": "An unknown error occurred",
+    "signed_in_as": "Sign-in successful",
+    "signed_in_label": "Signed in",
+    "signed_out_label": "Not signed in",
+    "login_with_apple": "Sign in with Apple",
+    "log_out": "Log out",
+    "loading_account": "Loading account…",
+    "account_unavailable": "Not available"
   }
 }

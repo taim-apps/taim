@@ -955,7 +955,7 @@
       "app_store_panel_prompt": "Autorizza"
     },
     "ai": {
-"automatic_placeholder": "Automatico",
+      "automatic_placeholder": "Automatico",
       "conversation_agents_hint": "Queste opzioni si applicano solo alla conversazione IA attuale. Imposta il limite dei sottoagenti simultanei nella politica globale degli strumenti.",
       "conversation_agents": "Sottoagenti della conversazione attuale",
       "title": "Taim Sens",
@@ -1958,5 +1958,24 @@
   },
   "terminal": {
     "bg_tab_remote_desktop": "Desktop remoto"
+  },
+  "account": {
+    "error.cancelled": "Accesso annullato",
+    "error.timeout": "Accesso scaduto per timeout",
+    "error.bridge_expired": "Bridge di accesso scaduto, riprova",
+    "error.identity_token_rejected": "Credenziali Apple rifiutate",
+    "error.identity_token_modal_title": "Credenziali Apple rifiutate",
+    "error.backend_rejected": "Il backend ha rifiutato l'accesso",
+    "error.misconfigured": "Configurazione membro Taim incompleta",
+    "error.misconfigured_modal_title": "Configurazione membro Taim errata",
+    "error.platform": "Finestra di accesso chiusa prima del completamento",
+    "error.unknown": "Si è verificato un errore sconosciuto",
+    "signed_in_as": "Accesso effettuato",
+    "signed_in_label": "Accesso effettuato",
+    "signed_out_label": "Non connesso",
+    "login_with_apple": "Accedi con Apple",
+    "log_out": "Esci",
+    "loading_account": "Caricamento account…",
+    "account_unavailable": "Non disponibile"
   }
 }
