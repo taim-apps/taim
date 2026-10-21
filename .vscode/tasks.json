@@ -117,7 +117,7 @@
       "options": {
         "cwd": "${workspaceFolder}"
       },
-      "detail": "Produces target/aarch64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive. The .app launched by Xcode Run does not set TAIM_ENV in its environment, so taim-member's from_env() defaults to the prod profile: backend=https://app-api.betop.vip, landing_page=https://taim-apple-sign.shiningapps.top. Switch to local by exporting TAIM_ENV=local from the launcher."
+      "detail": "Produces target/aarch64-apple-darwin/xcode-run/taim-native. Used as a pre-warm step before Xcode Run (debug). compose_appstore_app.run.sh skips recompile if this binary is fresh. Produces arm64-only output — not suitable for Archive. The .app launched by Xcode Run does not set TAIM_ENV in its environment, so taim-member's from_env() defaults to the prod profile: backend=https://app-api.betop.vip, landing_page=https://taim-apple-sign.betop.vip. Switch to local by exporting TAIM_ENV=local from the launcher."
     },
     {
       "label": "prebuild: taim-native for Xcode Run (x86_64 only)",

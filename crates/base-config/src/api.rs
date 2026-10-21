@@ -4,29 +4,14 @@ use std::time::Duration;
 
 use crate::TaimEnv;
 
-/// Connect-only timeout applied when no per-profile override exists.
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Backend identity shared by every crate that talks to yudao-java.
-///
-/// [`handle_api_client::ApiClient`] consumes this to build its
-/// `tenant-id` header middleware and to resolve relative endpoint
-/// paths, so the base URL and tenant id are process-wide constants:
-/// switching tenant requires a different binary build. See
-/// `taim-doc/鉴权和用户数据加密/rust-api-token/rust-api-token.md` for
-/// why the tenant id is pinned at build time rather than read from a
-/// config file at runtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApiProfile {
-    /// Backend root, e.g. `https://app-api.betop.vip`. Always written
-    /// without a trailing slash.
     pub backend_base_url: String,
-    /// Tenant id routed into the `tenant-id` header on every request.
     pub tenant_id: u64,
-    /// Total request timeout.
     pub timeout: Duration,
-    /// Connect-only timeout.
     pub connect_timeout: Duration,
 }
 
@@ -35,9 +20,6 @@ struct ApiProfileDefaults {
     tenant_id: u64,
 }
 
-/// Compile-time profile table. Only fields that actually differ between
-/// environments live here; the timeouts are uniform so they stay on the
-/// type.
 const PROFILE_DEFAULTS: &[(TaimEnv, ApiProfileDefaults)] = &[
     (
         TaimEnv::Local,
@@ -56,11 +38,8 @@ const PROFILE_DEFAULTS: &[(TaimEnv, ApiProfileDefaults)] = &[
 ];
 
 impl ApiProfile {
-    /// Resolve the transport profile for a deployment.
-    ///
-    /// Lookup is total: every `TaimEnv` variant has a row and the table
-    /// is a compile-time constant, so the `expect` below can only fire
-    /// if a maintainer adds a variant without a row.
+    /// Total lookup: every `TaimEnv` variant has a row in this compile-time
+    /// table, so the `expect` can only fire if a variant was added without one.
     pub fn for_env(env: TaimEnv) -> Self {
         let defaults = PROFILE_DEFAULTS
             .iter()
@@ -96,8 +75,7 @@ mod tests {
 
     #[test]
     fn local_and_prod_hit_different_backends() {
-        // Guards against a copy-paste that silently points both
-        // environments at the same host — which would make local
+        // A copy-paste pointing both environments at one host would let local
         // testing mutate production data.
         assert_ne!(
             ApiProfile::for_env(TaimEnv::Local).backend_base_url,
@@ -107,8 +85,6 @@ mod tests {
 
     #[test]
     fn both_environments_pin_the_same_tenant() {
-        // If a staging tenant ever diverges from prod this becomes a
-        // three-way comparison; keeping it explicit documents that
         // Local and Prod deliberately share tenant 162 today.
         assert_eq!(
             ApiProfile::for_env(TaimEnv::Local).tenant_id,

@@ -1,26 +1,16 @@
 //! Generic yudao `CommonResult<T>` envelope.
-//!
-//! Every JSON endpoint on the yudao-java backend returns
-//! `{code, data, msg, success}` regardless of HTTP status. This module
-//! offers a single typed deserialization path so the rest of the codebase
-//! never reaches into raw JSON values.
 
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
-/// Failure modes for envelope deserialization.
 #[derive(Debug, Error)]
 pub enum EnvelopeError {
-    /// The server returned a body the envelope parser cannot read as JSON.
-    /// The original payload is preserved so it can land in the server-side
-    /// error log instead of leaking to the GUI.
     #[error("backend response was not valid JSON: {context}")]
     MalformedJson {
         context: String,
         #[source]
         source: serde_json::Error,
     },
-    /// The body parsed as JSON but did not match the envelope shape.
     #[error("backend response did not match the expected envelope shape: {context}")]
     InvalidShape {
         context: String,
@@ -32,36 +22,26 @@ pub enum EnvelopeError {
 /// Raw envelope mirroring yudao-java's `CommonResult`.
 #[derive(Debug, serde::Deserialize)]
 pub struct Envelope<T> {
-    /// 0 on success; non-zero on a business-level failure.
     pub code: i32,
-    /// Optional payload. Some success endpoints do not return a body — keep
-    /// it required only when the caller asks for `T` via
-    /// [`Envelope::into_data`].
     pub data: Option<T>,
-    /// Human-readable message from the backend. Never trust this for
-    /// user-visible rendering — route it through `tracing` and let the
-    /// host application decide how to localize the message.
+    /// Never trust this for user-visible rendering — route it through `tracing`
+    /// and let the host application decide how to localize it.
     pub msg: Option<String>,
-    /// Convenience flag the Java side sets. Some endpoints omit it; we
-    /// treat it as optional so old / partial deployments still parse.
+    /// Some endpoints omit `success`, so it is optional for old / partial
+    /// deployments.
     #[serde(default)]
     pub success: Option<bool>,
 }
 
 impl<T> Envelope<T> {
-    /// Borrow the envelope without consuming it.
     pub fn inner(&self) -> &Envelope<T> {
         self
     }
 }
 
 impl<T: DeserializeOwned> Envelope<T> {
-    /// Parse an envelope body and unwrap the `data` payload.
-    ///
-    /// The caller is expected to do the `code` check in the typed
-    /// [`crate::error::ApiError`] mapping so this function stays a pure
-    /// deserializer. The `context` flows into the error chain so an
-    /// operator can tell which endpoint misbehaved.
+    /// Pure deserializer: the caller does the `code` check in the typed
+    /// [`crate::error::ApiError`] mapping.
     pub fn from_json_str(body: &str, context: impl Into<String>) -> Result<Self, EnvelopeError> {
         let context = context.into();
         serde_json::from_str(body).map_err(|source| EnvelopeError::InvalidShape {
@@ -110,10 +90,8 @@ mod tests {
     fn rejects_malformed_json() {
         let raw = r#"{"code":0,"data": "#;
         let err = Envelope::<Payload>::from_json_str(raw, "test").unwrap_err();
-        // `serde_json` reports malformed JSON as a parse error, which lands
-        // in InvalidShape because the shape check goes through the same
-        // path. Either variant is acceptable here as long as the original
-        // error is preserved.
+        // `serde_json` reports malformed JSON as a parse error, which lands in
+        // InvalidShape because the shape check goes through the same path.
         assert!(matches!(
             err,
             EnvelopeError::InvalidShape { .. } | EnvelopeError::MalformedJson { .. }

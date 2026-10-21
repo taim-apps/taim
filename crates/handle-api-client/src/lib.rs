@@ -1,24 +1,12 @@
 //! Outbound HTTP/JSON client for the yudao-java backend.
 //!
-//! The crate owns three responsibilities and nothing more:
+//! Owns the yudao response envelope, the typed `(HTTP status, envelope.code)`
+//! error mapping, and a `reqwest` client with `tenant-id` / `Authorization`
+//! header middleware. The bearer token is never held on the client; it lives in
+//! `token-store` and `AuthHeaderMiddleware` reads it per request.
 //!
-//! * [`envelope`] — the `{code, data, msg, success}` envelope that yudao
-//!   returns on every JSON endpoint.
-//! * [`error`] — a typed mapping from `(HTTP status, envelope.code)` to
-//!   variants the caller can match on.
-//! * [`client`] — a `reqwest`-based client with a `tenant-id` header
-//!   middleware and tracing instrumentation.
-//!
-//! The bearer token never sits on the client — it lives in
-//! `token-store`, and `AuthHeaderMiddleware` reads it on every request.
-//! See `taim-doc/鉴权和用户数据加密/rust-api-token/rust-api-token.md` for the
-//! full justification.
-//!
-//! The crate deliberately stops at the typed-error boundary. How a caller
-//! surfaces each error variant (toast, dialog, inline label, log entry) is
-//! the caller's responsibility — it lives outside this crate so that the
-//! HTTP layer stays free of UI / i18n knowledge and so that the same
-//! typed error can drive both a desktop GUI and a future headless CLI.
+//! Error surfacing (toast, dialog, inline label, log entry) is the caller's
+//! responsibility so this crate stays free of UI / i18n knowledge.
 
 #![deny(unsafe_code)]
 
