@@ -115,7 +115,20 @@ fn main() {
     // `taim-member` side stores the `Handle` so it can spawn Tokio tasks
     // without taking ownership of (and later dropping) the `Runtime`.
     let leaked: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
-    taim_member::runtime::set_global_handle(leaked.handle().clone());
+    process_runtime::install_handle(leaked.handle().clone());
+    // `TaimEnv::from_env` already defaults to `Prod` when `TAIM_ENV` is
+    // unset, so a returned value here is always usable; we still log the
+    // error path so a typo in the environment variable is visible
+    // instead of silently pointing the client at the prod tenant.
+    let taim_env = match base_config::TaimEnv::from_env() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("TAIM_ENV is malformed: {err}. Falling back to Prod.");
+            base_config::TaimEnv::Prod
+        }
+    };
+    process_runtime::install_api_client(&base_config::ApiProfile::for_env(taim_env))
+        .expect("failed to build the process-wide API client");
 
     oxideterm_acp_adapter::run_from_env_if_requested();
     let native_launch_args = native_launch_args().unwrap_or_else(|error| {

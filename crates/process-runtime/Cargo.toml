@@ -1,0 +1,19 @@
+[lints]
+workspace = true
+
+[package]
+name = "process-runtime"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+# Holds the global tokio Handle so any crate can spawn onto the process
+# runtime regardless of whether it is currently on a Tokio thread.
+tokio.workspace = true
+
+# Builds the global ApiClient used for all yudao-java backend calls.
+# Token rotation is handled by `token-store` (transitive dep); this crate
+# only constructs the client once and returns it.
+handle-api-client = { path = "../handle-api-client" }
+base-config = { path = "../base-config" }

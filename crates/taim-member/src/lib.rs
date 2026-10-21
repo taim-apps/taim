@@ -44,7 +44,6 @@ pub mod callbacks;
 pub mod config;
 pub mod error;
 mod os;
-pub mod runtime;
 
 pub use apple::AppleIdCredential;
 pub use backend::session::AccountSession;
@@ -54,7 +53,7 @@ pub use os::AppleLoginPath;
 
 use crate::apple::web::WebLoginHandle;
 use crate::backend::apple_oauth;
-use crate::runtime::spawn;
+use process_runtime::spawn;
 
 /// Drive the sign-in flow for the current platform and return a
 /// session.
@@ -90,13 +89,13 @@ use crate::runtime::spawn;
 /// * The HTTP calls [`crate::backend::apple_oauth::post_oauth_callback`] and
 ///   [`crate::apple::web::WebLoginHandle::await_session`] need the
 ///   runtime. They are dispatched onto the **process-wide Tokio
-///   runtime** owned by `oxideterm-gpui-app` (see
-///   [`crate::runtime`]) and brought back through a
-///   [`futures::channel::oneshot`], whose `Receiver::await` does not
+///   runtime** owned by `oxideterm-gpui-app` and shared through
+///   `process-runtime` (see [`process_runtime`]) and brought back through
+///   a [`futures::channel::oneshot`], whose `Receiver::await` does not
 ///   require a Tokio runtime on the receiving side.
 ///
 /// The Tokio runtime itself is leaked on shutdown to avoid noisy
-/// worker-thread panics — see [`crate::runtime`] for the rationale.
+/// worker-thread panics — see [`process_runtime`] for the rationale.
 ///
 /// ## Token handoff
 ///
@@ -104,7 +103,9 @@ use crate::runtime::spawn;
 /// to hand to `token_store::install_session`. This crate does **not**
 /// persist the session itself.
 pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<AccountSession> {
-    let http = apple_oauth::build_http_client(config)?;
+    // The application binary installs the process-wide client during
+    // startup, so every backend call here shares one connection pool.
+    let http = process_runtime::api_client();
     let config = config.clone();
     let path = AppleLoginPath::detect();
 
@@ -175,7 +176,7 @@ pub async fn start_taim_sign_in(config: &TaimMemberConfig) -> TaimMemberResult<A
 ///
 /// `Handle::spawn` on the global Tokio runtime only panics if the
 /// runtime's workers are gone — i.e. at process exit, which the
-/// leak on shutdown (see `runtime.rs`) rules out for the sign-in
+/// leak on shutdown (see `process_runtime`) rules out for the sign-in
 /// flow's lifetime.
 async fn run_on_signin_runtime<F, Fut>(make_fut: F) -> TaimMemberResult<Fut::Output>
 where

@@ -60,6 +60,7 @@ members = [
   "crates/oxideterm-modem-transfer",
   "crates/oxideterm-wsl-graphics",
   "crates/oxideterm-gpui-app",
+  "crates/process-runtime",
   "crates/oxideterm-render-policy",
   "crates/oxideterm-remote-desktop",
   "crates/oxideterm-vnc-helper",
