@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(cfg.tenant_id, 162);
         assert_eq!(
             cfg.oauth2.landing_page_url,
-            "https://taim-apple-sign.shiningapps.top"
+            "https://taim-apple-sign.betop.vip"
         );
         assert_eq!(cfg.oauth2.web_poll_timeout, Duration::from_secs(120));
         assert_eq!(cfg.oauth2.web_poll_interval, Duration::from_millis(1000));
