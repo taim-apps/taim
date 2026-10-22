@@ -77,6 +77,7 @@
       "reconnect": "Reconnect",
       "help": "Help & About",
       "keybindings": "Keybindings",
+      "account": "Account",
       "graphics": "Graphics",
       "network": "Network & External Access"
     },
@@ -1954,28 +1955,22 @@
       "testing": "Testing...",
       "test_success": "Connected in {{elapsed}} ms",
       "test_error": "Test failed: {{error}}"
+    },
+    "account": {
+      "title": "Account",
+      "description": "Sign in with Apple and manage your Taim account.",
+      "section_title": "Account",
+      "signed_in": "Signed in",
+      "signed_out": "Not signed in",
+      "sign_in_with_apple": "Sign in with Apple",
+      "signing_in": "Signing in…",
+      "signin_failed": "Sign-in failed, please retry",
+      "logout": "Log out",
+      "logged_out_hint": "You have been signed out",
+      "session_restore_hint": "Your session will be restored on next launch"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "Remote Desktop"
-  },
-  "account": {
-    "error.cancelled": "Sign in was cancelled",
-    "error.timeout": "Login timed out",
-    "error.bridge_expired": "Login bridge expired, please retry",
-    "error.identity_token_rejected": "Apple ID credential rejected",
-    "error.identity_token_modal_title": "Apple ID rejected",
-    "error.backend_rejected": "Backend rejected the login",
-    "error.misconfigured": "Taim member configuration is incomplete",
-    "error.misconfigured_modal_title": "Taim member misconfigured",
-    "error.platform": "System sign-in sheet was closed before completion",
-    "error.unknown": "An unknown error occurred",
-    "signed_in_as": "Sign-in successful",
-    "signed_in_label": "Signed in",
-    "signed_out_label": "Not signed in",
-    "login_with_apple": "Sign in with Apple",
-    "log_out": "Log out",
-    "loading_account": "Loading account…",
-    "account_unavailable": "Not available"
   }
 }

@@ -77,6 +77,7 @@
       "reconnect": "自動重連",
       "help": "說明與關於",
       "keybindings": "快捷鍵",
+      "account": "帳號",
       "graphics": "圖形",
       "network": "網路與外部存取"
     },
@@ -1954,28 +1955,22 @@
       "testing": "測試中...",
       "test_success": "已連線，用時 {{elapsed}} ms",
       "test_error": "測試失敗：{{error}}"
+    },
+    "account": {
+      "title": "帳號",
+      "description": "使用 Apple 登入並管理你的 Taim 帳號。",
+      "section_title": "帳號",
+      "signed_in": "已登入",
+      "signed_out": "未登入",
+      "sign_in_with_apple": "使用 Apple 登入",
+      "signing_in": "登入中…",
+      "signin_failed": "登入失敗，請重試",
+      "logout": "登出",
+      "logged_out_hint": "你已登出",
+      "session_restore_hint": "下次啟動時會自動還原工作階段"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "遠端桌面"
-  },
-  "account": {
-    "error.cancelled": "登入已取消",
-    "error.timeout": "登入逾時",
-    "error.bridge_expired": "登入橋接已過期，請重試",
-    "error.identity_token_rejected": "Apple 憑證被拒絕",
-    "error.identity_token_modal_title": "Apple 憑證被拒絕",
-    "error.backend_rejected": "後端拒絕此次登入",
-    "error.misconfigured": "Taim 成員設定不完整",
-    "error.misconfigured_modal_title": "Taim 成員設定錯誤",
-    "error.platform": "登入視窗在完成前被關閉",
-    "error.unknown": "發生未知錯誤",
-    "signed_in_as": "已登入",
-    "signed_in_label": "已登入",
-    "signed_out_label": "未登入",
-    "login_with_apple": "使用 Apple 登入",
-    "log_out": "登出",
-    "loading_account": "正在載入帳號…",
-    "account_unavailable": "暫時無法使用"
   }
 }

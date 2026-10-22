@@ -77,6 +77,7 @@
       "reconnect": "Reconexão",
       "help": "Ajuda e Sobre",
       "keybindings": "Atalhos de teclado",
+      "account": "Conta",
       "graphics": "Gráficos",
       "network": "Rede e acesso externo"
     },
@@ -1954,28 +1955,22 @@
       "testing": "Testando...",
       "test_success": "Conectado em {{elapsed}} ms",
       "test_error": "Falha no teste: {{error}}"
+    },
+    "account": {
+      "title": "Conta",
+      "description": "Entre com a Apple e gerencie sua conta da Taim.",
+      "section_title": "Conta",
+      "signed_in": "Conectado",
+      "signed_out": "Desconectado",
+      "sign_in_with_apple": "Entrar com Apple",
+      "signing_in": "Conectando…",
+      "signin_failed": "Falha ao entrar, tente novamente",
+      "logout": "Sair",
+      "logged_out_hint": "Você saiu da conta",
+      "session_restore_hint": "Sua sessão será restaurada no próximo início"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "Área de trabalho remota"
-  },
-  "account": {
-    "error.cancelled": "Login cancelado",
-    "error.timeout": "Tempo limite de login esgotado",
-    "error.bridge_expired": "Ponte de login expirada, tente novamente",
-    "error.identity_token_rejected": "Credenciais Apple rejeitadas",
-    "error.identity_token_modal_title": "Credenciais Apple rejeitadas",
-    "error.backend_rejected": "O backend rejeitou o login",
-    "error.misconfigured": "Configuração de membro do Taim incompleta",
-    "error.misconfigured_modal_title": "Configuração de membro do Taim incorreta",
-    "error.platform": "Janela de login fechada antes da conclusão",
-    "error.unknown": "Ocorreu um erro desconhecido",
-    "signed_in_as": "Conectado",
-    "signed_in_label": "Conectado",
-    "signed_out_label": "Desconectado",
-    "login_with_apple": "Entrar com Apple",
-    "log_out": "Sair",
-    "loading_account": "Carregando conta…",
-    "account_unavailable": "Indisponível"
   }
 }

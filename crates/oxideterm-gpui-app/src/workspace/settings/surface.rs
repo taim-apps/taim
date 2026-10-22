@@ -777,6 +777,7 @@ impl WorkspaceApp {
             SettingsTab::Knowledge => self.settings_knowledge_section(section_index, cx),
             SettingsTab::Keybindings => self.settings_keybindings_section(section_index, cx),
             SettingsTab::Help => self.settings_help_section(section_index, cx),
+            SettingsTab::Account => self.settings_account_section(section_index, cx),
         }
     }
 

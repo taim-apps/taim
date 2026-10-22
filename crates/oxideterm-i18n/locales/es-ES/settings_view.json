@@ -77,6 +77,7 @@
       "reconnect": "Reconexión",
       "help": "Ayuda e Info",
       "keybindings": "Atajos de teclado",
+      "account": "Cuenta",
       "graphics": "Gráficos",
       "network": "Red y acceso externo"
     },
@@ -1954,28 +1955,22 @@
       "testing": "Probando...",
       "test_success": "Conectado en {{elapsed}} ms",
       "test_error": "La prueba falló: {{error}}"
+    },
+    "account": {
+      "title": "Cuenta",
+      "description": "Inicia sesión con Apple y gestiona tu cuenta de Taim.",
+      "section_title": "Cuenta",
+      "signed_in": "Sesión iniciada",
+      "signed_out": "Sin sesión",
+      "sign_in_with_apple": "Iniciar sesión con Apple",
+      "signing_in": "Iniciando sesión…",
+      "signin_failed": "Error al iniciar sesión, inténtalo de nuevo",
+      "logout": "Cerrar sesión",
+      "logged_out_hint": "Has cerrado la sesión",
+      "session_restore_hint": "Tu sesión se restaurará en el próximo inicio"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "Escritorio remoto"
-  },
-  "account": {
-    "error.cancelled": "Se canceló el inicio de sesión",
-    "error.timeout": "Tiempo de inicio de sesión agotado",
-    "error.bridge_expired": "El puente de inicio de sesión ha caducado, vuelva a intentarlo",
-    "error.identity_token_rejected": "Credenciales de Apple rechazadas",
-    "error.identity_token_modal_title": "Credenciales de Apple rechazadas",
-    "error.backend_rejected": "El backend rechazó el inicio de sesión",
-    "error.misconfigured": "La configuración del miembro de Taim está incompleta",
-    "error.misconfigured_modal_title": "Configuración del miembro de Taim errónea",
-    "error.platform": "La ventana de inicio de sesión se cerró antes de finalizar",
-    "error.unknown": "Se produjo un error desconocido",
-    "signed_in_as": "Sesión iniciada",
-    "signed_in_label": "Sesión iniciada",
-    "signed_out_label": "Sin sesión",
-    "login_with_apple": "Iniciar sesión con Apple",
-    "log_out": "Cerrar sesión",
-    "loading_account": "Cargando cuenta…",
-    "account_unavailable": "No disponible"
   }
 }

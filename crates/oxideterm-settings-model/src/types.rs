@@ -41,6 +41,7 @@ pub enum SettingsTab {
     Knowledge,
     Keybindings,
     Help,
+    Account,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -391,6 +392,7 @@ impl SettingsTab {
             Self::Ide,
             Self::Ai,
             Self::Knowledge,
+            Self::Account,
             Self::Help,
         ]
     }
@@ -410,6 +412,7 @@ impl SettingsTab {
             Self::Knowledge => "knowledge",
             Self::Keybindings => "keybindings",
             Self::Help => "help",
+            Self::Account => "account",
         }
     }
 
@@ -430,7 +433,9 @@ impl SettingsTab {
                 Self::Privilege,
             ],
             &[Self::Ide, Self::Ai, Self::Knowledge],
-            &[Self::Help],
+            // Account precedes Help inside the support group so the sign-in
+            // entry stays above the diagnostic pages in the sidebar.
+            &[Self::Account, Self::Help],
         ]
     }
 
@@ -449,6 +454,7 @@ impl SettingsTab {
             Self::Knowledge => "settings_view.tabs.knowledge",
             Self::Keybindings => "settings_view.tabs.keybindings",
             Self::Help => "settings_view.tabs.help",
+            Self::Account => "settings_view.tabs.account",
         }
     }
 
@@ -467,6 +473,7 @@ impl SettingsTab {
             Self::Knowledge => "settings_view.knowledge.title",
             Self::Keybindings => "settings_view.keybindings.title",
             Self::Help => "settings_view.help.title",
+            Self::Account => "settings_view.account.title",
         }
     }
 
@@ -485,6 +492,7 @@ impl SettingsTab {
             Self::Knowledge => "settings_view.knowledge.description",
             Self::Keybindings => "settings_view.keybindings.description",
             Self::Help => "settings_view.help.description",
+            Self::Account => "settings_view.account.description",
         }
     }
 
@@ -501,6 +509,7 @@ impl SettingsTab {
             Self::Knowledge => SettingsTabIcon::BookOpen,
             Self::Keybindings => SettingsTabIcon::Keyboard,
             Self::Help => SettingsTabIcon::HelpCircle,
+            Self::Account => SettingsTabIcon::Lock,
         }
     }
 }
@@ -731,6 +740,7 @@ pub enum SettingsTabIcon {
     HelpCircle,
     Key,
     Keyboard,
+    Lock,
     Monitor,
     Network,
     Shield,

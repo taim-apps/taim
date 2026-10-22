@@ -77,6 +77,7 @@
       "reconnect": "자동 재연결",
       "help": "도움말 및 정보",
       "keybindings": "키 바인딩",
+      "account": "계정",
       "graphics": "그래픽",
       "network": "네트워크 및 외부 접근"
     },
@@ -1954,28 +1955,22 @@
       "testing": "테스트 중...",
       "test_success": "{{elapsed}} ms 만에 연결됨",
       "test_error": "테스트 실패: {{error}}"
+    },
+    "account": {
+      "title": "계정",
+      "description": "Apple로 로그인하고 Taim 계정을 관리하세요.",
+      "section_title": "계정",
+      "signed_in": "로그인됨",
+      "signed_out": "로그인되지 않음",
+      "sign_in_with_apple": "Apple로 로그인",
+      "signing_in": "로그인 중…",
+      "signin_failed": "로그인에 실패했습니다. 다시 시도해 주세요",
+      "logout": "로그아웃",
+      "logged_out_hint": "로그아웃되었습니다",
+      "session_restore_hint": "다음 시작 시 세션이 복원됩니다"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "원격 데스크톱"
-  },
-  "account": {
-    "error.cancelled": "로그인이 취소되었습니다",
-    "error.timeout": "로그인 시간이 초과되었습니다",
-    "error.bridge_expired": "로그인 브리지가 만료되었습니다. 다시 시도해 주세요",
-    "error.identity_token_rejected": "Apple 인증이 거부되었습니다",
-    "error.identity_token_modal_title": "Apple 인증이 거부되었습니다",
-    "error.backend_rejected": "백엔드가 로그인을 거부했습니다",
-    "error.misconfigured": "Taim 멤버 설정이 완전하지 않습니다",
-    "error.misconfigured_modal_title": "Taim 멤버 설정 오류",
-    "error.platform": "로그인 창이 완료 전에 닫혔습니다",
-    "error.unknown": "알 수 없는 오류가 발생했습니다",
-    "signed_in_as": "로그인됨",
-    "signed_in_label": "로그인됨",
-    "signed_out_label": "로그인되지 않음",
-    "login_with_apple": "Apple로 로그인",
-    "log_out": "로그아웃",
-    "loading_account": "계정 정보 불러오는 중…",
-    "account_unavailable": "사용할 수 없음"
   }
 }

@@ -220,6 +220,7 @@ pub fn settings_tab_section_count(
             keybinding_settings_section_count(dynamic.visible_keybinding_scope_count)
         }
         SettingsTab::Help => 6,
+        SettingsTab::Account => 1,
     }
 }
 
@@ -331,5 +332,54 @@ mod tests {
         assert_eq!(layout.groups().last(), Some(&original_first_group));
         assert!(layout.remove_empty_group(4));
         assert_eq!(layout.group_count(), 5);
+    }
+
+    #[test]
+    fn default_layout_places_account_above_help() {
+        let layout = SettingsNavigationLayout::default();
+
+        let flat: Vec<SettingsTab> = layout.groups().iter().flatten().copied().collect();
+        let account = flat
+            .iter()
+            .position(|tab| *tab == SettingsTab::Account)
+            .expect("default layout must expose the account tab");
+        let help = flat
+            .iter()
+            .position(|tab| *tab == SettingsTab::Help)
+            .expect("default layout must expose the help tab");
+
+        // 顺序契约:账号入口在帮助之上,否则用户要翻到诊断页之后才看到登录。
+        assert!(
+            account < help,
+            "account must precede help in the default navigation order"
+        );
+        assert_eq!(
+            flat[account..=help],
+            [SettingsTab::Account, SettingsTab::Help],
+            "account and help must stay adjacent in the support group"
+        );
+    }
+
+    #[test]
+    fn account_tab_is_reachable_after_loading_a_legacy_custom_layout() {
+        // 旧版本持久化的分组里没有 account;加载时必须补进来而不是丢弃,
+        // 否则已经自定义过导航的用户永远看不到账号入口。
+        let persisted = vec![vec![
+            "help".to_string(),
+            "general".to_string(),
+        ]];
+
+        let layout = SettingsNavigationLayout::from_persisted_groups(&persisted);
+        let flat: Vec<SettingsTab> = layout.groups().iter().flatten().copied().collect();
+
+        assert!(
+            flat.contains(&SettingsTab::Account),
+            "account tab must be appended to a legacy persisted layout"
+        );
+        assert_eq!(
+            flat.len(),
+            SettingsTab::all().len(),
+            "every tab must stay reachable exactly once"
+        );
     }
 }

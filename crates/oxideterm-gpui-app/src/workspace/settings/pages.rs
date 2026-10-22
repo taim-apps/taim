@@ -1,6 +1,7 @@
 use super::*;
 
 mod constants;
+mod account;
 mod help;
 mod helpers;
 mod keybindings;

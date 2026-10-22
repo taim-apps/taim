@@ -265,6 +265,7 @@ fn settings_tab_lucide(icon: SettingsTabIcon) -> LucideIcon {
         SettingsTabIcon::HelpCircle => LucideIcon::HelpCircle,
         SettingsTabIcon::Key => LucideIcon::Key,
         SettingsTabIcon::Keyboard => LucideIcon::Keyboard,
+        SettingsTabIcon::Lock => LucideIcon::Lock,
         SettingsTabIcon::Monitor => LucideIcon::Monitor,
         SettingsTabIcon::Network => LucideIcon::Network,
         SettingsTabIcon::Shield => LucideIcon::Shield,

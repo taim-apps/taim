@@ -77,6 +77,7 @@
       "reconnect": "Reconnexion",
       "help": "Aide et À propos",
       "keybindings": "Raccourcis clavier",
+      "account": "Compte",
       "graphics": "Graphiques",
       "network": "Réseau et accès externe"
     },
@@ -1954,28 +1955,22 @@
       "testing": "Test en cours...",
       "test_success": "Connecté en {{elapsed}} ms",
       "test_error": "Échec du test : {{error}}"
+    },
+    "account": {
+      "title": "Compte",
+      "description": "Connectez-vous avec Apple et gérez votre compte Taim.",
+      "section_title": "Compte",
+      "signed_in": "Connecté",
+      "signed_out": "Non connecté",
+      "sign_in_with_apple": "Se connecter avec Apple",
+      "signing_in": "Connexion en cours…",
+      "signin_failed": "Échec de la connexion, veuillez réessayer",
+      "logout": "Se déconnecter",
+      "logged_out_hint": "Vous avez été déconnecté",
+      "session_restore_hint": "Votre session sera rétablie au prochain lancement"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "Bureau distant"
-  },
-  "account": {
-    "error.cancelled": "Connexion annulée",
-    "error.timeout": "Délai de connexion dépassé",
-    "error.bridge_expired": "Pont de connexion expiré, veuillez réessayer",
-    "error.identity_token_rejected": "Identifiants Apple refusés",
-    "error.identity_token_modal_title": "Identifiants Apple refusés",
-    "error.backend_rejected": "Le backend a refusé la connexion",
-    "error.misconfigured": "Configuration du membre Taim incomplète",
-    "error.misconfigured_modal_title": "Configuration du membre Taim erronée",
-    "error.platform": "Fenêtre de connexion fermée avant la fin",
-    "error.unknown": "Une erreur inconnue est survenue",
-    "signed_in_as": "Connecté",
-    "signed_in_label": "Connecté",
-    "signed_out_label": "Non connecté",
-    "login_with_apple": "Se connecter avec Apple",
-    "log_out": "Se déconnecter",
-    "loading_account": "Chargement du compte…",
-    "account_unavailable": "Indisponible"
   }
 }

@@ -77,6 +77,7 @@
       "reconnect": "自动重连",
       "help": "帮助与关于",
       "keybindings": "快捷键",
+      "account": "账号",
       "graphics": "图形",
       "network": "网络与外部访问"
     },
@@ -1954,28 +1955,22 @@
       "testing": "测试中...",
       "test_success": "已连接，用时 {{elapsed}} ms",
       "test_error": "测试失败：{{error}}"
+    },
+    "account": {
+      "title": "账号",
+      "description": "使用 Apple 登录并管理你的 Taim 账号。",
+      "section_title": "账号",
+      "signed_in": "已登录",
+      "signed_out": "未登录",
+      "sign_in_with_apple": "使用 Apple 登录",
+      "signing_in": "正在登录…",
+      "signin_failed": "登录失败，请重试",
+      "logout": "退出登录",
+      "logged_out_hint": "你已退出登录",
+      "session_restore_hint": "下次启动时会自动恢复会话"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "远程桌面"
-  },
-  "account": {
-    "error.cancelled": "登录已取消",
-    "error.timeout": "登录超时",
-    "error.bridge_expired": "登录桥接已过期，请重试",
-    "error.identity_token_rejected": "Apple 凭据被拒绝",
-    "error.identity_token_modal_title": "Apple 凭据被拒绝",
-    "error.backend_rejected": "后端拒绝了此次登录",
-    "error.misconfigured": "Taim 成员配置不完整",
-    "error.misconfigured_modal_title": "Taim 成员配置错误",
-    "error.platform": "登录窗口在完成前被关闭",
-    "error.unknown": "发生未知错误",
-    "signed_in_as": "已登录",
-    "signed_in_label": "已登录",
-    "signed_out_label": "未登录",
-    "login_with_apple": "使用 Apple 登录",
-    "log_out": "退出登录",
-    "loading_account": "正在加载账号…",
-    "account_unavailable": "暂不可用"
   }
 }

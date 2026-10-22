@@ -77,6 +77,7 @@
       "reconnect": "自動再接続",
       "help": "ヘルプと詳細",
       "keybindings": "キーバインド",
+      "account": "アカウント",
       "graphics": "グラフィックス",
       "network": "ネットワークと外部アクセス"
     },
@@ -1954,28 +1955,22 @@
       "testing": "テスト中...",
       "test_success": "{{elapsed}} ms で接続しました",
       "test_error": "テスト失敗: {{error}}"
+    },
+    "account": {
+      "title": "アカウント",
+      "description": "Apple でサインインして、Taim アカウントを管理します。",
+      "section_title": "アカウント",
+      "signed_in": "サインイン済み",
+      "signed_out": "サインアウト",
+      "sign_in_with_apple": "Apple でサインイン",
+      "signing_in": "サインイン中…",
+      "signin_failed": "サインインに失敗しました。もう一度お試しください",
+      "logout": "サインアウト",
+      "logged_out_hint": "サインアウトしました",
+      "session_restore_hint": "次回起動時にセッションが復元されます"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "リモートデスクトップ"
-  },
-  "account": {
-    "error.cancelled": "サインインをキャンセルしました",
-    "error.timeout": "サインインがタイムアウトしました",
-    "error.bridge_expired": "ログインブリッジの有効期限が切れました。もう一度お試しください",
-    "error.identity_token_rejected": "Apple 認証が拒否されました",
-    "error.identity_token_modal_title": "Apple 認証が拒否されました",
-    "error.backend_rejected": "バックエンドがサインインを拒否しました",
-    "error.misconfigured": "Taim メンバー設定が不完全です",
-    "error.misconfigured_modal_title": "Taim メンバー設定エラー",
-    "error.platform": "サインインウィンドウが完了前に閉じられました",
-    "error.unknown": "不明なエラーが発生しました",
-    "signed_in_as": "サインイン済み",
-    "signed_in_label": "サインイン済み",
-    "signed_out_label": "未サインイン",
-    "login_with_apple": "Apple でサインイン",
-    "log_out": "サインアウト",
-    "loading_account": "アカウント情報を読み込み中…",
-    "account_unavailable": "利用できません"
   }
 }

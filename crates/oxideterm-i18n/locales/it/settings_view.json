@@ -77,6 +77,7 @@
       "reconnect": "Riconnessione",
       "help": "Aiuto e Info",
       "keybindings": "Scorciatoie da tastiera",
+      "account": "Account",
       "graphics": "Grafica",
       "network": "Rete e accesso esterno"
     },
@@ -1954,28 +1955,22 @@
       "testing": "Test in corso...",
       "test_success": "Connesso in {{elapsed}} ms",
       "test_error": "Test non riuscito: {{error}}"
+    },
+    "account": {
+      "title": "Account",
+      "description": "Accedi con Apple e gestisci il tuo account Taim.",
+      "section_title": "Account",
+      "signed_in": "Accesso effettuato",
+      "signed_out": "Non connesso",
+      "sign_in_with_apple": "Accedi con Apple",
+      "signing_in": "Accesso in corso…",
+      "signin_failed": "Accesso non riuscito, riprova",
+      "logout": "Esci",
+      "logged_out_hint": "Hai effettuato la disconnessione",
+      "session_restore_hint": "La sessione verrà ripristinata al prossimo avvio"
     }
   },
   "terminal": {
     "bg_tab_remote_desktop": "Desktop remoto"
-  },
-  "account": {
-    "error.cancelled": "Accesso annullato",
-    "error.timeout": "Accesso scaduto per timeout",
-    "error.bridge_expired": "Bridge di accesso scaduto, riprova",
-    "error.identity_token_rejected": "Credenziali Apple rifiutate",
-    "error.identity_token_modal_title": "Credenziali Apple rifiutate",
-    "error.backend_rejected": "Il backend ha rifiutato l'accesso",
-    "error.misconfigured": "Configurazione membro Taim incompleta",
-    "error.misconfigured_modal_title": "Configurazione membro Taim errata",
-    "error.platform": "Finestra di accesso chiusa prima del completamento",
-    "error.unknown": "Si è verificato un errore sconosciuto",
-    "signed_in_as": "Accesso effettuato",
-    "signed_in_label": "Accesso effettuato",
-    "signed_out_label": "Non connesso",
-    "login_with_apple": "Accedi con Apple",
-    "log_out": "Esci",
-    "loading_account": "Caricamento account…",
-    "account_unavailable": "Non disponibile"
   }
 }
