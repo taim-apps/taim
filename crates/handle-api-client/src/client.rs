@@ -78,8 +78,10 @@ impl ApiClient {
         url: &str,
         body: &T,
     ) -> Result<reqwest::Response, ApiError> {
-        // 临时诊断：完整打印请求体。仅 debug 构建生效，避免 id_token / nonce
-        // 进入 release 的 stderr；禁止删除
+        // 临时诊断：完整打印请求体。仅 debug 构建生效。
+        // TODO(http-debug):web login 端到端排查结束后删除本段。
+        // oauth-callback 的请求体含 `id_token` / `nonce`，因此只能留在
+        // debug 构建。
         #[cfg(debug_assertions)]
         eprintln!(
             "[http] POST {url} payload={}",
@@ -109,7 +111,10 @@ impl ApiClient {
         url: &str,
         query: Option<(&str, &str)>,
     ) -> Result<InnerResponse, ApiError> {
-        // 临时诊断：GET 没有请求体，用完整 URL + query 代替 payload。禁止删除
+        // 临时诊断：GET 没有请求体，用完整 URL + query 代替 payload。
+        // TODO(http-debug):web login 端到端排查结束后删除本段。
+        // login-status 的 `login_id` 是换取会话的唯一凭据，故这段只能留在
+        // debug 构建。
         #[cfg(debug_assertions)]
         eprintln!(
             "[http] GET {url} query={}",
@@ -134,6 +139,9 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> Result<String, ApiError> {
         let url = response.url().to_string();
+        // `text()` 消费 response，状态码只能在 drain 之前取；诊断只在 debug
+        // 构建存在，release 下这个绑定同样必须去掉，否则成为未使用变量。
+        #[cfg(debug_assertions)]
         let http_status = response.status().as_u16();
         let body_text = response.text().await.map_err(|e| {
             let context = context.into();
@@ -142,7 +150,10 @@ impl ApiClient {
                 source: anyhow::anyhow!(e),
             }
         })?;
-        // 临时诊断：完整打印响应体。仅 debug 构建生效。禁止删除
+        // 临时诊断：完整打印响应体。仅 debug 构建生效。
+        // TODO(http-debug):web login 端到端排查结束后删除本段。
+        // 该响应体在 oauth-callback / login-status 的 `issued` 分支里含
+        // `internal_session_token`，因此这段只能留在 debug 构建。
         #[cfg(debug_assertions)]
         eprintln!("[http] {http_status} {url} response={body_text}");
         Ok(body_text)

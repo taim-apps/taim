@@ -23,10 +23,10 @@ use crate::error::TaimMemberError;
 /// GUI consumers keep using idiomatic snake_case Rust field names regardless
 /// of what the backend ships.
 ///
-/// The `mobile` field is **deliberately absent**: desensitization happens
-/// server-side as documented in `taim-doc/帐号页/Account-MVP.md` §10.5 and
-/// the MVP UI never renders a phone number, so the Rust type does not carry
-/// one either.
+/// The `mobile` field is **deliberately absent**: the backend VO
+/// `AppMemberUserInfoRespVO` does ship a `mobile` field, but the MVP UI never
+/// renders a phone number, so the Rust type carries one neither and the value
+/// is never read off the wire.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountInfoPayload {
@@ -65,7 +65,13 @@ pub async fn fetch_account_info(
     let url = config.account_url();
     // 临时诊断:Account 页失败时静默回落 `—`,不记日志,导致线上
     // 无法区分"没发请求"和"被后端拒绝"。这里只打不含凭据的信号:URL、
-    // 是否携带 bearer(布尔,不打印值)、结果种类。排查完成后应删除。
+    // 是否携带 bearer(布尔,不打印值)、结果种类。
+    //
+    // TODO(account-debug):web login 端到端排查结束后删除本段与下方
+    // `match` 块。web 流程登录成功后经
+    // `refresh_account_member` 走本函数,`携带bearer` 可区分"轮询已拿到
+    // token 但身份接口拉不到"与"token 未落地"。
+    #[cfg(debug_assertions)]
     eprintln!(
         "[account_info] 请求开始 url={url} 携带bearer={}",
         token_store::current_token().is_some()
@@ -73,17 +79,21 @@ pub async fn fetch_account_info(
     let payload = client
         .get_json_with_decode::<AccountInfoPayload>(&url, None, "fetch_account_info")
         .await;
-    match &payload {
-        Ok(value) => eprintln!(
-            "[account_info] 请求成功 id={} email={:?}",
-            value.id, value.email
-        ),
-        Err(err) => eprintln!("[account_info] 请求失败 {err:?}"),
+    #[cfg(debug_assertions)]
+    {
+        match &payload {
+            Ok(value) => eprintln!(
+                "[account_info] 请求成功 id={} email={:?}",
+                value.id, value.email
+            ),
+            Err(err) => eprintln!("[account_info] 请求失败 {err:?}"),
+        }
     }
     let payload = payload?;
     // 一旦 id 落到默认 0,这意味着后端换了字段名但忘了同步 Rust alias,
     // 在生产线上会留下 0-id 成员。把它映射成 transport error,让上层
-    // 走"未知失败"渲染路径,与 §A4 `MemberAccountRefresh::Failed` 对齐。
+    // `refresh_account_member` 静默回落 `member = None`,不把 0-id 写进
+    // GUI 状态机。
     check_account_info_shape(&payload, &url)?;
     Ok(payload)
 }
