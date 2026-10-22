@@ -1967,7 +1967,10 @@
       "signin_failed": "Échec de la connexion, veuillez réessayer",
       "logout": "Se déconnecter",
       "logged_out_hint": "Vous avez été déconnecté",
-      "session_restore_hint": "Votre session sera rétablie au prochain lancement"
+      "session_restore_hint": "Votre session sera rétablie au prochain lancement",
+      "member_email_label": "E-mail :",
+      "member_id_label": "ID membre :",
+      "copy_id_hint": "Copié"
     }
   },
   "terminal": {

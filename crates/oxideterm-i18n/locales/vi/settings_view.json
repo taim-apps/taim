@@ -1967,7 +1967,10 @@
       "signin_failed": "Đăng nhập thất bại, vui lòng thử lại",
       "logout": "Đăng xuất",
       "logged_out_hint": "Bạn đã đăng xuất",
-      "session_restore_hint": "Phiên sẽ được khôi phục khi khởi động lần sau"
+      "session_restore_hint": "Phiên sẽ được khôi phục khi khởi động lần sau",
+      "member_email_label": "Email:",
+      "member_id_label": "ID thành viên:",
+      "copy_id_hint": "Đã sao chép"
     }
   },
   "terminal": {

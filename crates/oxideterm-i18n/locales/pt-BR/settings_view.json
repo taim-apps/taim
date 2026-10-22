@@ -1967,7 +1967,10 @@
       "signin_failed": "Falha ao entrar, tente novamente",
       "logout": "Sair",
       "logged_out_hint": "Você saiu da conta",
-      "session_restore_hint": "Sua sessão será restaurada no próximo início"
+      "session_restore_hint": "Sua sessão será restaurada no próximo início",
+      "member_email_label": "E-mail:",
+      "member_id_label": "ID do membro:",
+      "copy_id_hint": "Copiado"
     }
   },
   "terminal": {

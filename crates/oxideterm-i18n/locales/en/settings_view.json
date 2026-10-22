@@ -1967,7 +1967,10 @@
       "signin_failed": "Sign-in failed, please retry",
       "logout": "Log out",
       "logged_out_hint": "You have been signed out",
-      "session_restore_hint": "Your session will be restored on next launch"
+      "session_restore_hint": "Your session will be restored on next launch",
+      "member_email_label": "Email:",
+      "member_id_label": "Member ID:",
+      "copy_id_hint": "Copied"
     }
   },
   "terminal": {

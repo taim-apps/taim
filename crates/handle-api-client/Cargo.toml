@@ -20,3 +20,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 token-store = { path = "../token-store" }
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true }

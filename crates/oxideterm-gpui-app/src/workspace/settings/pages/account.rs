@@ -12,6 +12,13 @@
 
 use super::*;
 use crate::workspace::member::AccountState;
+use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
+
+/// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
+const ACCOUNT_VALUE_PLACEHOLDER: &str = "—";
+
+/// "已复制"提示的停留时长。超过后 UI 自动回到 id 本身。
+const ACCOUNT_COPY_HINT_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn settings_account_section(
@@ -96,6 +103,7 @@ impl WorkspaceApp {
     /// 已登录态:左侧"Sign in with Apple"标签(spec §3.1 表示这是登录方式的告知),
     /// 右侧登出按钮(spec §3.1 行尾 `Log out`)。
     fn account_signed_in_actions(&self, cx: &mut Context<Self>) -> AnyElement {
+        let member = self.account.as_ref().and_then(AccountState::member_info);
         div()
             .flex()
             .flex_row()
@@ -119,7 +127,112 @@ impl WorkspaceApp {
                 |this, _, _, cx| this.account_sign_out(cx),
                 cx,
             ))
+            .child(self.account_member_rows(member, cx))
             .into_any_element()
+    }
+
+    /// Email 与 Member ID 两行。两行都排在"登录方式 + 登出"下方;
+    /// 未取到数据、或取数失败时渲染 `—` 占位,不弹错误通知。
+    ///
+    /// Member ID 整行可点击复制,复制的目标是纯数字 id,不涉及 token。
+    fn account_member_rows(
+        &self,
+        member: Option<taim_member::AccountInfoPayload>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (email, id) = account_member_display_values(member.as_ref());
+
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(self.account_member_row(
+                "settings_view.account.member_email_label",
+                email,
+                false,
+                cx,
+            ))
+            .child(self.account_member_row(
+                "settings_view.account.member_id_label",
+                id,
+                true,
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    /// 单条 `标签: 值` 行。`copyable` 为真时整行响应点击并切换到"已复制"文案;
+    /// 占位值不可复制,避免把 `—` 写进剪贴板。
+    fn account_member_row(
+        &self,
+        label_key: &str,
+        value: String,
+        copyable: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let is_placeholder = value == ACCOUNT_VALUE_PLACEHOLDER;
+        let copied = copyable
+            && !is_placeholder
+            && self.account_id_copied_at.is_some_and(|at| at.elapsed() < ACCOUNT_COPY_HINT_DURATION);
+        let value_text = if copied {
+            self.i18n.t("settings_view.account.copy_id_hint").to_string()
+        } else {
+            value.clone()
+        };
+        let color = if is_placeholder {
+            self.tokens.ui.text_muted
+        } else {
+            self.tokens.ui.text
+        };
+        let row = div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(self.i18n.t(label_key).to_string()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(color))
+                    .child(value_text),
+            );
+        if copyable && !is_placeholder {
+            // 整行即复制热区:指针光标加上短暂"已复制"提示,构成唯一入口,
+            // 不再叠加常驻按钮,避免同一个动作有两个可点区域。
+            row.id(format!("account-copy-member-id-{value}"))
+                .cursor(gpui::CursorStyle::PointingHand)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.copy_account_member_id(value.clone(), cx);
+                    }),
+                )
+                .into_any_element()
+        } else {
+            row.into_any_element()
+        }
+    }
+
+    /// 把 Member ID 写入系统剪贴板,并置上"已复制"提示的时间戳。
+    /// 只接受后端返回的数字 id —— 占位符与任何非 id 内容都不进剪贴板。
+    fn copy_account_member_id(&mut self, id: String, cx: &mut Context<Self>) {
+        self.account_id_copied_at = Some(std::time::Instant::now());
+        cx.write_to_clipboard(ClipboardItem::new_string(id));
+        cx.notify();
     }
 
     /// 未登录态:左侧就是登录按钮本身(spec §3.2),由 `help_outline_button_with_disabled`
@@ -184,6 +297,70 @@ impl WorkspaceApp {
         // 未完成的话,等 `begin_taim_member_sign_in` 的 `cx.spawn` 走完后,
         // 仍会回到 `push_signin_outcome`,用户在通知中心看到失败即可。
         self.signin_task = None;
+        // 取消在途身份拉取:响应回来后不能重新写回上一个账号的邮箱。
+        // 任务内的登录态复查是第二道保险,取消本身才是第一道。
+        self.member_fetch_task = None;
+        // 身份已在 `account.clear()` 里丢弃;复制提示同理,
+        // 否则登出后的空态仍会挂着上一次账号的"已复制"。
+        self.account_id_copied_at = None;
         cx.notify();
+    }
+}
+
+/// 把拉到的身份映射成两行要显示的文案。
+///
+/// 三种"没有值"的情况都归一到占位符,调用方无需区分:取数尚未落地、
+/// 取数失败(约定静默回落)、以及后端对未产出地址的渠道返回空串
+/// —— 后者是 Apple 建号时的真实形态,不是异常。
+fn account_member_display_values(
+    member: Option<&taim_member::AccountInfoPayload>,
+) -> (String, String) {
+    let email = member
+        .map(|payload| payload.email.as_str())
+        .filter(|email| !email.is_empty())
+        .unwrap_or(ACCOUNT_VALUE_PLACEHOLDER);
+    let id = member
+        .map(|payload| payload.id.to_string())
+        .unwrap_or_else(|| ACCOUNT_VALUE_PLACEHOLDER.to_string());
+    (email.to_string(), id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taim_member::AccountInfoPayload;
+
+    #[test]
+    fn a_fetched_member_shows_email_and_id_verbatim() {
+        let member = AccountInfoPayload {
+            id: 42,
+            email: "demo@example.com".into(),
+        };
+        assert_eq!(
+            account_member_display_values(Some(&member)),
+            ("demo@example.com".to_string(), "42".to_string()),
+        );
+    }
+
+    #[test]
+    fn a_failed_fetch_falls_back_to_the_placeholder_for_both_rows() {
+        // 网络 / 401 / 解析错在 UI 上不可区分,必须一致回落,
+        // 且 email 与 id 两行不能一个显示占位、一个显示残值。
+        let (email, id) = account_member_display_values(None);
+        assert_eq!(email, ACCOUNT_VALUE_PLACEHOLDER);
+        assert_eq!(id, ACCOUNT_VALUE_PLACEHOLDER);
+    }
+
+    #[test]
+    fn an_empty_email_from_the_backend_is_not_rendered_as_a_blank_row() {
+        // Apple 建号拿不到地址时后端返回空串。这不是异常,但空行会让用户
+        // 以为程序坏了,必须与"取数失败"一样显示占位符。
+        let member = AccountInfoPayload {
+            id: 7,
+            email: String::new(),
+        };
+        let (email, id) = account_member_display_values(Some(&member));
+        assert_eq!(email, ACCOUNT_VALUE_PLACEHOLDER, "空 email 必须回落占位符");
+        assert_eq!(id, "7", "同一次取数里 id 仍应正常显示");
     }
 }

@@ -17,7 +17,9 @@ pub mod error;
 mod os;
 
 pub use apple::AppleIdCredential;
-pub use backend::account::{fetch_account_info, AccountInfoPayload};
+pub use backend::account::{
+    fetch_account_info, spawn_account_info_fetch, AccountInfoPayload,
+};
 pub use backend::session::AccountSession;
 pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};

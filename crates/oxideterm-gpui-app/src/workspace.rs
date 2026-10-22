@@ -922,6 +922,14 @@ pub(crate) struct WorkspaceApp {
     /// running. The task self-completes and the workspace clears the
     /// slot on resolution.
     signin_task: Option<gpui::Task<()>>,
+    /// In-flight `/member/user/get` identity fetch. Held while a request is
+    /// running so the nav-open and post-sign-in triggers cannot stack
+    /// duplicate requests for the same member.
+    member_fetch_task: Option<gpui::Task<()>>,
+    /// When the Member ID was last copied, used to show the transient
+    /// "Copied" hint. Reset on sign-out so a stale hint cannot
+    /// survive into the next account.
+    account_id_copied_at: Option<std::time::Instant>,
     ssh_nodes: HashMap<NodeId, WorkspaceSshNode>,
     saved_ssh_nodes: HashMap<String, NodeId>,
     expanded_ssh_nodes: HashSet<NodeId>,

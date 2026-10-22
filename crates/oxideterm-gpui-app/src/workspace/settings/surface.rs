@@ -1079,6 +1079,12 @@ impl WorkspaceApp {
                     if tab == SettingsTab::Portable {
                         this.refresh_portable_settings_snapshot(true, cx);
                     }
+                    if tab == SettingsTab::Account {
+                        // 与上方几个 tab 同一模式:进入页签时按需拉一次后端状态,
+                        // 不在 render 里发请求。identity 不持久化,所以每次进入
+                        // 都要重新取。
+                        this.refresh_account_member(cx);
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }),

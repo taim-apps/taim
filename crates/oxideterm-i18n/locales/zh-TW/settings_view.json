@@ -1967,7 +1967,10 @@
       "signin_failed": "登入失敗，請重試",
       "logout": "登出",
       "logged_out_hint": "你已登出",
-      "session_restore_hint": "下次啟動時會自動還原工作階段"
+      "session_restore_hint": "下次啟動時會自動還原工作階段",
+      "member_email_label": "信箱:",
+      "member_id_label": "帳號 ID:",
+      "copy_id_hint": "已複製"
     }
   },
   "terminal": {

@@ -1967,7 +1967,10 @@
       "signin_failed": "サインインに失敗しました。もう一度お試しください",
       "logout": "サインアウト",
       "logged_out_hint": "サインアウトしました",
-      "session_restore_hint": "次回起動時にセッションが復元されます"
+      "session_restore_hint": "次回起動時にセッションが復元されます",
+      "member_email_label": "メールアドレス:",
+      "member_id_label": "メンバー ID:",
+      "copy_id_hint": "コピーしました"
     }
   },
   "terminal": {

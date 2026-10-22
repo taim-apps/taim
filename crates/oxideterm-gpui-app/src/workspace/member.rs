@@ -24,7 +24,10 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use taim_member::{AccountSession, TaimMemberConfig, TaimMemberError, start_taim_sign_in};
+use taim_member::{
+    AccountInfoPayload, AccountSession, TaimMemberConfig, TaimMemberError,
+    spawn_account_info_fetch, start_taim_sign_in,
+};
 use token_store as token_store;
 #[cfg(test)]
 use zeroize::Zeroizing;
@@ -100,11 +103,16 @@ impl SignInOutcome {
 }
 
 /// Bundle of state the workspace keeps about Taim account sign-in.
-/// MVP only stores the session; richer account fields like email / id
-/// live behind §10.3 (out of scope for the Account-MVP page).
+///
+/// The session is the authoritative "am I signed in" bit; `member` holds
+/// the identity fields read back from `/app-api/member/user/get`.
+/// `member` is intentionally **not** persisted: after a restart the page
+/// shows the `—` placeholder until a fresh fetch lands, rather than reading
+/// a stale identity out of the keychain.
 pub struct AccountState {
     config: TaimMemberConfig,
     session: Rc<RefCell<Option<AccountSession>>>,
+    member: Rc<RefCell<Option<AccountInfoPayload>>>,
 }
 
 impl AccountState {
@@ -114,6 +122,7 @@ impl AccountState {
         Ok(Self {
             config,
             session: Rc::new(RefCell::new(None)),
+            member: Rc::new(RefCell::new(None)),
         })
     }
 
@@ -208,10 +217,54 @@ impl AccountState {
 
     /// Drop the current session in memory and clear the process-wide
     /// `token-store` entry (keychain + memory).
+    ///
+    /// The fetched identity is dropped alongside the session: keeping it
+    /// would leave the previous member's email on screen after sign-out,
+    /// and any in-flight fetch would repopulate it from a token that no
+    /// longer exists.
     #[allow(dead_code)]
     pub fn clear(&mut self) {
         *self.session.borrow_mut() = None;
+        *self.member.borrow_mut() = None;
         let _ = token_store::clear();
+    }
+
+    /// Identity read back from `/app-api/member/user/get`, if a fetch has
+    /// landed since sign-in. `None` means "not fetched yet, or the fetch
+    /// failed" — both render the `—` placeholder, so the UI does not need
+    /// to distinguish them.
+    pub fn member_info(&self) -> Option<AccountInfoPayload> {
+        self.member.borrow().clone()
+    }
+
+    /// Shared handle to the fetched identity, so an async task can write the
+    /// result back without borrowing `AccountState` itself. Same pattern as
+    /// [`Self::session_handle`].
+    pub fn member_handle(&self) -> Rc<RefCell<Option<AccountInfoPayload>>> {
+        Rc::clone(&self.member)
+    }
+
+    /// Configuration snapshot. Async fetch tasks cannot borrow `AccountState`,
+    /// so they clone this before moving into the task.
+    pub fn config(&self) -> TaimMemberConfig {
+        self.config.clone()
+    }
+
+    /// Start the identity fetch on the process-wide Tokio runtime.
+    ///
+    /// Returns a handle for a request already running on a Tokio worker.
+    /// This must **not** be awaited on GPUI's executor: `reqwest` resolves
+    /// its timeout through `tokio::time::sleep`, and `Handle::current()`
+    /// panics when polled outside a Tokio context. The caller awaits the
+    /// `JoinHandle` here (a plain waker, no timer), which is safe from a
+    /// `cx.spawn` body.
+    ///
+    /// The bearer is never passed in: `AuthHeaderMiddleware` installs it per
+    /// request from `token-store::current_token()`.
+    pub fn fetch_member(
+        config: TaimMemberConfig,
+    ) -> tokio::task::JoinHandle<Result<AccountInfoPayload, TaimMemberError>> {
+        spawn_account_info_fetch(process_runtime::api_client(), config)
     }
 }
 
@@ -276,9 +329,73 @@ impl super::WorkspaceApp {
                 workspace.account = Some(state);
                 workspace.push_signin_outcome(outcome);
                 cx.notify();
+                // 登录成功后会话才存在,此时拉一次身份;失败或取消时
+                // `is_signed_in()` 为 false,`refresh_account_member` 会自行跳过。
+                workspace.refresh_account_member(cx);
             });
         });
         self.signin_task = Some(task);
+    }
+
+    /// Fetch the signed-in member's identity from `/member/user/get` and
+    /// store it on `AccountState`.
+    ///
+    /// Guarded by `member_fetch_task` so repeated triggers — the nav click
+    /// plus the post-sign-in hook — cannot stack requests. Skips entirely
+    /// when signed out: the endpoint would 401, and the placeholder is the
+    /// correct rendering for that state anyway.
+    ///
+    /// Failures are deliberately swallowed. The page is specified to fall
+    /// back to `—` for network / 401 / parse errors without an error
+    /// notification, so there is nothing to report and `member` simply stays
+    /// `None`.
+    pub(in crate::workspace) fn refresh_account_member(
+        &mut self,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // 临时诊断:三个提前返回各自会静默跳过请求,不打日志就无法判断
+        // "接口有没有被调用"。排查完成后应删除。
+        if self.member_fetch_task.is_some() {
+            eprintln!("[account_info] 跳过:已有请求在途");
+            return;
+        }
+        let Some(state) = self.account.as_ref() else {
+            eprintln!("[account_info] 跳过:account 状态为空");
+            return;
+        };
+        if !state.is_signed_in() {
+            eprintln!("[account_info] 跳过:未处于登录态");
+            return;
+        }
+        eprintln!("[account_info] 触发请求");
+        let config = state.config();
+        let member_handle = state.member_handle();
+        let task = cx.spawn(async move |weak, cx| {
+            // 临时诊断:区分"根本没发请求"与"请求失败但被静默吞掉"。
+            // JoinError 只在任务被取消或 panic 时出现,足以定位取消路径。
+            let handle = AccountState::fetch_member(config);
+            eprintln!("[account_info] 已提交到 process-runtime,等待结果");
+            let result = handle.await;
+            eprintln!("[account_info] tokio 任务结束,ok={}", result.is_ok());
+            let _ = weak.update(cx, |workspace, cx| {
+                // 写回前重新确认仍处于登录态:登出会取消本任务,但取消与
+                // 完成可能同帧竞态,不能只依赖取消。一旦用户已登出,这次
+                // 响应属于上一个账号,落盘会把邮箱重新显示在空态页面上。
+                let still_signed_in = workspace
+                    .account
+                    .as_ref()
+                    .is_some_and(AccountState::is_signed_in);
+                // 两层 Result:外层是 Tokio 任务本身是否跑完(取消/panic),
+                // 内层是请求结果。任一层失败都静默回落 `—`。
+                let fetched = result.ok().and_then(|inner| inner.ok());
+                if still_signed_in && let Some(payload) = fetched {
+                    *member_handle.borrow_mut() = Some(payload);
+                }
+                workspace.member_fetch_task = None;
+                cx.notify();
+            });
+        });
+        self.member_fetch_task = Some(task);
     }
 
     /// Push a sign-in outcome as a workspace notification.

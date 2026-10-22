@@ -1967,7 +1967,10 @@
       "signin_failed": "Accesso non riuscito, riprova",
       "logout": "Esci",
       "logged_out_hint": "Hai effettuato la disconnessione",
-      "session_restore_hint": "La sessione verrà ripristinata al prossimo avvio"
+      "session_restore_hint": "La sessione verrà ripristinata al prossimo avvio",
+      "member_email_label": "Email:",
+      "member_id_label": "ID membro:",
+      "copy_id_hint": "Copiato"
     }
   },
   "terminal": {

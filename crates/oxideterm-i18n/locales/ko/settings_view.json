@@ -1967,7 +1967,10 @@
       "signin_failed": "로그인에 실패했습니다. 다시 시도해 주세요",
       "logout": "로그아웃",
       "logged_out_hint": "로그아웃되었습니다",
-      "session_restore_hint": "다음 시작 시 세션이 복원됩니다"
+      "session_restore_hint": "다음 시작 시 세션이 복원됩니다",
+      "member_email_label": "이메일:",
+      "member_id_label": "회원 ID:",
+      "copy_id_hint": "복사됨"
     }
   },
   "terminal": {

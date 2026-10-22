@@ -40,11 +40,20 @@ pub struct AccountInfoPayload {
     pub email: String,
 }
 
-/// Fetch the signed-in member's `AccountInfoPayload`.
+/// Fetch the signed-in member's `AccountInfoPayload` against
+/// [`TaimMemberConfig::account_url`].
 ///
 /// This is the only request path the v1.1 Account UI needs. It runs
 /// *after* a successful sign-in, reusing the bearer token
 /// `AuthHeaderMiddleware` installs from `token-store`.
+///
+/// The client is injected rather than built here: connection pooling is
+/// process-wide state, and a per-call client would spin up a fresh pool on
+/// every open of the Account tab. Callers pass the shared client from
+/// `process_runtime::api_client()`.
+///
+/// The returned future must be driven on a Tokio executor — see
+/// [`AccountInfoRequest`], which does that for callers.
 ///
 /// Returns `TaimMemberError::BackendRejected(code)` when the bearer is valid
 /// but the backend wants to convey a domain-level refusal, and
@@ -54,14 +63,51 @@ pub async fn fetch_account_info(
     config: &TaimMemberConfig,
 ) -> Result<AccountInfoPayload, TaimMemberError> {
     let url = config.account_url();
+    // 临时诊断:Account 页失败时静默回落 `—`,不记日志,导致线上
+    // 无法区分"没发请求"和"被后端拒绝"。这里只打不含凭据的信号:URL、
+    // 是否携带 bearer(布尔,不打印值)、结果种类。排查完成后应删除。
+    eprintln!(
+        "[account_info] 请求开始 url={url} 携带bearer={}",
+        token_store::current_token().is_some()
+    );
     let payload = client
-        .get_json_with_decode::<AccountInfoPayload>(&url, "", "", "fetch_account_info")
-        .await?;
+        .get_json_with_decode::<AccountInfoPayload>(&url, None, "fetch_account_info")
+        .await;
+    match &payload {
+        Ok(value) => eprintln!(
+            "[account_info] 请求成功 id={} email={:?}",
+            value.id, value.email
+        ),
+        Err(err) => eprintln!("[account_info] 请求失败 {err:?}"),
+    }
+    let payload = payload?;
     // 一旦 id 落到默认 0,这意味着后端换了字段名但忘了同步 Rust alias,
     // 在生产线上会留下 0-id 成员。把它映射成 transport error,让上层
     // 走"未知失败"渲染路径,与 §A4 `MemberAccountRefresh::Failed` 对齐。
     check_account_info_shape(&payload, &url)?;
     Ok(payload)
+}
+
+/// Drive [`fetch_account_info`] on the process-wide Tokio runtime.
+///
+/// This exists because of a hard constraint, not for abstraction's sake.
+/// `reqwest` builds its timeout via `tokio::time::sleep`, and the bare
+/// `tokio::spawn` that would carry the request resolves its handle with
+/// `Handle::current()` — both **panic** when no Tokio runtime is entered.
+/// A GUI `cx.spawn` body runs on GPUI's `spawn_local`, which is not a Tokio
+/// context, so neither the spawn nor the request may happen there.
+///
+/// `process_runtime::spawn` is the supported bridge: it reaches for the
+/// handle installed at startup, so the task lands on a Tokio worker and no
+/// ambient runtime is required from the caller.
+///
+/// The client is the shared process-wide one, so no fetch builds its own
+/// connection pool.
+pub fn spawn_account_info_fetch(
+    client: &'static ApiClient,
+    config: TaimMemberConfig,
+) -> tokio::task::JoinHandle<Result<AccountInfoPayload, TaimMemberError>> {
+    process_runtime::spawn(async move { fetch_account_info(client, &config).await })
 }
 
 fn check_account_info_shape(payload: &AccountInfoPayload, url: &str) -> Result<(), TaimMemberError> {
@@ -78,6 +124,7 @@ fn check_account_info_shape(payload: &AccountInfoPayload, url: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use handle_api_client::ClientConfig;
     use serde_json::json;
 
     #[test]
@@ -142,5 +189,48 @@ mod tests {
             email: "ok@example.com".into(),
         };
         assert!(check_account_info_shape(&payload, "https://example.test/x").is_ok());
+    }
+
+    #[test]
+    fn spawning_the_fetch_never_needs_an_ambient_tokio_runtime() {
+        // 回归测试:Account 页曾在 GPUI 的 `spawn_local` 里直接 await 请求,
+        // `reqwest` 的超时经 `tokio::time::sleep` 走 `Handle::current()`,
+        // 在非 tokio 上下文里 panic 并 abort 进程。
+        //
+        // 本测试刻意是同步 `#[test]`,**不是** `#[tokio::test]`:后者会
+        // enter 一个 runtime,恰好掩盖要拦的 bug。测试运行在 cargo 的普通
+        // 测试线程上,没有已 enter 的 runtime,与 GPUI 的 `spawn_local`
+        // 处于同类环境。
+        //
+        // `process_runtime` 的 handle 由应用启动时装上。单元测试环境没有
+        // 走过启动流程,因此这里显式装一个本地 runtime 的 handle;换成
+        // `tokio::spawn` 会在同一位置 panic,而 `process_runtime::spawn`
+        // 不会 —— 这正是本测试要区分的两种实现。
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("构造测试用 runtime");
+        let leaked: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
+        process_runtime::install_handle(leaked.handle().clone());
+
+        let config = TaimMemberConfig::for_env(base_config::TaimEnv::Prod).unwrap();
+        // 若实现回退到 `tokio::spawn`,这一行就会 panic;
+        // `process_runtime::spawn` 则正常返回 handle。
+        let handle = spawn_account_info_fetch(TestClient::leaked(), config);
+        handle.abort();
+    }
+
+    /// 提供一个进程期 `ApiClient`,测试里不会真的连上生产端点。
+    struct TestClient;
+
+    impl TestClient {
+        fn leaked() -> &'static ApiClient {
+            static CELL: std::sync::OnceLock<ApiClient> = std::sync::OnceLock::new();
+            CELL.get_or_init(|| {
+                let config = TaimMemberConfig::for_env(base_config::TaimEnv::Prod).unwrap();
+                ApiClient::new(&ClientConfig::from_profile(&config.api))
+                    .expect("构造进程期 client")
+            })
+        }
     }
 }

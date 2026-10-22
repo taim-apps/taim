@@ -921,6 +921,8 @@ impl WorkspaceApp {
                 }
             },
             signin_task: None,
+            member_fetch_task: None,
+            account_id_copied_at: None,
         };
         // App Store sandbox: if the user has previously authorized
         // `~/.ssh/` (the persisted security-scoped bookmark is

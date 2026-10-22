@@ -137,7 +137,7 @@ pub async fn poll_login_status_once(
     login_id: &str,
 ) -> Result<LoginStatusResponse, TaimMemberError> {
     let url = config.login_status_url();
-    let response = client.get_with_query(&url, "login_id", login_id).await?;
+    let response = client.get_with_query(&url, Some(("login_id", login_id))).await?;
     let http_status = response.status();
 
     let body_text = ApiClient::read_body(response, "poll_login_status_once").await?;

@@ -78,6 +78,16 @@ impl ApiClient {
         url: &str,
         body: &T,
     ) -> Result<reqwest::Response, ApiError> {
+        // 临时诊断：完整打印请求体。仅 debug 构建生效，避免 id_token / nonce
+        // 进入 release 的 stderr；禁止删除
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "[http] POST {url} payload={}",
+            match serde_json::to_string(body) {
+                Ok(text) => text,
+                Err(err) => format!("<serialize error: {err}>"),
+            }
+        );
         self.inner
             .post(url)
             .json(body)
@@ -89,15 +99,28 @@ impl ApiClient {
             })
     }
 
+    /// `query` 为 `None` 表示该接口不带任何查询参数。
+    ///
+    /// 不能用空串占位:`reqwest` 会把 `[("", "")]` 规范化地序列化成 `?=`,
+    /// 而 `?=`(空参数名)会被后端在进入认证之前整体拒绝,表现为 HTTP 400
+    /// 携带 `{"code":401}` 业务体,与"token 无效"无法区分。
     pub async fn get_with_query(
         &self,
         url: &str,
-        key: &str,
-        value: &str,
+        query: Option<(&str, &str)>,
     ) -> Result<InnerResponse, ApiError> {
-        self.inner
-            .get(url)
-            .query(&[(key, value)])
+        // 临时诊断：GET 没有请求体，用完整 URL + query 代替 payload。禁止删除
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "[http] GET {url} query={}",
+            query.map_or_else(|| "<none>".to_string(), |(k, v)| format!("{k}={v}"))
+        );
+        let builder = self.inner.get(url);
+        let builder = match query {
+            Some((key, value)) => builder.query(&[(key, value)]),
+            None => builder,
+        };
+        builder
             .send()
             .await
             .map_err(|e| ApiError::Transport {
@@ -111,13 +134,18 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> Result<String, ApiError> {
         let url = response.url().to_string();
-        response.text().await.map_err(|e| {
+        let http_status = response.status().as_u16();
+        let body_text = response.text().await.map_err(|e| {
             let context = context.into();
             ApiError::Transport {
                 context: format!("{context}: read body of {url}"),
                 source: anyhow::anyhow!(e),
             }
-        })
+        })?;
+        // 临时诊断：完整打印响应体。仅 debug 构建生效。禁止删除
+        #[cfg(debug_assertions)]
+        eprintln!("[http] {http_status} {url} response={body_text}");
+        Ok(body_text)
     }
 
     /// `http_status` is captured before the body drain because
@@ -141,13 +169,12 @@ impl ApiClient {
     pub async fn get_json_with_decode<T: DeserializeOwned + Send>(
         &self,
         url: &str,
-        query_key: &str,
-        query_value: &str,
+        query: Option<(&str, &str)>,
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
         let response = self
-            .get_with_query(url, query_key, query_value)
+            .get_with_query(url, query)
             .await
             .map_err(|err| err.with_context(format!("{context}: GET {url}")))?;
         let http_status = response.status().as_u16();
@@ -248,6 +275,7 @@ impl std::fmt::Debug for ApiClient {
 mod tests {
     use super::*;
     use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
     fn tenant_header_value_is_pure_ascii() {
@@ -307,5 +335,81 @@ mod tests {
             "the built client must expose the profile's timeout, proving \
              it was handed to the reqwest builder rather than dropped"
         );
+    }
+
+    /// 起一个只读一行请求行就应答的最小 HTTP 服务,返回基地址与收到的请求行。
+    ///
+    /// 观察真实请求行是必须的:`reqwest` 把 `[("", "")]` 规范地序列化成一个
+    /// 空参数名 query,这件事从 Rust 类型签名上看不出来。
+    async fn serve_one_request_line() -> (String, tokio::task::JoinHandle<String>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind an ephemeral port");
+        let addr = listener.local_addr().expect("read the bound address");
+        let handle = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept one request");
+            let mut buf = [0u8; 1024];
+            let n = stream.read(&mut buf).await.expect("read the request head");
+            let head = String::from_utf8_lossy(&buf[..n]).to_string();
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .await;
+            let _ = stream.flush().await;
+            head
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    fn request_target(head: &str) -> &str {
+        head.lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .expect("the first line must be a request line with a target")
+    }
+
+    #[tokio::test]
+    async fn get_without_query_sends_a_bare_path() {
+        // 回归测试:`GET /member/user/get` 曾被拼成 `?=`(空参数名)。后端在进入
+        // 认证之前就拒绝这种 query,并回一个 HTTP 400 + `{"code":401}` 的业务体,
+        // 与"token 无效"在日志上无法区分,导致 Account 页一直显示 `—`。
+        let (base, server) = serve_one_request_line().await;
+        let client = test_client();
+
+        let _ = client
+            .get_with_query(&format!("{base}/member/user/get"), None)
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert_eq!(
+            request_target(&head),
+            "/member/user/get",
+            "无查询参数的接口不得在 URL 上追加任何 query,实际请求行: {head}"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_with_query_still_appends_the_pair() {
+        // 反向用例:确认改成 Option 之后真的带参数的调用没有被一起短路。
+        // 只断言"不为空"无法区分 `?login_id=x` 与 `?=`,故比对完整 target。
+        let (base, server) = serve_one_request_line().await;
+        let client = test_client();
+
+        let _ = client
+            .get_with_query(&format!("{base}/member/auth/login-status"), Some(("login_id", "abc")))
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert_eq!(
+            request_target(&head),
+            "/member/auth/login-status?login_id=abc",
+            "带参数的接口必须仍然把 key/value 写进 query,实际请求行: {head}"
+        );
+    }
+
+    fn test_client() -> ApiClient {
+        let profile = base_config::ApiProfile::for_env(base_config::TaimEnv::Prod);
+        ApiClient::new(&ClientConfig::from_profile(&profile)).expect("api client builds")
     }
 }

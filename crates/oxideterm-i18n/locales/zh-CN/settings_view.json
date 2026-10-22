@@ -1967,7 +1967,10 @@
       "signin_failed": "登录失败，请重试",
       "logout": "退出登录",
       "logged_out_hint": "你已退出登录",
-      "session_restore_hint": "下次启动时会自动恢复会话"
+      "session_restore_hint": "下次启动时会自动恢复会话",
+      "member_email_label": "邮箱:",
+      "member_id_label": "账号 ID:",
+      "copy_id_hint": "已复制"
     }
   },
   "terminal": {

@@ -1967,7 +1967,10 @@
       "signin_failed": "Error al iniciar sesión, inténtalo de nuevo",
       "logout": "Cerrar sesión",
       "logged_out_hint": "Has cerrado la sesión",
-      "session_restore_hint": "Tu sesión se restaurará en el próximo inicio"
+      "session_restore_hint": "Tu sesión se restaurará en el próximo inicio",
+      "member_email_label": "Correo electrónico:",
+      "member_id_label": "ID de socio:",
+      "copy_id_hint": "Copiado"
     }
   },
   "terminal": {

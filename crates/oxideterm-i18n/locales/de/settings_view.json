@@ -1967,7 +1967,10 @@
       "signin_failed": "Anmeldung fehlgeschlagen, bitte erneut versuchen",
       "logout": "Abmelden",
       "logged_out_hint": "Sie wurden abgemeldet",
-      "session_restore_hint": "Ihre Sitzung wird beim nächsten Start wiederhergestellt"
+      "session_restore_hint": "Ihre Sitzung wird beim nächsten Start wiederhergestellt",
+      "member_email_label": "E-Mail:",
+      "member_id_label": "Mitglied-ID:",
+      "copy_id_hint": "Kopiert"
     }
   },
   "terminal": {
