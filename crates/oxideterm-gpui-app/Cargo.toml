@@ -31,6 +31,7 @@ app-store-distribution = [
     "oxideterm-skills/app-store-distribution",
     "oxideterm-ssh/app-store-distribution",
     "oxideterm-terminal/app-store-distribution",
+    "taim-member/app-store-distribution",
 ]
 
 [[bin]]

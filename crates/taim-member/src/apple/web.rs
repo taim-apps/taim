@@ -79,7 +79,7 @@ impl WebLoginHandle {
     /// step and the desktop client just polls.
     pub async fn start(config: &TaimMemberConfig) -> TaimMemberResult<Self> {
         let login_id = generate_login_id();
-        let landing_url = build_landing_url(&config.oauth2.landing_page_url, &login_id)?;
+        let landing_url = build_landing_url(&config.oauth2.landing_page_url, &login_id, config.tenant_id)?;
 
         // `webbrowser` picks the right platform command; an unknown platform is a
         // misconfiguration, not a transient failure to retry.
@@ -223,7 +223,7 @@ fn generate_login_id() -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
 }
 
-fn build_landing_url(base: &str, login_id: &str) -> TaimMemberResult<String> {
+fn build_landing_url(base: &str, login_id: &str, tenant_id: u64) -> TaimMemberResult<String> {
     // Both checks can only fail on a broken deployment, hence `Misconfigured`.
     let mut url = Url::parse(base)
         .map_err(|err| TaimMemberError::Misconfigured(format!("landing URL: {err}")))?;
@@ -235,5 +235,73 @@ fn build_landing_url(base: &str, login_id: &str) -> TaimMemberResult<String> {
     // `query_pairs_mut` percent-encodes the value, so a stray `&` or `=` cannot
     // truncate what the landing page parses out of the query string.
     url.query_pairs_mut().append_pair("login_id", login_id);
+    // 租户号随落地页 URL 交给 SPA：它发起的 `/apple/authorize-url` 是浏览器请求，
+    // 不会带 `tenant-id` 头（yudao 只从 header 解析租户），而该端点要在正确租户下
+    // 查 `system_social_client`。与原生路径把 `tenant_id` 放进 POST body 是同一个决定。
+    url.query_pairs_mut()
+        .append_pair("tenant_id", &tenant_id.to_string());
     Ok(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::TaimMemberConfig;
+    use url::Url;
+
+    fn landing_query(base: &str, login_id: &str, tenant_id: u64) -> Vec<(String, String)> {
+        let url = build_landing_url(base, login_id, tenant_id).expect("landing URL builds");
+        let parsed = Url::parse(&url).expect("built URL parses");
+        parsed
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect()
+    }
+
+    /// 回归测试:落地页 URL 曾只带 `login_id`,而 SPA 发起的 `/apple/authorize-url`
+    /// 是浏览器请求、不带 `tenant-id` 头。后端于是没有任何租户上下文可查
+    /// `system_social_client`,Web 登录在生成授权地址这一步就失败。
+    /// 断言 `tenant_id` 出现在 query 且值与配置一致——只断言"非空"无法区分
+    /// 写成了别的租户号。
+    #[test]
+    fn landing_url_carries_the_tenant_id_from_the_profile() {
+        let config = TaimMemberConfig::for_env(base_config::TaimEnv::Prod).unwrap();
+        let query = landing_query(&config.oauth2.landing_page_url, "abc", config.tenant_id);
+
+        let tenant = query
+            .iter()
+            .find(|(k, _)| k == "tenant_id")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(
+            tenant,
+            Some(config.tenant_id.to_string().as_str()),
+            "SPA 依赖该参数向 authorize-url 传租户号,必须与配置一致,实际 query: {query:?}"
+        );
+    }
+
+    /// 两个参数必须都在，且 `login_id` 未被覆盖。
+    #[test]
+    fn landing_url_keeps_login_id_and_tenant_id_side_by_side() {
+        let query = landing_query("https://taim-apple-sign.betop.vip", "login-xyz", 162);
+        assert_eq!(
+            query,
+            vec![
+                ("login_id".to_string(), "login-xyz".to_string()),
+                ("tenant_id".to_string(), "162".to_string()),
+            ],
+            "落地页 query 的键与顺序都固定,SPA 按名字取值"
+        );
+    }
+
+    /// 租户号随 URL 传递时必须仍走 https —— 否则 login_id 与 tenant_id 一起
+    /// 明文过网。
+    #[test]
+    fn landing_url_still_requires_https_with_the_tenant_param() {
+        let err = build_landing_url("http://taim-apple-sign.betop.vip", "abc", 162)
+            .expect_err("plaintext landing URL must be rejected");
+        assert!(
+            matches!(err, TaimMemberError::Misconfigured(_)),
+            "got {err:?}"
+        );
+    }
 }
