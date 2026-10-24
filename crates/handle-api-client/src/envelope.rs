@@ -71,9 +71,9 @@ mod tests {
 
     #[test]
     fn parses_envelope_without_data() {
-        let raw = r#"{"code":10010,"msg":"invalid token"}"#;
+        let raw = r#"{"code":1004003010,"msg":"invalid token"}"#;
         let env: Envelope<Payload> = Envelope::from_json_str(raw, "test").unwrap();
-        assert_eq!(env.code, 10010);
+        assert_eq!(env.code, 1_004_003_010);
         assert!(env.data.is_none());
         assert_eq!(env.msg.as_deref(), Some("invalid token"));
     }
