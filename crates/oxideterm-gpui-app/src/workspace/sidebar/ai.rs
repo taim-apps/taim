@@ -123,6 +123,14 @@ pub(in crate::workspace) fn ai_message_backend_for_stream(
             backend_id: config.acp_agent_id.clone().unwrap_or_default(),
             model: config.model.clone(),
         },
+        AiExecutionBackend::Backend => oxideterm_ai::AiMessageBackendProvenance {
+            kind: oxideterm_ai::AiMessageBackendKind::Backend,
+            backend_id: config
+                .provider_id
+                .clone()
+                .unwrap_or_else(|| config.provider_type.clone()),
+            model: config.model.clone(),
+        },
     }
 }
 

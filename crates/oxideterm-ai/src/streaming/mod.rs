@@ -1,6 +1,7 @@
 mod anthropic;
 mod common;
 mod gemini;
+mod managed;
 mod openai;
 mod openai_parse;
 mod openai_payload;

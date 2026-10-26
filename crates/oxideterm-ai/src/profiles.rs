@@ -7,6 +7,7 @@ pub enum AiExecutionBackend {
     #[default]
     Provider,
     Acp,
+    Backend,
 }
 
 pub fn resolve_ai_reasoning_effort(

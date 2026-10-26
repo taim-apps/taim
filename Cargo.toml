@@ -46,6 +46,7 @@ members = [
   "crates/oxideterm-network-proxy",
   "crates/oxideterm-topology",
   "crates/oxideterm-backend-classification",
+  "crates/cloud-ai",
   "crates/oxideterm-cloud-sync",
   "crates/oxideterm-ide-core",
   "crates/oxideterm-ide-fs",

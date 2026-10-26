@@ -5,6 +5,7 @@ use futures_util::StreamExt;
 use super::{
     CHAT_STREAM_TIMEOUT, responses_parse::ResponsesStream, responses_payload::responses_body,
 };
+use super::managed::{apply_extra_headers, managed_http_client};
 use crate::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
 pub(super) async fn stream_responses(
@@ -12,8 +13,8 @@ pub(super) async fn stream_responses(
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> Result<()> {
-    let client = oxideterm_network_proxy::application_http_client()
-        .context("failed to acquire AI client")?;
+    // 托管路径的认证由 `http_client` 中间件注入，`api_key` 为空即不调 bearer_auth。
+    let client = managed_http_client(&config, "AI client")?;
     // The serialized request is scoped to this cancellable future and cleared on drop.
     let body = bytes::Bytes::from_owner(zeroize::Zeroizing::new(serde_json::to_vec(
         &responses_body(&config, &messages),
@@ -21,17 +22,20 @@ pub(super) async fn stream_responses(
     let urls = crate::providers::openai_compatible_candidates(&config.base_url, "/responses");
     let scope = config.response_state_key();
     for (index, url) in urls.iter().enumerate() {
-        let mut request = client
-            .post(url)
-            // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
-            .timeout(if config.provider_type == "xai" {
-                std::time::Duration::from_secs(3600)
-            } else {
-                CHAT_STREAM_TIMEOUT
-            })
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .header(reqwest::header::ACCEPT, "text/event-stream")
-            .body(body.clone());
+        let mut request = apply_extra_headers(
+            client
+                .post(url)
+                // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
+                .timeout(if config.provider_type == "xai" {
+                    std::time::Duration::from_secs(3600)
+                } else {
+                    CHAT_STREAM_TIMEOUT
+                })
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::ACCEPT, "text/event-stream")
+                .body(body.clone()),
+            &config,
+        );
         if let Some(key) = config.api_key.as_ref().filter(|key| !key.is_empty()) {
             request = request.bearer_auth(key.as_str());
         }

@@ -347,6 +347,7 @@ pub enum AiActiveBackend {
     #[default]
     Provider,
     Acp,
+    Backend,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]

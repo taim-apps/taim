@@ -16,6 +16,7 @@ const HANDOFF_OMISSION_NOTICE_MAX_CHARS: usize = 64;
 pub enum AiMessageBackendKind {
     Provider,
     Acp,
+    Backend,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -191,6 +192,9 @@ pub fn build_acp_conversation_handoff(
                     }
                     AiMessageBackendKind::Acp => {
                         format!("acp:{}", sanitize_for_ai(&provenance.backend_id))
+                    }
+                    AiMessageBackendKind::Backend => {
+                        format!("backend:{}", sanitize_for_ai(&provenance.backend_id))
                     }
                 })
                 .unwrap_or_else(|| "legacy-or-unknown".to_string()),

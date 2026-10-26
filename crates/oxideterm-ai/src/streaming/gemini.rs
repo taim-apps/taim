@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,6 +12,7 @@ use crate::{
 
 use super::CHAT_STREAM_TIMEOUT;
 use super::common::{ParsedStreamLine, StreamParseResult, stream_sse_response};
+use super::managed::{apply_extra_headers, managed_http_client};
 
 static GEMINI_TOOL_CALL_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -20,23 +21,38 @@ pub(crate) async fn stream_gemini_completion(
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> Result<()> {
-    let api_key = api_key_required_ref(
-        &config.provider_type,
-        config.api_key.as_ref().map(|api_key| api_key.as_str()),
-    )?;
+    // 托管路径的模型归属由头里 `taim_model_id` 承载，query 里不能再拼 key，
+    // 否则内部 token 会随 URL 落到 provider 侧。
+    let is_managed = config.backend_model_id.is_some();
+    let api_key = if is_managed {
+        None
+    } else {
+        Some(api_key_required_ref(
+            &config.provider_type,
+            config.api_key.as_ref().map(|api_key| api_key.as_str()),
+        )?)
+    };
     let url = gemini_stream_url(&config.base_url, &config.model)?;
     // Reuse the application pool while keeping the query-string API key request-scoped.
-    let client = oxideterm_network_proxy::application_http_client()
-        .context("failed to acquire application Gemini chat client")?;
+    let client = managed_http_client(&config, "application Gemini chat client")?;
     let body = gemini_chat_body(&config, &messages);
-    let response = client
+    let mut request = client
         .post(&url)
         .timeout(CHAT_STREAM_TIMEOUT)
         // Gemini requires the API key as a query parameter. Let reqwest attach
         // it to the request and strip URLs from transport errors below.
-        .query(&[("alt", "sse"), ("key", api_key)])
         .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .json(&body)
+        .json(&body);
+    if let Some(api_key) = api_key {
+        request = request.query(&[("alt", "sse"), ("key", api_key)]);
+    } else {
+        request = request.query(&[("alt", "sse")]);
+    }
+    if let Some(backend_model_id) = config.backend_model_id {
+        request = request.header(super::anthropic::MANAGED_MODEL_ID_HEADER, backend_model_id);
+    }
+    request = apply_extra_headers(request, &config);
+    let response = request
         .send()
         .await
         .map_err(|error| anyhow::Error::new(error.without_url()))?;
@@ -413,6 +429,10 @@ mod tests {
             tool_policy: AiToolUsePolicy::default(),
             tools: Vec::new(),
             tool_choice: AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: None,
         }
     }
 

@@ -69,6 +69,10 @@ pub(crate) fn responses_body(config: &AiChatStreamConfig, messages: &[AiChatMess
     if let Some(tokens) = config.max_response_tokens.filter(|tokens| *tokens > 0) {
         body["max_output_tokens"] = json!(tokens);
     }
+    if let Some(backend_model_id) = config.backend_model_id {
+        // 托管路径的路由字段；自管不加，避免网关拒绝未知字段。
+        body["taim_model_id"] = json!(backend_model_id);
+    }
     let effort = config.reasoning_effort.as_deref().map(|value| {
         if config.provider_type == "xai" {
             let level = crate::normalize_reasoning_level_for_model("xai", &config.model, value);

@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 
 use crate::providers::{ANTHROPIC_VERSION, api_key_required_ref};
@@ -9,31 +9,45 @@ use crate::{
 
 use super::CHAT_STREAM_TIMEOUT;
 use super::common::{ParsedStreamLine, StreamParseResult, stream_sse_response};
+use super::managed::{apply_extra_headers, managed_http_client};
+
+/// 托管路径的请求头名；Gemini 请求体没有 `model` 字段，`taim_model_id` 只能走头。
+pub(crate) const MANAGED_MODEL_ID_HEADER: &str = "x-taim-model-id";
 
 pub(crate) async fn stream_anthropic_completion(
     config: AiChatStreamConfig,
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> Result<()> {
-    let api_key = api_key_required_ref(
-        &config.provider_type,
-        config.api_key.as_ref().map(|api_key| api_key.as_str()),
-    )?;
+    // 托管路径的模型归属由 `taim_model_id` 承载，provider key 只存在后端，
+    // 不能要求调用方再给一份 key，更不能把匿名请求发给 provider。
+    let is_managed = config.backend_model_id.is_some();
+    let api_key = if is_managed {
+        None
+    } else {
+        Some(api_key_required_ref(
+            &config.provider_type,
+            config.api_key.as_ref().map(|api_key| api_key.as_str()),
+        )?)
+    };
     let url = format!(
         "{}/v1/messages",
         config.base_url.trim().trim_end_matches('/')
     );
     // Reuse the application pool while keeping the API key on this request only.
-    let client = oxideterm_network_proxy::application_http_client()
-        .context("failed to acquire application Anthropic chat client")?;
+    let client = managed_http_client(&config, "application Anthropic chat client")?;
     let body = anthropic_chat_body(&config, &messages);
-    let response = client
+    let mut request = client
         .post(&url)
         .timeout(CHAT_STREAM_TIMEOUT)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .header("x-api-key", api_key)
         .header("anthropic-version", ANTHROPIC_VERSION)
-        .json(&body)
+        .json(&body);
+    if let Some(api_key) = api_key {
+        request = request.header("x-api-key", api_key);
+    }
+    request = apply_extra_headers(request, &config);
+    let response = request
         .send()
         .await
         .map_err(|error| anyhow::Error::new(error.without_url()))?;
@@ -63,6 +77,15 @@ fn anthropic_chat_body(config: &AiChatStreamConfig, messages: &[AiChatMessage]) 
         "max_tokens": config.max_response_tokens.unwrap_or(8192).max(1),
         "stream": true,
     });
+    if let Some(backend_model_id) = config.backend_model_id
+        && let Some(object) = body.as_object_mut()
+    {
+        // 托管路径的路由字段；自管不加，避免 provider 拒绝未知字段。
+        object.insert(
+            "taim_model_id".to_string(),
+            serde_json::json!(backend_model_id),
+        );
+    }
     let thinking_budget = anthropic_thinking_budget(config);
     if let Some(thinking_budget) = thinking_budget
         && let Some(object) = body.as_object_mut()
@@ -476,6 +499,10 @@ mod tests {
             tool_policy: AiToolUsePolicy::default(),
             tools: Vec::new(),
             tool_choice: AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: None,
         }
     }
 
@@ -566,6 +593,18 @@ mod tests {
             converted[2]["content"][0]["tool_use_id"].as_str(),
             Some("call-1")
         );
+    }
+
+    #[test]
+    fn anthropic_managed_body_carries_routing_id_only_when_managed() {
+        let mut managed = config("high", 4096);
+        managed.backend_model_id = Some(13);
+
+        let body = anthropic_chat_body(&managed, &[]);
+        // 后端按 `taim_model_id` 路由；自管 provider 会拒绝该未知字段。
+        assert_eq!(body["taim_model_id"].as_u64(), Some(13));
+        let body = anthropic_chat_body(&config("high", 4096), &[]);
+        assert!(body.get("taim_model_id").is_none());
     }
 
     #[test]

@@ -19,6 +19,18 @@ pub(crate) fn openai_chat_body(config: &AiChatStreamConfig, messages: &[AiChatMe
     if let Some(object) = body.as_object_mut() {
         apply_reasoning_options(object, config);
         apply_tool_options(object, config);
+        // 后端托管路径需要显式请求 usage，否则 provider 不返回用量、后端无法计费。
+        // 自管路径保持原样，避免给 provider 发送多余字段。
+        if let Some(backend_model_id) = config.backend_model_id {
+            object.insert(
+                "taim_model_id".to_string(),
+                serde_json::json!(backend_model_id),
+            );
+            object.insert(
+                "stream_options".to_string(),
+                serde_json::json!({ "include_usage": true }),
+            );
+        }
     }
     body
 }
@@ -327,6 +339,10 @@ mod tests {
             tool_policy: AiToolUsePolicy::default(),
             tools: Vec::new(),
             tool_choice: AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: None,
         }
     }
 
@@ -386,6 +402,25 @@ mod tests {
         let body = openai_chat_body(&glm_4_7, &[]);
         assert_eq!(body["thinking"]["type"].as_str(), Some("disabled"));
         assert!(body.get("reasoning_effort").is_none());
+    }
+
+    #[test]
+    fn managed_body_carries_routing_id_and_requests_usage() {
+        let mut managed = config("openai", "auto");
+        managed.backend_model_id = Some(12);
+
+        let body = openai_chat_body(&managed, &[]);
+        // 后端按 `taim_model_id` 路由到模型；usage 缺失后端无法计费，必须显式请求。
+        assert_eq!(body["taim_model_id"].as_u64(), Some(12));
+        assert_eq!(
+            body["stream_options"]["include_usage"].as_bool(),
+            Some(true)
+        );
+
+        let body = openai_chat_body(&config("openai", "auto"), &[]);
+        // 自管请求直达 provider，未知字段会被拒绝。
+        assert!(body.get("taim_model_id").is_none());
+        assert!(body.get("stream_options").is_none());
     }
 
     #[test]

@@ -31,6 +31,10 @@ fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
         tool_policy: AiToolUsePolicy::default(),
         tools: Vec::new(),
         tool_choice: AiToolChoice::Auto,
+        http_client: None,
+        extra_headers: Vec::new(),
+        backend_model_ids: std::collections::HashMap::new(),
+        backend_model_id: None,
     }
 }
 

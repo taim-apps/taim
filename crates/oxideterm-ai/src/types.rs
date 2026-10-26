@@ -280,6 +280,16 @@ pub struct AiChatStreamConfig {
     pub tool_policy: AiToolUsePolicy,
     pub tools: Vec<AiToolDefinition>,
     pub tool_choice: AiToolChoice,
+    /// 托管路径的 HTTP 客户端；由调用方挂好认证中间件后注入。
+    /// 为空时走自管 provider 路径，行为与之前完全一致。
+    pub http_client: Option<reqwest_middleware::ClientWithMiddleware>,
+    /// 附加请求头（如 tenant-id）；仅后端托管路径使用。
+    pub extra_headers: Vec<(String, String)>,
+    /// 模型标识到后端 ai_model.id 的映射；托管路径下由目录拉取后缓存。
+    pub backend_model_ids: std::collections::HashMap<String, u64>,
+    /// 本次请求对应的 ai_model.id；托管路径必填，写入 taim_model_id。
+    /// 为空表示自管路径，请求体与请求头不得出现托管字段。
+    pub backend_model_id: Option<u64>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

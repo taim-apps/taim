@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use serde_json::Value;
 
 use crate::providers::{looks_like_html_response, openai_compatible_candidates};
@@ -6,6 +6,7 @@ use crate::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
 use super::CHAT_STREAM_TIMEOUT;
 use super::common::{StreamParseResult, stream_sse_response};
+use super::managed::{apply_extra_headers, managed_http_client};
 use super::openai_parse::{
     OpenAiToolAccumulator, parse_ollama_error, parse_openai_data_line_with_accumulator,
     parse_openai_error, parse_openai_json_events,
@@ -17,9 +18,8 @@ pub(crate) async fn stream_openai_completion(
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> Result<()> {
-    // Reuse the application pool across tool rounds; provider keys remain request-scoped below.
-    let client = oxideterm_network_proxy::application_http_client()
-        .context("failed to acquire application AI chat client")?;
+    // 托管路径的认证由 `http_client` 中间件注入，`api_key` 为空即不调 bearer_auth。
+    let client = managed_http_client(&config, "application AI chat client")?;
     let body = openai_chat_body(&config, &messages);
     let mut last_error = None;
     let urls = openai_compatible_candidates(&config.base_url, "/chat/completions");
@@ -164,9 +164,8 @@ pub(crate) async fn stream_ollama_completion(
 ) -> Result<()> {
     config.base_url = config.base_url.trim_end_matches('/').to_string();
     let url = format!("{}/v1/chat/completions", config.base_url);
-    // Reuse the same application pool for every model round in this conversation.
-    let client = oxideterm_network_proxy::application_http_client()
-        .context("failed to acquire application Ollama chat client")?;
+    // Ollama 是本地服务，不进托管目录；保持原有连接池行为。
+    let client = managed_http_client(&config, "application Ollama chat client")?;
     let body = openai_chat_body(&config, &messages);
     let mut response = openai_stream_request(&client, &url, &config, &body)
         .await
@@ -201,21 +200,24 @@ pub(crate) async fn stream_ollama_completion(
 }
 
 async fn openai_stream_request(
-    client: &reqwest::Client,
+    client: &reqwest_middleware::ClientWithMiddleware,
     url: &str,
     config: &AiChatStreamConfig,
     body: &Value,
 ) -> Result<reqwest::Response> {
-    let mut request = client
-        .post(url)
-        // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
-        .timeout(if config.provider_type == "xai" {
-            std::time::Duration::from_secs(3600)
-        } else {
-            CHAT_STREAM_TIMEOUT
-        })
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .json(body);
+    let mut request = apply_extra_headers(
+        client
+            .post(url)
+            // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
+            .timeout(if config.provider_type == "xai" {
+                std::time::Duration::from_secs(3600)
+            } else {
+                CHAT_STREAM_TIMEOUT
+            })
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .json(body),
+        config,
+    );
     if let Some(api_key) = config.api_key.as_ref().filter(|key| !key.is_empty()) {
         request = request.bearer_auth(api_key.as_str());
     }
