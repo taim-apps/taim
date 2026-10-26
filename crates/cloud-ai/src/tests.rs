@@ -52,6 +52,19 @@ fn catalog_parses_openai_list_and_rejects_unknown_model() {
 }
 
 #[test]
+fn catalog_url_derives_models_sibling_of_chat_root() {
+    // 端点根是 `.../ai/v1/chat`，目录在它的兄弟路径 `.../ai/v1/models`
+    assert_eq!(
+        crate::client::catalog_url("https://api.taim.app/app-api/ai/v1/chat/"),
+        "https://api.taim.app/app-api/ai/v1/models"
+    );
+    assert_eq!(
+        crate::client::catalog_url("https://api.taim.app/app-api/ai/v1/chat"),
+        "https://api.taim.app/app-api/ai/v1/models"
+    );
+}
+
+#[test]
 fn catalog_rejects_unknown_protocol_value() {
     let body = serde_json::json!({
         "object": "list",

@@ -93,4 +93,6 @@ pub enum CloudAiError {
     InvalidCatalog(String),
     #[error("model `{0}` is not in the backend catalog; reselect a cloud model")]
     UnknownModel(String),
+    #[error("backend model catalog is unavailable: {0}")]
+    CatalogUnavailable(String),
 }

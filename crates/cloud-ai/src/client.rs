@@ -1,5 +1,7 @@
 use handle_api_client::client::{AuthHeaderMiddleware, TenantHeaderMiddleware};
 
+use crate::catalog::{BackendModelCatalog, CloudAiError};
+
 /// 托管客户端：代理连接池 + 逐请求认证中间件；token 轮转免重建。
 /// 认证归调用方组装，传输只选用，不解释中间件内容。
 pub fn build_managed_client(
@@ -16,4 +18,45 @@ pub fn build_managed_client(
         .with(AuthHeaderMiddleware)
         .with(TenantHeaderMiddleware::new(tenant_id))
         .build())
+}
+
+/// 目录拉取超时：目录是普通小响应，不该沿用长流的 3600s。
+const CATALOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// 目录路径相对透传端点根的上游一层：`.../ai/v1/chat` → `.../ai/v1/models`。
+pub(crate) fn catalog_url(gateway_chat_root: &str) -> String {
+    let root = gateway_chat_root.trim().trim_end_matches('/');
+    match root.strip_suffix("/chat") {
+        Some(parent) => format!("{parent}/models"),
+        // 端点根不是以 `/chat` 结尾说明调用方传错了根；仍按同级拼，避免拼出两个段
+        None => format!("{root}/models"),
+    }
+}
+
+/// 拉取该租户可用的云模型目录。
+///
+/// 目录响应是 OpenAI 兼容的 `{"object":"list","data":[...]}`，这里只做解析与建表，
+/// 不做任何默认模型回退：拉不到就让调用方展示错误，而不是猜一个模型硬发。
+pub async fn fetch_backend_catalog(
+    client: &reqwest_middleware::ClientWithMiddleware,
+    gateway_chat_root: &str,
+) -> Result<BackendModelCatalog, CloudAiError> {
+    let url = catalog_url(gateway_chat_root);
+    let response = client
+        .get(&url)
+        .timeout(CATALOG_TIMEOUT)
+        .send()
+        .await
+        .map_err(|error| CloudAiError::CatalogUnavailable(error.to_string()))?;
+    if !response.status().is_success() {
+        return Err(CloudAiError::CatalogUnavailable(format!(
+            "catalog request rejected with {}",
+            response.status().as_u16()
+        )));
+    }
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|error| CloudAiError::CatalogUnavailable(error.to_string()))?;
+    BackendModelCatalog::from_models_response(&body)
 }
