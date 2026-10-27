@@ -24,6 +24,8 @@ pub(in crate::workspace) enum AiTextEditorDialog {
 mod dialogs;
 #[path = "ai/helpers.rs"]
 mod helpers;
+#[path = "ai/hosted_models.rs"]
+mod hosted_models;
 #[path = "ai/mcp.rs"]
 mod mcp;
 #[path = "ai/provider_actions.rs"]

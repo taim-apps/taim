@@ -1224,7 +1224,20 @@
       "resource_unknown": "Ergebnis unbekannt",
       "wait_until": "Bis {{time}}",
       "dependency_failed": "Ein vorheriger erforderlicher Schritt ist fehlgeschlagen; dieser Vorgang wurde nicht ausgeführt.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "Für dieses Cloud-Modell ist serverseitig kein aktivierter API-Schlüssel hinterlegt.",
+      "cloud_api_key_url_invalid": "Der Server hat den API-Endpunkt dieses Cloud-Modells abgelehnt.",
+      "cloud_api_key_url_missing": "Für dieses Cloud-Modell ist serverseitig kein API-Endpunkt konfiguriert.",
+      "cloud_catalog_empty": "Für dieses Konto sind noch keine Cloud-Modelle verfügbar.",
+      "cloud_catalog_loading": "Cloud-Modelle werden geladen…",
+      "cloud_catalog_refresh": "Aktualisieren",
+      "cloud_catalog_unavailable": "Cloud-Modelle konnten nicht geladen werden. Prüfe die Verbindung und versuche es erneut.",
+      "cloud_gateway_error": "Das Cloud-Gateway hat diese Anfrage abgelehnt.",
+      "cloud_model_not_found": "Dieses Cloud-Modell ist nicht mehr verfügbar. Wähle ein anderes Modell.",
+      "cloud_upstream_error": "Der Modellanbieter war nicht erreichbar. Versuche es später erneut.",
+      "hosted_models": "Taim-Cloud-Modelle",
+      "self_hosted_provider_notice": "Die oben aufgeführten Modelle werden von Taim bereitgestellt und über dein Taim-Konto abgerechnet. Die unten konfigurierten Anbieter sind selbst gehostet: Ihre API-Schlüssel werden auf diesem Gerät gespeichert und die Nutzung direkt vom Anbieter abgerechnet.",
+      "taim_backend": "Taim-Cloud"
     },
     "sftp": {
       "unlimited_placeholder": "0 = unbegrenzt",

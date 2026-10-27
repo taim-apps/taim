@@ -1802,6 +1802,10 @@ impl WorkspaceApp {
             #[cfg(not(target_os = "macos"))]
             self.refresh_launch_at_login_status(cx);
         }
+        if self.settings_workspace.read(cx).route_snapshot().active_tab == SettingsTab::Ai {
+            // 托管目录是懒加载的：进入 AI 页签时才拉，避免应用启动就发请求。
+            self.refresh_ai_backend_catalog(cx);
+        }
         cx.notify();
     }
 }

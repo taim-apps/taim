@@ -2,6 +2,23 @@ use oxideterm_ai::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
 use crate::catalog::{BackendModelCatalog, BackendModelEntry, CloudAiError};
 
+/// 透传端点根相对后端根的固定路径段。
+///
+/// yudao 把 app-api 控制器挂在 `/app-api` 前缀下（`WebProperties#appApi`），
+/// AI 透传控制器在其下声明 `/ai/v1/chat`；客户端必须逐字对齐，改这里等于改契约。
+const MANAGED_CHAT_PATH: &str = "/app-api/ai/v1/chat";
+
+/// 由后端根推出托管透传端点根。
+///
+/// 后端根来自 `base_config::ApiProfile#backend_base_url`，不含 `/app-api`，
+/// 因此这里补上前缀与控制器路径。
+pub fn managed_chat_root(backend_base_url: &str) -> String {
+    format!(
+        "{}{MANAGED_CHAT_PATH}",
+        backend_base_url.trim().trim_end_matches('/')
+    )
+}
+
 /// 托管路径的透传端点根；三协议族共用根，按族拼各自路径。
 pub fn managed_base_url(gateway_root: &str) -> String {
     gateway_root.trim().trim_end_matches('/').to_string()
@@ -30,7 +47,16 @@ pub fn select_backend_model(
     client: reqwest_middleware::ClientWithMiddleware,
     catalog: &BackendModelCatalog,
 ) -> AiChatStreamConfig {
-    config.provider_type = entry.taim_protocol.as_provider_type().to_string();
+    // 协议族决定用哪种原生协议构造请求；平台级 `provider_type` 决定厂商级参数与推理档位。
+    // 两者必须分开：协议族只有三个值，丢掉平台维度会让 DeepSeek / Kimi / GLM / Grok 的
+    // 档位与请求参数全部失准。
+    config.protocol_type = Some(entry.taim_protocol.as_provider_type().to_string());
+    config.provider_type = crate::catalog::platform_provider_type(&entry.taim_platform).to_string();
+    // 上下文窗口配置按 `provider -> model` 两级存放；托管路径用「平台 + 前缀」当
+    // provider 维度，用户为托管模型配的窗口值才能查到，否则一律回落 8192。
+    // 前缀保证与自管 provider id 不会撞键。
+    config.context_window_provider =
+        Some(crate::catalog::managed_provider_dimension(&entry.taim_platform));
     config.base_url = managed_base_url(gateway_root);
     // 托管路径的 provider key 只存在后端；`api_key` 为空即不调 `bearer_auth`。
     config.api_key = None;

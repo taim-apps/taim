@@ -847,7 +847,9 @@ impl WorkspaceApp {
             );
             return;
         }
-        let requires_key = ai_provider_chat_requires_key(&stream_config.provider_type);
+        // 托管路径的 provider key 只存在后端，客户端不索取也不需要。
+        let requires_key = stream_config.execution_backend != AiExecutionBackend::Backend
+            && ai_provider_chat_requires_key(&stream_config.provider_type);
         let Some(provider_id) = stream_config.provider_id.clone() else {
             self.start_ai_chat_stream_after_rag_lookup(
                 conversation_id,

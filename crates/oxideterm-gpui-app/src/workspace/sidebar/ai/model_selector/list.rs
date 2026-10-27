@@ -135,6 +135,19 @@ impl WorkspaceApp {
         has_key: bool,
         online: bool,
     ) -> AnyElement {
+        if Self::is_ai_backend_provider_id(&provider.id) {
+            // 托管路径由后端持有凭据，客户端不展示 key 状态。
+            return ai_model_selector_local_status(
+                &self.tokens,
+                online,
+                if online {
+                    self.i18n.t("ai.model_selector.ok")
+                } else {
+                    self.i18n.t("ai.model_selector.offline")
+                },
+            )
+            .into_any_element();
+        }
         match resolve_model_selector_provider_probe(provider) {
             ModelSelectorProviderProbe::ImplicitKey { .. } => ai_model_selector_local_status(
                 &self.tokens,

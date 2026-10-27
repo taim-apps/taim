@@ -271,6 +271,8 @@ impl WorkspaceApp {
             ai.set_model_selector_open(scope, next_open);
         });
         if next_open {
+            // 托管目录是懒加载的：打开选择器时才拉，避免应用启动就发请求。
+            self.refresh_ai_backend_catalog(cx);
             let providers = self.ai_model_selector_providers(cx);
             let mut active_acp_agent_id = None;
             if let Some(provider) = active_provider_view(
@@ -436,6 +438,10 @@ impl WorkspaceApp {
         if Self::ai_acp_agent_id_from_provider_id(&provider.id).is_some() {
             return provider.enabled;
         }
+        if Self::is_ai_backend_provider_id(&provider.id) {
+            // 托管路径的 provider key 只存在后端，客户端既不索取也不校验。
+            return provider.enabled;
+        }
         match resolve_model_selector_provider_probe(provider) {
             ModelSelectorProviderProbe::Disabled => false,
             ModelSelectorProviderProbe::ImplicitKey { .. } => true,
@@ -453,6 +459,10 @@ impl WorkspaceApp {
     ) -> bool {
         if Self::ai_acp_agent_id_from_provider_id(&provider.id).is_some() {
             return self.ai_acp_provider_ready(&provider.id);
+        }
+        if Self::is_ai_backend_provider_id(&provider.id) {
+            // 目录已到手即视为可达；目录不可达时列表里不会出现该组。
+            return provider.enabled;
         }
         match resolve_model_selector_provider_probe(provider) {
             ModelSelectorProviderProbe::Disabled => false,
@@ -487,6 +497,11 @@ impl WorkspaceApp {
             return;
         }
         if Self::ai_acp_agent_id_from_provider_id(&provider.id).is_some() {
+            return;
+        }
+        if Self::is_ai_backend_provider_id(&provider.id) {
+            // 托管目录没有 provider 发现接口，刷新就是重新拉目录。
+            self.reload_ai_backend_catalog(cx);
             return;
         }
         let Some(index) = ai_provider_views(&self.settings_store.settings().ai.providers)
@@ -535,6 +550,19 @@ impl WorkspaceApp {
             cx.notify();
             return;
         }
+        if Self::is_ai_backend_provider_id(&provider_id) {
+            // 托管路径的模型归属由后端目录决定，客户端只记录选中的模型标识。
+            self.edit_settings(
+                |settings| {
+                    settings.ai.active_backend = AiActiveBackend::Backend;
+                    settings.ai.active_model = Some(model.clone());
+                },
+                cx,
+            );
+            self.close_ai_model_selector(cx);
+            cx.notify();
+            return;
+        }
         self.edit_settings(
             |settings| {
                 settings.ai.active_backend = AiActiveBackend::Provider;
@@ -564,6 +592,10 @@ impl WorkspaceApp {
                 .iter()
                 .map(|agent| self.ai_acp_agent_provider_view(agent, cx)),
         );
+        // 托管目录是独立于自管 provider 的模型来源；目录未到手时不显示空组。
+        if let Some(backend) = self.ai_backend_provider_view(cx) {
+            providers.insert(0, backend);
+        }
         providers
     }
 
@@ -575,6 +607,9 @@ impl WorkspaceApp {
                 .active_acp_agent_id
                 .as_deref()
                 .map(Self::ai_acp_provider_id);
+        }
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            return Some(Self::ai_backend_provider_id().to_string());
         }
         settings.ai.active_provider_id.clone()
     }

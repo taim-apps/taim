@@ -19,6 +19,8 @@ fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
         acp_session_id: None,
         acp_config_selection: None,
         provider_type: provider_type.to_string(),
+        protocol_type: None,
+        context_window_provider: None,
         base_url: "https://api.example.test".to_string(),
         model: "model".to_string(),
         api_key: None,
@@ -2018,6 +2020,9 @@ fn gemini_signed_parts_round_trip_without_rebuilding() {
 
 #[path = "responses_tests.rs"]
 mod responses;
+
+#[path = "managed_tests.rs"]
+mod managed;
 
 #[test]
 fn provider_token_limits_are_not_reported_as_completed_turns() {

@@ -2,9 +2,7 @@ use anyhow::{Context, Result, bail};
 use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 
-use super::{
-    CHAT_STREAM_TIMEOUT, responses_parse::ResponsesStream, responses_payload::responses_body,
-};
+use super::{responses_parse::ResponsesStream, responses_payload::responses_body};
 use super::managed::{apply_extra_headers, managed_http_client};
 use crate::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
@@ -25,12 +23,8 @@ pub(super) async fn stream_responses(
         let mut request = apply_extra_headers(
             client
                 .post(url)
-                // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
-                .timeout(if config.provider_type == "xai" {
-                    std::time::Duration::from_secs(3600)
-                } else {
-                    CHAT_STREAM_TIMEOUT
-                })
+                // 托管路径用长超时（推理模型可能跑很久）；自管路径沿用既有取值。
+                .timeout(super::managed::chat_stream_timeout(&config))
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
                 .header(reqwest::header::ACCEPT, "text/event-stream")
                 .body(body.clone()),

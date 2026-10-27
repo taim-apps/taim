@@ -161,6 +161,7 @@ pub use slash::{
 };
 pub use stream_state::*;
 pub use streaming::{stream_chat_completion, stream_error_label};
+pub use streaming::managed::MANAGED_ERROR_PREFIX;
 pub use suggestions::{
     AiSuggestionParseResult, ai_has_partial_suggestions_block, ai_visible_suggestion_content,
     parse_ai_suggestions,

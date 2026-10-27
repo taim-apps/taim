@@ -1,11 +1,21 @@
 mod catalog;
 mod client;
 mod config;
+mod error;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{BackendModelCatalog, BackendModelEntry, BackendProtocol, CloudAiError};
+pub use catalog::{
+    BackendModelCatalog, BackendModelEntry, BackendPlatformGroup, BackendProtocol, CloudAiError,
+    MANAGED_PROVIDER_PREFIX, backend_error_code, backend_error_label, managed_provider_dimension,
+    platform_provider_type,
+};
 pub use client::{build_managed_client, fetch_backend_catalog};
 pub use config::{
-    is_managed_config, resolve_backend_model_id, select_backend_model, stream_managed_completion,
+    is_managed_config, managed_base_url, managed_chat_root, resolve_backend_model_id,
+    select_backend_model, stream_managed_completion,
+};
+pub use error::{
+    GATEWAY_ERROR_FALLBACK_LABEL, GATEWAY_ERROR_PREFIX, backend_error_code_from_body,
+    classify_backend_error, gateway_error_label,
 };

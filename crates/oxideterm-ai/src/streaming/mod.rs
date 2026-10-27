@@ -1,7 +1,7 @@
 mod anthropic;
 mod common;
 mod gemini;
-mod managed;
+pub mod managed;
 mod openai;
 mod openai_parse;
 mod openai_payload;
@@ -43,6 +43,11 @@ fn chat_stream_provider_family(provider_type: &str) -> ChatStreamProviderFamily 
         }
         _ => ChatStreamProviderFamily::OpenAiCompatible,
     }
+}
+
+/// 协议族分派用的取值：托管路径下 `protocol_type` 才是协议族，`provider_type` 是平台级值。
+fn stream_protocol_type(config: &AiChatStreamConfig) -> &str {
+    config.protocol_type.as_deref().unwrap_or(&config.provider_type)
 }
 
 pub async fn stream_chat_completion(
@@ -112,7 +117,7 @@ async fn stream_once(
             ))
         }
     } else {
-        match chat_stream_provider_family(&config.provider_type) {
+        match chat_stream_provider_family(stream_protocol_type(&config)) {
             ChatStreamProviderFamily::Ollama => {
                 openai::stream_ollama_completion(config, messages, events.clone()).await
             }
@@ -131,7 +136,8 @@ async fn stream_once(
 
 #[cfg(test)]
 mod tests {
-    use super::{ChatStreamProviderFamily, chat_stream_provider_family};
+    use super::{ChatStreamProviderFamily, chat_stream_provider_family, stream_protocol_type};
+    use crate::AiChatStreamConfig;
 
     #[test]
     fn unknown_provider_type_falls_back_to_openai_compatible_stream() {
@@ -142,6 +148,93 @@ mod tests {
         assert_eq!(
             chat_stream_provider_family(""),
             ChatStreamProviderFamily::OpenAiCompatible
+        );
+    }
+
+    #[test]
+    fn managed_path_dispatches_on_protocol_not_on_the_vendor_provider_type() {
+        // 托管路径的 `provider_type` 是平台级值（`deepseek` / `kimi` / `xai`…），
+        // 协议分派必须看 `protocol_type`；否则 Anthropic / Gemini 平台会被发成
+        // OpenAI 兼容请求。
+        let mut config = AiChatStreamConfig {
+            api_protocol: crate::AiApiProtocol::default(),
+            execution_backend: crate::AiExecutionBackend::Backend,
+            provider_id: None,
+            acp_agent_id: None,
+            acp_session_id: None,
+            acp_config_selection: None,
+            provider_type: "kimi".to_string(),
+            protocol_type: Some("anthropic".to_string()),
+            context_window_provider: Some("Moonshot".to_string()),
+            base_url: "https://api.example.test".to_string(),
+            model: "kimi-k3".to_string(),
+            api_key: None,
+            max_response_tokens: None,
+            reasoning_effort: None,
+            safety_mode: crate::AiPolicySafetyMode::Default,
+            profile_id: None,
+            memory_context: None,
+            memory_entry_ids: Vec::new(),
+            tool_policy: crate::AiToolUsePolicy::default(),
+            tools: Vec::new(),
+            tool_choice: crate::AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: Some(12),
+        };
+
+        assert_eq!(stream_protocol_type(&config), "anthropic");
+        assert_eq!(
+            chat_stream_provider_family(stream_protocol_type(&config)),
+            ChatStreamProviderFamily::Anthropic,
+            "平台级 `provider_type` 不能决定协议分派"
+        );
+
+        // 没有 `protocol_type` 时回落到 `provider_type`，自管路径行为不变。
+        config.protocol_type = None;
+        config.provider_type = "gemini".to_string();
+        assert_eq!(stream_protocol_type(&config), "gemini");
+        assert_eq!(
+            chat_stream_provider_family(stream_protocol_type(&config)),
+            ChatStreamProviderFamily::Gemini
+        );
+    }
+
+    #[test]
+    fn managed_path_never_dispatches_to_the_ollama_stream() {
+        // Ollama 是本地服务，不进后端托管目录；托管协议族里没有 `ollama`，
+        // 因此托管路径不可能落到 Ollama 分支（该分支不认后端错误信封）。
+        let mut config = AiChatStreamConfig {
+            api_protocol: crate::AiApiProtocol::default(),
+            execution_backend: crate::AiExecutionBackend::Backend,
+            provider_id: None,
+            acp_agent_id: None,
+            acp_session_id: None,
+            acp_config_selection: None,
+            provider_type: "openai".to_string(),
+            protocol_type: Some("openai_compatible".to_string()),
+            context_window_provider: Some("OpenAI".to_string()),
+            base_url: "https://api.example.test".to_string(),
+            model: "gpt-4o".to_string(),
+            api_key: None,
+            max_response_tokens: None,
+            reasoning_effort: None,
+            safety_mode: crate::AiPolicySafetyMode::Default,
+            profile_id: None,
+            memory_context: None,
+            memory_entry_ids: Vec::new(),
+            tool_policy: crate::AiToolUsePolicy::default(),
+            tools: Vec::new(),
+            tool_choice: crate::AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: Some(12),
+        };
+        assert_ne!(
+            chat_stream_provider_family(stream_protocol_type(&config)),
+            ChatStreamProviderFamily::Ollama
         );
     }
 }

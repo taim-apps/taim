@@ -266,6 +266,12 @@ pub struct AiChatStreamConfig {
     pub acp_session_id: Option<String>,
     pub acp_config_selection: Option<crate::AcpSessionConfigSelection>,
     pub provider_type: String,
+    /// 协议族取值（`openai_compatible` / `anthropic` / `gemini`）；为空时按 `provider_type` 推断。
+    ///
+    /// 托管路径下 `provider_type` 是**平台级**值（`deepseek` / `kimi` / `glm` / `xai`…），
+    /// 决定厂商级参数与推理档位；而协议分派要看协议族。两个维度必须分开，否则
+    /// DeepSeek / Kimi / GLM / Grok 的档位与请求参数会因协议族塌缩而全部失准。
+    pub protocol_type: Option<String>,
     pub base_url: String,
     pub model: String,
     pub api_key: Option<SharedAiProviderKey>,
@@ -290,6 +296,15 @@ pub struct AiChatStreamConfig {
     /// 本次请求对应的 ai_model.id；托管路径必填，写入 taim_model_id。
     /// 为空表示自管路径，请求体与请求头不得出现托管字段。
     pub backend_model_id: Option<u64>,
+    /// 上下文窗口配置所用的 provider 维度。
+    ///
+    /// 托管路径没有自管 provider id，但用户的上下文窗口配置仍按
+    /// `provider -> model` 两级存放。该字段承载托管平台的 provider 维度，
+    /// 让托管模型也能查到用户配置的窗口值。
+    ///
+    /// **不能复用 `provider_id`**：`provider_id` 是自管 provider 的钥匙串条目 id，
+    /// 填进去会让聊天流程误走钥匙串读取分支，把平台名当成 provider 去查 key。
+    pub context_window_provider: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

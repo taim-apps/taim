@@ -4,9 +4,11 @@ impl WorkspaceApp {
         config: &AiChatStreamConfig,
     ) -> usize {
         let settings = self.settings_store.settings();
+        // 托管路径没有自管 provider id，用平台维度承载用户配置的窗口值。
         config
-            .provider_id
+            .context_window_provider
             .as_deref()
+            .or(config.provider_id.as_deref())
             .and_then(|provider_id| {
                 ai_context_window_from_maps(
                     &settings.ai.user_context_windows,

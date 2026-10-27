@@ -1028,6 +1028,10 @@ impl WorkspaceApp {
         if tab == SettingsTab::Portable {
             self.refresh_portable_settings_snapshot(true, cx);
         }
+        if tab == SettingsTab::Ai {
+            // 托管目录是懒加载的：进入 AI 页签时才拉，避免应用启动就发请求。
+            self.refresh_ai_backend_catalog(cx);
+        }
         self.sync_settings_section_list_state(cx);
         self.settings_section_list_state
             .scroll_to(gpui::ListOffset {

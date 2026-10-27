@@ -1,18 +1,47 @@
 impl WorkspaceApp {
+    /// 推理档位控件的目标：provider 维度、平台级 `provider_type` 与模型标识。
+    ///
+    /// 自管路径取自管 provider；托管路径取后端目录里的平台与模型。
+    /// 两者都用「平台级」`provider_type` 查 `CAPABILITY_ROWS`，档位表才准。
+    pub(in crate::workspace) fn ai_reasoning_target(
+        &self,
+        cx: &App,
+    ) -> Option<(String, String, String)> {
+        let settings = self.settings_store.settings();
+        let model = active_model_selection(settings.ai.active_model.as_deref())?;
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            let catalog = self.ai_entity.read(cx).backend_catalog()?;
+            let entry = catalog.entries().iter().find(|entry| entry.id == model)?;
+            return Some((
+                cloud_ai::managed_provider_dimension(&entry.taim_platform),
+                cloud_ai::platform_provider_type(&entry.taim_platform).to_string(),
+                model,
+            ));
+        }
+        if settings.ai.active_backend != AiActiveBackend::Provider {
+            // ACP 不按 provider 维度存 reasoning 覆盖，控件无落点。
+            return None;
+        }
+        let providers = ai_provider_views(&settings.ai.providers);
+        let provider = active_provider_view(&providers, settings.ai.active_provider_id.as_deref())?;
+        Some((provider.id.clone(), provider.provider_type.clone(), model))
+    }
+
     pub(in crate::workspace) fn active_ai_reasoning_level(
         &self,
-        provider: &AiProviderView,
+        provider_id: &str,
+        provider_type: &str,
         model: &str,
         cx: &App,
     ) -> AiReasoningLevel {
         if let Some(value) = self.ai_entity.read(cx).conversation_state()
             .active_conversation()
             .and_then(|conversation| {
-                ai_conversation_reasoning_effort(conversation, &provider.id, model)
+                ai_conversation_reasoning_effort(conversation, provider_id, model)
             })
         {
             return oxideterm_ai::normalize_reasoning_level_for_model(
-                &provider.provider_type,
+                provider_type,
                 model,
                 value,
             );
@@ -21,34 +50,23 @@ impl WorkspaceApp {
         let value = settings
             .ai
             .reasoning_model_overrides
-            .get(&provider.id)
+            .get(provider_id)
             .and_then(|models| models.get(model))
             .and_then(serde_json::Value::as_str)
             .unwrap_or("auto");
-        oxideterm_ai::normalize_reasoning_level_for_model(
-            &provider.provider_type,
-            model,
-            value,
-        )
+        oxideterm_ai::normalize_reasoning_level_for_model(provider_type, model, value)
     }
 
     pub(in crate::workspace) fn render_ai_reasoning_indicator(
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let settings = self.settings_store.settings();
-        if settings.ai.active_backend == AiActiveBackend::Acp {
-            return None;
-        }
-        let providers = ai_provider_views(&settings.ai.providers);
-        let provider =
-            active_provider_view(&providers, settings.ai.active_provider_id.as_deref())?;
-        let model = active_model_selection(settings.ai.active_model.as_deref())?;
-        let capability = model_reasoning_capability(&provider.provider_type, &model);
+        let (provider_id, provider_type, model) = self.ai_reasoning_target(cx)?;
+        let capability = model_reasoning_capability(&provider_type, &model);
         if capability.levels.is_empty() {
             return None;
         }
-        let selected = self.active_ai_reasoning_level(provider, &model, cx);
+        let selected = self.active_ai_reasoning_level(&provider_id, &provider_type, &model, cx);
         let open = self.ai_entity.read(cx).chat_ui().reasoning_menu_open;
         let trigger = div()
             .flex()
@@ -103,19 +121,12 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let settings = self.settings_store.settings();
-        if settings.ai.active_backend == AiActiveBackend::Acp {
-            return None;
-        }
-        let providers = ai_provider_views(&settings.ai.providers);
-        let provider =
-            active_provider_view(&providers, settings.ai.active_provider_id.as_deref())?;
-        let model = active_model_selection(settings.ai.active_model.as_deref())?;
-        let capability = model_reasoning_capability(&provider.provider_type, &model);
+        let (provider_id, provider_type, model) = self.ai_reasoning_target(cx)?;
+        let capability = model_reasoning_capability(&provider_type, &model);
         if capability.levels.is_empty() {
             return None;
         }
-        let selected = self.active_ai_reasoning_level(provider, &model, cx);
+        let selected = self.active_ai_reasoning_level(&provider_id, &provider_type, &model, cx);
         let mut levels = vec![AiReasoningLevel::Auto];
         levels.extend(capability.levels);
         let mut menu = div()
@@ -138,8 +149,8 @@ impl WorkspaceApp {
                     .child(self.i18n.t("ai.reasoning.title")),
             );
         for level in levels {
-            let provider_id = provider.id.clone();
-            let provider_type = provider.provider_type.clone();
+            let provider_id = provider_id.clone();
+            let provider_type = provider_type.clone();
             let model_for_click = model.clone();
             let label = self.ai_reasoning_level_display(level);
             let is_selected = selected == level;
@@ -226,6 +237,9 @@ impl WorkspaceApp {
                 cx,
             );
         }
+        if Self::is_ai_backend_provider_id(&provider.id) {
+            return self.render_ai_backend_model_selector_models(&provider, visible_models, cx);
+        }
         let mut panel = ai_model_selector_models_panel(&self.tokens);
         if matches!(
             resolve_model_selector_provider_probe(&provider),
@@ -273,15 +287,15 @@ impl WorkspaceApp {
         }
 
         for model in visible_models {
-            let active = self
-                .settings_store
-                .settings()
-                .ai
-                .active_provider_id
-                .as_deref()
-                == Some(provider.id.as_str())
-                && self.settings_store.settings().ai.active_model.as_deref()
-                    == Some(model.as_str());
+            let settings = self.settings_store.settings();
+            let active = if Self::is_ai_backend_provider_id(&provider.id) {
+                // 托管路径没有 provider id，选中状态只看后端类型与模型标识。
+                settings.ai.active_backend == AiActiveBackend::Backend
+                    && settings.ai.active_model.as_deref() == Some(model.as_str())
+            } else {
+                settings.ai.active_provider_id.as_deref() == Some(provider.id.as_str())
+                    && settings.ai.active_model.as_deref() == Some(model.as_str())
+            };
             let model_for_click = model.clone();
             let provider_id = provider.id.clone();
             let highlighted = self

@@ -524,6 +524,10 @@ impl WorkspaceApp {
                             page_index,
                             cx,
                         );
+                        if page_id == AiSettingsPage::Providers {
+                            // 托管目录是懒加载的：进入提供方页时才拉，避免应用启动就发请求。
+                            this.refresh_ai_backend_catalog(cx);
+                        }
                     }
                     cx.notify();
                 }),

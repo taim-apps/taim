@@ -243,7 +243,8 @@ pub fn ai_settings_section_count(page: AiSettingsPage) -> usize {
     let page_cards = match page {
         // Feature activation and privacy guidance are independent cards.
         AiSettingsPage::General => 2,
-        AiSettingsPage::Providers => 1,
+        // 自管 provider 卡片与后端托管模型分组是两张独立卡片。
+        AiSettingsPage::Providers => 2,
         AiSettingsPage::Agents => 1,
         // Context controls, prompt, memory, and model windows are
         // separate cards so each virtual row owns one stable responsibility.

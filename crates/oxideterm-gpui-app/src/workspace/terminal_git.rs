@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oxideterm_ai::{
-    AiChatMessage, AiChatRole, AiChatStreamConfig, AiStreamEvent,
+    AiChatMessage, AiChatRole, AiChatStreamConfig, AiExecutionBackend, AiStreamEvent,
     provider_chat_requires_key as ai_provider_chat_requires_key, stream_chat_completion,
 };
 use oxideterm_editor_core::utf16::replace_utf16;
@@ -988,7 +988,7 @@ impl WorkspaceApp {
             cx.notify();
             return;
         };
-        let config = match self.resolve_terminal_ai_inline_config() {
+        let config = match self.resolve_terminal_ai_inline_config(cx) {
             Ok(config) => config,
             Err(message) => {
                 self.terminal.update(cx, |terminal, _cx| {
@@ -999,10 +999,12 @@ impl WorkspaceApp {
             }
         };
 
-        let context_max_chars = self.ai_ambient_context_budget();
+        let context_max_chars = self.ai_ambient_context_budget(cx);
         let request = TerminalGitAiCommitRequest {
             provider_id: config.provider_id.clone(),
-            requires_key: ai_provider_chat_requires_key(&config.provider_type),
+            // 托管路径的 provider key 只存在后端，客户端不索取也不需要。
+            requires_key: config.execution_backend != AiExecutionBackend::Backend
+                && ai_provider_chat_requires_key(&config.provider_type),
             config,
             key_store: self.ai_entity.read(cx).key_store().clone(),
             api_key_not_found: self.i18n.t("ai.model_selector.api_key_not_found"),

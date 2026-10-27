@@ -253,6 +253,8 @@ impl WorkspaceApp {
                 acp_session_id: session_state.as_ref().map(|state| state.session_id.clone()),
                 acp_config_selection: session_state.and_then(|state| state.model_selection),
                 provider_type: "acp".to_string(),
+                protocol_type: None,
+                context_window_provider: None,
                 base_url: String::new(),
                 model: model_label,
                 api_key: None,
@@ -274,6 +276,9 @@ impl WorkspaceApp {
                 backend_model_ids: std::collections::HashMap::new(),
                 backend_model_id: None,
             });
+        }
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            return self.resolve_ai_backend_stream_config(cx);
         }
 
         let providers = ai_provider_views(&settings.ai.providers);
@@ -322,6 +327,8 @@ impl WorkspaceApp {
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: provider.provider_type,
+            protocol_type: None,
+            context_window_provider: None,
             base_url: provider.base_url,
             model,
             api_key: None,
@@ -345,12 +352,201 @@ impl WorkspaceApp {
         })
     }
 
+    /// 托管路径的请求配置：模型来自后端目录，认证由后端承担。
+    ///
+    /// 目录是唯一的模型来源：查不到模型就报错，不猜 id 硬发；provider key 只存在
+    /// 后端，客户端不索取也不携带。
+    pub(in crate::workspace) fn resolve_ai_backend_stream_config(
+        &self,
+        cx: &App,
+    ) -> Result<AiChatStreamConfig, String> {
+        let settings = self.settings_store.settings();
+        let model = active_model_selection(settings.ai.active_model.as_deref()).ok_or_else(|| {
+            self.i18n.t("ai.model_selector.no_model_selected")
+        })?;
+        let (entry, catalog, gateway_root, client) = self.ai_backend_model_target(&model, cx)?;
+        let tool_policy = ai_tool_use_policy_from_settings(&settings.ai.tool_use);
+        let active_profile_id = self
+            .active_ssh_terminal_node_id(cx)
+            .and_then(|node_id| self.node_router.resolve_connection_now(&node_id).ok())
+            .map(|connection| connection.connection_id);
+        let (memory_context, memory_entry_ids) = self
+            .ai_scoped_memory_context(self.ai_memory_character_budget(None, &model), cx);
+        let tools = ai_stream_tool_definitions(
+            tool_policy.enabled,
+            settings.ai.skills.enabled,
+            &tool_policy,
+            self.ai_entity.read(cx).mcp_registry(),
+        );
+        // 推理档位按「平台 + 模型」维度存放；托管路径的 provider 维度是后端平台加前缀。
+        let provider_type = cloud_ai::platform_provider_type(&entry.taim_platform);
+        let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
+        let configured_reasoning_effort = settings
+            .ai
+            .reasoning_model_overrides
+            .get(&provider_dimension)
+            .and_then(|models| models.get(&model))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("auto");
+        let reasoning_effort = self.ai_entity.read(cx).conversation_state()
+            .active_conversation()
+            .and_then(|conversation| {
+                ai_conversation_reasoning_effort(conversation, &provider_dimension, &model)
+            })
+            .unwrap_or(configured_reasoning_effort);
+        let reasoning_effort = oxideterm_ai::normalize_reasoning_level_for_model(
+            provider_type,
+            &model,
+            reasoning_effort,
+        )
+        .as_str()
+        .to_string();
+        let config = AiChatStreamConfig {
+            api_protocol: oxideterm_ai::AiApiProtocol::default(),
+            execution_backend: AiExecutionBackend::Backend,
+            provider_id: None,
+            acp_agent_id: None,
+            acp_session_id: None,
+            acp_config_selection: None,
+            provider_type: provider_type.to_string(),
+            protocol_type: Some(entry.taim_protocol.as_provider_type().to_string()),
+            context_window_provider: Some(provider_dimension),
+            base_url: String::new(),
+            model: model.clone(),
+            api_key: None,
+            max_response_tokens: None,
+            reasoning_effort: Some(reasoning_effort),
+            safety_mode: match self.active_ai_safety_mode(cx) {
+                AiSafetyMode::Bypass => AiPolicySafetyMode::Bypass,
+                AiSafetyMode::ReadOnly => AiPolicySafetyMode::ReadOnly,
+                AiSafetyMode::Default => AiPolicySafetyMode::Default,
+            },
+            profile_id: active_profile_id,
+            memory_context,
+            memory_entry_ids,
+            tool_policy,
+            tools,
+            tool_choice: oxideterm_ai::AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: None,
+        };
+        Ok(cloud_ai::select_backend_model(
+            config,
+            &entry,
+            &gateway_root,
+            client,
+            &catalog,
+        ))
+    }
+
+    /// 托管路径的摘要/压缩配置：不带工具与记忆，只复用模型归属与认证。
+    pub(in crate::workspace) fn resolve_ai_backend_summary_stream_config(
+        &self,
+        compact: bool,
+        cx: &App,
+    ) -> Result<AiChatStreamConfig, String> {
+        let settings = self.settings_store.settings();
+        let model = active_model_selection(settings.ai.active_model.as_deref()).ok_or_else(|| {
+            self.i18n.t("ai.model_selector.no_model_selected")
+        })?;
+        let (entry, catalog, gateway_root, client) = self.ai_backend_model_target(&model, cx)?;
+        let max_response_tokens = if compact {
+            // 托管路径的 provider 维度是「平台 + 前缀」；用户按该维度配的窗口值必须能查到。
+            let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
+            let window = oxideterm_ai::model_context_window(
+                &model,
+                &settings.ai.model_context_windows,
+                Some(provider_dimension.as_str()),
+                &settings.ai.user_context_windows,
+            )
+            .max(1) as usize;
+            Some(oxideterm_ai::agent::checkpoint_output_budget(window) as i64)
+        } else {
+            None
+        };
+        let config = AiChatStreamConfig {
+            api_protocol: oxideterm_ai::AiApiProtocol::default(),
+            execution_backend: AiExecutionBackend::Backend,
+            provider_id: None,
+            acp_agent_id: None,
+            acp_session_id: None,
+            acp_config_selection: None,
+            provider_type: cloud_ai::platform_provider_type(&entry.taim_platform).to_string(),
+            protocol_type: Some(entry.taim_protocol.as_provider_type().to_string()),
+            context_window_provider: Some(cloud_ai::managed_provider_dimension(
+                &entry.taim_platform,
+            )),
+            base_url: String::new(),
+            model: model.clone(),
+            api_key: None,
+            max_response_tokens,
+            reasoning_effort: None,
+            safety_mode: AiPolicySafetyMode::Default,
+            profile_id: None,
+            memory_context: None,
+            memory_entry_ids: Vec::new(),
+            tool_policy: AiToolUsePolicy::default(),
+            tools: Vec::new(),
+            tool_choice: oxideterm_ai::AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: None,
+        };
+        Ok(cloud_ai::select_backend_model(
+            config,
+            &entry,
+            &gateway_root,
+            client,
+            &catalog,
+        ))
+    }
+
+    /// 解析托管模型的路由目标：目录条目、目录、透传端点根与认证客户端。
+    fn ai_backend_model_target(
+        &self,
+        model: &str,
+        cx: &App,
+    ) -> Result<
+        (
+            cloud_ai::BackendModelEntry,
+            cloud_ai::BackendModelCatalog,
+            String,
+            reqwest_middleware::ClientWithMiddleware,
+        ),
+        String,
+    > {
+        let catalog = self
+            .ai_entity
+            .read(cx)
+            .backend_catalog()
+            .cloned()
+            .ok_or_else(|| self.i18n.t("settings_view.ai.cloud_catalog_unavailable"))?;
+        let entry = catalog
+            .entries()
+            .iter()
+            .find(|entry| entry.id == model)
+            .cloned()
+            .ok_or_else(|| self.i18n.t("settings_view.ai.cloud_model_not_found"))?;
+        let gateway_root = cloud_ai::managed_chat_root(
+            process_runtime::api_client().config().backend_base_url.as_str(),
+        );
+        let client = cloud_ai::build_managed_client(process_runtime::api_client().config().tenant_id)
+            .map_err(|_| self.i18n.t("settings_view.ai.cloud_catalog_unavailable"))?;
+        Ok((entry, catalog, gateway_root, client))
+    }
+
     pub(in crate::workspace) fn resolve_ai_summary_stream_config(
         &self,
         compact: bool,
         cx: &App,
     ) -> Result<AiChatStreamConfig, String> {
         let settings = self.settings_store.settings();
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            return self.resolve_ai_backend_summary_stream_config(compact, cx);
+        }
         let providers = ai_provider_views(&settings.ai.providers);
         let provider = active_provider_view(&providers, settings.ai.active_provider_id.as_deref())
             .cloned()
@@ -391,6 +587,8 @@ impl WorkspaceApp {
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: provider.provider_type,
+            protocol_type: None,
+            context_window_provider: None,
             base_url: provider.base_url,
             model,
             api_key: None,

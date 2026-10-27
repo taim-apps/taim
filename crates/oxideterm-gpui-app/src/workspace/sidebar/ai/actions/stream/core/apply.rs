@@ -444,10 +444,13 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let safe_error = match &event {
-            AiStreamEvent::Error(error) => Some(
-                self.i18n.t(oxideterm_ai::stream_error_label(error)
-                    .unwrap_or("settings_view.ai.acp_agent_error_unknown")),
-            ),
+            // 托管路径的错误由 `oxideterm-ai` 编码成 `cloud_gateway:<code>` 交给
+            // `cloud-ai` 翻译；自管路径仍走 `oxideterm-ai` 自己的错误表。
+            AiStreamEvent::Error(error) => Some(self.i18n.t(
+                cloud_ai::gateway_error_label(error)
+                    .or_else(|| oxideterm_ai::stream_error_label(error))
+                    .unwrap_or("settings_view.ai.acp_agent_error_unknown"),
+            )),
             _ => None,
         };
         let child_message = self.ai_entity.read(cx).is_agent_message(message_id);

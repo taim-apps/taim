@@ -1224,7 +1224,20 @@
       "resource_unknown": "Outcome unknown",
       "wait_until": "Until {{time}}",
       "dependency_failed": "A prerequisite failed; this operation was not executed.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "This cloud model has no enabled API key on the server.",
+      "cloud_api_key_url_invalid": "The server rejected this cloud model's API endpoint.",
+      "cloud_api_key_url_missing": "This cloud model has no API endpoint configured on the server.",
+      "cloud_catalog_empty": "No cloud models are available for this account yet.",
+      "cloud_catalog_loading": "Loading cloud models…",
+      "cloud_catalog_refresh": "Refresh",
+      "cloud_catalog_unavailable": "Cloud models could not be loaded. Check the connection and try again.",
+      "cloud_gateway_error": "The cloud gateway rejected this request.",
+      "cloud_model_not_found": "This cloud model is no longer available. Pick another model.",
+      "cloud_upstream_error": "The model provider could not be reached. Try again later.",
+      "hosted_models": "Taim Cloud Models",
+      "self_hosted_provider_notice": "Models listed above are hosted by Taim and billed through your Taim account. Providers configured below are self-hosted: their API keys are stored on this device and usage is billed directly by that provider.",
+      "taim_backend": "Taim Cloud"
     },
     "sftp": {
       "unlimited_placeholder": "0 = unlimited",

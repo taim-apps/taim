@@ -1224,7 +1224,20 @@
       "resource_unknown": "Resultado desconhecido",
       "wait_until": "Até {{time}}",
       "dependency_failed": "Uma etapa necessária falhou; esta operação não foi executada.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "Este modelo de nuvem não tem chave de API habilitada no servidor.",
+      "cloud_api_key_url_invalid": "O servidor recusou o endpoint de API deste modelo de nuvem.",
+      "cloud_api_key_url_missing": "Este modelo de nuvem não tem endpoint de API configurado no servidor.",
+      "cloud_catalog_empty": "Ainda não há modelos de nuvem disponíveis para esta conta.",
+      "cloud_catalog_loading": "Carregando modelos de nuvem…",
+      "cloud_catalog_refresh": "Atualizar",
+      "cloud_catalog_unavailable": "Não foi possível carregar os modelos de nuvem. Verifique a conexão e tente novamente.",
+      "cloud_gateway_error": "O gateway de nuvem recusou esta solicitação.",
+      "cloud_model_not_found": "Este modelo de nuvem não está mais disponível. Escolha outro modelo.",
+      "cloud_upstream_error": "Não foi possível contatar o provedor do modelo. Tente novamente mais tarde.",
+      "hosted_models": "Modelos de nuvem da Taim",
+      "self_hosted_provider_notice": "Os modelos listados acima são hospedados pela Taim e cobrados pela sua conta Taim. Os provedores configurados abaixo são auto-hospedados: as chaves de API ficam armazenadas neste dispositivo e o uso é cobrado diretamente pelo provedor.",
+      "taim_backend": "Nuvem Taim"
     },
     "sftp": {
       "unlimited_placeholder": "0 = ilimitado",

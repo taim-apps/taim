@@ -1224,7 +1224,20 @@
       "resource_unknown": "結果不明",
       "wait_until": "{{time}} まで待機",
       "dependency_failed": "前提となる処理が失敗したため、この操作は実行されませんでした。",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "このクラウドモデルの API キーはサーバー側で有効になっていません。",
+      "cloud_api_key_url_invalid": "サーバーがこのクラウドモデルの API エンドポイントを拒否しました。",
+      "cloud_api_key_url_missing": "このクラウドモデルには API エンドポイントがサーバー側で設定されていません。",
+      "cloud_catalog_empty": "このアカウントで利用可能なクラウドモデルはまだありません。",
+      "cloud_catalog_loading": "クラウドモデルを読み込んでいます…",
+      "cloud_catalog_refresh": "更新",
+      "cloud_catalog_unavailable": "クラウドモデルを読み込めませんでした。接続を確認して再試行してください。",
+      "cloud_gateway_error": "クラウドゲートウェイがリクエストを拒否しました。",
+      "cloud_model_not_found": "このクラウドモデルは利用できなくなりました。別のモデルを選択してください。",
+      "cloud_upstream_error": "モデルプロバイダーに接続できませんでした。後でもう一度お試しください。",
+      "hosted_models": "Taim クラウドモデル",
+      "self_hosted_provider_notice": "上に一覧されたモデルは Taim がホストし、Taim アカウントを通じて課金されます。下で設定したプロバイダーはセルフホスト型で、API キーはこの端末に保存され、使用量はプロバイダーから直接請求されます。",
+      "taim_backend": "Taim クラウド"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 制限なし",

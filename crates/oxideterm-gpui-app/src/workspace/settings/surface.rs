@@ -254,6 +254,13 @@ impl WorkspaceApp {
                     settings.ai.enabled,
                 )
             }
+            (AiSettingsPage::Providers, 1) => {
+                let settings = self.settings_store.settings();
+                self.ai_disabled_settings_card(
+                    self.ai_hosted_models_section(cx),
+                    settings.ai.enabled,
+                )
+            }
             (AiSettingsPage::Agents, 0) => {
                 let settings = self.settings_store.settings();
                 self.ai_disabled_settings_card(
@@ -588,6 +595,19 @@ impl WorkspaceApp {
                         self.ai_entity
                             .read(cx)
                             .hash_settings_provider_layout(&mut hasher);
+                    }
+                    (AiSettingsPage::Providers, 3) => {
+                        // 托管目录的分组数、组内模型数与加载/失败态都决定这张卡片的行高。
+                        let ai = self.ai_entity.read(cx);
+                        ai.backend_catalog_is_loading().hash(&mut hasher);
+                        ai.backend_catalog_failure().is_some().hash(&mut hasher);
+                        if let Some(catalog) = ai.backend_catalog() {
+                            let groups = catalog.platform_groups();
+                            groups.len().hash(&mut hasher);
+                            for group in &groups {
+                                group.entries.len().hash(&mut hasher);
+                            }
+                        }
                     }
                     (AiSettingsPage::Agents, 2) => {
                         settings.ai.acp_agents.len().hash(&mut hasher);

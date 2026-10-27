@@ -76,6 +76,7 @@ taim-member = { path = "../taim-member" }
 token-store = { path = "../token-store" }
 process-runtime = { path = "../process-runtime" }
 base-config = { path = "../base-config" }
+cloud-ai = { path = "../cloud-ai" }
 oxideterm-editor-syntax = { path = "../oxideterm-editor-syntax" }
 oxideterm-environment = { path = "../oxideterm-environment" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
@@ -113,6 +114,7 @@ oxideterm-wsl-graphics = { path = "../oxideterm-wsl-graphics" }
 parking_lot.workspace = true
 regex.workspace = true
 redb = "2.1"
+reqwest-middleware = { version = "=0.4.2", features = ["json"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

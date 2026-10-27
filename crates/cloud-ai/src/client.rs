@@ -58,5 +58,11 @@ pub async fn fetch_backend_catalog(
         .json()
         .await
         .map_err(|error| CloudAiError::CatalogUnavailable(error.to_string()))?;
+    // 目录端点要求登录：未登录时后端回 `CommonResult` 信封且 HTTP 状态仍是 200。
+    // 不识别这个信封，未登录与服务不可达会落成同一个"目录不可用"，用户既看不到原因
+    // 也无从判断是否该去登录。
+    if let Some(error) = crate::error::classify_backend_error(&body.to_string()) {
+        return Err(error);
+    }
     BackendModelCatalog::from_models_response(&body)
 }

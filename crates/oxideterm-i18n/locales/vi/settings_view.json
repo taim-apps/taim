@@ -1224,7 +1224,20 @@
       "resource_unknown": "Chưa rõ kết quả",
       "wait_until": "Chờ đến {{time}}",
       "dependency_failed": "Một bước tiên quyết đã thất bại; thao tác này chưa được thực hiện.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "Mô hình đám mây này chưa có khóa API nào được bật ở máy chủ.",
+      "cloud_api_key_url_invalid": "Máy chủ đã từ chối điểm cuối API của mô hình đám mây này.",
+      "cloud_api_key_url_missing": "Mô hình đám mây này chưa được cấu hình điểm cuối API ở máy chủ.",
+      "cloud_catalog_empty": "Tài khoản này chưa có mô hình đám mây nào khả dụng.",
+      "cloud_catalog_loading": "Đang tải mô hình đám mây…",
+      "cloud_catalog_refresh": "Làm mới",
+      "cloud_catalog_unavailable": "Không thể tải mô hình đám mây. Hãy kiểm tra kết nối và thử lại.",
+      "cloud_gateway_error": "Cổng đám mây đã từ chối yêu cầu này.",
+      "cloud_model_not_found": "Mô hình đám mây này không còn khả dụng. Hãy chọn mô hình khác.",
+      "cloud_upstream_error": "Không thể kết nối tới nhà cung cấp mô hình. Hãy thử lại sau.",
+      "hosted_models": "Mô hình đám mây Taim",
+      "self_hosted_provider_notice": "Các mô hình liệt kê ở trên do Taim cung cấp và được tính phí qua tài khoản Taim của bạn. Các nhà cung cấp được cấu hình bên dưới là tự quản lý: khóa API của họ được lưu trên thiết bị này và mức sử dụng do nhà cung cấp tính phí trực tiếp.",
+      "taim_backend": "Taim Cloud"
     },
     "sftp": {
       "unlimited_placeholder": "0 = không giới hạn",

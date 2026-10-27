@@ -4,7 +4,6 @@ use serde_json::Value;
 use crate::providers::{looks_like_html_response, openai_compatible_candidates};
 use crate::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
-use super::CHAT_STREAM_TIMEOUT;
 use super::common::{StreamParseResult, stream_sse_response};
 use super::managed::{apply_extra_headers, managed_http_client};
 use super::openai_parse::{
@@ -66,6 +65,13 @@ pub(crate) async fn stream_openai_completion(
                             {
                                 continue;
                             }
+                            // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，
+                            // 必须先问一次信封，否则会被当成"provider 返回了空响应"。
+                            if let Some(error) =
+                                super::managed::managed_envelope_error(&config, &raw)
+                            {
+                                return Err(anyhow!(error));
+                            }
                             if raw.trim().is_empty() {
                                 return Err(anyhow!(
                                     "Provider returned an empty successful response ({url})."
@@ -103,7 +109,11 @@ pub(crate) async fn stream_openai_completion(
                     last_error = Some(retry_parsed);
                     continue;
                 }
-                return Err(anyhow!(retry_parsed));
+                return Err(anyhow!(super::managed::managed_error_text(
+                    &config,
+                    &retry_error_text,
+                    retry_parsed,
+                )));
             }
             if has_fallback
                 && (status == 400
@@ -115,7 +125,11 @@ pub(crate) async fn stream_openai_completion(
                 last_error = Some(parsed);
                 continue;
             }
-            return Err(anyhow!(parsed));
+            return Err(anyhow!(super::managed::managed_error_text(
+                &config,
+                &error_text,
+                parsed,
+            )));
         }
 
         match stream_openai_response(response, &events).await? {
@@ -126,6 +140,11 @@ pub(crate) async fn stream_openai_completion(
             StreamParseResult::Empty { raw } => {
                 if has_fallback && (raw.trim().is_empty() || looks_like_html_response(&raw)) {
                     continue;
+                }
+                // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，
+                // 必须先问一次信封，否则会被当成"provider 返回了空响应"。
+                if let Some(error) = super::managed::managed_envelope_error(&config, &raw) {
+                    return Err(anyhow!(error));
                 }
                 if raw.trim().is_empty() {
                     return Err(anyhow!(
@@ -208,12 +227,8 @@ async fn openai_stream_request(
     let mut request = apply_extra_headers(
         client
             .post(url)
-            // xAI documents hour-long request timeouts for its reasoning models; cancellation remains task-owned.
-            .timeout(if config.provider_type == "xai" {
-                std::time::Duration::from_secs(3600)
-            } else {
-                CHAT_STREAM_TIMEOUT
-            })
+            // 托管路径用长超时（推理模型可能跑很久）；自管路径沿用既有取值。
+            .timeout(super::managed::chat_stream_timeout(config))
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .json(body),
         config,

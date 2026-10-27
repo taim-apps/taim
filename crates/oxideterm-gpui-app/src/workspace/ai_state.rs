@@ -197,6 +197,21 @@ struct AiModelRefreshWorkerDelivery {
     result: Result<oxideterm_ai::ProviderModelRefresh, AiModelRefreshFailure>,
 }
 
+/// 托管目录拉取结果；失败只带错误码映射键，不带后端 `msg` 原文。
+struct AiBackendCatalogDelivery {
+    generation: u64,
+    result: Result<cloud_ai::BackendModelCatalog, AiBackendCatalogFailure>,
+}
+
+/// 托管目录的失败分类；文案键由 `cloud-ai` 持有，客户端不解释后端错误原文。
+#[derive(Clone, Copy)]
+pub(in crate::workspace) enum AiBackendCatalogFailure {
+    /// 目录不可达或响应不可解析：提示重试，不猜默认模型。
+    Unavailable,
+    /// 后端自身错误：按错误码映射到固定文案键。
+    Backend(&'static str),
+}
+
 struct AiModelSelectorProbeDelivery {
     provider_id: String,
     generation: u64,
@@ -309,6 +324,14 @@ pub(in crate::workspace) struct AiWorkspaceEntity {
     model_refresh_pending: usize,
     next_model_refresh_generation: u64,
     model_refresh_intents: VecDeque<AiModelRefreshIntent>,
+    /// 托管模型目录缓存；后端给的目录是选择器与发请求的唯一模型来源。
+    backend_catalog: Option<cloud_ai::BackendModelCatalog>,
+    backend_catalog_generation: u64,
+    backend_catalog_loading: bool,
+    backend_catalog_failure: Option<AiBackendCatalogFailure>,
+    backend_catalog_tx:
+        crate::workspace::delivery::ActiveDeliverySender<AiBackendCatalogDelivery>,
+    backend_catalog_rx: std::sync::mpsc::Receiver<AiBackendCatalogDelivery>,
     provider_key_status: HashMap<String, bool>,
     provider_key_status_pending: HashSet<String>,
     provider_key_status_tx:
@@ -1048,6 +1071,8 @@ impl AiWorkspaceEntity {
     ) -> Self {
         let (model_refresh_tx, model_refresh_rx) =
             crate::workspace::delivery::ActiveDeliverySender::channel();
+        let (backend_catalog_tx, backend_catalog_rx) =
+            crate::workspace::delivery::ActiveDeliverySender::channel();
         let (provider_key_status_tx, provider_key_status_rx) =
             crate::workspace::delivery::ActiveDeliverySender::channel();
         let (selector_probe_tx, selector_probe_rx) =
@@ -1099,6 +1124,12 @@ impl AiWorkspaceEntity {
             model_refresh_pending: 0,
             next_model_refresh_generation: 0,
             model_refresh_intents: VecDeque::new(),
+            backend_catalog: None,
+            backend_catalog_generation: 0,
+            backend_catalog_loading: false,
+            backend_catalog_failure: None,
+            backend_catalog_tx,
+            backend_catalog_rx,
             provider_key_status: HashMap::new(),
             provider_key_status_pending: HashSet::new(),
             provider_key_status_tx,
@@ -1165,6 +1196,7 @@ impl AiWorkspaceEntity {
             compaction_notice: None,
         };
         entity.schedule_model_refresh_delivery(cx);
+        entity.schedule_backend_catalog_delivery(cx);
         entity.schedule_agent_updates(cx);
         entity.schedule_history(cx);
         entity.schedule_provider_key_status_delivery(cx);
@@ -4190,6 +4222,107 @@ impl AiWorkspaceEntity {
         drain.outcome.backlog_remaining
     }
 
+    /// 拉取托管模型目录；结果通过 delivery 回到 UI 线程。
+    ///
+    /// 目录是选择器与发请求的唯一模型来源：拉不到就没有可选模型，因此失败时
+    /// 不猜默认模型，只保留失败态让用户重试。
+    pub(in crate::workspace) fn request_backend_catalog(
+        &mut self,
+        client: reqwest_middleware::ClientWithMiddleware,
+        gateway_root: String,
+    ) -> bool {
+        if self.backend_catalog_loading {
+            return false;
+        }
+        self.backend_catalog_generation = self.backend_catalog_generation.saturating_add(1);
+        let generation = self.backend_catalog_generation;
+        self.backend_catalog_loading = true;
+        self.backend_catalog_failure = None;
+        let worker_tx = self.backend_catalog_tx.clone();
+        self.task_runtime.spawn(async move {
+            let result = cloud_ai::fetch_backend_catalog(&client, &gateway_root)
+                .await
+                .map_err(|error| match error {
+                    cloud_ai::CloudAiError::Backend { .. } => {
+                        AiBackendCatalogFailure::Backend(
+                            error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
+                        )
+                    }
+                    _ => AiBackendCatalogFailure::Unavailable,
+                });
+            let _ = worker_tx.send(AiBackendCatalogDelivery { generation, result });
+        });
+        true
+    }
+
+    pub(in crate::workspace) fn backend_catalog(&self) -> Option<&cloud_ai::BackendModelCatalog> {
+        self.backend_catalog.as_ref()
+    }
+
+    pub(in crate::workspace) fn backend_catalog_is_loading(&self) -> bool {
+        self.backend_catalog_loading
+    }
+
+    pub(in crate::workspace) fn backend_catalog_failure(&self) -> Option<AiBackendCatalogFailure> {
+        self.backend_catalog_failure.clone()
+    }
+
+    fn schedule_backend_catalog_delivery(&self, cx: &mut Context<Self>) {
+        let delivery_wake = self.backend_catalog_tx.wake();
+        let release_wake = delivery_wake.clone();
+        cx.on_release(move |_, _| {
+            release_wake.stop();
+        })
+        .detach();
+        cx.spawn(async move |entity, cx| {
+            loop {
+                delivery_wake.wait().await;
+                let should_drain = delivery_wake.take();
+                let stopped = delivery_wake.is_stopped();
+                if should_drain {
+                    let backlog_remaining = entity
+                        .update(cx, |entity, cx| entity.drain_backend_catalog_deliveries(cx))
+                        .unwrap_or(false);
+                    if backlog_remaining {
+                        delivery_wake.mark();
+                    }
+                }
+                if stopped {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn drain_backend_catalog_deliveries(&mut self, cx: &mut Context<Self>) -> bool {
+        let drain = crate::workspace::delivery::drain_channel(
+            &self.backend_catalog_rx,
+            crate::workspace::delivery::USER_ACTION_DELIVERY_BUDGET,
+        );
+        let delivered = drain.items.len();
+        for delivery in drain.items {
+            if delivery.generation != self.backend_catalog_generation {
+                continue;
+            }
+            self.backend_catalog_loading = false;
+            match delivery.result {
+                Ok(catalog) => {
+                    self.backend_catalog = Some(catalog);
+                    self.backend_catalog_failure = None;
+                }
+                Err(failure) => {
+                    // 失败时保留上一次成功的目录，避免已选模型突然从列表消失。
+                    self.backend_catalog_failure = Some(failure);
+                }
+            }
+        }
+        if delivered > 0 {
+            cx.notify();
+        }
+        drain.outcome.backlog_remaining
+    }
+
     fn schedule_provider_key_status_delivery(&self, cx: &mut Context<Self>) {
         let delivery_wake = self.provider_key_status_tx.wake();
         let release_wake = delivery_wake.clone();
@@ -5039,6 +5172,8 @@ pub(in crate::workspace) mod entity_tests {
                 acp_session_id: None,
                 acp_config_selection: None,
                 provider_type: "openai".into(),
+                protocol_type: None,
+                context_window_provider: None,
                 base_url: String::new(),
                 model: "queued-model".into(),
                 api_key: None,

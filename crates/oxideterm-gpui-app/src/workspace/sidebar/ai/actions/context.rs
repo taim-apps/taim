@@ -324,7 +324,7 @@ impl WorkspaceApp {
             let (buffer, line_count) = self.ai_limited_terminal_buffer(
                 &buffer,
                 usize::MAX,
-                self.ai_ambient_context_budget(),
+                self.ai_ambient_context_budget(cx),
             );
             if !buffer.trim().is_empty() {
                 parts.push(format!("=== Terminal Output (last {line_count} lines) ==="));
@@ -646,10 +646,16 @@ pub(in crate::workspace) fn ai_ledger_status_from_terminal_status(
 }
 
 impl WorkspaceApp {
-    pub(in crate::workspace) fn ai_ambient_context_budget(&self) -> usize {
+    pub(in crate::workspace) fn ai_ambient_context_budget(&self, cx: &App) -> usize {
         let settings = &self.settings_store.settings().ai;
+        // 托管路径没有自管 provider id，provider 维度取目录里的平台。
+        let provider_id = if settings.active_backend == AiActiveBackend::Backend {
+            self.ai_backend_context_window_provider(cx)
+        } else {
+            settings.active_provider_id.clone()
+        };
         let window = oxideterm_ai::model_context_window(settings.active_model.as_deref().unwrap_or_default(),
-            &settings.model_context_windows, settings.active_provider_id.as_deref(), &settings.user_context_windows);
+            &settings.model_context_windows, provider_id.as_deref(), &settings.user_context_windows);
         oxideterm_ai::agent::ambient_context_budget(window.max(1) as usize)
     }
 }

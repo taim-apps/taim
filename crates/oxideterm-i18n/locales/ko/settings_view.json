@@ -1224,7 +1224,20 @@
       "resource_unknown": "결과 알 수 없음",
       "wait_until": "{{time}}까지 대기",
       "dependency_failed": "선행 단계가 실패하여 이 작업을 실행하지 않았습니다.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "이 클라우드 모델에는 서버에서 활성화된 API 키가 없습니다.",
+      "cloud_api_key_url_invalid": "서버가 이 클라우드 모델의 API 엔드포인트를 거부했습니다.",
+      "cloud_api_key_url_missing": "이 클라우드 모델에는 서버에 API 엔드포인트가 설정되지 않았습니다.",
+      "cloud_catalog_empty": "이 계정에서 사용할 수 있는 클라우드 모델이 아직 없습니다.",
+      "cloud_catalog_loading": "클라우드 모델을 불러오는 중…",
+      "cloud_catalog_refresh": "새로 고침",
+      "cloud_catalog_unavailable": "클라우드 모델을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
+      "cloud_gateway_error": "클라우드 게이트웨이가 이 요청을 거부했습니다.",
+      "cloud_model_not_found": "이 클라우드 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택하세요.",
+      "cloud_upstream_error": "모델 제공자에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
+      "hosted_models": "Taim 클라우드 모델",
+      "self_hosted_provider_notice": "위 목록의 모델은 Taim이 호스팅하며 Taim 계정을 통해 과금됩니다. 아래에서 설정한 제공자는 자체 호스팅 방식이며 API 키는 이 기기에 저장되고 사용량은 해당 제공자가 직접 청구합니다.",
+      "taim_backend": "Taim 클라우드"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 무제한",

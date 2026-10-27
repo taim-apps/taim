@@ -327,6 +327,8 @@ mod tests {
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: provider_type.to_string(),
+            protocol_type: None,
+            context_window_provider: None,
             base_url: "https://api.example.test".to_string(),
             model: "model".to_string(),
             api_key: None,

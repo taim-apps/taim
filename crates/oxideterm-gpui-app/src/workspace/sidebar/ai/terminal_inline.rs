@@ -68,7 +68,7 @@ impl WorkspaceApp {
             .unwrap_or_default();
         let sanitized_selection = truncate_ai_inline_context(
             oxideterm_ai::sanitize_for_ai(&selection),
-            self.ai_ambient_context_budget() as i64,
+            self.ai_ambient_context_budget(cx) as i64,
         );
         self.ai_entity.update(cx, |ai, _cx| {
             ai.open_terminal_inline_panel(sanitized_selection);
@@ -650,7 +650,7 @@ window.focus(&this.focus_handle, cx);
             selection,
             prompt,
         );
-        let config_result = self.resolve_terminal_ai_inline_config();
+        let config_result = self.resolve_terminal_ai_inline_config(cx);
         let api_key_not_found = self.i18n.t("ai.model_selector.api_key_not_found");
         let failed_to_get_key = self.i18n.t("ai.model_selector.failed_to_get_api_key");
         let stream_failed = self.i18n.t("settings_view.ai.acp_agent_error_unknown");
@@ -765,7 +765,7 @@ window.focus(&this.focus_handle, cx);
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        let config_result = self.resolve_terminal_ai_inline_config();
+        let config_result = self.resolve_terminal_ai_inline_config(cx);
         self.ai_entity.update(cx, |ai, _cx| {
             ai.refresh_terminal_inline_key_status(config_result);
         });
@@ -773,8 +773,12 @@ window.focus(&this.focus_handle, cx);
 
     pub(in crate::workspace) fn resolve_terminal_ai_inline_config(
         &self,
+        cx: &App,
     ) -> Result<AiChatStreamConfig, String> {
         let settings = self.settings_store.settings();
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            return self.resolve_ai_backend_stream_config(cx);
+        }
         let providers = ai_provider_views(&settings.ai.providers);
         let provider = active_provider_view(&providers, settings.ai.active_provider_id.as_deref())
             .cloned()
@@ -803,6 +807,8 @@ window.focus(&this.focus_handle, cx);
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: provider.provider_type,
+            protocol_type: None,
+            context_window_provider: None,
             base_url: provider.base_url,
             model: model.clone(),
             api_key: None,

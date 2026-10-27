@@ -10,7 +10,6 @@ use crate::{
     model_reasoning_capability,
 };
 
-use super::CHAT_STREAM_TIMEOUT;
 use super::common::{ParsedStreamLine, StreamParseResult, stream_sse_response};
 use super::managed::{apply_extra_headers, managed_http_client};
 
@@ -36,22 +35,7 @@ pub(crate) async fn stream_gemini_completion(
     // Reuse the application pool while keeping the query-string API key request-scoped.
     let client = managed_http_client(&config, "application Gemini chat client")?;
     let body = gemini_chat_body(&config, &messages);
-    let mut request = client
-        .post(&url)
-        .timeout(CHAT_STREAM_TIMEOUT)
-        // Gemini requires the API key as a query parameter. Let reqwest attach
-        // it to the request and strip URLs from transport errors below.
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .json(&body);
-    if let Some(api_key) = api_key {
-        request = request.query(&[("alt", "sse"), ("key", api_key)]);
-    } else {
-        request = request.query(&[("alt", "sse")]);
-    }
-    if let Some(backend_model_id) = config.backend_model_id {
-        request = request.header(super::anthropic::MANAGED_MODEL_ID_HEADER, backend_model_id);
-    }
-    request = apply_extra_headers(request, &config);
+    let request = gemini_stream_request(&client, &url, &config, &body, api_key);
     let response = request
         .send()
         .await
@@ -60,9 +44,20 @@ pub(crate) async fn stream_gemini_completion(
         super::retry::check_transient_response(&response)?;
         let status = response.status().as_u16();
         let error_text = response.text().await.unwrap_or_default();
-        return Err(anyhow!(parse_gemini_error(status, &error_text)));
+        return Err(anyhow!(super::managed::managed_error_text(
+            &config,
+            &error_text,
+            parse_gemini_error(status, &error_text),
+        )));
     }
     let result = stream_sse_response(response, &events, parse_gemini_data_line).await?;
+    // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，不会产生任何 SSE 帧；
+    // 不问一次信封就会退化成"流被中断"，用户看不到真正的失败原因。
+    if let StreamParseResult::Empty { raw } = &result
+        && let Some(error) = super::managed::managed_envelope_error(&config, raw)
+    {
+        return Err(anyhow!(error));
+    }
     if !matches!(result, StreamParseResult::Done) {
         return Err(anyhow!("ai_stream_interrupted"));
     }
@@ -76,6 +71,37 @@ fn gemini_stream_url(base_url: &str, model: &str) -> Result<String> {
         gemini_api_base_url(base_url)?,
         url_encode_component(model)
     ))
+}
+
+/// 组装 Gemini 请求；拆出来是为了能直接断言请求头与 query 的实际形态。
+///
+/// Gemini 请求体没有 `model` 字段，托管路径的模型归属只能走
+/// `x-taim-model-id` 头；自管路径把 key 放 query，托管路径不能带 key
+/// （后端 token 不能随 URL 落到 provider 侧）。
+fn gemini_stream_request(
+    client: &reqwest_middleware::ClientWithMiddleware,
+    url: &str,
+    config: &AiChatStreamConfig,
+    body: &Value,
+    api_key: Option<&str>,
+) -> reqwest_middleware::RequestBuilder {
+    let mut request = client
+        .post(url)
+        // 托管路径用长超时（推理模型可能跑很久）；自管路径沿用既有取值。
+        .timeout(super::managed::chat_stream_timeout(config))
+        // Gemini requires the API key as a query parameter. Let reqwest attach
+        // it to the request and strip URLs from transport errors below.
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .json(body);
+    if let Some(api_key) = api_key {
+        request = request.query(&[("alt", "sse"), ("key", api_key)]);
+    } else {
+        request = request.query(&[("alt", "sse")]);
+    }
+    if let Some(backend_model_id) = config.backend_model_id {
+        request = request.header(super::anthropic::MANAGED_MODEL_ID_HEADER, backend_model_id);
+    }
+    apply_extra_headers(request, config)
 }
 
 pub(crate) fn gemini_chat_body(config: &AiChatStreamConfig, messages: &[AiChatMessage]) -> Value {
@@ -417,6 +443,8 @@ mod tests {
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: "gemini".to_string(),
+            protocol_type: None,
+            context_window_provider: None,
             base_url: "https://generativelanguage.googleapis.com/v1beta".to_string(),
             model: model.to_string(),
             api_key: None,
@@ -474,6 +502,64 @@ mod tests {
         assert_eq!(
             body["generationConfig"]["thinkingConfig"]["thinkingBudget"].as_i64(),
             Some(24576)
+        );
+    }
+
+    /// 把请求组装成可检查的形态：URL（含 query）与请求头。
+    fn built_request(
+        config: &AiChatStreamConfig,
+        api_key: Option<&str>,
+    ) -> (String, reqwest::header::HeaderMap) {
+        let client = reqwest_middleware::ClientWithMiddleware::from(
+            reqwest::Client::builder()
+                .build()
+                .expect("test client builds"),
+        );
+        let url = gemini_stream_url(&config.base_url, &config.model).expect("gemini url");
+        let body = gemini_chat_body(config, &[]);
+        let request = gemini_stream_request(&client, &url, config, &body, api_key)
+            .build()
+            .expect("request builds");
+        (request.url().to_string(), request.headers().clone())
+    }
+
+    #[test]
+    fn managed_gemini_request_carries_the_model_id_header_and_no_key() {
+        // Gemini 请求体没有 `model` 字段，托管路径的模型归属只能走
+        // `x-taim-model-id` 头；后端 token 也不能拼进 URL query。
+        let mut config = config("gemini-3-pro", "auto");
+        config.backend_model_id = Some(77);
+
+        let (url, headers) = built_request(&config, None);
+        assert_eq!(
+            headers
+                .get(super::super::anthropic::MANAGED_MODEL_ID_HEADER)
+                .and_then(|value| value.to_str().ok()),
+            Some("77"),
+            "托管路径必须带上模型归属头"
+        );
+        assert!(
+            !url.contains("key="),
+            "托管路径不得把凭据拼进 URL query：{url}"
+        );
+        assert!(url.contains("alt=sse"), "流式参数必须保留：{url}");
+    }
+
+    #[test]
+    fn self_hosted_gemini_request_puts_the_key_in_the_query_and_sends_no_model_id_header() {
+        // 自管路径靠 query 里的 key 认证，且没有后端模型 id，不发该头。
+        let config = config("gemini-3-pro", "auto");
+
+        let (url, headers) = built_request(&config, Some("secret-key"));
+        assert!(
+            url.contains("key=secret-key"),
+            "自管路径的 key 必须在 query 里：{url}"
+        );
+        assert!(
+            headers
+                .get(super::super::anthropic::MANAGED_MODEL_ID_HEADER)
+                .is_none(),
+            "自管路径不得发模型归属头"
         );
     }
 }

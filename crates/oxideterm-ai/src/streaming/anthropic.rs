@@ -7,7 +7,6 @@ use crate::{
     AiStreamEvent, AiToolCall, AiToolChoice, AiToolDefinition, model_reasoning_capability,
 };
 
-use super::CHAT_STREAM_TIMEOUT;
 use super::common::{ParsedStreamLine, StreamParseResult, stream_sse_response};
 use super::managed::{apply_extra_headers, managed_http_client};
 
@@ -37,16 +36,7 @@ pub(crate) async fn stream_anthropic_completion(
     // Reuse the application pool while keeping the API key on this request only.
     let client = managed_http_client(&config, "application Anthropic chat client")?;
     let body = anthropic_chat_body(&config, &messages);
-    let mut request = client
-        .post(&url)
-        .timeout(CHAT_STREAM_TIMEOUT)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .header("anthropic-version", ANTHROPIC_VERSION)
-        .json(&body);
-    if let Some(api_key) = api_key {
-        request = request.header("x-api-key", api_key);
-    }
-    request = apply_extra_headers(request, &config);
+    let request = anthropic_stream_request(&client, &url, &config, &body, api_key);
     let response = request
         .send()
         .await
@@ -55,18 +45,53 @@ pub(crate) async fn stream_anthropic_completion(
         super::retry::check_transient_response(&response)?;
         let status = response.status().as_u16();
         let error_text = response.text().await.unwrap_or_default();
-        return Err(anyhow!(parse_anthropic_error(status, &error_text)));
+        return Err(anyhow!(super::managed::managed_error_text(
+            &config,
+            &error_text,
+            parse_anthropic_error(status, &error_text),
+        )));
     }
     let mut accumulator = AnthropicToolAccumulator::default();
     let result = stream_sse_response(response, &events, |line| {
         parse_anthropic_data_line_with_accumulator(line, &mut accumulator)
     })
     .await?;
+    // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，不会产生任何 SSE 帧；
+    // 不问一次信封就会退化成"流被中断"，用户看不到真正的失败原因。
+    if let StreamParseResult::Empty { raw } = &result
+        && let Some(error) = super::managed::managed_envelope_error(&config, raw)
+    {
+        return Err(anyhow!(error));
+    }
     if !matches!(result, StreamParseResult::Done) {
         return Err(anyhow!("ai_stream_interrupted"));
     }
     let _ = events.send(AiStreamEvent::Done);
     Ok(())
+}
+
+/// 组装 Anthropic 请求；拆出来是为了能直接断言请求头的实际形态。
+///
+/// 托管路径的凭据只存在后端，客户端不得发 `x-api-key`；模型归属走请求体的
+/// `taim_model_id`（Anthropic 请求体有 `model` 字段，无需额外的头）。
+fn anthropic_stream_request(
+    client: &reqwest_middleware::ClientWithMiddleware,
+    url: &str,
+    config: &AiChatStreamConfig,
+    body: &Value,
+    api_key: Option<&str>,
+) -> reqwest_middleware::RequestBuilder {
+    let mut request = client
+        .post(url)
+        // 托管路径用长超时（推理模型可能跑很久）；自管路径沿用既有取值。
+        .timeout(super::managed::chat_stream_timeout(config))
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .json(body);
+    if let Some(api_key) = api_key {
+        request = request.header("x-api-key", api_key);
+    }
+    apply_extra_headers(request, config)
 }
 
 fn anthropic_chat_body(config: &AiChatStreamConfig, messages: &[AiChatMessage]) -> Value {
@@ -487,6 +512,8 @@ mod tests {
             acp_session_id: None,
             acp_config_selection: None,
             provider_type: "anthropic".to_string(),
+            protocol_type: None,
+            context_window_provider: None,
             base_url: "https://api.anthropic.com".to_string(),
             model: "claude-sonnet-4-6".to_string(),
             api_key: None,
@@ -638,6 +665,56 @@ mod tests {
                 name: "get_state".to_string(),
                 arguments: "{\"scope\":\"active\"}".to_string(),
             }]
+        );
+    }
+
+    /// 把请求组装成可检查的请求头形态。
+    fn built_headers(
+        config: &AiChatStreamConfig,
+        api_key: Option<&str>,
+    ) -> reqwest::header::HeaderMap {
+        let client = reqwest_middleware::ClientWithMiddleware::from(
+            reqwest::Client::builder()
+                .build()
+                .expect("test client builds"),
+        );
+        let url = format!(
+            "{}/v1/messages",
+            config.base_url.trim().trim_end_matches('/')
+        );
+        let body = anthropic_chat_body(config, &[]);
+        anthropic_stream_request(&client, &url, config, &body, api_key)
+            .build()
+            .expect("request builds")
+            .headers()
+            .clone()
+    }
+
+    #[test]
+    fn managed_anthropic_request_sends_no_api_key_header() {
+        // 托管路径的 provider key 只存在后端，客户端既不索取也不携带；
+        // 发了 `x-api-key` 等于把凭据交给 provider。
+        let mut managed = config("high", 4096);
+        managed.backend_model_id = Some(13);
+
+        let headers = built_headers(&managed, None);
+        assert!(
+            headers.get("x-api-key").is_none(),
+            "托管路径不得发 `x-api-key`"
+        );
+        assert_eq!(
+            headers.get("anthropic-version").and_then(|v| v.to_str().ok()),
+            Some(ANTHROPIC_VERSION)
+        );
+    }
+
+    #[test]
+    fn self_hosted_anthropic_request_sends_the_api_key_header() {
+        // 自管路径用 `x-api-key` 认证，行为不能被托管分支改动。
+        let headers = built_headers(&config("high", 4096), Some("secret-key"));
+        assert_eq!(
+            headers.get("x-api-key").and_then(|v| v.to_str().ok()),
+            Some("secret-key")
         );
     }
 }

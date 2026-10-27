@@ -1224,7 +1224,20 @@
       "resource_unknown": "結果未知",
       "wait_until": "等待至 {{time}}",
       "dependency_failed": "前置步驟失敗，此操作未執行。",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "該雲端模型在伺服器端沒有啟用中的 API 金鑰。",
+      "cloud_api_key_url_invalid": "伺服器端拒絕了該雲端模型的 API 位址。",
+      "cloud_api_key_url_missing": "該雲端模型在伺服器端沒有設定 API 位址。",
+      "cloud_catalog_empty": "目前帳號尚無可用的雲端模型。",
+      "cloud_catalog_loading": "正在載入雲端模型…",
+      "cloud_catalog_refresh": "重新整理",
+      "cloud_catalog_unavailable": "雲端模型載入失敗，請檢查網路後再試。",
+      "cloud_gateway_error": "雲端閘道拒絕了本次請求。",
+      "cloud_model_not_found": "該雲端模型已無法使用，請重新選擇模型。",
+      "cloud_upstream_error": "無法連線至模型供應商，請稍後再試。",
+      "hosted_models": "Taim 雲端模型",
+      "self_hosted_provider_notice": "上方列出的模型由 Taim 託管，費用透過你的 Taim 帳號結算。下方設定的供應商屬於自管模式：API 金鑰儲存在本機，用量由該供應商直接計費。",
+      "taim_backend": "Taim 雲端"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 不限速",

@@ -372,7 +372,9 @@ impl WorkspaceApp {
         ui_tx: AiCompactionDeliverySender,
         cx: &mut Context<Self>,
     ) {
-        let requires_key = ai_provider_chat_requires_key(&config.provider_type);
+        // 托管路径的 provider key 只存在后端，客户端不索取也不需要。
+        let requires_key = config.execution_backend != AiExecutionBackend::Backend
+            && ai_provider_chat_requires_key(&config.provider_type);
         let provider_id = config.provider_id.clone();
         let key_store = self.ai_entity.read(cx).key_store().clone();
         let runtime = self.forwarding_runtime.clone();
