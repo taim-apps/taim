@@ -1,3 +1,24 @@
+/// 当前后端是否已经选好了可用的对话目标。
+///
+/// 三种后端的"选中"判据各不相同：ACP 选的是 agent，自管与托管选的是模型。
+/// 托管后端没有自管 provider id（模型归属由后端目录给定），因此不能拿
+/// `active_provider_id` 去卡它，否则托管模型明明选中了也会被判成"未选模型"，
+/// 发送按钮被永久禁用。
+pub(in crate::workspace) fn ai_input_has_selected_model(
+    active_backend: AiActiveBackend,
+    active_acp_agent_id: Option<&str>,
+    active_provider_id: Option<&str>,
+    active_model: Option<&str>,
+) -> bool {
+    match active_backend {
+        AiActiveBackend::Acp => active_acp_agent_id.is_some(),
+        AiActiveBackend::Backend => active_model_selection(active_model).is_some(),
+        AiActiveBackend::Provider => {
+            active_provider_id.is_some() && active_model_selection(active_model).is_some()
+        }
+    }
+}
+
 impl WorkspaceApp {
     pub(in crate::workspace) fn active_ai_safety_mode(&self, cx: &App) -> AiSafetyMode {
         self.ai_entity.read(cx).active_conversation_safety_mode()
@@ -43,12 +64,12 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = self.settings_store.settings();
-        let model_selected = if settings.ai.active_backend == AiActiveBackend::Acp {
-            settings.ai.active_acp_agent_id.is_some()
-        } else {
-            settings.ai.active_provider_id.is_some()
-                && active_model_selection(settings.ai.active_model.as_deref()).is_some()
-        };
+        let model_selected = ai_input_has_selected_model(
+            settings.ai.active_backend,
+            settings.ai.active_acp_agent_id.as_deref(),
+            settings.ai.active_provider_id.as_deref(),
+            settings.ai.active_model.as_deref(),
+        );
         let placeholder = if !enabled {
             self.i18n.t("ai.input.placeholder_disabled")
         } else if !model_selected {
@@ -1950,7 +1971,8 @@ pub(in crate::workspace) fn ai_hash_text_shape(
 
 #[cfg(test)]
 mod input_render_tests {
-    use super::ai_input_local_marked_range;
+    use super::{ai_input_has_selected_model, ai_input_local_marked_range};
+    use oxideterm_settings::AiActiveBackend;
 
     #[test]
     fn marked_range_is_projected_once_across_visual_lines() {
@@ -1959,5 +1981,66 @@ mod input_render_tests {
         assert_eq!(ai_input_local_marked_range(&marked, &(0..4)), Some(2..4));
         assert_eq!(ai_input_local_marked_range(&marked, &(4..8)), Some(0..2));
         assert_eq!(ai_input_local_marked_range(&marked, &(8..12)), None);
+    }
+
+    #[test]
+    fn a_managed_model_selection_enables_the_send_button_without_a_provider_id() {
+        // 托管后端的模型归属由后端目录给定，没有自管 provider id。
+        // 若拿 `active_provider_id` 去卡它，选中托管模型后发送按钮会被永久禁用。
+        assert!(
+            ai_input_has_selected_model(
+                AiActiveBackend::Backend,
+                None,
+                None,
+                Some("claude-sonnet-4-6"),
+            ),
+            "托管模型选中后必须判定为已选，发送按钮才可用"
+        );
+        // 没选模型时仍要判为未选，否则会发出一条没有模型的请求。
+        assert!(
+            !ai_input_has_selected_model(AiActiveBackend::Backend, None, None, None),
+            "托管后端没选模型时不能判定为已选"
+        );
+        assert!(
+            !ai_input_has_selected_model(AiActiveBackend::Backend, None, None, Some("   ")),
+            "空白模型标识不算选中"
+        );
+    }
+
+    #[test]
+    fn the_other_backends_keep_their_own_selection_rules() {
+        // ACP 选的是 agent，不是模型：没有 agent 就不算选中。
+        assert!(ai_input_has_selected_model(
+            AiActiveBackend::Acp,
+            Some("agent-1"),
+            None,
+            None,
+        ));
+        assert!(!ai_input_has_selected_model(
+            AiActiveBackend::Acp,
+            None,
+            Some("custom-openai-1"),
+            Some("gpt-4o"),
+        ));
+
+        // 自管路径要求 provider 与模型同时存在。
+        assert!(ai_input_has_selected_model(
+            AiActiveBackend::Provider,
+            None,
+            Some("custom-openai-1"),
+            Some("gpt-4o"),
+        ));
+        assert!(!ai_input_has_selected_model(
+            AiActiveBackend::Provider,
+            None,
+            None,
+            Some("gpt-4o"),
+        ));
+        assert!(!ai_input_has_selected_model(
+            AiActiveBackend::Provider,
+            None,
+            Some("custom-openai-1"),
+            None,
+        ));
     }
 }
