@@ -15,6 +15,7 @@ pub mod callbacks;
 pub mod config;
 pub mod error;
 mod os;
+pub mod vault;
 
 pub use apple::AppleIdCredential;
 pub use backend::account::{
@@ -28,6 +29,7 @@ pub use backend::session::AccountSession;
 pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;
+pub use vault::{VaultClient, VaultStatus};
 
 use crate::apple::web::WebLoginHandle;
 use crate::backend::apple_oauth;

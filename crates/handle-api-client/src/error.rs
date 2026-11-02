@@ -18,12 +18,36 @@ const APPLE_ID_TOKEN_INVALID: i32 = 1_004_003_010;
 const APPLE_ID_TOKEN_CLAIMS_INVALID: i32 = 1_004_003_011;
 const APPLE_EMAIL_NOT_VERIFIED: i32 = 1_004_003_012;
 
+/// E2EE 加密列的错误码,与
+/// `cn.iocoder.yudao.module.member.enums.ErrorCodeConstants` 一一对应。
+///
+/// 公开出来是为了让上层 crate 把码值翻译成自己的业务变体——码值本身在 Rust 侧
+/// 无法推导,只能显式声明并与后端保持一致。
+pub const VAULT_NOT_INITIALIZED: i32 = 1_004_003_100;
+pub const VAULT_ALREADY_INITIALIZED: i32 = 1_004_003_101;
+pub const VAULT_VERSION_CONFLICT: i32 = 1_004_003_102;
+pub const VAULT_OP_UNSUPPORTED: i32 = 1_004_003_103;
+pub const VAULT_CREDENTIALS_INVALID: i32 = 1_004_003_104;
+
 /// Apple-side validation codes. Enumerated rather than a range so a future
 /// fourth code does not silently flip onto the identity-token path.
 fn is_identity_token_rejected(code: i32) -> bool {
     matches!(
         code,
         APPLE_ID_TOKEN_INVALID | APPLE_ID_TOKEN_CLAIMS_INVALID | APPLE_EMAIL_NOT_VERIFIED
+    )
+}
+
+/// E2EE 加密列错误码。逐个枚举而不是用区间判断,
+/// 避免将来新增一个码时静默落进同一条处置路径。
+fn is_vault_error(code: i32) -> bool {
+    matches!(
+        code,
+        VAULT_NOT_INITIALIZED
+            | VAULT_ALREADY_INITIALIZED
+            | VAULT_VERSION_CONFLICT
+            | VAULT_OP_UNSUPPORTED
+            | VAULT_CREDENTIALS_INVALID
     )
 }
 
@@ -37,6 +61,11 @@ pub enum ApiError {
 
     #[error("Backend rejected the request (code {code})")]
     BackendRejected { code: i32 },
+
+    /// E2EE 加密列端点拒绝了请求。码值保留在变体里,由调用方决定是"重新同步"
+    /// 还是"提示用户"——同一个码在不同上下文里的处置并不相同。
+    #[error("Vault request rejected (code {code})")]
+    VaultError { code: i32 },
 
     #[error("Transport failed at {context}: {source}")]
     Transport {
@@ -69,6 +98,10 @@ pub fn map_http_status(status: u16, context: impl Into<String>) -> ApiError {
 pub fn map_envelope(http_status: u16, code: i32, msg: Option<&str>, context: &str) -> ApiError {
     if is_identity_token_rejected(code) {
         return ApiError::IdentityTokenRejected { code };
+    }
+
+    if is_vault_error(code) {
+        return ApiError::VaultError { code };
     }
 
     if code == 0 {
@@ -197,5 +230,59 @@ mod tests {
         let raw = r#"{"code":0,"data":null,"msg":null,"success":true}"#;
         let err: ApiResult<serde_json::Value> = decode(200, raw, "test");
         assert!(matches!(err.unwrap_err(), ApiError::EnvelopeParse { .. }));
+    }
+
+    #[test]
+    fn vault_codes_map_to_vault_error_variant() {
+        for code in [
+            VAULT_NOT_INITIALIZED,
+            VAULT_ALREADY_INITIALIZED,
+            VAULT_VERSION_CONFLICT,
+            VAULT_OP_UNSUPPORTED,
+            VAULT_CREDENTIALS_INVALID,
+        ] {
+            let err = map_envelope(200, code, Some("vault"), "put_credentials");
+            assert!(
+                matches!(err, ApiError::VaultError { code: c } if c == code),
+                "code {code} must map to VaultError"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_five_digit_codes_do_not_map_to_vault_error() {
+        // 与 `legacy_five_digit_codes_do_not_map_to_identity_token_rejected`
+        // 同一思路:码段写错一位(少写一位)时不能落进加密列的处置分支。
+        for code in [10_100, 10_101, 10_102, 10_103, 10_104] {
+            let err = map_envelope(200, code, Some("vault"), "put_credentials");
+            assert!(
+                matches!(err, ApiError::BackendRejected { code: c } if c == code),
+                "code {code} must not map to VaultError"
+            );
+        }
+    }
+
+    #[test]
+    fn vault_codes_do_not_leak_into_identity_token_rejected() {
+        // 两条分支的码段相邻(010~012 与 100~104),必须互不串味。
+        for code in [VAULT_NOT_INITIALIZED, VAULT_VERSION_CONFLICT] {
+            let err = map_envelope(401, code, Some("vault"), "put_credentials");
+            assert!(
+                matches!(err, ApiError::VaultError { code: c } if c == code),
+                "code {code} must map to VaultError, not IdentityTokenRejected"
+            );
+        }
+    }
+
+    #[test]
+    fn vault_code_range_boundaries_are_not_swept_in() {
+        // 区间两端的相邻码不属于加密列,必须落回通用分支。
+        for code in [1_004_003_099, 1_004_003_105] {
+            let err = map_envelope(200, code, Some("other"), "put_credentials");
+            assert!(
+                matches!(err, ApiError::BackendRejected { code: c } if c == code),
+                "code {code} must not map to VaultError"
+            );
+        }
     }
 }

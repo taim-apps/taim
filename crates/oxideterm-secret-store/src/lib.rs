@@ -22,6 +22,8 @@ mod macos;
 mod macos_auth;
 
 #[cfg(target_os = "macos")]
+pub use macos::stored_account_name;
+#[cfg(target_os = "macos")]
 pub use macos_auth::authenticate_device_owner;
 
 /// Stores application secrets in the platform credential manager.

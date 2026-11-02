@@ -10,6 +10,7 @@ version.workspace = true
 [dependencies]
 anyhow.workspace = true
 keyring.workspace = true
+tracing.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -20,3 +21,8 @@ base64.workspace = true
 block2 = "0.6"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSError", "NSString"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# 集成测试需要用 Keychain API 查询项的同步归属,验证 file-based 项不同步到 iCloud。
+core-foundation.workspace = true
+security-framework-sys = "2.17"

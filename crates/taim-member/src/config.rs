@@ -170,6 +170,17 @@ impl TaimMemberConfig {
         )
     }
 
+    /// `GET /app-api/member/auth/vault-status`.
+    ///
+    /// 状态查询属于鉴权域(`/member/auth/**`),与加密列域(`/member/vault/**`)分开,
+    /// 因为它的调用时机(每次启动问一次)与语义都不同。
+    pub fn vault_status_url(&self) -> String {
+        format!(
+            "{}/app-api/member/auth/vault-status",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
     /// `GET /app-api/ai/balance`：我的余额（按币种）。
     ///
     /// 余额属于 AI 域(`/ai/balance/**`)而不是会员域(`/member/**`)：
@@ -198,6 +209,51 @@ impl TaimMemberConfig {
         )
     }
 
+    /// `GET|PUT /app-api/member/vault/credentials`.
+    pub fn vault_credentials_url(&self) -> String {
+        format!(
+            "{}/app-api/member/vault/credentials",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `GET /app-api/member/vault/records`.
+    pub fn vault_records_url(&self) -> String {
+        format!(
+            "{}/app-api/member/vault/records",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `PUT|DELETE /app-api/member/vault/records/{recordId}`.
+    ///
+    /// `record_id` 会做百分号编码:客户端当前生成的 UUID v4 base64url 只含
+    /// `A-Za-z0-9-_`,直接拼接也是安全的,但规则一旦变化就会出现路径注入。
+    pub fn vault_record_url(&self, record_id: &str) -> String {
+        format!(
+            "{}/app-api/member/vault/records/{}",
+            self.backend_base_url.trim_end_matches('/'),
+            encode_record_id(record_id)
+        )
+    }
+}
+
+/// 编码 URL 路径段里的非保留字符。
+///
+/// 用工作区已有的 `percent-encoding`,不自己实现字节级转义:后者需要自己维护
+/// unreserved 字符集,漏一个字符就是一处静默的路径注入。
+///
+/// 路径段里需要转义的是路径分隔符 `/` 与分隔查询串的 `?`,以及非 ASCII 字节。
+/// `percent-encoding` 的 `NON_ALPHANUMERIC` 会连 `-` `_` `.` `~` 一起转义,
+/// 过于激进(会让 `record_id` 变得不可读),故按需组装字符集。
+fn encode_record_id(record_id: &str) -> String {
+    const PATH_SEGMENT: percent_encoding::AsciiSet = percent_encoding::CONTROLS
+        .add(b' ')
+        .add(b'/')
+        .add(b'?')
+        .add(b'#')
+        .add(b'%');
+    percent_encoding::utf8_percent_encode(record_id, &PATH_SEGMENT).to_string()
 }
 
 #[cfg(test)]
@@ -281,6 +337,26 @@ mod tests {
         assert_eq!(
             cfg.oauth_callback_url(),
             "https://app-api.betop.vip/app-api/member/auth/oauth-callback",
+        );
+    }
+
+    #[test]
+    fn vault_record_url_escapes_path_separators_in_the_record_id() {
+        // `record_id` 会被拼进 URL 路径段。若不转义,含 `/` 的 id 会多出一层
+        // 路径,服务端路由到别的 record;含 `?` 的 id 会把后面的内容变成查询串。
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        assert_eq!(
+            cfg.vault_record_url("a/b"),
+            "https://app-api.betop.vip/app-api/member/vault/records/a%2Fb",
+        );
+        assert_eq!(
+            cfg.vault_record_url("x?y=1"),
+            "https://app-api.betop.vip/app-api/member/vault/records/x%3Fy=1",
+        );
+        // 当前的 UUID v4 base64url 只含 unreserved 字符,不应被改动。
+        assert_eq!(
+            cfg.vault_record_url("0YhE1sP3rQ8vX2zA-b_c"),
+            "https://app-api.betop.vip/app-api/member/vault/records/0YhE1sP3rQ8vX2zA-b_c",
         );
     }
 

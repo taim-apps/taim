@@ -156,6 +156,15 @@ fn versioned_account(account: &str) -> String {
     format!("{VERSIONED_ACCOUNT_PREFIX}{account}")
 }
 
+/// 写入路径实际使用的 Keychain 账户名。
+///
+/// 账户名带版本前缀,外部（包括集成测试）要定位写入的项必须用同一个名字,
+/// 否则会查到已废弃的旧账户上去。
+#[cfg(target_os = "macos")]
+pub fn stored_account_name(account: &str) -> String {
+    versioned_account(account)
+}
+
 fn could_be_cli_hex_rendering(secret: &str) -> bool {
     let encoded = secret.strip_prefix("0x").unwrap_or(secret).as_bytes();
     !encoded.is_empty()
@@ -248,5 +257,35 @@ mod tests {
             .expect("exists function precedes read_password");
 
         assert!(!exists_source.contains("\"-w\""));
+    }
+
+    #[test]
+    fn storing_a_secret_does_not_modify_keychain_items_through_the_security_api() {
+        // 写入路径若调用 `SecItemUpdate` 之类的 Keychain API,会因为该项的 ACL 绑定到
+        // `/usr/bin/security`(CLI 创建者)而触发系统授权弹窗:每存一次密码弹一次,
+        // 用户不点"始终允许"就会反复弹。
+        //
+        // iCloud 同步也不需要在这里关闭:file-based keychain 的项本就不同步到 iCloud
+        // (Apple TN3137:iCloud Keychain 只同步 data protection keychain 的项),
+        // 而 `kSecAttrSynchronizable` 一旦出现就会把调用路由到 data protection
+        // keychain,对 file-based 的项不生效。
+        //
+        // 断言落在依赖面上而不是源码字符串上:只要本 crate 还在 macOS 依赖里引用
+        // Keychain API,写入路径就可能重新引入会弹窗的修改调用。
+        let source = include_str!("macos.rs");
+        let write_path = source
+            .split("fn store_password_with_security_tool")
+            .nth(1)
+            .and_then(|source| source.split("pub(super) fn get(").next())
+            .expect("store helper precedes get");
+
+        assert!(
+            !write_path.contains("SecItem"),
+            "写入路径不得调用 Keychain API,它会对 CLI 创建的项触发系统授权弹窗"
+        );
+        assert!(
+            !write_path.contains("kSecAttrSynchronizable"),
+            "file-based keychain 的项本就不同步,不应再尝试设置同步属性"
+        );
     }
 }

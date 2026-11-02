@@ -4,7 +4,7 @@ use crate::error::{ApiError, ApiResult};
 use async_trait::async_trait;
 use reqwest::{
     Client as InnerClient, Request, Response as InnerResponse,
-    header::{AUTHORIZATION, HeaderName, HeaderValue},
+    header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue},
 };
 use reqwest_middleware::{
     ClientBuilder, ClientWithMiddleware, Middleware, Next, Result as MwResult,
@@ -138,6 +138,26 @@ impl ApiClient {
         response: InnerResponse,
         context: impl Into<String>,
     ) -> Result<String, ApiError> {
+        Self::read_body_inner(response, context, true).await
+    }
+
+    /// 读取响应体但**不**打印响应体。
+    ///
+    /// 加密列端点的响应体含 `user_salt` / `encrypted_private_key` /
+    /// `ciphertext` / `nonce`,这些是密文材料,落到 stderr 等于泄密。
+    /// 加密列的调用方必须走这里,而不是 [`Self::read_body`]。
+    pub async fn read_body_without_body_logging(
+        response: InnerResponse,
+        context: impl Into<String>,
+    ) -> Result<String, ApiError> {
+        Self::read_body_inner(response, context, false).await
+    }
+
+    async fn read_body_inner(
+        response: InnerResponse,
+        context: impl Into<String>,
+        log_body: bool,
+    ) -> Result<String, ApiError> {
         let url = response.url().to_string();
         // `text()` 消费 response，状态码只能在 drain 之前取；诊断只在 debug
         // 构建存在，release 下这个绑定同样必须去掉，否则成为未使用变量。
@@ -154,9 +174,67 @@ impl ApiClient {
         // TODO(http-debug):web login 端到端排查结束后删除本段。
         // 该响应体在 oauth-callback / login-status 的 `issued` 分支里含
         // `internal_session_token`，因此这段只能留在 debug 构建。
+        //
+        // `log_body == false` 时只打 URL 与状态码：加密列的响应体是密文材料,
+        // 不能落日志。加密列的调用方一律走 `read_body_without_body_logging`。
         #[cfg(debug_assertions)]
-        eprintln!("[http] {http_status} {url} response={body_text}");
+        if log_body {
+            eprintln!("[http] {http_status} {url} response={body_text}");
+        }
+        #[cfg(debug_assertions)]
+        if !log_body {
+            eprintln!("[http] {http_status} {url} response=<not logged>");
+        }
         Ok(body_text)
+    }
+
+    /// `PUT` with a JSON body.
+    ///
+    /// The vault endpoints need a request header (`If-Match`) alongside the body,
+    /// so this variant takes the headers explicitly. Header values are applied
+    /// before the middleware runs, which means the tenant / bearer headers the
+    /// middleware installs are still added for headers the caller did not set.
+    ///
+    /// Unlike [`Self::post_json`] this does not print the request body in debug
+    /// builds: the vault payloads are ciphertext, salt and nonce, and the
+    /// encrypted-column contract forbids them from reaching any log.
+    pub async fn put_json<T: serde::Serialize + ?Sized>(
+        &self,
+        url: &str,
+        body: &T,
+        headers: &HeaderMap,
+    ) -> Result<reqwest::Response, ApiError> {
+        let mut builder = self.inner.put(url);
+        if !headers.is_empty() {
+            builder = builder.headers(headers.clone());
+        }
+        builder
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| ApiError::Transport {
+                context: format!("PUT {url}"),
+                source: anyhow::anyhow!(e),
+            })
+    }
+
+    /// `DELETE` with optional headers and no body.
+    pub async fn delete(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+    ) -> Result<reqwest::Response, ApiError> {
+        let mut builder = self.inner.delete(url);
+        if !headers.is_empty() {
+            builder = builder.headers(headers.clone());
+        }
+        builder
+            .send()
+            .await
+            .map_err(|e| ApiError::Transport {
+                context: format!("DELETE {url}"),
+                source: anyhow::anyhow!(e),
+            })
     }
 
     /// `http_status` is captured before the body drain because
@@ -190,6 +268,68 @@ impl ApiClient {
             .map_err(|err| err.with_context(format!("{context}: GET {url}")))?;
         let http_status = response.status().as_u16();
         let body_text = Self::read_body(response, &context).await?;
+        crate::error::decode::<T>(http_status, &body_text, &context)
+    }
+
+    /// `PUT` with a JSON body, **without** logging the response body.
+    ///
+    /// 加密列端点的响应体含 `user_salt` / `encrypted_private_key` /
+    /// `ciphertext`,是密文材料,不能落日志。故读体走
+    /// [`Self::read_body_without_body_logging`],只打 URL 与状态码。
+    pub async fn put_json_with_decode_without_body_logging<T: DeserializeOwned + Send>(
+        &self,
+        url: &str,
+        body: &(impl serde::Serialize + ?Sized),
+        headers: &HeaderMap,
+        context: impl Into<String>,
+    ) -> ApiResult<T> {
+        let context = context.into();
+        let response = self
+            .put_json(url, body, headers)
+            .await
+            .map_err(|err| err.with_context(format!("{context}: PUT {url}")))?;
+        let http_status = response.status().as_u16();
+        let body_text = Self::read_body_without_body_logging(response, &context).await?;
+        crate::error::decode::<T>(http_status, &body_text, &context)
+    }
+
+    /// `DELETE` with headers and no body, **without** logging the response body.
+    ///
+    /// 与 [`Self::put_json_with_decode_without_body_logging`] 同理:加密列的
+    /// 响应体是密文材料。
+    pub async fn delete_with_decode_without_body_logging<T: DeserializeOwned + Send>(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+        context: impl Into<String>,
+    ) -> ApiResult<T> {
+        let context = context.into();
+        let response = self
+            .delete(url, headers)
+            .await
+            .map_err(|err| err.with_context(format!("{context}: DELETE {url}")))?;
+        let http_status = response.status().as_u16();
+        let body_text = Self::read_body_without_body_logging(response, &context).await?;
+        crate::error::decode::<T>(http_status, &body_text, &context)
+    }
+
+    /// `GET` decoding the envelope, **without** logging the response body.
+    ///
+    /// 加密列的 `GET /member/vault/credentials` 与 `GET /member/vault/records`
+    /// 返回密文材料,必须走这个变体。
+    pub async fn get_json_with_decode_without_body_logging<T: DeserializeOwned + Send>(
+        &self,
+        url: &str,
+        query: Option<(&str, &str)>,
+        context: impl Into<String>,
+    ) -> ApiResult<T> {
+        let context = context.into();
+        let response = self
+            .get_with_query(url, query)
+            .await
+            .map_err(|err| err.with_context(format!("{context}: GET {url}")))?;
+        let http_status = response.status().as_u16();
+        let body_text = Self::read_body_without_body_logging(response, &context).await?;
         crate::error::decode::<T>(http_status, &body_text, &context)
     }
 }

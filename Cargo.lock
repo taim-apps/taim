@@ -2905,6 +2905,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doom-fish-utils"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b17b6b508be066ed1f17547113c170b9105d9b7d9ba0a9c86b6dc767167ec0f3"
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2959,9 +2965,18 @@ dependencies = [
  "digest 0.11.3",
  "elliptic-curve",
  "rfc6979",
- "signature",
+ "signature 3.0.0",
  "spki 0.8.0",
  "zeroize",
+]
+
+[[package]]
+name = "ed25519"
+version = "1.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91cff35c70bba8a626e3185d8cd48cc11b5437e1a5bcd15b9b5fa3c64b6dfee7"
+dependencies = [
+ "signature 1.6.4",
 ]
 
 [[package]]
@@ -2971,7 +2986,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29fcf32e6c73d1079f83ab4d782de2d81620346a5f38c6237a86a22f8368980a"
 dependencies = [
  "pkcs8 0.11.0",
- "signature",
+ "signature 3.0.0",
 ]
 
 [[package]]
@@ -2981,11 +2996,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1685663e23882cd8517dcbcb1c23a6ebff4433c22dfb681d760219b62cd1b849"
 dependencies = [
  "curve25519-dalek",
- "ed25519",
+ "ed25519 3.0.0",
  "rand_core 0.10.1",
  "serde",
  "sha2 0.11.0",
- "signature",
+ "signature 3.0.0",
  "subtle",
  "zeroize",
 ]
@@ -5915,6 +5930,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "libsodium-sys"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b779387cd56adfbc02ea4a668e704f729be8d6a6abd2c27ca5ee537849a92fd"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+ "walkdir",
+]
+
+[[package]]
 name = "libudev"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7920,6 +7947,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "taim-member",
+ "taim-pay",
  "tempfile",
  "token-store",
  "tokio",
@@ -8416,9 +8444,12 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "block2 0.6.2",
+ "core-foundation 0.10.0",
  "keyring",
  "objc2 0.6.4",
  "objc2-foundation 0.3.2",
+ "security-framework-sys",
+ "tracing",
  "uuid",
  "zeroize",
 ]
@@ -8531,7 +8562,7 @@ dependencies = [
  "russh",
  "serde",
  "sha2 0.10.9",
- "signature",
+ "signature 3.0.0",
  "ssh-encoding",
  "thiserror 2.0.20",
  "tokio",
@@ -10582,7 +10613,7 @@ dependencies = [
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sha2 0.11.0",
- "signature",
+ "signature 3.0.0",
  "spki 0.8.0",
  "zeroize",
 ]
@@ -10664,7 +10695,7 @@ dependencies = [
  "sha1 0.11.0",
  "sha2 0.11.0",
  "sha3 0.12.0",
- "signature",
+ "signature 3.0.0",
  "sntrup",
  "spki 0.8.0",
  "ssh-encoding",
@@ -11574,6 +11605,12 @@ dependencies = [
 
 [[package]]
 name = "signature"
+version = "1.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74233d3b3b2f6d4b006dc19dee745e73e2a6bfb6f93607cd3b02bd5b00797d7c"
+
+[[package]]
+name = "signature"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
@@ -11715,6 +11752,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sodiumoxide"
+version = "0.2.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e26be3acb6c2d9a7aac28482586a7856436af4cfe7100031d219de2d2ecb0028"
+dependencies = [
+ "ed25519 1.5.3",
+ "libc",
+ "libsodium-sys",
+ "serde",
+]
+
+[[package]]
 name = "spin"
 version = "0.9.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11835,7 +11884,7 @@ dependencies = [
  "sec1",
  "sha1 0.11.0",
  "sha2 0.11.0",
- "signature",
+ "signature 3.0.0",
  "ssh-cipher",
  "ssh-encoding",
  "zeroize",
@@ -11943,6 +11992,18 @@ name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
+
+[[package]]
+name = "storekit-rs"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87f5a6eb3390ff9579e5b40869438bd0a0feddbd0b2682d80769775e8f72b8b7"
+dependencies = [
+ "base64 0.22.1",
+ "doom-fish-utils",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "streaming-iterator"
@@ -12497,21 +12558,40 @@ dependencies = [
  "chrono",
  "futures",
  "handle-api-client",
+ "hkdf 0.12.4",
+ "http",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-authentication-services",
  "objc2-foundation 0.3.2",
+ "oxideterm-secret-store",
+ "percent-encoding",
  "process-runtime",
  "rand 0.8.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sodiumoxide",
  "thiserror 2.0.20",
  "token-store",
  "tokio",
  "url",
  "webbrowser",
  "zeroize",
+]
+
+[[package]]
+name = "taim-pay"
+version = "2.0.30"
+dependencies = [
+ "async-trait",
+ "base-config",
+ "handle-api-client",
+ "serde",
+ "serde_json",
+ "storekit-rs",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
