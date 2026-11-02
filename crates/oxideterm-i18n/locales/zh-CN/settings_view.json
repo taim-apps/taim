@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "该云端模型在服务端没有启用中的 API 密钥。",
       "cloud_api_key_url_invalid": "服务端拒绝了该云端模型的 API 地址。",
       "cloud_api_key_url_missing": "该云端模型在服务端没有配置 API 地址。",
+      "cloud_balance_insufficient": "余额不足，请先充值后再试。",
+      "cloud_balance_rate_missing": "该模型暂不可用，请稍后重试。",
       "cloud_catalog_empty": "当前账号暂无可用的云端模型。",
       "cloud_catalog_loading": "正在加载云端模型…",
       "cloud_catalog_refresh": "刷新",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "下次启动时会自动恢复会话",
       "member_email_label": "邮箱:",
       "member_id_label": "账号 ID:",
-      "copy_id_hint": "已复制"
+      "copy_id_hint": "已复制",
     }
   },
   "terminal": {

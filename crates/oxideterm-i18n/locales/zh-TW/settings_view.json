@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "該雲端模型在伺服器端沒有啟用中的 API 金鑰。",
       "cloud_api_key_url_invalid": "伺服器端拒絕了該雲端模型的 API 位址。",
       "cloud_api_key_url_missing": "該雲端模型在伺服器端沒有設定 API 位址。",
+      "cloud_balance_insufficient": "餘額不足，請先儲值後再試。",
+      "cloud_balance_rate_missing": "該模型暫不可用，請稍後再試。",
       "cloud_catalog_empty": "目前帳號尚無可用的雲端模型。",
       "cloud_catalog_loading": "正在載入雲端模型…",
       "cloud_catalog_refresh": "重新整理",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "下次啟動時會自動還原工作階段",
       "member_email_label": "信箱:",
       "member_id_label": "帳號 ID:",
-      "copy_id_hint": "已複製"
+      "copy_id_hint": "已複製",
     }
   },
   "terminal": {

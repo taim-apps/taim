@@ -2,8 +2,13 @@
 
 pub mod account;
 pub mod apple_oauth;
+pub mod balance;
 pub mod session;
 
 pub use account::{AccountInfoPayload, fetch_account_info};
 pub use apple_oauth::IssuedSession;
+pub use balance::{
+    BalanceAccountPayload, BalanceGrantPayload, BalancePagePayload, BalanceTransactionPayload,
+    fetch_balance, fetch_balance_grants, fetch_balance_transactions, spawn_balance_fetch,
+};
 pub use session::AccountSession;

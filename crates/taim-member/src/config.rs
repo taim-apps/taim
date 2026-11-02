@@ -169,6 +169,35 @@ impl TaimMemberConfig {
             self.backend_base_url.trim_end_matches('/')
         )
     }
+
+    /// `GET /app-api/ai/balance`：我的余额（按币种）。
+    ///
+    /// 余额属于 AI 域(`/ai/balance/**`)而不是会员域(`/member/**`)：
+    /// 它是 AI 额度的账本，归属 AI 模块。URL 前缀同样是 `app-api`，
+    /// 理由与 [`Self::account_url`] 相同。
+    pub fn balance_url(&self) -> String {
+        format!(
+            "{}/app-api/ai/balance",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `GET /app-api/ai/balance/grants`：余额明细（发放批次）。
+    pub fn balance_grants_url(&self) -> String {
+        format!(
+            "{}/app-api/ai/balance/grants",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `GET /app-api/ai/balance/transactions`：余额流水（分页）。
+    pub fn balance_transactions_url(&self) -> String {
+        format!(
+            "{}/app-api/ai/balance/transactions",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
 }
 
 #[cfg(test)]
@@ -221,6 +250,25 @@ mod tests {
         assert_eq!(
             cfg.login_status_url(),
             "https://app-api.betop.vip/app-api/member/auth/apple/login-status",
+        );
+    }
+
+    #[test]
+    fn balance_urls_use_app_api_prefix() {
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        assert_eq!(
+            cfg.balance_url(),
+            "https://app-api.betop.vip/app-api/ai/balance",
+            "balance endpoint must hit the app-api controller prefix; \
+             without /app-api the request is routed into admin-api and rejected"
+        );
+        assert_eq!(
+            cfg.balance_grants_url(),
+            "https://app-api.betop.vip/app-api/ai/balance/grants",
+        );
+        assert_eq!(
+            cfg.balance_transactions_url(),
+            "https://app-api.betop.vip/app-api/ai/balance/transactions",
         );
     }
 

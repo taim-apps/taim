@@ -164,6 +164,10 @@ pub mod backend_error_code {
     pub const CLOUD_API_KEY_URL_INVALID: i64 = 1_040_012_001;
     /// `CLOUD_UPSTREAM_ERROR`：provider 建连失败或中断。
     pub const CLOUD_UPSTREAM_ERROR: i64 = 1_040_012_002;
+    /// `BALANCE_INSUFFICIENT`：任一币种账户的可用余额为 0，请求被拒绝、未转发给 provider。
+    pub const BALANCE_INSUFFICIENT: i64 = 1_040_016_003;
+    /// `BALANCE_PRICING_RATE_MISSING`：计价币种缺少可用汇率，请求被拒绝、未转发给 provider。
+    pub const BALANCE_PRICING_RATE_MISSING: i64 = 1_040_016_004;
 }
 
 /// 已知网关错误码对应的固定文案键；未登记的码由调用方给兜底键。
@@ -180,6 +184,13 @@ pub fn backend_error_label(code: i64) -> Option<&'static str> {
             Some("settings_view.ai.cloud_api_key_url_invalid")
         }
         backend_error_code::CLOUD_UPSTREAM_ERROR => Some("settings_view.ai.cloud_upstream_error"),
+        // 余额不足的文案要指向充值动作：被拒绝的只是当次请求，会话没有被终结。
+        backend_error_code::BALANCE_INSUFFICIENT => {
+            Some("settings_view.ai.cloud_balance_insufficient")
+        }
+        backend_error_code::BALANCE_PRICING_RATE_MISSING => {
+            Some("settings_view.ai.cloud_balance_rate_missing")
+        }
         _ => None,
     }
 }

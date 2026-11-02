@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "이 클라우드 모델에는 서버에서 활성화된 API 키가 없습니다.",
       "cloud_api_key_url_invalid": "서버가 이 클라우드 모델의 API 엔드포인트를 거부했습니다.",
       "cloud_api_key_url_missing": "이 클라우드 모델에는 서버에 API 엔드포인트가 설정되지 않았습니다.",
+      "cloud_balance_insufficient": "잔액이 부족합니다. 충전한 후 다시 시도하세요.",
+      "cloud_balance_rate_missing": "이 모델은 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도하세요.",
       "cloud_catalog_empty": "이 계정에서 사용할 수 있는 클라우드 모델이 아직 없습니다.",
       "cloud_catalog_loading": "클라우드 모델을 불러오는 중…",
       "cloud_catalog_refresh": "새로 고침",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "다음 시작 시 세션이 복원됩니다",
       "member_email_label": "이메일:",
       "member_id_label": "회원 ID:",
-      "copy_id_hint": "복사됨"
+      "copy_id_hint": "복사됨",
     }
   },
   "terminal": {

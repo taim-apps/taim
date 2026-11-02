@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "このクラウドモデルの API キーはサーバー側で有効になっていません。",
       "cloud_api_key_url_invalid": "サーバーがこのクラウドモデルの API エンドポイントを拒否しました。",
       "cloud_api_key_url_missing": "このクラウドモデルには API エンドポイントがサーバー側で設定されていません。",
+      "cloud_balance_insufficient": "残高が不足しています。購入してから再試行してください。",
+      "cloud_balance_rate_missing": "このモデルは現在利用できません。後でもう一度お試しください。",
       "cloud_catalog_empty": "このアカウントで利用可能なクラウドモデルはまだありません。",
       "cloud_catalog_loading": "クラウドモデルを読み込んでいます…",
       "cloud_catalog_refresh": "更新",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "次回起動時にセッションが復元されます",
       "member_email_label": "メールアドレス:",
       "member_id_label": "メンバー ID:",
-      "copy_id_hint": "コピーしました"
+      "copy_id_hint": "コピーしました",
     }
   },
   "terminal": {

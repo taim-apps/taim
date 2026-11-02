@@ -20,6 +20,10 @@ pub use apple::AppleIdCredential;
 pub use backend::account::{
     fetch_account_info, spawn_account_info_fetch, AccountInfoPayload,
 };
+pub use backend::balance::{
+    BalanceAccountPayload, BalanceGrantPayload, BalancePagePayload, BalanceTransactionPayload,
+    fetch_balance, fetch_balance_grants, fetch_balance_transactions, spawn_balance_fetch,
+};
 pub use backend::session::AccountSession;
 pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};

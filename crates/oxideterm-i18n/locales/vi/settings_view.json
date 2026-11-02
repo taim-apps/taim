@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "Mô hình đám mây này chưa có khóa API nào được bật ở máy chủ.",
       "cloud_api_key_url_invalid": "Máy chủ đã từ chối điểm cuối API của mô hình đám mây này.",
       "cloud_api_key_url_missing": "Mô hình đám mây này chưa được cấu hình điểm cuối API ở máy chủ.",
+      "cloud_balance_insufficient": "Số dư không đủ. Hãy nạp thêm trước khi thử lại.",
+      "cloud_balance_rate_missing": "Mô hình này tạm thời không khả dụng. Hãy thử lại sau.",
       "cloud_catalog_empty": "Tài khoản này chưa có mô hình đám mây nào khả dụng.",
       "cloud_catalog_loading": "Đang tải mô hình đám mây…",
       "cloud_catalog_refresh": "Làm mới",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "Phiên sẽ được khôi phục khi khởi động lần sau",
       "member_email_label": "Email:",
       "member_id_label": "ID thành viên:",
-      "copy_id_hint": "Đã sao chép"
+      "copy_id_hint": "Đã sao chép",
     }
   },
   "terminal": {

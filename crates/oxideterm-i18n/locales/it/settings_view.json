@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "Questo modello cloud non ha una chiave API abilitata sul server.",
       "cloud_api_key_url_invalid": "Il server ha rifiutato l'endpoint API di questo modello cloud.",
       "cloud_api_key_url_missing": "Questo modello cloud non ha un endpoint API configurato sul server.",
+      "cloud_balance_insufficient": "Saldo insufficiente. Ricarica prima di riprovare.",
+      "cloud_balance_rate_missing": "Questo modello non è temporaneamente disponibile. Riprova più tardi.",
       "cloud_catalog_empty": "Per questo account non è ancora disponibile alcun modello cloud.",
       "cloud_catalog_loading": "Caricamento dei modelli cloud…",
       "cloud_catalog_refresh": "Aggiorna",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "La sessione verrà ripristinata al prossimo avvio",
       "member_email_label": "Email:",
       "member_id_label": "ID membro:",
-      "copy_id_hint": "Copiato"
+      "copy_id_hint": "Copiato",
     }
   },
   "terminal": {

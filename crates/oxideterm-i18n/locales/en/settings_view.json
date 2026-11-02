@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "This cloud model has no enabled API key on the server.",
       "cloud_api_key_url_invalid": "The server rejected this cloud model's API endpoint.",
       "cloud_api_key_url_missing": "This cloud model has no API endpoint configured on the server.",
+      "cloud_balance_insufficient": "Balance insufficient. Please top up before trying again.",
+      "cloud_balance_rate_missing": "This model is temporarily unavailable. Please try again later.",
       "cloud_catalog_empty": "No cloud models are available for this account yet.",
       "cloud_catalog_loading": "Loading cloud models…",
       "cloud_catalog_refresh": "Refresh",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "Your session will be restored on next launch",
       "member_email_label": "Email:",
       "member_id_label": "Member ID:",
-      "copy_id_hint": "Copied"
+      "copy_id_hint": "Copied",
     }
   },
   "terminal": {

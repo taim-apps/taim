@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "Este modelo de nube no tiene ninguna clave de API habilitada en el servidor.",
       "cloud_api_key_url_invalid": "El servidor rechazó el punto de conexión API de este modelo de nube.",
       "cloud_api_key_url_missing": "Este modelo de nube no tiene ningún punto de conexión API configurado en el servidor.",
+      "cloud_balance_insufficient": "Saldo insuficiente. Recarga antes de volver a intentarlo.",
+      "cloud_balance_rate_missing": "Este modelo no está disponible temporalmente. Inténtalo de nuevo más tarde.",
       "cloud_catalog_empty": "Todavía no hay modelos de nube disponibles para esta cuenta.",
       "cloud_catalog_loading": "Cargando modelos de nube…",
       "cloud_catalog_refresh": "Actualizar",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "Tu sesión se restaurará en el próximo inicio",
       "member_email_label": "Correo electrónico:",
       "member_id_label": "ID de socio:",
-      "copy_id_hint": "Copiado"
+      "copy_id_hint": "Copiado",
     }
   },
   "terminal": {

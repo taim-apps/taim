@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "Ce modèle cloud n'a pas de clé d'API activée côté serveur.",
       "cloud_api_key_url_invalid": "Le serveur a refusé le point de terminaison API de ce modèle cloud.",
       "cloud_api_key_url_missing": "Ce modèle cloud n'a pas de point de terminaison API configuré côté serveur.",
+      "cloud_balance_insufficient": "Solde insuffisant. Recharge avant de réessayer.",
+      "cloud_balance_rate_missing": "Ce modèle est temporairement indisponible. Réessaie plus tard.",
       "cloud_catalog_empty": "Aucun modèle cloud n'est encore disponible pour ce compte.",
       "cloud_catalog_loading": "Chargement des modèles cloud…",
       "cloud_catalog_refresh": "Actualiser",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "Votre session sera rétablie au prochain lancement",
       "member_email_label": "E-mail :",
       "member_id_label": "ID membre :",
-      "copy_id_hint": "Copié"
+      "copy_id_hint": "Copié",
     }
   },
   "terminal": {

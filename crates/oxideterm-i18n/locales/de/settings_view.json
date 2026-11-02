@@ -1228,6 +1228,8 @@
       "cloud_api_key_disabled": "Für dieses Cloud-Modell ist serverseitig kein aktivierter API-Schlüssel hinterlegt.",
       "cloud_api_key_url_invalid": "Der Server hat den API-Endpunkt dieses Cloud-Modells abgelehnt.",
       "cloud_api_key_url_missing": "Für dieses Cloud-Modell ist serverseitig kein API-Endpunkt konfiguriert.",
+      "cloud_balance_insufficient": "Guthaben unzureichend. Bitte lade vor dem nächsten Versuch Guthaben auf.",
+      "cloud_balance_rate_missing": "Dieses Modell ist vorübergehend nicht verfügbar. Bitte versuche es später erneut.",
       "cloud_catalog_empty": "Für dieses Konto sind noch keine Cloud-Modelle verfügbar.",
       "cloud_catalog_loading": "Cloud-Modelle werden geladen…",
       "cloud_catalog_refresh": "Aktualisieren",
@@ -1983,7 +1985,7 @@
       "session_restore_hint": "Ihre Sitzung wird beim nächsten Start wiederhergestellt",
       "member_email_label": "E-Mail:",
       "member_id_label": "Mitglied-ID:",
-      "copy_id_hint": "Kopiert"
+      "copy_id_hint": "Kopiert",
     }
   },
   "terminal": {
