@@ -1986,6 +1986,16 @@
       "member_email_label": "邮箱:",
       "member_id_label": "账号 ID:",
       "copy_id_hint": "已复制",
+      "balance_title": "余额",
+      "balance_empty": "暂无余额记录",
+      "balance_available_label": "可用余额",
+      "balance_debt": "欠费 {{amount}}",
+      "top_up": "充值",
+      "top_up_unavailable": "暂无可购买的商品",
+      "restore_purchases": "恢复购买",
+      "topup_failed": "充值失败，请重试",
+      "restore_failed": "恢复购买失败",
+      "purchase_cancelled": "已取消购买"
     }
   },
   "terminal": {

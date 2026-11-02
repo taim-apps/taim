@@ -12,7 +12,9 @@
 
 use super::*;
 use crate::workspace::member::AccountState;
+use crate::workspace::payment::{PaymentState, trim_decimal_for_display};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
+use taim_member::BalanceAccountPayload;
 
 /// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
 const ACCOUNT_VALUE_PLACEHOLDER: &str = "—";
@@ -26,9 +28,11 @@ impl WorkspaceApp {
         section_index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // 只有一张卡片(section 0);越界索引直接落空,避免 `for` 循环里渲染尾部空元素。
+        // 账号卡片(section 0)与余额卡片(section 1);越界索引直接落空,
+        // 避免 `for` 循环里渲染尾部空元素。
         match section_index {
             0 => self.account_card(cx),
+            1 => self.balance_card(cx),
             _ => div().into_any_element(),
         }
     }
@@ -70,6 +74,226 @@ impl WorkspaceApp {
                 self.account_hint_row(hint),
             ],
         )
+    }
+
+    /// 余额卡片。各币种一行(可用余额 + 欠费提示),下面挂"充值"与
+    /// "恢复购买"两个入口。
+    ///
+    /// 余额取数失败时**静默回落占位符**,与 email / Member ID 的既有约定一致:
+    /// 账号页不因一次网络抖动弹错误通知。
+    fn balance_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(AccountState::is_signed_in);
+        let balances = &self.payment.balances;
+
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if signed_in && balances.is_empty() {
+            rows.push(self.balance_empty_row());
+        } else if !balances.is_empty() {
+            // 多个币种时给金额列一个表头：否则"10"是哪种币种的 10 说不清。
+            rows.push(self.balance_label_row());
+            for account in balances {
+                rows.push(self.balance_currency_row(account));
+            }
+        }
+        rows.push(self.balance_actions_row(signed_in, cx));
+        if self.payment.purchase_panel_open {
+            rows.push(self.balance_purchase_panel(cx));
+        }
+
+        self.settings_card("settings_view.account.balance_title", "", rows)
+    }
+
+    /// 无余额记录时的一行提示。
+    fn balance_empty_row(&self) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .text_color(rgb(self.tokens.ui.text_muted))
+            .child(
+                self.i18n
+                    .t("settings_view.account.balance_empty")
+                    .to_string(),
+            )
+            .into_any_element()
+    }
+
+    /// 金额列的表头。
+    fn balance_label_row(&self) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(String::new()),
+            )
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(
+                        self.i18n
+                            .t("settings_view.account.balance_available_label")
+                            .to_string(),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// 一个币种的余额行:左侧币种,右侧可用余额;有欠费时补一行欠费提示。
+    ///
+    /// 欠费单独一行而不是并到金额后面:金额是后端算好的可用余额,
+    /// 把欠费混进去会让用户对不上账。
+    fn balance_currency_row(&self, account: &BalanceAccountPayload) -> AnyElement {
+        let available = PaymentState::available_display(account);
+        let row = div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(account.currency.clone()),
+            )
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(available),
+            );
+        if !PaymentState::has_debt(account) {
+            return row.into_any_element();
+        }
+        let debt_text = self
+            .i18n
+            .t("settings_view.account.balance_debt")
+            .replace("{{amount}}", &trim_decimal_for_display(&account.debt_amount));
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(row)
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(0xef4444))
+                    .child(debt_text),
+            )
+            .into_any_element()
+    }
+
+    /// "充值"与"恢复购买"两个按钮一行。
+    ///
+    /// 未登录时两者都不可用：没有会员身份就没有 `appAccountToken`，
+    /// 购买会产生无归属的交易。
+    fn balance_actions_row(&self, signed_in: bool, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.payment.operation.is_some();
+        let disabled = !signed_in || busy;
+        let top_up = self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.top_up").to_string(),
+            LucideIcon::Zap,
+            disabled,
+            |this, _, _, cx| this.open_payment_panel(cx),
+            cx,
+        );
+        let restore = self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.restore_purchases").to_string(),
+            LucideIcon::RotateCcw,
+            disabled,
+            |this, _, _, cx| this.restore_purchases(cx),
+            cx,
+        );
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(top_up)
+            .child(restore)
+            .into_any_element()
+    }
+
+    /// 购买面板:列出当前渠道可购买的商品,每行一个"商品名 + 本地化价格 + 购买"。
+    ///
+    /// 面板内嵌在余额卡片里而不是弹窗:账号页是可滚动的虚拟列表,
+    /// 弹窗会引入与既有两张卡片不同的交互形态。
+    fn balance_purchase_panel(&self, cx: &mut Context<Self>) -> AnyElement {
+        let products = self.payment.purchasable_products();
+        if products.is_empty() {
+            return div()
+                .w_full()
+                .min_w(px(0.0))
+                .text_size(px(self.tokens.metrics.ui_text_sm))
+                .text_color(rgb(self.tokens.ui.text_muted))
+                .child(
+                    self.i18n
+                        .t("settings_view.account.top_up_unavailable")
+                        .to_string(),
+                )
+                .into_any_element();
+        }
+        let busy = self.payment.operation.is_some();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (title, offering) in products {
+            let product_id = offering.channel_product_id.clone();
+            let price = offering.display_price.clone();
+            let buy = self.help_outline_button_with_disabled(
+                price.clone(),
+                LucideIcon::Plus,
+                busy,
+                move |this, _, _, cx| this.purchase_offering(product_id.clone(), cx),
+                cx,
+            );
+            rows.push(
+                div()
+                    .w_full()
+                    .min_w(px(0.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(self.tokens.metrics.settings_row_gap))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .truncate()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .text_color(rgb(self.tokens.ui.text))
+                            .child(title),
+                    )
+                    .child(buy)
+                    .into_any_element(),
+            );
+        }
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .children(rows)
+            .into_any_element()
     }
 
     /// 左操作 + 右状态徽标 一行。复用 `setting_row` 的左 flex / 右控件布局,
@@ -303,6 +527,9 @@ impl WorkspaceApp {
         // 身份已在 `account.clear()` 里丢弃;复制提示同理,
         // 否则登出后的空态仍会挂着上一次账号的"已复制"。
         self.account_id_copied_at = None;
+        // 交易监听与余额状态一并清掉:监听带着上一个账号的认证头继续跑
+        // 会持续 401,余额也不能跨账号残留。
+        self.stop_payment_listener();
         cx.notify();
     }
 }

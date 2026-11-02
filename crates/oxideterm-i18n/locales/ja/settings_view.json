@@ -1986,6 +1986,16 @@
       "member_email_label": "メールアドレス:",
       "member_id_label": "メンバー ID:",
       "copy_id_hint": "コピーしました",
+      "balance_title": "残高",
+      "balance_empty": "残高の記録はまだありません",
+      "balance_available_label": "利用可能残高",
+      "balance_debt": "不足額 {{amount}}",
+      "top_up": "チャージ",
+      "top_up_unavailable": "購入できる商品がありません",
+      "restore_purchases": "購入を復元",
+      "topup_failed": "チャージに失敗しました。もう一度お試しください",
+      "restore_failed": "購入を復元できませんでした",
+      "purchase_cancelled": "購入をキャンセルしました"
     }
   },
   "terminal": {

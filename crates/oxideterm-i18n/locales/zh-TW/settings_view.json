@@ -1986,6 +1986,16 @@
       "member_email_label": "信箱:",
       "member_id_label": "帳號 ID:",
       "copy_id_hint": "已複製",
+      "balance_title": "餘額",
+      "balance_empty": "尚無餘額紀錄",
+      "balance_available_label": "可用餘額",
+      "balance_debt": "欠費 {{amount}}",
+      "top_up": "儲值",
+      "top_up_unavailable": "尚無可購買的商品",
+      "restore_purchases": "恢復購買",
+      "topup_failed": "儲值失敗，請重試",
+      "restore_failed": "恢復購買失敗",
+      "purchase_cancelled": "已取消購買"
     }
   },
   "terminal": {

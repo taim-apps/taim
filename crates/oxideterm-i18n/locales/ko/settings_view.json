@@ -1986,6 +1986,16 @@
       "member_email_label": "이메일:",
       "member_id_label": "회원 ID:",
       "copy_id_hint": "복사됨",
+      "balance_title": "잔액",
+      "balance_empty": "아직 잔액 기록이 없습니다",
+      "balance_available_label": "사용 가능 잔액",
+      "balance_debt": "미납 {{amount}}",
+      "top_up": "충전",
+      "top_up_unavailable": "구매할 수 있는 상품이 없습니다",
+      "restore_purchases": "구매 복원",
+      "topup_failed": "충전에 실패했습니다. 다시 시도해 주세요",
+      "restore_failed": "구매를 복원할 수 없습니다",
+      "purchase_cancelled": "구매를 취소했습니다"
     }
   },
   "terminal": {

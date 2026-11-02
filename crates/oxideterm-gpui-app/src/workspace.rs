@@ -29,6 +29,7 @@ mod new_connection;
 mod notification_center;
 mod onboarding;
 mod overlay;
+mod payment;
 mod pane_tree;
 mod path_completion;
 mod plugin_entity;
@@ -930,6 +931,20 @@ pub(crate) struct WorkspaceApp {
     /// "Copied" hint. Reset on sign-out so a stale hint cannot
     /// survive into the next account.
     account_id_copied_at: Option<std::time::Instant>,
+    /// 账号页的余额与购买状态（余额卡片 + 购买面板 + 交易监听）。
+    payment: payment::PaymentState,
+    /// In-flight `/app-api/ai/balance` fetch. Held while a request is
+    /// running so the account-page refresh and the transaction listener
+    /// cannot stack duplicate balance requests.
+    balance_fetch_task: Option<gpui::Task<()>>,
+    /// In-flight payment operation (catalog / purchase / restore). One slot
+    /// for all three: they share the StoreKit panel and the balance refresh.
+    payment_task: Option<gpui::Task<()>>,
+    /// In-flight StoreKit `Transaction.updates` listener.
+    ///
+    /// Owned by the workspace: it lives from sign-in until sign-out. Dropping
+    /// the task cancels the listener's dedicated thread.
+    payment_listener_task: Option<gpui::Task<()>>,
     ssh_nodes: HashMap<NodeId, WorkspaceSshNode>,
     saved_ssh_nodes: HashMap<String, NodeId>,
     expanded_ssh_nodes: HashSet<NodeId>,

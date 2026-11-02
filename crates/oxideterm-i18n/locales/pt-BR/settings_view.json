@@ -1986,6 +1986,16 @@
       "member_email_label": "E-mail:",
       "member_id_label": "ID do membro:",
       "copy_id_hint": "Copiado",
+      "balance_title": "Saldo",
+      "balance_empty": "Ainda não há registros de saldo",
+      "balance_available_label": "Saldo disponível",
+      "balance_debt": "Dívida de {{amount}}",
+      "top_up": "Adicionar saldo",
+      "top_up_unavailable": "Nenhum produto disponível para compra",
+      "restore_purchases": "Restaurar compras",
+      "topup_failed": "Falha ao adicionar saldo, tente novamente",
+      "restore_failed": "Não foi possível restaurar as compras",
+      "purchase_cancelled": "Compra cancelada"
     }
   },
   "terminal": {

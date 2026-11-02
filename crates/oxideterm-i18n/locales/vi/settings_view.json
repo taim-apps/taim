@@ -1986,6 +1986,16 @@
       "member_email_label": "Email:",
       "member_id_label": "ID thành viên:",
       "copy_id_hint": "Đã sao chép",
+      "balance_title": "Số dư",
+      "balance_empty": "Chưa có bản ghi số dư",
+      "balance_available_label": "Số dư khả dụng",
+      "balance_debt": "Còn nợ {{amount}}",
+      "top_up": "Nạp tiền",
+      "top_up_unavailable": "Không có sản phẩm nào để mua",
+      "restore_purchases": "Khôi phục giao dịch",
+      "topup_failed": "Nạp tiền thất bại, vui lòng thử lại",
+      "restore_failed": "Không thể khôi phục giao dịch",
+      "purchase_cancelled": "Đã hủy giao dịch"
     }
   },
   "terminal": {

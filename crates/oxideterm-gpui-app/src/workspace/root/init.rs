@@ -923,6 +923,15 @@ impl WorkspaceApp {
             signin_task: None,
             member_fetch_task: None,
             account_id_copied_at: None,
+            // 支付域的端点配置在启动时解析一次：环境变量缺失会让购买入口
+            // 永久不可用，而这里的失败路径只影响余额卡片，不影响登录。
+            payment: payment::PaymentState {
+                pay_config: taim_pay::config::PayConfig::from_env().ok(),
+                ..payment::PaymentState::default()
+            },
+            balance_fetch_task: None,
+            payment_task: None,
+            payment_listener_task: None,
         };
         // App Store sandbox: if the user has previously authorized
         // `~/.ssh/` (the persisted security-scoped bookmark is
@@ -979,6 +988,9 @@ impl WorkspaceApp {
         workspace.sync_active_privilege_prompt_inline_hint(cx);
         workspace.refresh_terminal_trigger_runtime(cx);
         workspace.schedule_automatic_native_update_check(cx);
+        // 启动时若钥匙串里已有会话,交易监听立刻起来:否则「另一台设备
+        // 购买」要等用户先登录一次才闭环。
+        workspace.bootstrap_payment_listener(cx);
         cx.on_release(|workspace, cx| {
             workspace.flush_main_window_state(cx);
             workspace.shutdown_terminal_trigger_runtime();

@@ -1986,6 +1986,16 @@
       "member_email_label": "E-mail :",
       "member_id_label": "ID membre :",
       "copy_id_hint": "Copié",
+      "balance_title": "Solde",
+      "balance_empty": "Aucun solde pour le moment",
+      "balance_available_label": "Solde disponible",
+      "balance_debt": "Dû {{amount}}",
+      "top_up": "Recharger",
+      "top_up_unavailable": "Aucun produit disponible à l’achat",
+      "restore_purchases": "Restaurer les achats",
+      "topup_failed": "Échec du rechargement, veuillez réessayer",
+      "restore_failed": "Impossible de restaurer les achats",
+      "purchase_cancelled": "Achat annulé"
     }
   },
   "terminal": {

@@ -1,0 +1,31 @@
+[lints]
+workspace = true
+
+[package]
+name = "taim-pay"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[features]
+# 与 oxideterm-gpui-app 的同名 feature 保持同名，使 `--features app-store-distribution`
+# 一次传递到本 crate。StoreKit 2 只有随 App Store 壳分发的构建才具备前提：
+# 该能力依赖 App Store Connect 上架的内购商品与 App Sandbox 下的原生购买面板。
+app-store-distribution = ["dep:storekit-rs"]
+
+[dependencies]
+async-trait.workspace = true
+base-config = { path = "../base-config" }
+handle-api-client = { path = "../handle-api-client" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "sync", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+
+# StoreKit 2 绑定放在 target 段下：Linux 构建根本不解析该依赖，
+# `storekit-rs` 的 build.rs（会在 OUT_DIR 里调 swift build）不会执行。
+[target.'cfg(target_os = "macos")'.dependencies]
+storekit-rs = { version = "0.5", optional = true, features = ["async"] }

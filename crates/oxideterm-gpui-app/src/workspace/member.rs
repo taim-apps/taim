@@ -332,6 +332,9 @@ impl super::WorkspaceApp {
                 // 登录成功后会话才存在,此时拉一次身份;失败或取消时
                 // `is_signed_in()` 为 false,`refresh_account_member` 会自行跳过。
                 workspace.refresh_account_member(cx);
+                // 交易监听同样要等会话存在:没有会员身份就没有认证头,
+                // 监听会持续 401。
+                workspace.start_payment_listener(cx);
             });
         });
         self.signin_task = Some(task);

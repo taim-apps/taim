@@ -32,6 +32,7 @@ app-store-distribution = [
     "oxideterm-ssh/app-store-distribution",
     "oxideterm-terminal/app-store-distribution",
     "taim-member/app-store-distribution",
+    "taim-pay/app-store-distribution",
 ]
 
 [[bin]]
@@ -73,6 +74,7 @@ oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal" }
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 taim-member = { path = "../taim-member" }
+taim-pay = { path = "../taim-pay" }
 token-store = { path = "../token-store" }
 process-runtime = { path = "../process-runtime" }
 base-config = { path = "../base-config" }

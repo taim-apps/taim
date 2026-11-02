@@ -1,0 +1,587 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 账号页的余额与购买状态。
+//!
+//! 这里只放**状态**与**工作区动作**，不承担渲染：渲染在
+//! `settings/pages/account.rs` 的余额卡片里。
+//!
+//! ## 状态归属
+//!
+//! - 余额由 `taim-member` 查询（`/app-api/ai/balance`），它只给数字，
+//!   口径（可用余额 = 余额 - 欠费）在服务端算。
+//! - 商品目录与购买由 `taim-pay` 负责（StoreKit 2），它不认识余额。
+//! - 金额一律是**字符串**：后端是 `decimal(20,12)`，客户端只做展示，
+//!   不做浮点解析，因此这里用字符串裁剪而不是 `f64` 格式化。
+//!
+//! ## 线程归属
+//!
+//! StoreKit 的异步操作要跑在 Tokio 工作线程上：StoreKit 2 的购买面板
+//! 挂在主 actor 上，而 GPUI 主线程在等待期间不会推进主 actor，
+//! 在主线程上驱动 StoreKit future 会让购买面板永远弹不出来。
+//! 因此所有 StoreKit 调用都经 `process_runtime::spawn` 起，
+//! GUI 侧只 await 返回的 `JoinHandle`（普通 waker，不依赖 Tokio 上下文）。
+
+use gpui::Context;
+
+use taim_member::BalanceAccountPayload;
+use taim_pay::apple::AppleProvider;
+use taim_pay::catalog::{CatalogEntry, Offering};
+use taim_pay::config::PayConfig;
+use taim_pay::error::PurchaseOutcome;
+use taim_pay::provider::PaymentProvider;
+
+use super::WorkspaceApp;
+
+/// 正在进行的支付相关操作。
+///
+/// 用它做互斥：商品目录、购买、恢复购买不并发，
+/// 否则同一份余额会被两次响应先后覆盖，最终显示旧值。
+/// 余额取数有自己的在途标志（`balance_fetch_in_flight`），不占用本枚举。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentOperation {
+    /// 正在拉取商品目录。
+    Catalog,
+    /// 正在购买。
+    Purchase,
+    /// 正在恢复购买。
+    Restore,
+}
+
+/// 账号页的支付状态。
+pub struct PaymentState {
+    /// 后端下发的余额账户（按币种）。
+    pub balances: Vec<BalanceAccountPayload>,
+    /// 商品目录（已按 Apple 渠道过滤）。
+    pub catalog: Vec<CatalogEntry>,
+    /// 购买面板是否展开。
+    ///
+    /// 面板内嵌在余额卡片里，不另开窗口：账号页本来就是一个可滚动的
+    /// 虚拟列表，弹窗会引入与既有两张卡片不同的交互形态。
+    pub purchase_panel_open: bool,
+    /// 当前正在进行的操作；`None` 表示空闲。
+    pub operation: Option<PaymentOperation>,
+    /// 支付域的端点配置；`None` 表示环境配置不可用。
+    pub pay_config: Option<PayConfig>,
+    /// 余额取数是否在途。
+    ///
+    /// 交易监听与用户操作都可能触发刷新：取数在途时后来的刷新请求
+    /// 记为 pending，落地后补跑一次，避免余额停在旧值。
+    pub balance_fetch_in_flight: bool,
+    /// 是否有一次余额刷新被合并等待。
+    pub balance_refresh_pending: bool,
+    /// StoreKit `Transaction.updates` 监听是否在跑。
+    ///
+    /// 真正的监听任务句柄在 `WorkspaceApp` 上：它要被登出时直接取消。
+    /// 这里只记「是否在跑」，用来避免重复启动。
+    pub listener_running: bool,
+}
+
+impl Default for PaymentState {
+    fn default() -> Self {
+        Self {
+            balances: Vec::new(),
+            catalog: Vec::new(),
+            purchase_panel_open: false,
+            operation: None,
+            pay_config: None,
+            balance_fetch_in_flight: false,
+            balance_refresh_pending: false,
+            listener_running: false,
+        }
+    }
+}
+
+impl PaymentState {
+    /// 目录里当前渠道可购买的报价，连同它的展示名。
+    ///
+    /// 只有拿到 StoreKit 本地化价格的报价才可购买：后端价格是参考值，
+    /// 与用户所在地区的真实定价可能不同，展示它会让用户误判价格。
+    ///
+    /// 展示名取自渠道无关的商品定义（`ai_product.title`）：
+    /// 它是运营配置的默认名，而 `product_key` 是业务键（`ai_monthly_100`），
+    /// 拿业务键当商品名展示给用户是不合适的。
+    pub fn purchasable_products(&self) -> Vec<(String, &Offering)> {
+        self.catalog
+            .iter()
+            .flat_map(|entry| {
+                let title = entry.title.clone();
+                entry
+                    .offerings
+                    .iter()
+                    .filter(|offering| !offering.display_price.is_empty())
+                    .map(move |offering| (title.clone(), offering))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// 某个币种账户的可用余额展示文本。
+    pub fn available_display(account: &BalanceAccountPayload) -> String {
+        trim_decimal_for_display(&account.available_balance)
+    }
+
+    /// 某个币种账户是否有欠费。
+    pub fn has_debt(account: &BalanceAccountPayload) -> bool {
+        !is_zero_amount(&account.debt_amount)
+    }
+}
+
+/// 把 `decimal(20,12)` 的字面值裁剪成展示文本。
+///
+/// 只做字符串处理：金额有 12 位小数，转成 `f64` 会丢有效位，
+/// 而余额显示与实际扣减必须一致。
+///
+/// 裁剪规则：去掉小数部分的尾随零；小数部分全为零时不留小数点。
+/// `"10.000000000000"` → `"10"`，`"0.000000000001"` → `"0.000000000001"`。
+pub fn trim_decimal_for_display(amount: &str) -> String {
+    let trimmed = amount.trim();
+    let (sign, digits) = match trimmed.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", trimmed),
+    };
+    let Some((integer, fraction)) = digits.split_once('.') else {
+        return format!("{sign}{digits}");
+    };
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.is_empty() {
+        format!("{sign}{integer}")
+    } else {
+        format!("{sign}{integer}.{fraction}")
+    }
+}
+
+/// 金额是否为零。
+///
+/// 只认数字：后端不会给出别的字符，但空串与非法串都必须当作「非零」处理，
+/// 否则一笔取数失败的余额会显示成「没有欠费」。
+pub fn is_zero_amount(amount: &str) -> bool {
+    let digits: String = amount
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    !digits.is_empty() && digits.chars().all(|c| c == '0')
+}
+
+impl WorkspaceApp {
+    /// 打开购买面板,并按需拉一次商品目录。
+    ///
+    /// 目录为空时面板会显示「暂无可购买的商品」:购买入口不可用时
+    /// 要给出明确提示,而不是让点击落进一次注定失败的请求。
+    pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
+        self.payment.purchase_panel_open = true;
+        if self.payment.catalog.is_empty() {
+            self.refresh_payment_catalog(cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// 启动 StoreKit `Transaction.updates` 监听。
+    ///
+    /// 监听覆盖「App 运行期间的任何交易状态变化」，包括**另一台设备上的购买**：
+    /// 这是客户端唯一能把跨设备购买闭环的路径（服务端补捞只捞漏收的通知，
+    /// App 上报要用户主动触发）。
+    ///
+    /// 所有权：任务是工作区级的，登录后启动、登出时取消。
+    /// 取消方式是 drop 掉任务句柄 —— 任务持有的监听器被 drop 时置位取消标记，
+    /// 专用线程在下一轮轮询时退出。
+    pub(in crate::workspace) fn start_payment_listener(&mut self, cx: &mut Context<Self>) {
+        if self.payment.listener_running {
+            return;
+        }
+        let Some(config) = self.payment.pay_config.clone() else {
+            return;
+        };
+        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        {
+            let mut listener = taim_pay::apple::storekit::spawn_update_listener();
+            self.payment.listener_running = true;
+            let task = cx.spawn(async move |weak, cx| {
+                while let Some(transaction) = listener.next().await {
+                    // 上报要走 HTTP：它必须在 Tokio 上驱动，不能占着 GUI 线程。
+                    let client = process_runtime::api_client();
+                    let report_config = config.clone();
+                    let handle = process_runtime::spawn(async move {
+                        let provider = AppleProvider::new(client, report_config, Vec::new());
+                        provider.report_transaction(&transaction).await
+                    });
+                    let result = handle.await;
+                    let _ = weak.update(cx, |workspace, cx| {
+                        // 上报失败时不 finish：StoreKit 会重新投递这笔交易，
+                        // 下次监听时再报一次。此时余额还没变，不刷新。
+                        if result.ok().and_then(|inner| inner.ok()).is_some() {
+                            workspace.refresh_account_balance(cx);
+                        }
+                        cx.notify();
+                    });
+                }
+                let _ = weak.update(cx, |workspace, _cx| {
+                    workspace.payment.listener_running = false;
+                });
+            });
+            self.payment_listener_task = Some(task);
+        }
+        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        {
+            // 非 App Store 分发形态没有 StoreKit：没有交易可监听。
+            let _ = (config, cx);
+        }
+    }
+
+    /// 启动时引导交易监听。
+    ///
+    /// 启动时钥匙串里若已有会话，用户就是登录态：交易监听要立刻起来，
+    /// 否则「在另一台设备上购买」要等用户先登录一次才闭环。
+    pub(crate) fn bootstrap_payment_listener(&mut self, cx: &mut Context<Self>) {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in());
+        if !signed_in {
+            return;
+        }
+        self.start_payment_listener(cx);
+    }
+
+    /// 停止交易监听并清空余额状态。
+    ///
+    /// 登出时调用：监听器带着上一个账号的认证头继续跑会持续 401，
+    /// 余额状态也不能跨账号残留。
+    pub(in crate::workspace) fn stop_payment_listener(&mut self) {
+        self.payment_listener_task = None;
+        self.payment.listener_running = false;
+        self.payment.balances.clear();
+        self.payment.catalog.clear();
+        self.payment.purchase_panel_open = false;
+        self.payment.operation = None;
+        self.balance_fetch_task = None;
+        self.payment.balance_fetch_in_flight = false;
+        self.payment.balance_refresh_pending = false;
+    }
+
+    /// 拉一次余额并写回状态。
+    ///
+    /// 未登录时直接跳过：接口会 401，且空态本来就该显示「暂无余额记录」。
+    /// 取数在途时把请求合并成一次 pending，避免余额停在旧值。
+    pub(in crate::workspace) fn refresh_account_balance(&mut self, cx: &mut Context<Self>) {
+        if self.payment.balance_fetch_in_flight {
+            self.payment.balance_refresh_pending = true;
+            return;
+        }
+        let Some(config) = self.account.as_ref().map(|account| account.config()) else {
+            return;
+        };
+        if !self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in())
+        {
+            return;
+        }
+        self.payment.balance_fetch_in_flight = true;
+        let task = cx.spawn(async move |weak, cx| {
+            let handle = taim_member::spawn_balance_fetch(process_runtime::api_client(), config);
+            let result = handle.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                let fetched = result.ok().and_then(|inner| inner.ok());
+                // 写回前复查登录态：登出会取消本任务，但取消与完成可能同帧竞态。
+                let still_signed_in = workspace
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| account.is_signed_in());
+                if still_signed_in && let Some(accounts) = fetched {
+                    workspace.payment.balances = accounts;
+                }
+                workspace.payment.balance_fetch_in_flight = false;
+                // 合并等待的那次刷新在这里补跑。
+                if workspace.payment.balance_refresh_pending {
+                    workspace.payment.balance_refresh_pending = false;
+                    workspace.refresh_account_balance(cx);
+                }
+                cx.notify();
+            });
+        });
+        self.balance_fetch_task = Some(task);
+    }
+
+    /// 拉一次商品目录并写回状态。
+    ///
+    /// 目录为空时购买入口不可用：账号页据此显示「暂无可购买的商品」，
+    /// 而不是让点击落进一次注定失败的请求。
+    pub(in crate::workspace) fn refresh_payment_catalog(&mut self, cx: &mut Context<Self>) {
+        if self.payment.operation.is_some() {
+            return;
+        }
+        let Some(config) = self.payment.pay_config.clone() else {
+            return;
+        };
+        self.payment.operation = Some(PaymentOperation::Catalog);
+        let task = cx.spawn(async move |weak, cx| {
+            let client = process_runtime::api_client();
+            let handle =
+                process_runtime::spawn(async move { AppleProvider::load_catalog(client, &config).await });
+            let result = handle.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                if let Some(entries) = result.ok().and_then(|inner| inner.ok()) {
+                    workspace.payment.catalog = entries;
+                }
+                workspace.payment.operation = None;
+                cx.notify();
+            });
+        });
+        self.payment_task = Some(task);
+    }
+
+    /// 购买一个商品。
+    ///
+    /// 目录为空时不发起购买：没有商品 ID 就无法向 StoreKit 提问。
+    pub(in crate::workspace) fn purchase_offering(
+        &mut self,
+        channel_product_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.payment.operation.is_some() {
+            return;
+        }
+        let Some(config) = self.payment.pay_config.clone() else {
+            return;
+        };
+        let Some(offering) = self
+            .payment
+            .purchasable_products()
+            .into_iter()
+            .find(|(_, offering)| offering.channel_product_id == channel_product_id)
+            .map(|(_, offering)| offering.clone())
+        else {
+            return;
+        };
+        self.payment.operation = Some(PaymentOperation::Purchase);
+        let task = cx.spawn(async move |weak, cx| {
+            let client = process_runtime::api_client();
+            let handle = process_runtime::spawn(async move {
+                let provider = AppleProvider::new(client, config, vec![offering.clone()]);
+                provider.purchase(&offering).await
+            });
+            let result = handle.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                match result.ok().and_then(|inner| inner.ok()) {
+                    Some(PurchaseOutcome::PlatformPaid { .. }) => {
+                        // 已完成：后端已受理上报，余额随后到位。
+                        workspace.payment.purchase_panel_open = false;
+                        workspace.refresh_account_balance(cx);
+                    }
+                    Some(PurchaseOutcome::Cancelled) => {
+                        workspace.push_payment_notification(
+                            "settings_view.account.purchase_cancelled",
+                            oxideterm_notification_center::NotificationSeverity::Info,
+                        );
+                    }
+                    Some(PurchaseOutcome::Pending) => {
+                        // 等待平台批准：此时还没有余额变化，也不该算失败。
+                    }
+                    Some(PurchaseOutcome::OrderCreated { .. }) => {
+                        // B 类渠道的形态：本期只有 Apple，落到这里说明后端契约变了。
+                        workspace.push_payment_notification(
+                            "settings_view.account.topup_failed",
+                            oxideterm_notification_center::NotificationSeverity::Error,
+                        );
+                    }
+                    None => {
+                        workspace.push_payment_notification(
+                            "settings_view.account.topup_failed",
+                            oxideterm_notification_center::NotificationSeverity::Error,
+                        );
+                    }
+                }
+                workspace.payment.operation = None;
+                cx.notify();
+            });
+        });
+        self.payment_task = Some(task);
+    }
+
+    /// 恢复历史购买。
+    pub(in crate::workspace) fn restore_purchases(&mut self, cx: &mut Context<Self>) {
+        if self.payment.operation.is_some() {
+            return;
+        }
+        let Some(config) = self.payment.pay_config.clone() else {
+            return;
+        };
+        self.payment.operation = Some(PaymentOperation::Restore);
+        let task = cx.spawn(async move |weak, cx| {
+            let client = process_runtime::api_client();
+            let handle = process_runtime::spawn(async move {
+                let provider = AppleProvider::new(client, config, Vec::new());
+                provider.restore_summary().await
+            });
+            let result = handle.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                match result.ok().and_then(|inner| inner.ok()) {
+                    Some(summary) if summary.failed > 0 => {
+                        // 部分交易上报失败：其余交易已经补上了，
+                        // 但这一轮不算完全成功，要让用户知道还有没补齐的。
+                        workspace.push_payment_notification(
+                            "settings_view.account.restore_failed",
+                            oxideterm_notification_center::NotificationSeverity::Error,
+                        );
+                        workspace.refresh_account_balance(cx);
+                    }
+                    Some(summary) if !summary.reported.is_empty() => {
+                        workspace.payment.purchase_panel_open = false;
+                        workspace.refresh_account_balance(cx);
+                    }
+                    Some(_) => {
+                        // 权益为空：没有可恢复的历史购买，不算失败。
+                    }
+                    None => {
+                        workspace.push_payment_notification(
+                            "settings_view.account.restore_failed",
+                            oxideterm_notification_center::NotificationSeverity::Error,
+                        );
+                    }
+                }
+                workspace.payment.operation = None;
+                cx.notify();
+            });
+        });
+        self.payment_task = Some(task);
+    }
+
+    /// 推一条支付相关的通知。
+    ///
+    /// 错误不弹本卡内模态：账号页的既有约定是失败走通知中心。
+    pub(in crate::workspace) fn push_payment_notification(
+        &mut self,
+        body_key: &str,
+        severity: oxideterm_notification_center::NotificationSeverity,
+    ) {
+        let title = self.i18n.t("settings_view.account.balance_title").to_string();
+        let body = self.i18n.t(body_key).to_string();
+        self.notification_center.notifications.push(
+            oxideterm_notification_center::NotificationKind::Transfer,
+            severity,
+            title,
+            Some(body),
+            oxideterm_notification_center::NotificationScope::Global,
+            Some(format!("taim-pay:{body_key}")),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(debt: &str, available: &str) -> BalanceAccountPayload {
+        BalanceAccountPayload {
+            currency: "USD".to_owned(),
+            balance: available.to_owned(),
+            debt_amount: debt.to_owned(),
+            available_balance: available.to_owned(),
+            total_granted: available.to_owned(),
+            total_used: "0.000000000000".to_owned(),
+        }
+    }
+
+    #[test]
+    fn trailing_zeros_are_trimmed() {
+        assert_eq!(trim_decimal_for_display("10.000000000000"), "10");
+        assert_eq!(trim_decimal_for_display("9.990000000000"), "9.99");
+    }
+
+    #[test]
+    fn significant_fractional_digits_are_preserved() {
+        // 12 位小数里有效位必须留着：截断会让「几乎为零」显示成零。
+        assert_eq!(
+            trim_decimal_for_display("0.000000000001"),
+            "0.000000000001"
+        );
+    }
+
+    #[test]
+    fn negative_amounts_keep_their_sign() {
+        assert_eq!(trim_decimal_for_display("-3.500000000000"), "-3.5");
+        assert_eq!(trim_decimal_for_display("-4.000000000000"), "-4");
+    }
+
+    #[test]
+    fn an_integer_amount_keeps_no_decimal_point() {
+        assert_eq!(trim_decimal_for_display("12"), "12");
+        assert_eq!(trim_decimal_for_display("12.000"), "12");
+    }
+
+    #[test]
+    fn zero_detection_covers_the_backend_shapes() {
+        assert!(is_zero_amount("0.000000000000"));
+        assert!(is_zero_amount("0"));
+        assert!(!is_zero_amount("0.000000000001"));
+        assert!(!is_zero_amount("10.000000000000"));
+    }
+
+    #[test]
+    fn a_blank_amount_is_not_treated_as_zero() {
+        // 空串是「取数失败」，不是「余额为零」：当零处理会抹掉欠费提示。
+        assert!(!is_zero_amount(""));
+        assert!(!is_zero_amount("   "));
+    }
+
+    #[test]
+    fn debt_is_detected_from_the_backend_amount() {
+        assert!(PaymentState::has_debt(&account("1.000000000000", "9")));
+        assert!(!PaymentState::has_debt(&account("0.000000000000", "9")));
+    }
+
+    #[test]
+    fn available_balance_is_shown_with_trimmed_decimals() {
+        let account = account("0.000000000000", "10.000000000000");
+        assert_eq!(PaymentState::available_display(&account), "10");
+    }
+
+    #[test]
+    fn offerings_without_a_localized_price_are_not_purchasable() {
+        // 后端价格是参考值：展示它会让用户误判真实定价，
+        // 因此没有 StoreKit 本地化价格的报价不可购买。
+        let mut state = PaymentState::default();
+        state.catalog = vec![CatalogEntry {
+            product_key: "a".to_owned(),
+            title: "A".to_owned(),
+            description: String::new(),
+            offerings: vec![Offering {
+                product_key: "a".to_owned(),
+                channel_product_id: "com.a".to_owned(),
+                kind: taim_pay::catalog::ProductKind::Subscription,
+                reference_price: "9.990000000000".to_owned(),
+                currency: "USD".to_owned(),
+                display_price: String::new(),
+            }],
+        }];
+        assert!(state.purchasable_products().is_empty());
+    }
+
+    #[test]
+    fn purchasable_products_carry_the_catalog_title() {
+        // 展示名来自商品定义，不是业务键：`ai_monthly_100` 是内部键，
+        // 拿它当商品名展示给用户是不合适的。
+        let mut state = PaymentState::default();
+        state.catalog = vec![CatalogEntry {
+            product_key: "ai_monthly_100".to_owned(),
+            title: "AI 订阅".to_owned(),
+            description: String::new(),
+            offerings: vec![Offering {
+                product_key: "ai_monthly_100".to_owned(),
+                channel_product_id: "com.a".to_owned(),
+                kind: taim_pay::catalog::ProductKind::Subscription,
+                reference_price: "9.990000000000".to_owned(),
+                currency: "USD".to_owned(),
+                display_price: "¥68.00".to_owned(),
+            }],
+        }];
+        let products = state.purchasable_products();
+        assert_eq!(products.len(), 1);
+        assert_eq!(products[0].0, "AI 订阅");
+        assert_eq!(products[0].1.display_price, "¥68.00");
+    }
+}

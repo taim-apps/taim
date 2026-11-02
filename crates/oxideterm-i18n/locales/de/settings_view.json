@@ -1986,6 +1986,16 @@
       "member_email_label": "E-Mail:",
       "member_id_label": "Mitglied-ID:",
       "copy_id_hint": "Kopiert",
+      "balance_title": "Guthaben",
+      "balance_empty": "Noch keine Guthabeneinträge",
+      "balance_available_label": "Verfügbares Guthaben",
+      "balance_debt": "Offen {{amount}}",
+      "top_up": "Aufladen",
+      "top_up_unavailable": "Keine Produkte zum Kauf verfügbar",
+      "restore_purchases": "Käufe wiederherstellen",
+      "topup_failed": "Aufladen fehlgeschlagen, bitte erneut versuchen",
+      "restore_failed": "Käufe konnten nicht wiederhergestellt werden",
+      "purchase_cancelled": "Kauf abgebrochen"
     }
   },
   "terminal": {

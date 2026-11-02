@@ -220,7 +220,8 @@ pub fn settings_tab_section_count(
             keybinding_settings_section_count(dynamic.visible_keybinding_scope_count)
         }
         SettingsTab::Help => 6,
-        SettingsTab::Account => 1,
+        // 账号卡片与余额卡片各占一个 section；余额卡片内嵌购买面板。
+        SettingsTab::Account => 2,
     }
 }
 

@@ -1,0 +1,281 @@
+//! Apple 内购（A 类渠道）的实现。
+//!
+//! StoreKit 2 的调用全部带 `#[cfg(all(feature = "app-store-distribution",
+//! target_os = "macos"))]`：既没有该 feature 的构建（开发者构建、其它分发渠道）
+//! 解析不到 `storekit-rs` 依赖，也没有 macOS 的构建不会去解析它。
+//! 非可用形态下的行为是「StoreKit 不可用」，而不是编译不过。
+//!
+//! ## 购买流程
+//!
+//! ```text
+//! 取 appAccountToken（后端，登录态）
+//!   → StoreKit 发起购买
+//!   → 上报 JWS（后端）
+//!   → finish()（仅在上报成功后）
+//! ```
+//!
+//! `finish()` 的时序是本 crate 最重要的可靠性契约，理由见 [`crate::report`]。
+
+use handle_api_client::ApiClient;
+
+use crate::catalog::{CatalogEntry, Offering, fetch_catalog};
+use crate::config::PayConfig;
+use crate::error::{PayError, PurchaseOutcome};
+use crate::provider::{PaymentChannel, PaymentProvider};
+use crate::report::{
+    AppleSyncResult, PendingTransaction, report_apple_transaction, report_then_finish,
+};
+
+#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+pub mod storekit;
+
+/// Apple 渠道编码，与后端 `ai_product_offering.channel_code` 对齐。
+pub const APPLE_CHANNEL_CODE: &str = "apple_app";
+
+/// 一次恢复购买的结果汇总。
+///
+/// 逐笔上报，一笔坏交易不能让整轮恢复失败，因此失败要单独计数，
+/// 不能只用一个 `Result` 表达。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoreSummary {
+    /// 成功上报并结束的交易 ID。
+    pub reported: Vec<String>,
+    /// 上报失败的笔数。
+    pub failed: usize,
+}
+
+impl RestoreSummary {
+    /// 成功上报的交易对应的购买结局。
+    pub fn reported_outcomes(&self) -> Vec<PurchaseOutcome> {
+        self.reported
+            .iter()
+            .map(|transaction_id| PurchaseOutcome::PlatformPaid {
+                transaction_id: transaction_id.clone(),
+            })
+            .collect()
+    }
+}
+
+/// Apple 内购的 Provider。
+///
+/// 目录由上层注入：Provider 不自己拉后端目录，避免同一份目录被多处持有。
+pub struct AppleProvider {
+    /// 进程期共享的后端客户端。
+    client: &'static ApiClient,
+    /// 后端端点。
+    config: PayConfig,
+    /// 本渠道可售的报价。
+    offerings: Vec<Offering>,
+}
+
+impl AppleProvider {
+    /// 用一份已按渠道过滤的报价列表构造。
+    pub fn new(client: &'static ApiClient, config: PayConfig, offerings: Vec<Offering>) -> Self {
+        Self {
+            client,
+            config,
+            offerings,
+        }
+    }
+
+    /// 拉取 Apple 渠道的商品目录，并用 StoreKit 的本地化价格补齐。
+    ///
+    /// 展示价**只能**来自 StoreKit：它是用户所在地区、货币的真实定价。
+    /// 后端给的 `price` 只用于对账。
+    pub async fn load_catalog(
+        client: &'static ApiClient,
+        config: &PayConfig,
+    ) -> Result<Vec<CatalogEntry>, PayError> {
+        let mut entries = fetch_catalog(client, config, APPLE_CHANNEL_CODE).await?;
+        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        {
+            use crate::catalog::apply_localized_prices;
+
+            let identifiers: Vec<String> = entries
+                .iter()
+                .flat_map(|entry| entry.offerings.iter())
+                .map(|offering| offering.channel_product_id.clone())
+                .collect();
+            let products = storekit::fetch_products(&identifiers).await?;
+            let localized: Vec<(String, String)> = products
+                .into_iter()
+                .map(|product| (product.id, product.display_price))
+                .collect();
+            apply_localized_prices(&mut entries, &localized);
+        }
+        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        {
+            // 没有 StoreKit 就没有本地化价格：目录仍然可用（商品名与商品 ID 是对的），
+            // 但展示价缺失。调用方据此隐藏购买入口，而不是展示一个错误的参考价。
+            let _ = &mut entries;
+        }
+        Ok(entries)
+    }
+
+    /// 上报一笔交易并在成功后结束它。
+    ///
+    /// 供交易监听器使用：监听器拿到的是「App 运行期间新出现的交易」，
+    /// 它与购买走的是同一条上报路径，因此幂等行为完全一致。
+    pub async fn report_transaction(
+        &self,
+        transaction: &impl PendingTransaction,
+    ) -> Result<AppleSyncResult, PayError> {
+        report_then_finish(transaction, |jws| {
+            report_apple_transaction(self.client, &self.config, jws)
+        })
+        .await
+    }
+
+    /// 恢复历史购买：把当前权益里的每笔交易逐笔上报。
+    ///
+    /// 逐笔上报、不合并：后端按交易 ID 幂等，重复上报安全。
+    /// 单笔失败不中断整轮，其余交易继续上报。
+    pub async fn restore_summary(&self) -> Result<RestoreSummary, PayError> {
+        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        {
+            let transactions = storekit::collect_current_entitlements().await?;
+            let mut summary = RestoreSummary::default();
+            for transaction in transactions {
+                match self.report_transaction(&transaction).await {
+                    Ok(result) => {
+                        summary.reported.push(transaction_id_of(&result, &transaction));
+                    }
+                    // 单笔失败不能让整轮恢复失败：其余交易仍然可以恢复。
+                    Err(_) => summary.failed += 1,
+                }
+            }
+            Ok(summary)
+        }
+        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        {
+            Err(PayError::StoreUnavailable(
+                "StoreKit is unavailable in this build".to_owned(),
+            ))
+        }
+    }
+}
+
+/// 取上报结果里的交易 ID；后端没给就退回 StoreKit 的交易 ID。
+#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+fn transaction_id_of(
+    result: &AppleSyncResult,
+    transaction: &storekit::StoreKitTransaction,
+) -> String {
+    if result.transaction_id.is_empty() {
+        transaction.transaction_id().to_owned()
+    } else {
+        result.transaction_id.clone()
+    }
+}
+
+#[async_trait::async_trait]
+impl PaymentProvider for AppleProvider {
+    fn channel(&self) -> PaymentChannel {
+        PaymentChannel::AppleApp
+    }
+
+    async fn offerings(&self) -> Result<Vec<Offering>, PayError> {
+        Ok(self.offerings.clone())
+    }
+
+    async fn purchase(&self, offering: &Offering) -> Result<PurchaseOutcome, PayError> {
+        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        {
+            // 没有身份标识就没有归属：后端只能等用户主动上报时才补发余额。
+            let token = crate::report::fetch_app_account_token(self.client, &self.config).await?;
+            let purchase = storekit::buy(&offering.channel_product_id, &token).await?;
+            match purchase {
+                storekit::StoreKitPurchase::Cancelled => Ok(PurchaseOutcome::Cancelled),
+                storekit::StoreKitPurchase::Pending => Ok(PurchaseOutcome::Pending),
+                storekit::StoreKitPurchase::Paid(transaction) => {
+                    let result = self.report_transaction(&transaction).await?;
+                    Ok(PurchaseOutcome::PlatformPaid {
+                        transaction_id: transaction_id_of(&result, &transaction),
+                    })
+                }
+            }
+        }
+        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        {
+            let _ = offering;
+            Err(PayError::StoreUnavailable(
+                "StoreKit is unavailable in this build".to_owned(),
+            ))
+        }
+    }
+
+    async fn restore(&self) -> Result<Vec<PurchaseOutcome>, PayError> {
+        Ok(self.restore_summary().await?.reported_outcomes())
+    }
+}
+
+/// 目录里的报价集合。
+///
+/// 供上层直接构造 [`AppleProvider`]：目录拉取与 Provider 构造是两步，
+/// 但它们总是成对出现，因此收一个便捷函数。
+pub fn offerings_of(entries: &[CatalogEntry]) -> Vec<Offering> {
+    entries
+        .iter()
+        .flat_map(|entry| entry.offerings.iter().cloned())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offerings_of_flattens_every_entry() {
+        let entries = vec![
+            CatalogEntry {
+                product_key: "a".to_owned(),
+                title: "A".to_owned(),
+                description: String::new(),
+                offerings: vec![Offering {
+                    product_key: "a".to_owned(),
+                    channel_product_id: "com.a".to_owned(),
+                    kind: crate::catalog::ProductKind::Subscription,
+                    reference_price: "1".to_owned(),
+                    currency: "USD".to_owned(),
+                    display_price: String::new(),
+                }],
+            },
+            CatalogEntry {
+                product_key: "b".to_owned(),
+                title: "B".to_owned(),
+                description: String::new(),
+                offerings: vec![Offering {
+                    product_key: "b".to_owned(),
+                    channel_product_id: "com.b".to_owned(),
+                    kind: crate::catalog::ProductKind::OneTime,
+                    reference_price: "2".to_owned(),
+                    currency: "USD".to_owned(),
+                    display_price: String::new(),
+                }],
+            },
+        ];
+        let offerings = offerings_of(&entries);
+        assert_eq!(offerings.len(), 2);
+        assert_eq!(offerings[0].channel_product_id, "com.a");
+        assert_eq!(offerings[1].channel_product_id, "com.b");
+    }
+
+    #[test]
+    fn restore_summary_reports_outcomes_only_for_successful_reports() {
+        let summary = RestoreSummary {
+            reported: vec!["1".to_owned()],
+            failed: 2,
+        };
+        let outcomes = summary.reported_outcomes();
+        assert_eq!(outcomes.len(), 1);
+        assert!(matches!(
+            outcomes[0],
+            PurchaseOutcome::PlatformPaid { .. }
+        ));
+    }
+
+    #[test]
+    fn empty_restore_summary_produces_no_outcomes() {
+        assert!(RestoreSummary::default().reported_outcomes().is_empty());
+    }
+}

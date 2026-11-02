@@ -691,6 +691,17 @@ impl WorkspaceApp {
                     entry.label.hash(&mut hasher);
                 }
             }
+            SettingsTab::Account => {
+                // 余额卡片的高度随余额行数与购买面板开合变化，
+                // 必须让虚拟列表重算这一行的高度，否则内容会被裁掉。
+                self.payment.balances.len().hash(&mut hasher);
+                self.payment.purchase_panel_open.hash(&mut hasher);
+                self.payment
+                    .purchasable_products()
+                    .len()
+                    .hash(&mut hasher);
+                self.payment.operation.is_some().hash(&mut hasher);
+            }
             _ => {}
         }
 
@@ -1104,6 +1115,9 @@ impl WorkspaceApp {
                         // 不在 render 里发请求。identity 不持久化,所以每次进入
                         // 都要重新取。
                         this.refresh_account_member(cx);
+                        // 余额同样每次进入都拉一次:它随时可能被 AI 会话消耗,
+                        // 停在旧值会让用户误判额度。
+                        this.refresh_account_balance(cx);
                     }
                     cx.stop_propagation();
                     cx.notify();

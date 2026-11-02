@@ -88,6 +88,7 @@ members = [
   "crates/alacritty-terminal",
   "crates/vte",
   "crates/taim-member",
+  "crates/taim-pay",
   "crates/gpui-ce/gpui",
   "crates/gpui-ce/gpui_apple",
   "crates/gpui-ce/gpui_ce_util",

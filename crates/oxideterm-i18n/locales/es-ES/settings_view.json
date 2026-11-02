@@ -1986,6 +1986,16 @@
       "member_email_label": "Correo electrónico:",
       "member_id_label": "ID de socio:",
       "copy_id_hint": "Copiado",
+      "balance_title": "Saldo",
+      "balance_empty": "Todavía no hay registros de saldo",
+      "balance_available_label": "Saldo disponible",
+      "balance_debt": "Debe {{amount}}",
+      "top_up": "Recargar",
+      "top_up_unavailable": "No hay productos disponibles para comprar",
+      "restore_purchases": "Restaurar compras",
+      "topup_failed": "Error al recargar, inténtalo de nuevo",
+      "restore_failed": "No se pudieron restaurar las compras",
+      "purchase_cancelled": "Compra cancelada"
     }
   },
   "terminal": {

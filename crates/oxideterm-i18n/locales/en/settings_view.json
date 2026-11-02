@@ -1986,6 +1986,16 @@
       "member_email_label": "Email:",
       "member_id_label": "Member ID:",
       "copy_id_hint": "Copied",
+      "balance_title": "Balance",
+      "balance_empty": "No balance records yet",
+      "balance_available_label": "Available balance",
+      "balance_debt": "Owed {{amount}}",
+      "top_up": "Top up",
+      "top_up_unavailable": "No products available for purchase",
+      "restore_purchases": "Restore purchases",
+      "topup_failed": "Top-up failed, please retry",
+      "restore_failed": "Could not restore purchases",
+      "purchase_cancelled": "Purchase cancelled"
     }
   },
   "terminal": {
