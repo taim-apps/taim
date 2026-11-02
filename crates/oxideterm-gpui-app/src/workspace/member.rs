@@ -19,7 +19,7 @@
 //! The heavy lifting (Apple protocol details, backend request
 //! bodies, keychain write format) is in `taim-member` itself. This
 //! module only owns the GUI-side integration per the doc
-//! `鉴权和用户数据加密/taim-member-GUI-集成.md` and
+//! `鉴权和用户数据加密/身份认证/detail/gui-接入.md` and
 //! `帐号页/Account-MVP.md`.
 
 use std::cell::RefCell;

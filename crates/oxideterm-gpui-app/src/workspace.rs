@@ -914,7 +914,7 @@ pub(crate) struct WorkspaceApp {
     /// Taim account sign-in state (Apple OAuth). `None` until the
     /// workspace finishes loading; once populated, it owns the bearer
     /// token and is the only source the rest of the app should read
-    /// session tokens from (doc `鉴权和用户数据加密/taim-member-GUI-集成.md`
+    /// session tokens from (doc `鉴权和用户数据加密/身份认证/detail/gui-接入.md`
     /// §3.2). The `None` state means configuration could not be
     /// loaded; selecting the menu in that state surfaces a
     /// `Misconfigured` notification.
