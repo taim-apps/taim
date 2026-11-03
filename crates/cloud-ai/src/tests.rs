@@ -118,11 +118,11 @@ fn a_successful_status_envelope_is_reported_as_a_backend_error() {
         matches!(error, CloudAiError::Backend { code: 401 }),
         "后端错误必须带出错误码，而不是退化成目录结构错误"
     );
-    // 未登录码不在已知映射表内，兜底文案仍然可用。
+    // 未登录码有独立文案：用户看到的是"去登录"，而不是"网关拒绝"。
     assert_eq!(
         error.label(),
-        Some(crate::GATEWAY_ERROR_FALLBACK_LABEL),
-        "未登记的错误码必须落到兜底文案键，而不是没有文案"
+        Some("settings_view.ai.cloud_not_logged_in"),
+        "未登录必须提示去登录，而不是落进网关兜底"
     );
 }
 

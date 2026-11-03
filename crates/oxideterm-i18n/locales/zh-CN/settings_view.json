@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "云端模型加载失败，请检查网络后重试。",
       "cloud_gateway_error": "云端网关拒绝了本次请求。",
       "cloud_model_not_found": "该云端模型已不可用，请重新选择模型。",
+      "cloud_not_logged_in": "尚未登录，登录后可加载云端模型。",
       "cloud_upstream_error": "无法连接模型提供方，请稍后重试。",
       "hosted_models": "Taim 云端模型",
       "self_hosted_provider_notice": "上方列出的模型由 Taim 托管，费用通过你的 Taim 账号结算。下方配置的提供方属于自管模式：API 密钥保存在本机，用量由该提供方直接计费。",

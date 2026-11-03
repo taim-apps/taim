@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "雲端模型載入失敗，請檢查網路後再試。",
       "cloud_gateway_error": "雲端閘道拒絕了本次請求。",
       "cloud_model_not_found": "該雲端模型已無法使用，請重新選擇模型。",
+      "cloud_not_logged_in": "尚未登入，登入後即可載入雲端模型。",
       "cloud_upstream_error": "無法連線至模型供應商，請稍後再試。",
       "hosted_models": "Taim 雲端模型",
       "self_hosted_provider_notice": "上方列出的模型由 Taim 託管，費用透過你的 Taim 帳號結算。下方設定的供應商屬於自管模式：API 金鑰儲存在本機，用量由該供應商直接計費。",

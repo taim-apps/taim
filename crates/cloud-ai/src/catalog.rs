@@ -168,6 +168,9 @@ pub mod backend_error_code {
     pub const BALANCE_INSUFFICIENT: i64 = 1_040_016_003;
     /// `BALANCE_PRICING_RATE_MISSING`：计价币种缺少可用汇率，请求被拒绝、未转发给 provider。
     pub const BALANCE_PRICING_RATE_MISSING: i64 = 1_040_016_004;
+    /// `UNAUTHORIZED`：全局错误码（`yudao-framework/yudao-common/.../GlobalErrorCodeConstants.java`），
+    /// 目录端点要求登录，未登录时后端回此码且 HTTP 状态仍是 200。
+    pub const UNAUTHORIZED: i64 = 401;
 }
 
 /// 已知网关错误码对应的固定文案键；未登记的码由调用方给兜底键。
@@ -191,6 +194,9 @@ pub fn backend_error_label(code: i64) -> Option<&'static str> {
         backend_error_code::BALANCE_PRICING_RATE_MISSING => {
             Some("settings_view.ai.cloud_balance_rate_missing")
         }
+        // 目录端点要求登录：未登录时后端回全局 401 且 HTTP 状态仍是 200。
+        // 单列分支让模型选择器提示去登录，而不是落进网关兜底。
+        backend_error_code::UNAUTHORIZED => Some("settings_view.ai.cloud_not_logged_in"),
         _ => None,
     }
 }

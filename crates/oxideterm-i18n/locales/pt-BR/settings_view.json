@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "Não foi possível carregar os modelos de nuvem. Verifique a conexão e tente novamente.",
       "cloud_gateway_error": "O gateway de nuvem recusou esta solicitação.",
       "cloud_model_not_found": "Este modelo de nuvem não está mais disponível. Escolha outro modelo.",
+      "cloud_not_logged_in": "Sem sessão. Inicie sessão para carregar os modelos de nuvem.",
       "cloud_upstream_error": "Não foi possível contatar o provedor do modelo. Tente novamente mais tarde.",
       "hosted_models": "Modelos de nuvem da Taim",
       "self_hosted_provider_notice": "Os modelos listados acima são hospedados pela Taim e cobrados pela sua conta Taim. Os provedores configurados abaixo são auto-hospedados: as chaves de API ficam armazenadas neste dispositivo e o uso é cobrado diretamente pelo provedor.",

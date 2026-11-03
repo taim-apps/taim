@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "클라우드 모델을 불러오지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
       "cloud_gateway_error": "클라우드 게이트웨이가 이 요청을 거부했습니다.",
       "cloud_model_not_found": "이 클라우드 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택하세요.",
+      "cloud_not_logged_in": "로그인되지 않았습니다. 로그인한 후 클라우드 모델을 불러오세요.",
       "cloud_upstream_error": "모델 제공자에 연결할 수 없습니다. 잠시 후 다시 시도하세요.",
       "hosted_models": "Taim 클라우드 모델",
       "self_hosted_provider_notice": "위 목록의 모델은 Taim이 호스팅하며 Taim 계정을 통해 과금됩니다. 아래에서 설정한 제공자는 자체 호스팅 방식이며 API 키는 이 기기에 저장되고 사용량은 해당 제공자가 직접 청구합니다.",

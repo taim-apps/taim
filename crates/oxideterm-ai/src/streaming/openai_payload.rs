@@ -426,6 +426,63 @@ mod tests {
     }
 
     #[test]
+    fn managed_body_carries_tool_result_with_routing_id() {
+        // 托管路径的工具回传与自管共用 `openai_chat_messages`；这里固定托管分支，
+        // 否则托管装配改了消息组装却没人发现。
+        let mut managed = config("openai", "auto");
+        managed.backend_model_id = Some(12);
+        let assistant = AiChatMessage {
+            id: "a1".to_string(),
+            role: AiChatRole::Assistant,
+            content: String::new(),
+            timestamp_ms: 1,
+            model: None,
+            context: None,
+            thinking_content: None,
+            is_streaming: false,
+            metadata: None,
+            tool_call_id: None,
+            tool_calls: vec![serde_json::json!({
+                "id": "call-1",
+                "name": "run_command",
+                "arguments": "{\"command\":\"pwd\"}",
+            })],
+            turn: None,
+            transcript_ref: None,
+            summary_ref: None,
+            branches: None,
+            suggestions: Vec::new(),
+        };
+        let result = AiChatMessage {
+            id: "t1".to_string(),
+            role: AiChatRole::Tool,
+            content: "{\"ok\":true}".to_string(),
+            timestamp_ms: 2,
+            model: None,
+            context: None,
+            thinking_content: None,
+            is_streaming: false,
+            metadata: None,
+            tool_call_id: Some("call-1".to_string()),
+            tool_calls: Vec::new(),
+            turn: None,
+            transcript_ref: None,
+            summary_ref: None,
+            branches: None,
+            suggestions: Vec::new(),
+        };
+
+        let body = openai_chat_body(&managed, &[assistant, result]);
+        assert_eq!(body["taim_model_id"].as_u64(), Some(12));
+        assert_eq!(body["messages"][1]["role"].as_str(), Some("tool"));
+        assert_eq!(
+            body["messages"][1]["tool_call_id"].as_str(),
+            Some("call-1"),
+            "工具执行结果回传时必须带 `tool_call_id`，否则后端无法把结果归属到调用"
+        );
+    }
+
+    #[test]
     fn kimi_k2_omits_unsupported_required_tool_choice() {
         let mut config = config("kimi", "auto");
         config.model = "kimi-k2.7-code-highspeed".to_string();

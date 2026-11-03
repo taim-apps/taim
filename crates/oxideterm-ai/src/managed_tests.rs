@@ -154,3 +154,27 @@ async fn a_successful_managed_stream_is_not_claimed_by_the_gateway() {
         "正常回复不应产生错误事件：{events:?}"
     );
 }
+
+#[tokio::test]
+async fn a_managed_stream_accumulates_tool_calls_to_complete() {
+    // 托管与自管共用 `stream_openai_completion` 解析路径；这里固定托管分支，
+    // 否则托管装配改了分派却没人发现，工具调用会被吞掉。
+    let (url, server) = mock_json_response(
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call-1\",\"type\":\"function\",\"function\":{\"name\":\"run_\",\"arguments\":\"{\\\"command\\\"\"}}]},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"command\",\"arguments\":\":\\\"pwd\\\"\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+            .to_string(),
+        "text/event-stream",
+    )
+    .await;
+
+    let events = collect_events(managed_config(url)).await;
+    server.await.unwrap();
+
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            AiStreamEvent::ToolCallComplete { id, name, arguments }
+                if id == "call-1" && name == "run_command" && arguments == "{\"command\":\"pwd\""
+        )),
+        "托管路径的 tool call 分片必须累积成 ToolCallComplete：{events:?}"
+    );
+}

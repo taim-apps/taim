@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "Impossibile caricare i modelli cloud. Verifica la connessione e riprova.",
       "cloud_gateway_error": "Il gateway cloud ha rifiutato questa richiesta.",
       "cloud_model_not_found": "Questo modello cloud non è più disponibile. Scegli un altro modello.",
+      "cloud_not_logged_in": "Non connesso. Accedi per caricare i modelli cloud.",
       "cloud_upstream_error": "Impossibile raggiungere il provider del modello. Riprova più tardi.",
       "hosted_models": "Modelli cloud Taim",
       "self_hosted_provider_notice": "I modelli elencati sopra sono ospitati da Taim e addebitati tramite il tuo account Taim. I provider configurati qui sotto sono self-hosted: le loro chiavi API sono conservate su questo dispositivo e l'utilizzo viene fatturato direttamente dal provider.",

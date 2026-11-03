@@ -1236,6 +1236,7 @@
       "cloud_catalog_unavailable": "Không thể tải mô hình đám mây. Hãy kiểm tra kết nối và thử lại.",
       "cloud_gateway_error": "Cổng đám mây đã từ chối yêu cầu này.",
       "cloud_model_not_found": "Mô hình đám mây này không còn khả dụng. Hãy chọn mô hình khác.",
+      "cloud_not_logged_in": "Chưa đăng nhập. Hãy đăng nhập để tải mô hình đám mây.",
       "cloud_upstream_error": "Không thể kết nối tới nhà cung cấp mô hình. Hãy thử lại sau.",
       "hosted_models": "Mô hình đám mây Taim",
       "self_hosted_provider_notice": "Các mô hình liệt kê ở trên do Taim cung cấp và được tính phí qua tài khoản Taim của bạn. Các nhà cung cấp được cấu hình bên dưới là tự quản lý: khóa API của họ được lưu trên thiết bị này và mức sử dụng do nhà cung cấp tính phí trực tiếp.",
