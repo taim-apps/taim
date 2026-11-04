@@ -9,7 +9,7 @@
 //! [`handle_api_client::ApiClient::get_json_with_decode`].
 
 use handle_api_client::{ApiClient, ApiError};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::config::TaimMemberConfig;
 use crate::error::TaimMemberError;
@@ -35,9 +35,21 @@ pub struct AccountInfoPayload {
     /// merged backend contract uses today — see `assert_field_shape_ok`.
     #[serde(alias = "userId", alias = "memberId", alias = "uid")]
     pub id: i64,
-    /// Member email, already lower-cased by yudao. Empty string when the
-    /// account was created via a channel that did not yield an address.
+    /// Member email, already lower-cased by yudao. Backend returns null when
+    /// the account was created via a channel that did not yield an address
+    /// (e.g. Apple sign-in), so null is normalized to empty string here and
+    /// the UI keeps rendering the placeholder.
+    #[serde(default, deserialize_with = "deserialize_null_string")]
     pub email: String,
+}
+
+fn deserialize_null_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    // 后端 email 允许为空并以 null 下发，Option 会把空值语义扩散到调用方；
+    // 这里收敛成空串，显示层沿用既有的空串占位逻辑。
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Fetch the signed-in member's `AccountInfoPayload` against
@@ -157,6 +169,16 @@ mod tests {
         let json = json!({ "memberId": 7, "email": "a@b" });
         let parsed: AccountInfoPayload = serde_json::from_value(json).unwrap();
         assert_eq!(parsed.id, 7);
+    }
+
+    #[test]
+    fn account_info_payload_null_email_normalizes_to_empty() {
+        // 后端 AppMemberUserInfoRespVO.email 允许为空并以 null 下发（Apple 建号无邮箱）；
+        // 此前必选 String 在此直接反序列化失败，导致账号页静默回落占位符。
+        let json = json!({ "id": 2, "email": null });
+        let parsed: AccountInfoPayload = serde_json::from_value(json).unwrap();
+        assert_eq!(parsed.id, 2);
+        assert_eq!(parsed.email, "");
     }
 
     #[test]

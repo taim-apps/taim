@@ -24,7 +24,7 @@ const PROFILE_DEFAULTS: &[(TaimEnv, ApiProfileDefaults)] = &[
     (
         TaimEnv::Local,
         ApiProfileDefaults {
-            backend_base_url: "http://127.0.0.1:48080",
+            backend_base_url: "https://app-api.betop.vip",
             tenant_id: 162,
         },
     ),
