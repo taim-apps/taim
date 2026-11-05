@@ -117,8 +117,22 @@ pub async fn fetch_products(identifiers: &[String]) -> Result<Vec<StoreKitProduc
     if identifiers.is_empty() {
         return Ok(Vec::new());
     }
+    // 临时诊断：排查「后端有货但 UI 显示无可购买商品」时用，原样输出 StoreKit
+    // 返回的全部字段，不做过滤与转换；定位后删除。
+    eprintln!("[storekit] fetch products request identifiers={identifiers:?}");
     let future = AsyncProducts::fetch(identifiers).map_err(map_storekit_error)?;
     let products = future.await.map_err(map_storekit_error)?;
+    eprintln!(
+        "[storekit] fetch products raw response count={} products={products:#?}",
+        products.len()
+    );
+    for product in &products {
+        eprintln!(
+            "[storekit] product json id={} json={}",
+            product.id,
+            String::from_utf8_lossy(&product.json_representation)
+        );
+    }
     Ok(products.into_iter().map(StoreKitProduct::from).collect())
 }
 
