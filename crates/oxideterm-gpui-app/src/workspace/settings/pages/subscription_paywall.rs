@@ -185,7 +185,7 @@ impl WorkspaceApp {
 
     /// 单张价格卡：档位名、价格、权益、购买按钮，购买走各卡按钮。
     ///
-    /// 月付取强调色、年付取成功色：勾选图标、档位名与购买按钮用同一颜色，
+    /// 月付取信息蓝、年付取成功色：勾选图标、档位名与购买按钮用同一颜色，
     /// 卡内视觉统一；双卡边框统一走中性色不再按选中态变色。
     fn subscription_plan_card(
         &self,
@@ -195,12 +195,14 @@ impl WorkspaceApp {
         busy: bool,
         cx: &mut Context<Self>
     ) -> AnyElement {
-        // 卡内统一色：月付强调色，年付成功色（推荐档），按钮文字随底色走对应前景。
+        // 卡内统一色：月付信息蓝、年付成功色（推荐档），按钮文字随底色走对应前景。
+        // 月付不用强调色：默认主题下强调色是橙色，且各主题强调色偏暗沉；
+        // 信息蓝在各主题里都是最鲜亮的蓝色，与年付成功绿搭配更接近参考图的蓝绿组合。
         let (accent, button_text, button_hover) = match period {
             BillingPeriod::Monthly => (
-                self.tokens.ui.accent,
-                self.tokens.ui.accent_text,
-                self.tokens.ui.accent_hover,
+                self.tokens.ui.info,
+                self.tokens.ui.bg,
+                self.tokens.ui.info,
             ),
             BillingPeriod::Annual => (
                 self.tokens.ui.success,
