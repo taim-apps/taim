@@ -131,6 +131,7 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
     Shortcuts,
     AppLockDialog,
     MermaidZoom,
+    SubscriptionPaywall,
 }
 
 impl ActiveWindowModalOwner {
@@ -185,6 +186,7 @@ impl ActiveWindowModalOwner {
             Self::Shortcuts => 44,
             Self::AppLockDialog => 45,
             Self::MermaidZoom => 46,
+            Self::SubscriptionPaywall => 47,
         }
     }
 
@@ -236,7 +238,8 @@ impl ActiveWindowModalOwner {
             | Self::Onboarding
             | Self::Shortcuts
             | Self::AppLockDialog
-            | Self::MermaidZoom => oxideterm_gpui_ui::motion::ExitPhase::Visible,
+            | Self::MermaidZoom
+            | Self::SubscriptionPaywall => oxideterm_gpui_ui::motion::ExitPhase::Visible,
         }
     }
 
@@ -340,6 +343,7 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) shortcuts_open: bool,
     pub(in crate::workspace) app_lock_dialog_open: bool,
     pub(in crate::workspace) mermaid_zoom_open: bool,
+    pub(in crate::workspace) subscription_paywall_open: bool,
     pub(in crate::workspace) native_update_toast_visible: bool,
 }
 
@@ -504,6 +508,9 @@ impl ActiveWindowModalProjection {
         let mermaid_owner = self
             .mermaid_zoom_open
             .then_some(ActiveWindowModalOwner::MermaidZoom);
+        let subscription_paywall_owner = self
+            .subscription_paywall_open
+            .then_some(ActiveWindowModalOwner::SubscriptionPaywall);
 
         // Toasts, select popovers, context menus, drag previews, return
         // handoffs, the broadcast menu, and AI floating controls are excluded.
@@ -546,6 +553,7 @@ impl ActiveWindowModalProjection {
             shortcuts_owner,
             app_lock_owner,
             mermaid_owner,
+            subscription_paywall_owner,
         ]
         .into_iter()
         .flatten()
@@ -704,6 +712,7 @@ impl WorkspaceApp {
                     .handle_for_role(window_registry::WindowRole::Main)
                     .is_some_and(|handle| handle.window_id() == state.window_id)
             }),
+            subscription_paywall_open: self.payment.subscription_dialog_open,
             native_update_toast_visible: self.native_update_notification_open,
         }
         .top_owner()
@@ -1143,6 +1152,11 @@ impl WorkspaceApp {
                 if event.keystroke.key.as_str() == "escape" {
                     self.mermaid_zoom = None;
                     cx.notify();
+                }
+            }
+            ActiveWindowModalOwner::SubscriptionPaywall => {
+                if event.keystroke.key.as_str() == "escape" {
+                    self.close_payment_panel(cx);
                 }
             }
         }

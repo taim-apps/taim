@@ -692,15 +692,9 @@ impl WorkspaceApp {
                 }
             }
             SettingsTab::Account => {
-                // 余额卡片的高度随余额行数与购买面板开合变化，
-                // 必须让虚拟列表重算这一行的高度，否则内容会被裁掉。
+                // 余额卡片只有余额行影响高度：订阅弹窗挂在工作区根节点，
+                // 不占卡片高度，不参与虚拟列表的行高签名。
                 self.payment.balances.len().hash(&mut hasher);
-                self.payment.purchase_panel_open.hash(&mut hasher);
-                self.payment
-                    .purchasable_products()
-                    .len()
-                    .hash(&mut hasher);
-                self.payment.operation.is_some().hash(&mut hasher);
             }
             _ => {}
         }

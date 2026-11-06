@@ -1996,7 +1996,24 @@
       "restore_purchases": "Restaurar compras",
       "topup_failed": "Falha ao adicionar saldo, tente novamente",
       "restore_failed": "Não foi possível restaurar as compras",
-      "purchase_cancelled": "Compra cancelada"
+      "purchase_cancelled": "Compra cancelada",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Escolha o plano ideal. Troque ou cancele quando quiser.",
+      "subscription_monthly": "Mensal",
+      "subscription_annual": "Anual",
+      "subscription_discount": "Economize {{percent}}%",
+      "subscription_monthly_per": "por mês",
+      "subscription_annual_per": "por ano",
+      "subscription_features_title": "O que o Pro inclui",
+      "subscription_feature_1": "Desbloqueie todos os recursos Pro durante a assinatura",
+      "subscription_feature_2": "Status Pro sincronizado entre dispositivos com o mesmo ID Apple",
+      "subscription_feature_3": "Atualizações contínuas durante a assinatura",
+      "subscription_feature_4": "Cancele quando quiser em Ajustes do iPhone > ID Apple > Assinaturas",
+      "subscription_cta": "Assinar · {{price}}",
+      "subscription_loading": "Carregando planos…",
+      "subscription_auto_renew": "O pagamento é cobrado da conta do ID Apple na confirmação da compra. A assinatura renova automaticamente, salvo cancelamento até 24 horas antes do fim do período atual. Gerencie em Ajustes do iPhone > ID Apple > Assinaturas.",
+      "subscription_terms": "Termos de Uso",
+      "subscription_privacy": "Política de Privacidade"
     }
   },
   "terminal": {

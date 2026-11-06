@@ -89,7 +89,7 @@ impl AppleProvider {
         let mut entries = fetch_catalog(client, config, APPLE_CHANNEL_CODE).await?;
         #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
         {
-            use crate::catalog::apply_localized_prices;
+            use crate::catalog::{apply_billing_periods, apply_localized_prices};
 
             let identifiers: Vec<String> = entries
                 .iter()
@@ -98,10 +98,20 @@ impl AppleProvider {
                 .collect();
             let products = storekit::fetch_products(&identifiers).await?;
             let localized: Vec<(String, String)> = products
-                .into_iter()
-                .map(|product| (product.id, product.display_price))
+                .iter()
+                .map(|product| (product.id.clone(), product.display_price.clone()))
                 .collect();
             apply_localized_prices(&mut entries, &localized);
+            // 计费周期只能来自 StoreKit：后端目录不表达周期，
+            // 同一分组里的月付与年付要靠它区分。
+            let periods: Vec<(String, crate::catalog::BillingPeriod)> = products
+                .into_iter()
+                .filter_map(|product| {
+                    let period = product.billing_period?;
+                    Some((product.id, period))
+                })
+                .collect();
+            apply_billing_periods(&mut entries, &periods);
         }
         #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
         {
@@ -238,6 +248,7 @@ mod tests {
                     reference_price: "1".to_owned(),
                     currency: "USD".to_owned(),
                     display_price: String::new(),
+                    billing_period: None,
                 }],
             },
             CatalogEntry {
@@ -251,6 +262,7 @@ mod tests {
                     reference_price: "2".to_owned(),
                     currency: "USD".to_owned(),
                     display_price: String::new(),
+                    billing_period: None,
                 }],
             },
         ];

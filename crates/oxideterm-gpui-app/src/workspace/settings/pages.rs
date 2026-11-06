@@ -9,6 +9,7 @@ mod knowledge_actions;
 mod knowledge_dialogs;
 mod knowledge_render;
 mod local_reconnect;
+mod subscription_paywall;
 
 use constants::{
     KNOWLEDGE_ACTION_BUTTON_HEIGHT, KNOWLEDGE_DIALOG_WIDTH,

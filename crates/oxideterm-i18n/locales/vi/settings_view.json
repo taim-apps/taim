@@ -1996,7 +1996,24 @@
       "restore_purchases": "Khôi phục giao dịch",
       "topup_failed": "Nạp tiền thất bại, vui lòng thử lại",
       "restore_failed": "Không thể khôi phục giao dịch",
-      "purchase_cancelled": "Đã hủy giao dịch"
+      "purchase_cancelled": "Đã hủy giao dịch",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Chọn gói phù hợp với bạn. Có thể đổi hoặc hủy bất cứ lúc nào.",
+      "subscription_monthly": "Theo tháng",
+      "subscription_annual": "Theo năm",
+      "subscription_discount": "Tiết kiệm {{percent}}%",
+      "subscription_monthly_per": "mỗi tháng",
+      "subscription_annual_per": "mỗi năm",
+      "subscription_features_title": "Quyền lợi Pro",
+      "subscription_feature_1": "Mở khóa mọi tính năng Pro trong thời gian đăng ký",
+      "subscription_feature_2": "Trạng thái Pro đồng bộ giữa các thiết bị cùng Apple ID",
+      "subscription_feature_3": "Cập nhật liên tục trong suốt thời gian đăng ký",
+      "subscription_feature_4": "Hủy bất cứ lúc nào trong Cài đặt iPhone > Apple ID > Gói đăng ký",
+      "subscription_cta": "Đăng ký · {{price}}",
+      "subscription_loading": "Đang tải các gói…",
+      "subscription_auto_renew": "Khoản thanh toán được trừ vào tài khoản Apple ID khi xác nhận mua. Gói sẽ tự động gia hạn trừ khi bạn hủy ít nhất 24 giờ trước khi kỳ hiện tại kết thúc. Quản lý trong Cài đặt iPhone > Apple ID > Gói đăng ký.",
+      "subscription_terms": "Điều khoản sử dụng",
+      "subscription_privacy": "Chính sách quyền riêng tư"
     }
   },
   "terminal": {

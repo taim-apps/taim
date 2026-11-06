@@ -1996,7 +1996,24 @@
       "restore_purchases": "Restore purchases",
       "topup_failed": "Top-up failed, please retry",
       "restore_failed": "Could not restore purchases",
-      "purchase_cancelled": "Purchase cancelled"
+      "purchase_cancelled": "Purchase cancelled",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Choose the plan that works for you. You can change or cancel it anytime.",
+      "subscription_monthly": "Monthly",
+      "subscription_annual": "Annual",
+      "subscription_discount": "Save {{percent}}%",
+      "subscription_monthly_per": "per month",
+      "subscription_annual_per": "per year",
+      "subscription_features_title": "What's included with Pro",
+      "subscription_feature_1": "Unlock all Pro features while subscribed",
+      "subscription_feature_2": "Pro status syncs across devices with the same Apple ID",
+      "subscription_feature_3": "Continuous updates throughout your subscription",
+      "subscription_feature_4": "Cancel anytime in iPhone Settings > Apple ID > Subscriptions",
+      "subscription_cta": "Subscribe · {{price}}",
+      "subscription_loading": "Loading plans…",
+      "subscription_auto_renew": "Payment is charged to your Apple ID at confirmation of purchase. The subscription renews automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel it in iPhone Settings > Apple ID > Subscriptions.",
+      "subscription_terms": "Terms of Use",
+      "subscription_privacy": "Privacy Policy"
     }
   },
   "terminal": {

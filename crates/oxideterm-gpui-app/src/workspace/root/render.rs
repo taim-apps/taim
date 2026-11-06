@@ -1368,6 +1368,9 @@ impl WorkspaceApp {
             .when(self.mermaid_zoom.is_some(), |root| {
                 root.child(self.render_mermaid_zoom_modal(window, cx))
             })
+            .when(self.payment.subscription_dialog_open, |root| {
+                root.child(self.render_subscription_paywall_dialog(cx))
+            })
             .children(overlay_layers)
             .child(WorkspaceImeElement::new(
                 cx.entity(),

@@ -1996,7 +1996,24 @@
       "restore_purchases": "購入を復元",
       "topup_failed": "チャージに失敗しました。もう一度お試しください",
       "restore_failed": "購入を復元できませんでした",
-      "purchase_cancelled": "購入をキャンセルしました"
+      "purchase_cancelled": "購入をキャンセルしました",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "ぴったりのプランを選べます。いつでも変更・キャンセル可能です。",
+      "subscription_monthly": "月額",
+      "subscription_annual": "年額",
+      "subscription_discount": "{{percent}}%お得",
+      "subscription_monthly_per": "月あたり",
+      "subscription_annual_per": "年あたり",
+      "subscription_features_title": "Proに含まれる内容",
+      "subscription_feature_1": "利用期間中はすべてのPro機能を使えます",
+      "subscription_feature_2": "同じApple IDのデバイス間でPro状態を同期",
+      "subscription_feature_3": "利用期間中は継続的にアップデートを提供",
+      "subscription_feature_4": "iPhoneの「設定 > Apple ID > サブスクリプション」からいつでもキャンセル可能",
+      "subscription_cta": "登録する · {{price}}",
+      "subscription_loading": "プランを読み込み中…",
+      "subscription_auto_renew": "購入の確定時にApple IDアカウントに請求されます。現在の期間が終了する24時間前までにキャンセルしない限り、サブスクリプションは自動更新されます。iPhoneの「設定 > Apple ID > サブスクリプション」で管理・キャンセルできます。",
+      "subscription_terms": "利用規約",
+      "subscription_privacy": "プライバシーポリシー"
     }
   },
   "terminal": {

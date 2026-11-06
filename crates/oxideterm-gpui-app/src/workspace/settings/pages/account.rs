@@ -99,9 +99,6 @@ impl WorkspaceApp {
             }
         }
         rows.push(self.balance_actions_row(signed_in, cx));
-        if self.payment.purchase_panel_open {
-            rows.push(self.balance_purchase_panel(cx));
-        }
 
         self.settings_card("settings_view.account.balance_title", "", rows)
     }
@@ -230,69 +227,6 @@ impl WorkspaceApp {
             .gap(px(self.tokens.metrics.settings_row_gap))
             .child(top_up)
             .child(restore)
-            .into_any_element()
-    }
-
-    /// 购买面板:列出当前渠道可购买的商品,每行一个"商品名 + 本地化价格 + 购买"。
-    ///
-    /// 面板内嵌在余额卡片里而不是弹窗:账号页是可滚动的虚拟列表,
-    /// 弹窗会引入与既有两张卡片不同的交互形态。
-    fn balance_purchase_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let products = self.payment.purchasable_products();
-        if products.is_empty() {
-            return div()
-                .w_full()
-                .min_w(px(0.0))
-                .text_size(px(self.tokens.metrics.ui_text_sm))
-                .text_color(rgb(self.tokens.ui.text_muted))
-                .child(
-                    self.i18n
-                        .t("settings_view.account.top_up_unavailable")
-                        .to_string(),
-                )
-                .into_any_element();
-        }
-        let busy = self.payment.operation.is_some();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for (title, offering) in products {
-            let product_id = offering.channel_product_id.clone();
-            let price = offering.display_price.clone();
-            let buy = self.help_outline_button_with_disabled(
-                price.clone(),
-                LucideIcon::Plus,
-                busy,
-                move |this, _, _, cx| this.purchase_offering(product_id.clone(), cx),
-                cx,
-            );
-            rows.push(
-                div()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(self.tokens.metrics.settings_row_gap))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .text_color(rgb(self.tokens.ui.text))
-                            .child(title),
-                    )
-                    .child(buy)
-                    .into_any_element(),
-            );
-        }
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .children(rows)
             .into_any_element()
     }
 

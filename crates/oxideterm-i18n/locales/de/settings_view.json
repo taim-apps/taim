@@ -1996,7 +1996,24 @@
       "restore_purchases": "Käufe wiederherstellen",
       "topup_failed": "Aufladen fehlgeschlagen, bitte erneut versuchen",
       "restore_failed": "Käufe konnten nicht wiederhergestellt werden",
-      "purchase_cancelled": "Kauf abgebrochen"
+      "purchase_cancelled": "Kauf abgebrochen",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Wähle den passenden Tarif. Jederzeit wechsel- oder kündbar.",
+      "subscription_monthly": "Monatlich",
+      "subscription_annual": "Jährlich",
+      "subscription_discount": "{{percent}} % sparen",
+      "subscription_monthly_per": "pro Monat",
+      "subscription_annual_per": "pro Jahr",
+      "subscription_features_title": "In Pro enthalten",
+      "subscription_feature_1": "Alle Pro-Funktionen während des Abos freischalten",
+      "subscription_feature_2": "Pro-Status wird auf Geräten mit derselben Apple-ID synchronisiert",
+      "subscription_feature_3": "Laufende Updates während der gesamten Laufzeit",
+      "subscription_feature_4": "Jederzeit kündbar unter iPhone-Einstellungen > Apple-ID > Abonnements",
+      "subscription_cta": "Abonnieren · {{price}}",
+      "subscription_loading": "Tarife werden geladen…",
+      "subscription_auto_renew": "Die Zahlung wird bei Kaufbestätigung über deine Apple-ID abgerechnet. Das Abo verlängert sich automatisch, sofern es nicht mindestens 24 Stunden vor Ablauf der aktuellen Periode gekündigt wird. Verwalte oder kündige es unter iPhone-Einstellungen > Apple-ID > Abonnements.",
+      "subscription_terms": "Nutzungsbedingungen",
+      "subscription_privacy": "Datenschutzrichtlinie"
     }
   },
   "terminal": {

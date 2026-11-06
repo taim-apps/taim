@@ -23,6 +23,7 @@ use std::time::Duration;
 use storekit::async_api::{AsyncPurchase, AsyncProducts};
 use storekit::{PurchaseOption, PurchaseResult, Product, Transaction, VerificationResult};
 
+use crate::catalog::BillingPeriod;
 use crate::error::PayError;
 use crate::report::PendingTransaction;
 
@@ -37,6 +38,8 @@ pub struct StoreKitProduct {
     pub display_price: String,
     /// 定价币种（ISO 4217）。
     pub currency_code: String,
+    /// 自动续期商品的计费周期；一次性商品没有周期。
+    pub billing_period: Option<BillingPeriod>,
 }
 
 /// StoreKit 的一次购买结果。
@@ -328,11 +331,22 @@ pub fn map_storekit_error(error: storekit::StoreKitError) -> PayError {
 /// 便捷转换：`Product` → [`StoreKitProduct`]。
 impl From<Product> for StoreKitProduct {
     fn from(product: Product) -> Self {
+        let billing_period = product.subscription.as_ref().and_then(|subscription| {
+            let period = &subscription.subscription_period;
+            if BillingPeriod::is_monthly(period.unit.as_str(), period.value) {
+                Some(BillingPeriod::Monthly)
+            } else if BillingPeriod::is_annual(period.unit.as_str(), period.value) {
+                Some(BillingPeriod::Annual)
+            } else {
+                None
+            }
+        });
         Self {
             id: product.id,
             display_name: product.display_name,
             display_price: product.display_price,
             currency_code: product.currency_code.unwrap_or_default(),
+            billing_period,
         }
     }
 }

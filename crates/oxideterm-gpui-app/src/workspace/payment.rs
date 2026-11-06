@@ -26,7 +26,7 @@ use gpui::Context;
 
 use taim_member::BalanceAccountPayload;
 use taim_pay::apple::AppleProvider;
-use taim_pay::catalog::{CatalogEntry, Offering};
+use taim_pay::catalog::{BillingPeriod, CatalogEntry, Offering};
 use taim_pay::config::PayConfig;
 use taim_pay::error::PurchaseOutcome;
 use taim_pay::provider::PaymentProvider;
@@ -54,11 +54,13 @@ pub struct PaymentState {
     pub balances: Vec<BalanceAccountPayload>,
     /// 商品目录（已按 Apple 渠道过滤）。
     pub catalog: Vec<CatalogEntry>,
-    /// 购买面板是否展开。
+    /// 订阅弹窗是否打开。
     ///
-    /// 面板内嵌在余额卡片里，不另开窗口：账号页本来就是一个可滚动的
-    /// 虚拟列表，弹窗会引入与既有两张卡片不同的交互形态。
-    pub purchase_panel_open: bool,
+    /// 订阅引导是 App Store 审核要求的购买入口：它必须是独立的弹窗，
+    /// 账号页的可滚动列表无法承载「周期选择 + 权益 + 合规链接」这组结构。
+    pub subscription_dialog_open: bool,
+    /// 订阅弹窗当前选中的计费周期。
+    pub selected_subscription_period: BillingPeriod,
     /// 当前正在进行的操作；`None` 表示空闲。
     pub operation: Option<PaymentOperation>,
     /// 支付域的端点配置；`None` 表示环境配置不可用。
@@ -82,7 +84,8 @@ impl Default for PaymentState {
         Self {
             balances: Vec::new(),
             catalog: Vec::new(),
-            purchase_panel_open: false,
+            subscription_dialog_open: false,
+            selected_subscription_period: BillingPeriod::Annual,
             operation: None,
             pay_config: None,
             balance_fetch_in_flight: false,
@@ -125,6 +128,64 @@ impl PaymentState {
     pub fn has_debt(account: &BalanceAccountPayload) -> bool {
         !is_zero_amount(&account.debt_amount)
     }
+
+    /// 订阅弹窗里可选的订阅报价。
+    ///
+    /// 只取自动续期订阅：一次性商品不是订阅档位，
+    /// 混进周期选择会让用户以为买的是订阅。
+    pub fn subscription_offerings(&self) -> Vec<(String, &Offering)> {
+        self.catalog
+            .iter()
+            .flat_map(|entry| {
+                let title = entry.title.clone();
+                entry
+                    .offerings
+                    .iter()
+                    .filter(|offering| {
+                        offering.kind == taim_pay::catalog::ProductKind::Subscription
+                            && offering.billing_period.is_some()
+                            && !offering.display_price.is_empty()
+                    })
+                    .map(move |offering| (title.clone(), offering))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// 某个周期对应的订阅报价。
+    pub fn subscription_offering_for(
+        &self,
+        period: BillingPeriod,
+    ) -> Option<(String, &Offering)> {
+        self.subscription_offerings()
+            .into_iter()
+            .find(|(_, offering)| offering.billing_period == Some(period))
+    }
+
+    /// 年付相对月付的折扣百分比。
+    ///
+    /// 用后端参考价算而不是解析本地化价格：本地化价格带货币符号与
+    /// 分隔符，解析它必须重新实现一遍数字格式化规则。
+    /// 参考价只用于比较两个档位的相对关系，不用于展示。
+    pub fn annual_discount_percent(&self) -> Option<u32> {
+        let monthly = self.subscription_offering_for(BillingPeriod::Monthly)?;
+        let annual = self.subscription_offering_for(BillingPeriod::Annual)?;
+        let monthly_price = parse_reference_price(&monthly.1.reference_price)?;
+        let annual_price = parse_reference_price(&annual.1.reference_price)?;
+        if monthly_price <= 0.0 || annual_price <= 0.0 {
+            return None;
+        }
+        // 年付相当于多少个月的月付：低于 12 个月才有折扣。
+        let monthly_equivalent = annual_price / monthly_price;
+        if monthly_equivalent >= 12.0 {
+            return None;
+        }
+        let discount = ((12.0 - monthly_equivalent) / 12.0 * 100.0).round();
+        if discount <= 0.0 {
+            return None;
+        }
+        Some(discount.clamp(1.0, 99.0) as u32)
+    }
 }
 
 /// 把 `decimal(20,12)` 的字面值裁剪成展示文本。
@@ -164,18 +225,56 @@ pub fn is_zero_amount(amount: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|c| c == '0')
 }
 
+/// 解析后端参考价格，用于比较两个档位的相对关系。
+///
+/// 参考价只参与折扣计算，不用于展示：展示一律用 StoreKit 的本地化价格。
+/// 解析失败时返回 `None`：宁可不算折扣，也不给出一个错误的百分比。
+fn parse_reference_price(amount: &str) -> Option<f64> {
+    let trimmed = amount.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let value: f64 = trimmed.parse().ok()?;
+    if !value.is_finite() {
+        return None;
+    }
+    Some(value)
+}
+
 impl WorkspaceApp {
-    /// 打开购买面板,并按需拉一次商品目录。
+    /// 打开订阅弹窗，并按需拉一次商品目录。
     ///
-    /// 目录为空时面板会显示「暂无可购买的商品」:购买入口不可用时
-    /// 要给出明确提示,而不是让点击落进一次注定失败的请求。
+    /// 目录为空时弹窗会显示「暂无可购买的商品」：购买入口不可用时
+    /// 要给出明确提示，而不是让点击落进一次注定失败的请求。
     pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
-        self.payment.purchase_panel_open = true;
+        self.payment.subscription_dialog_open = true;
         if self.payment.catalog.is_empty() {
             self.refresh_payment_catalog(cx);
         } else {
             cx.notify();
         }
+    }
+
+    /// 关闭订阅弹窗。
+    pub(in crate::workspace) fn close_payment_panel(&mut self, cx: &mut Context<Self>) {
+        self.payment.subscription_dialog_open = false;
+        cx.notify();
+    }
+
+    /// 切换订阅弹窗的计费周期。
+    ///
+    /// 周期切换只改选中态，不重新拉目录：两个档位在同一次取数里已经到手，
+    /// 重复拉取会让选择发生闪烁。
+    pub(in crate::workspace) fn select_subscription_period(
+        &mut self,
+        period: BillingPeriod,
+        cx: &mut Context<Self>,
+    ) {
+        if self.payment.selected_subscription_period == period {
+            return;
+        }
+        self.payment.selected_subscription_period = period;
+        cx.notify();
     }
 
     /// 启动 StoreKit `Transaction.updates` 监听。
@@ -254,7 +353,7 @@ impl WorkspaceApp {
         self.payment.listener_running = false;
         self.payment.balances.clear();
         self.payment.catalog.clear();
-        self.payment.purchase_panel_open = false;
+        self.payment.subscription_dialog_open = false;
         self.payment.operation = None;
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;
@@ -369,7 +468,7 @@ impl WorkspaceApp {
                 match result.ok().and_then(|inner| inner.ok()) {
                     Some(PurchaseOutcome::PlatformPaid { .. }) => {
                         // 已完成：后端已受理上报，余额随后到位。
-                        workspace.payment.purchase_panel_open = false;
+                        workspace.payment.subscription_dialog_open = false;
                         workspace.refresh_account_balance(cx);
                     }
                     Some(PurchaseOutcome::Cancelled) => {
@@ -430,7 +529,7 @@ impl WorkspaceApp {
                         workspace.refresh_account_balance(cx);
                     }
                     Some(summary) if !summary.reported.is_empty() => {
-                        workspace.payment.purchase_panel_open = false;
+                        workspace.payment.subscription_dialog_open = false;
                         workspace.refresh_account_balance(cx);
                     }
                     Some(_) => {
@@ -556,6 +655,7 @@ mod tests {
                 reference_price: "9.990000000000".to_owned(),
                 currency: "USD".to_owned(),
                 display_price: String::new(),
+                billing_period: Some(BillingPeriod::Monthly),
             }],
         }];
         assert!(state.purchasable_products().is_empty());
@@ -577,6 +677,7 @@ mod tests {
                 reference_price: "9.990000000000".to_owned(),
                 currency: "USD".to_owned(),
                 display_price: "¥68.00".to_owned(),
+                billing_period: Some(BillingPeriod::Monthly),
             }],
         }];
         let products = state.purchasable_products();

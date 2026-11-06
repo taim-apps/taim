@@ -1996,7 +1996,24 @@
       "restore_purchases": "恢复购买",
       "topup_failed": "充值失败，请重试",
       "restore_failed": "恢复购买失败",
-      "purchase_cancelled": "已取消购买"
+      "purchase_cancelled": "已取消购买",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "选择适合你的方案，可随时更改或取消。",
+      "subscription_monthly": "按月",
+      "subscription_annual": "按年",
+      "subscription_discount": "立省 {{percent}}%",
+      "subscription_monthly_per": "每月",
+      "subscription_annual_per": "每年",
+      "subscription_features_title": "Pro 包含的权益",
+      "subscription_feature_1": "订阅期内解锁全部 Pro 功能",
+      "subscription_feature_2": "同一 Apple ID 登录的设备间同步 Pro 状态",
+      "subscription_feature_3": "订阅期内持续获得功能更新",
+      "subscription_feature_4": "可随时在 iPhone「设置 > Apple ID > 订阅」中取消",
+      "subscription_cta": "订阅 · {{price}}",
+      "subscription_loading": "正在加载方案…",
+      "subscription_auto_renew": "购买确认后将从你的 Apple ID 扣款。除非在当前周期结束前至少 24 小时取消，订阅会自动续订。可在 iPhone「设置 > Apple ID > 订阅」中管理或取消。",
+      "subscription_terms": "使用条款",
+      "subscription_privacy": "隐私政策"
     }
   },
   "terminal": {

@@ -30,6 +30,31 @@ impl ProductKind {
     }
 }
 
+/// 订阅的计费周期。
+///
+/// 来源是 StoreKit 的 `SubscriptionPeriod`（`Month/1` 为月付，
+/// `Year/1` 为年付）：只有它能区分同一分组里的月付与年付，
+/// 后端目录不表达周期，商品键命名也不保证能解析。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BillingPeriod {
+    /// 按月续订。
+    Monthly,
+    /// 按年续订。
+    Annual,
+}
+
+impl BillingPeriod {
+    /// StoreKit 周期是否对应月付。
+    pub fn is_monthly(unit: &str, value: i64) -> bool {
+        unit == "month" && value == 1
+    }
+
+    /// StoreKit 周期是否对应年付。
+    pub fn is_annual(unit: &str, value: i64) -> bool {
+        unit == "year" && value == 1
+    }
+}
+
 /// 一个渠道下的可售报价。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offering {
@@ -48,6 +73,11 @@ pub struct Offering {
     /// 没有向 StoreKit 取到本地化价格时为空串：此时展示参考价格，
     /// 而不是把空价格显示给用户。
     pub display_price: String,
+    /// 订阅的计费周期（仅 StoreKit 可给出）。
+    ///
+    /// 后端目录不表达周期：同分组的月付与年付只能靠它区分，
+    /// 取不到时为 `None`，弹窗里就不提供该周期的选项。
+    pub billing_period: Option<BillingPeriod>,
 }
 
 /// 后端 `GET /app-api/ai/product/list` 的 `data` 载荷。
@@ -135,6 +165,8 @@ fn to_catalog_entry(payload: ProductListPayload, channel_code: &str) -> Option<C
             reference_price: offering.price,
             currency: offering.currency,
             display_price: String::new(),
+            // 周期只能由 StoreKit 回填：后端载荷不表达周期。
+            billing_period: None,
         })
         .collect();
     Some(CatalogEntry {
@@ -143,6 +175,23 @@ fn to_catalog_entry(payload: ProductListPayload, channel_code: &str) -> Option<C
         description: payload.description,
         offerings,
     })
+}
+
+/// 用 StoreKit 取到的计费周期回填目录里的报价。
+///
+/// 只有 StoreKit 知道同一分组里的月付与年付：后端目录不表达周期，
+/// 因此取不到周期的报价在弹窗里不提供该周期选项。
+pub fn apply_billing_periods(entries: &mut [CatalogEntry], periods: &[(String, BillingPeriod)]) {
+    for entry in entries.iter_mut() {
+        for offering in entry.offerings.iter_mut() {
+            if let Some((_, period)) = periods
+                .iter()
+                .find(|(id, _)| *id == offering.channel_product_id)
+            {
+                offering.billing_period = Some(*period);
+            }
+        }
+    }
 }
 
 /// 用 StoreKit 取到的本地化价格覆盖目录里的报价。
@@ -236,5 +285,39 @@ mod tests {
         let mut entries = vec![to_catalog_entry(payload(), "apple_app").unwrap()];
         apply_localized_prices(&mut entries, &[("other".to_owned(), "1.00".to_owned())]);
         assert_eq!(entries[0].offerings[0].display_price, "");
+    }
+
+    #[test]
+    fn billing_periods_are_applied_per_channel_product_id() {
+        let mut entries = vec![to_catalog_entry(payload(), "apple_app").unwrap()];
+        apply_billing_periods(
+            &mut entries,
+            &[(
+                "com.betop.taim.sub.monthly".to_owned(),
+                BillingPeriod::Monthly,
+            )],
+        );
+        assert_eq!(
+            entries[0].offerings[0].billing_period,
+            Some(BillingPeriod::Monthly)
+        );
+    }
+
+    #[test]
+    fn billing_periods_leave_unknown_product_id_untouched() {
+        let mut entries = vec![to_catalog_entry(payload(), "apple_app").unwrap()];
+        apply_billing_periods(&mut entries, &[("other".to_owned(), BillingPeriod::Annual)]);
+        assert_eq!(entries[0].offerings[0].billing_period, None);
+    }
+
+    #[test]
+    fn only_single_month_and_single_year_periods_map_to_the_picker() {
+        // 半年付、三月付不是本弹窗支持的档位：把它们塞进月付或年付会报错价。
+        assert!(BillingPeriod::is_monthly("month", 1));
+        assert!(!BillingPeriod::is_monthly("month", 3));
+        assert!(!BillingPeriod::is_monthly("year", 1));
+        assert!(BillingPeriod::is_annual("year", 1));
+        assert!(!BillingPeriod::is_annual("year", 2));
+        assert!(!BillingPeriod::is_annual("week", 1));
     }
 }

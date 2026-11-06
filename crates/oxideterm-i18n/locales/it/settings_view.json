@@ -1996,7 +1996,24 @@
       "restore_purchases": "Ripristina acquisti",
       "topup_failed": "Ricarica non riuscita, riprova",
       "restore_failed": "Impossibile ripristinare gli acquisti",
-      "purchase_cancelled": "Acquisto annullato"
+      "purchase_cancelled": "Acquisto annullato",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Scegli il piano più adatto. Puoi cambiarlo o annullarlo in qualsiasi momento.",
+      "subscription_monthly": "Mensile",
+      "subscription_annual": "Annuale",
+      "subscription_discount": "Risparmia il {{percent}}%",
+      "subscription_monthly_per": "al mese",
+      "subscription_annual_per": "all'anno",
+      "subscription_features_title": "Cosa include Pro",
+      "subscription_feature_1": "Sblocca tutte le funzioni Pro per tutta la durata",
+      "subscription_feature_2": "Lo stato Pro si sincronizza tra i dispositivi con lo stesso ID Apple",
+      "subscription_feature_3": "Aggiornamenti continui durante l'abbonamento",
+      "subscription_feature_4": "Annullabile in qualsiasi momento in Impostazioni iPhone > ID Apple > Abbonamenti",
+      "subscription_cta": "Abbonati · {{price}}",
+      "subscription_loading": "Caricamento dei piani…",
+      "subscription_auto_renew": "Il pagamento viene addebitato sull'account ID Apple alla conferma dell'acquisto. L'abbonamento si rinnova automaticamente salvo disdetta almeno 24 ore prima della fine del periodo corrente. Gestiscilo in Impostazioni iPhone > ID Apple > Abbonamenti.",
+      "subscription_terms": "Condizioni d'uso",
+      "subscription_privacy": "Informativa sulla privacy"
     }
   },
   "terminal": {
