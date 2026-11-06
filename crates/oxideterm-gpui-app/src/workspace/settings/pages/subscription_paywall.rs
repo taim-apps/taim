@@ -22,7 +22,6 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.payment.selected_subscription_period;
         let monthly = self.payment.subscription_offering_for(BillingPeriod::Monthly);
         let annual = self.payment.subscription_offering_for(BillingPeriod::Annual);
         let discount = self.payment.annual_discount_percent();
@@ -42,9 +41,11 @@ impl WorkspaceApp {
                 .w(px(SUBSCRIPTION_PAYWALL_WIDTH))
                 .max_w(relative(0.94))
                 .rounded(px(SUBSCRIPTION_PAYWALL_RADIUS))
+                // 弹窗底用面板色、卡用卡片色：亮色下弹窗稍灰、卡更白；
+                // 暗色下同理拉开层次，不硬编码颜色全走主题。
+                .bg(rgb(self.tokens.ui.bg_panel))
                 .child(self.subscription_paywall_header(cx))
                 .child(self.subscription_paywall_body(
-                    selected,
                     monthly.as_ref(),
                     annual.as_ref(),
                     discount,
@@ -55,30 +56,29 @@ impl WorkspaceApp {
         backdrop.child(form).into_any_element()
     }
 
-    /// 标题行：标题放大一级，与副文案拉开层次。
+    /// 标题区：无底色无分隔线，标题与副文案居中，关闭按钮右上绝对定位。
     ///
-    /// 外壳用了大圆角，顶部的 `dialog_header` 也要跟随放大，
+    /// 外壳用了大圆角，顶部也要跟随放大，
     /// 否则面板底色会从直角缝里露出来。
     fn subscription_paywall_header(&self, cx: &mut Context<Self>) -> AnyElement {
-        dialog_header(&self.tokens)
+        div()
+            .relative()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
             .rounded_t(px(rounded_shell_child_radius(
                 SUBSCRIPTION_PAYWALL_RADIUS,
             )))
+            .px(px(32.0))
+            .pt(px(32.0))
+            .pb(px(8.0))
+            .gap(px(8.0))
             .child(
                 div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
-                    .child(
-                        dialog_title(
-                            &self.tokens,
-                            self.i18n.t("settings_view.account.subscription_title"),
-                        )
-                        .text_size(px(20.0)),
-                    )
+                    .absolute()
+                    .top(px(16.0))
+                    .right(px(16.0))
                     .child(self.workspace_icon_action_button(
                         LucideIcon::X,
                         14.0,
@@ -94,17 +94,32 @@ impl WorkspaceApp {
                         cx,
                     )),
             )
-            .child(dialog_description(
-                &self.tokens,
-                self.i18n.t("settings_view.account.subscription_subtitle"),
-            ))
+            .child(
+                dialog_title(
+                    &self.tokens,
+                    self.i18n.t("settings_view.account.subscription_title"),
+                )
+                .w_full()
+                .text_align(gpui::TextAlign::Center)
+                .text_size(px(22.0)),
+            )
+            .child(
+                dialog_description(
+                    &self.tokens,
+                    self.i18n.t("settings_view.account.subscription_subtitle"),
+                )
+                .w_full()
+                .text_align(gpui::TextAlign::Center),
+            )
             .into_any_element()
     }
 
-    /// 双卡横排主体：卡内自带购买按钮，底部只保留恢复购买。
+    /// 双卡横排主体：卡内自带购买按钮，无底部操作区。
+    ///
+    /// 弹窗底用面板色、卡用卡片色：亮色下弹窗稍灰、卡更白；
+    /// 暗色下同理拉开层次不硬编码颜色全走主题。
     fn subscription_paywall_body(
         &self,
-        selected: BillingPeriod,
         monthly: Option<&(String, &taim_pay::catalog::Offering)>,
         annual: Option<&(String, &taim_pay::catalog::Offering)>,
         discount: Option<u32>,
@@ -118,7 +133,14 @@ impl WorkspaceApp {
             .selectable_overflow_y_scrollbar(
                 &self.selectable_text_scroll_handle("subscription-paywall-scroll"),
             )
-            .bg(rgb(self.tokens.ui.bg_elevated));
+            .bg(rgb(self.tokens.ui.bg_panel))
+            .p(px(32.0))
+            .gap(px(16.0))
+            // 外壳大圆角下 GPUI 的 overflow 是矩形裁剪：底部 body 必须内收圆角，
+            // 否则方形底色会从圆角外露出来（顶部 header 已同样处理）。
+            .rounded_b(px(rounded_shell_child_radius(
+                SUBSCRIPTION_PAYWALL_RADIUS,
+            )));
         if monthly.is_none() && annual.is_none() {
             body = body.child(
                 div()
@@ -137,13 +159,12 @@ impl WorkspaceApp {
                 .flex()
                 .flex_row()
                 .items_stretch()
-                .gap(px(12.0));
+                .gap(px(20.0));
             if let Some(offering) = monthly {
                 row = row.child(self.subscription_plan_card(
                     BillingPeriod::Monthly,
                     offering,
                     None,
-                    selected,
                     busy,
                     cx,
                 ));
@@ -153,45 +174,27 @@ impl WorkspaceApp {
                     BillingPeriod::Annual,
                     offering,
                     discount,
-                    selected,
                     busy,
                     cx,
                 ));
             }
             body = body.child(row);
-            body = body.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_center()
-                    .child(self.help_outline_button_with_disabled(
-                        self.i18n.t("settings_view.account.restore_purchases").to_string(),
-                        LucideIcon::RotateCcw,
-                        busy,
-                        |this, _, _, cx| this.restore_purchases(cx),
-                        cx,
-                    )),
-            );
         }
         body.into_any_element()
     }
 
-    /// 单张价格卡：档位名、价格、权益、购买按钮，整卡可点切换周期。
+    /// 单张价格卡：档位名、价格、权益、购买按钮，购买走各卡按钮。
     ///
     /// 月付取强调色、年付取成功色：勾选图标、档位名与购买按钮用同一颜色，
-    /// 卡内视觉统一；选中态用同色边框高亮，未选中 hover 只换边框。
+    /// 卡内视觉统一；双卡边框统一走中性色不再按选中态变色。
     fn subscription_plan_card(
         &self,
         period: BillingPeriod,
         offering: &(String, &taim_pay::catalog::Offering),
         discount: Option<u32>,
-        selected_period: BillingPeriod,
         busy: bool,
         cx: &mut Context<Self>
     ) -> AnyElement {
-        let selected = selected_period == period;
         // 卡内统一色：月付强调色，年付成功色（推荐档），按钮文字随底色走对应前景。
         let (accent, button_text, button_hover) = match period {
             BillingPeriod::Monthly => (
@@ -225,26 +228,16 @@ impl WorkspaceApp {
             .min_w(px(0.0))
             .rounded(px(self.tokens.radii.lg))
             .border_1()
-            .border_color(rgb(if selected {
-                accent
-            } else {
-                self.tokens.ui.border
-            }))
-            .bg(rgb(self.tokens.ui.bg_panel))
-            .p(px(16.0))
+            // 双卡边框统一走中性边框色：选中态不再用档位色描边，
+            // 档位区分只留在标题、勾选与购买按钮上。
+            .border_color(rgb(self.tokens.ui.border))
+            .bg(rgb(self.tokens.ui.bg_card))
+            .p(px(20.0))
             .flex()
             .flex_col()
             .items_stretch()
-            .gap(px(12.0))
-            .cursor_pointer()
-            .hover(move |style| style.bg(rgb(hover_bg)).border_color(rgb(accent)))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
-                    this.select_subscription_period(period, cx);
-                    cx.stop_propagation();
-                }),
-            );
+            .gap(px(16.0))
+            .hover(move |style| style.bg(rgb(hover_bg)));
 
         // 档位名 + 省钱徽标（仅年付）。
         let mut title_row = div()
@@ -360,7 +353,6 @@ impl WorkspaceApp {
                     ..ToolbarButtonOptions::default()
                 },
                 cx.listener(move |this, _event, _window, cx| {
-                    this.select_subscription_period(period, cx);
                     this.purchase_offering(product_id.clone(), cx);
                     cx.stop_propagation();
                 }),

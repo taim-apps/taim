@@ -59,8 +59,6 @@ pub struct PaymentState {
     /// 订阅引导是 App Store 审核要求的购买入口：它必须是独立的弹窗，
     /// 账号页的可滚动列表无法承载「周期选择 + 权益 + 合规链接」这组结构。
     pub subscription_dialog_open: bool,
-    /// 订阅弹窗当前选中的计费周期。
-    pub selected_subscription_period: BillingPeriod,
     /// 当前正在进行的操作；`None` 表示空闲。
     pub operation: Option<PaymentOperation>,
     /// 支付域的端点配置；`None` 表示环境配置不可用。
@@ -85,7 +83,6 @@ impl Default for PaymentState {
             balances: Vec::new(),
             catalog: Vec::new(),
             subscription_dialog_open: false,
-            selected_subscription_period: BillingPeriod::Annual,
             operation: None,
             pay_config: None,
             balance_fetch_in_flight: false,
@@ -258,22 +255,6 @@ impl WorkspaceApp {
     /// 关闭订阅弹窗。
     pub(in crate::workspace) fn close_payment_panel(&mut self, cx: &mut Context<Self>) {
         self.payment.subscription_dialog_open = false;
-        cx.notify();
-    }
-
-    /// 切换订阅弹窗的计费周期。
-    ///
-    /// 周期切换只改选中态，不重新拉目录：两个档位在同一次取数里已经到手，
-    /// 重复拉取会让选择发生闪烁。
-    pub(in crate::workspace) fn select_subscription_period(
-        &mut self,
-        period: BillingPeriod,
-        cx: &mut Context<Self>,
-    ) {
-        if self.payment.selected_subscription_period == period {
-            return;
-        }
-        self.payment.selected_subscription_period = period;
         cx.notify();
     }
 
