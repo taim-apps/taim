@@ -237,9 +237,9 @@ impl WorkspaceApp {
         };
         let hovered = self.payment.subscription_hovered_period == Some(period);
         let dimmed = self.payment.subscription_hovered_period == Some(peer);
-        // 常驻 6px 边框（之前 2px 的 3 倍）：边框宽度参与布局，
-        // 悬停只换颜色不换宽度可避免重排抖动；内边距同步减 4px
-        // 让内容占位与之前 2px 边框 + 20px 内边距一致。
+        // 细边框常态、悬停加粗 3 倍：边框宽度参与布局，
+        // 加粗时内边距等量收缩（20→16px），外框尺寸不变不抖动；
+        // 单弹簧同时驱动边框宽度、边框色与对方卡淡化。
         let base_border = rgb(self.tokens.ui.border);
         let hover_border = rgba((accent << 8) | 0x80);
         // 单弹簧同时驱动高亮与淡化：目标 1 是本卡悬停、-1 是对方卡悬停、0 空闲，
@@ -264,10 +264,10 @@ impl WorkspaceApp {
             .flex_1()
             .min_w(px(0.0))
             .rounded(px(self.tokens.radii.lg))
-            .border_6()
+            .border_2()
             .border_color(base_border)
             .bg(rgb(self.tokens.ui.bg_card))
-            .p(px(16.0))
+            .p(px(20.0))
             .flex()
             .flex_col()
             .items_stretch()
@@ -286,12 +286,19 @@ impl WorkspaceApp {
                 gpui::SpringAnimation::new(gpui::SpringConfig::new(200.0, 25.0, 1.0))
                     .to(spring_target),
                 move |card, value: f32| {
-                    let card = card.border_color(
-                        gpui::AnimationPhase(value.clamp(0.0, 1.0))
-                            .interpolate_clamped(base_border, hover_border),
-                    );
+                    // 悬停侧允许弹簧超调：宽度超调时内边距等量回收，
+                    // 边框加内边距恒为 22px，外框尺寸不动。
+                    let highlight = value.max(0.0);
+                    let dim = (-value).max(0.0);
+                    let card = card
+                        .border(px(2.0 + 4.0 * highlight))
+                        .p(px(20.0 - 4.0 * highlight))
+                        .border_color(
+                            gpui::AnimationPhase(highlight.clamp(0.0, 1.0))
+                                .interpolate_clamped(base_border, hover_border),
+                        );
                     card.opacity(
-                        gpui::AnimationPhase((-value).clamp(0.0, 1.0))
+                        gpui::AnimationPhase(dim.clamp(0.0, 1.0))
                             .interpolate_clamped(1.0, SUBSCRIPTION_PAYWALL_DIM_OPACITY),
                     )
                 },
