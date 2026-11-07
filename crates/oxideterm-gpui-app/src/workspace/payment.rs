@@ -59,6 +59,12 @@ pub struct PaymentState {
     /// 订阅引导是 App Store 审核要求的购买入口：它必须是独立的弹窗，
     /// 账号页的可滚动列表无法承载「周期选择 + 权益 + 合规链接」这组结构。
     pub subscription_dialog_open: bool,
+    /// 订阅弹窗里当前悬停的价格卡；`None` 表示都没有悬停。
+    ///
+    /// 兄弟卡联动淡化不能用 `group_hover`：组悬停只对父子层级有效，
+    /// 同行兄弟卡绘制时对方命中区已出栈，淡化从不触发。
+    /// 这里记显式悬停态，由卡的 `on_hover` 直驱，对方卡直接降不透明度。
+    pub subscription_hovered_period: Option<BillingPeriod>,
     /// 当前正在进行的操作；`None` 表示空闲。
     pub operation: Option<PaymentOperation>,
     /// 支付域的端点配置；`None` 表示环境配置不可用。
@@ -88,6 +94,7 @@ impl Default for PaymentState {
             balance_fetch_in_flight: false,
             balance_refresh_pending: false,
             listener_running: false,
+            subscription_hovered_period: None,
         }
     }
 }
@@ -245,6 +252,7 @@ impl WorkspaceApp {
     /// 要给出明确提示，而不是让点击落进一次注定失败的请求。
     pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
         self.payment.subscription_dialog_open = true;
+        self.payment.subscription_hovered_period = None;
         if self.payment.catalog.is_empty() {
             self.refresh_payment_catalog(cx);
         } else {
@@ -255,6 +263,7 @@ impl WorkspaceApp {
     /// 关闭订阅弹窗。
     pub(in crate::workspace) fn close_payment_panel(&mut self, cx: &mut Context<Self>) {
         self.payment.subscription_dialog_open = false;
+        self.payment.subscription_hovered_period = None;
         cx.notify();
     }
 
@@ -335,6 +344,7 @@ impl WorkspaceApp {
         self.payment.balances.clear();
         self.payment.catalog.clear();
         self.payment.subscription_dialog_open = false;
+        self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;

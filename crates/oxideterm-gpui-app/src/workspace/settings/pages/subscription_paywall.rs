@@ -10,12 +10,15 @@
 //! 弹窗是工作区级入口，由 `payment.subscription_dialog_open` 驱动挂载。
 
 use super::*;
+use gpui::{AnimationExt, StatefulInteractiveElement};
 use taim_pay::catalog::BillingPeriod;
 
 // 宽弹窗：双卡并排需要横向空间；高度随内容自适应，不再锁死纵向尺寸。
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_WIDTH: f32 = 760.0;
 // 大圆角：覆盖 `dialog_content` 默认的中圆角，与卡片形成两级圆角层次。
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_RADIUS: f32 = 18.0;
+// 非悬停卡淡化透明度：悬停联动时只降对方卡整体不透明度，不改底色。
+pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_DIM_OPACITY: f32 = 0.55;
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn render_subscription_paywall_dialog(
@@ -186,7 +189,8 @@ impl WorkspaceApp {
     /// 单张价格卡：档位名、价格、权益、购买按钮，购买走各卡按钮。
     ///
     /// 月付取信息蓝、年付取成功色：勾选图标、档位名与购买按钮用同一颜色，
-    /// 卡内视觉统一；双卡边框统一走中性色不再按选中态变色。
+    /// 卡内视觉统一；悬停时本卡边框切主题色粗边框、对方卡整体淡化，
+    /// 悬停本身不加灰底只保持高亮。
     fn subscription_plan_card(
         &self,
         period: BillingPeriod,
@@ -210,7 +214,6 @@ impl WorkspaceApp {
                 self.tokens.ui.success,
             ),
         };
-        let hover_bg = self.tokens.ui.bg_hover;
         let tier_key = match period {
             BillingPeriod::Monthly => "settings_view.account.subscription_monthly",
             BillingPeriod::Annual => "settings_view.account.subscription_annual",
@@ -225,21 +228,74 @@ impl WorkspaceApp {
             .t("settings_view.account.subscription_cta")
             .replace("{{price}}", &offering.1.display_price);
 
+        // 悬停联动：兄弟卡不用 `group_hover`（组悬停只对父子层级有效，
+        // 同行兄弟卡绘制时对方命中区已出栈，淡化从不触发）。
+        // 这里记显式悬停态直驱：本卡悬停时对方卡降不透明度。
+        let peer = match period {
+            BillingPeriod::Monthly => BillingPeriod::Annual,
+            BillingPeriod::Annual => BillingPeriod::Monthly,
+        };
+        let hovered = self.payment.subscription_hovered_period == Some(period);
+        let dimmed = self.payment.subscription_hovered_period == Some(peer);
+        // 常驻 6px 边框（之前 2px 的 3 倍）：边框宽度参与布局，
+        // 悬停只换颜色不换宽度可避免重排抖动；内边距同步减 4px
+        // 让内容占位与之前 2px 边框 + 20px 内边距一致。
+        let base_border = rgb(self.tokens.ui.border);
+        let hover_border = rgba((accent << 8) | 0x80);
+        // 单弹簧同时驱动高亮与淡化：目标 1 是本卡悬停、-1 是对方卡悬停、0 空闲，
+        // 正半轴渐变边框色、负半轴渐变不透明度，中途换卡弹簧保速连续过渡。
+        let spring_target = if hovered {
+            1.0
+        } else if dimmed {
+            -1.0
+        } else {
+            0.0
+        };
+        let spring_id: &'static str = match period {
+            BillingPeriod::Monthly => "paywall-monthly",
+            BillingPeriod::Annual => "paywall-annual",
+        };
+        let card_id: &'static str = match period {
+            BillingPeriod::Monthly => "paywall-card-monthly",
+            BillingPeriod::Annual => "paywall-card-annual",
+        };
         let mut card = div()
+            .id(card_id)
             .flex_1()
             .min_w(px(0.0))
             .rounded(px(self.tokens.radii.lg))
-            .border_1()
-            // 双卡边框统一走中性边框色：选中态不再用档位色描边，
-            // 档位区分只留在标题、勾选与购买按钮上。
-            .border_color(rgb(self.tokens.ui.border))
+            .border_6()
+            .border_color(base_border)
             .bg(rgb(self.tokens.ui.bg_card))
-            .p(px(20.0))
+            .p(px(16.0))
             .flex()
             .flex_col()
             .items_stretch()
             .gap(px(16.0))
-            .hover(move |style| style.bg(rgb(hover_bg)));
+            .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+                let next = hovered.then_some(period);
+                // 只认自己的进入、只清自己的悬停：对方卡进入会覆盖，
+                // 避免退出事件误清对方刚写入的悬停态。
+                if *hovered || this.payment.subscription_hovered_period == Some(period) {
+                    this.payment.subscription_hovered_period = next;
+                    cx.notify();
+                }
+            }))
+            .with_spring(
+                spring_id,
+                gpui::SpringAnimation::new(gpui::SpringConfig::new(200.0, 25.0, 1.0))
+                    .to(spring_target),
+                move |card, value: f32| {
+                    let card = card.border_color(
+                        gpui::AnimationPhase(value.clamp(0.0, 1.0))
+                            .interpolate_clamped(base_border, hover_border),
+                    );
+                    card.opacity(
+                        gpui::AnimationPhase((-value).clamp(0.0, 1.0))
+                            .interpolate_clamped(1.0, SUBSCRIPTION_PAYWALL_DIM_OPACITY),
+                    )
+                },
+            );
 
         // 档位名 + 省钱徽标（仅年付）。
         let mut title_row = div()
