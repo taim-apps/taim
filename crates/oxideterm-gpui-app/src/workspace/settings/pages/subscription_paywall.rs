@@ -137,7 +137,10 @@ impl WorkspaceApp {
                 &self.selectable_text_scroll_handle("subscription-paywall-scroll"),
             )
             .bg(rgb(self.tokens.ui.bg_panel))
-            .p(px(32.0))
+            // 双卡整体留白：左右与下方取 48px（32px 基准放大 50%），顶部保持 32px。
+            .px(px(48.0))
+            .pt(px(32.0))
+            .pb(px(48.0))
             .gap(px(16.0))
             // 外壳大圆角下 GPUI 的 overflow 是矩形裁剪：底部 body 必须内收圆角，
             // 否则方形底色会从圆角外露出来（顶部 header 已同样处理）。
@@ -240,7 +243,7 @@ impl WorkspaceApp {
         // 加粗时内边距等量收缩（20→16px），外框尺寸不变不抖动；
         // 单弹簧同时驱动边框宽度、边框色与对方卡淡化。
         let base_border = rgb(self.tokens.ui.border);
-        let hover_border = rgba((accent << 8) | 0x80);
+        let hover_border = rgba((accent << 8) | 0x33);
         // 单弹簧同时驱动高亮与淡化：目标 1 是本卡悬停、-1 是对方卡悬停、0 空闲，
         // 正半轴渐变边框色、负半轴渐变不透明度，中途换卡弹簧保速连续过渡。
         let spring_target = if hovered {
