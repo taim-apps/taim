@@ -205,6 +205,18 @@ impl WorkspaceApp {
                 ));
             }
             body = body.child(row);
+            // 取消说明不占权益勾选位：放底部小字，避免与核心权益混淆。
+            body = body.child(
+                div()
+                    .w_full()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(
+                        self.i18n
+                            .t("settings_view.account.subscription_feature_4")
+                            .to_string(),
+                    ),
+            );
         }
         body.into_any_element()
     }
@@ -260,7 +272,7 @@ impl WorkspaceApp {
         let hovered = self.payment.subscription_hovered_period == Some(period);
         let dimmed = self.payment.subscription_hovered_period == Some(peer);
         // 细边框常态、悬停加粗 3 倍：边框宽度参与布局，
-        // 加粗时内边距等量收缩（20→16px），外框尺寸不变不抖动；
+        // 加粗时内边距等量收缩（21→19px），外框尺寸不变不抖动；
         // 单弹簧同时驱动边框宽度、边框色与对方卡淡化。
         let base_border = rgb(self.tokens.ui.border);
         let hover_border = rgba((accent << 8) | 0x33);
@@ -286,10 +298,10 @@ impl WorkspaceApp {
             .flex_1()
             .min_w(px(0.0))
             .rounded(px(self.tokens.radii.lg))
-            .border_2()
+            .border_1()
             .border_color(base_border)
             .bg(rgb(self.tokens.ui.bg_card))
-            .p(px(20.0))
+            .p(px(21.0))
             .flex()
             .flex_col()
             .items_stretch()
@@ -313,8 +325,8 @@ impl WorkspaceApp {
                     let highlight = value.max(0.0);
                     let dim = (-value).max(0.0);
                     let card = card
-                        .border(px(2.0 + 4.0 * highlight))
-                        .p(px(20.0 - 4.0 * highlight))
+                        .border(px(1.0 + 2.0 * highlight))
+                        .p(px(21.0 - 2.0 * highlight))
                         .border_color(
                             gpui::AnimationPhase(highlight.clamp(0.0, 1.0))
                                 .interpolate_clamped(base_border, hover_border),
@@ -389,11 +401,12 @@ impl WorkspaceApp {
                             .to_string(),
                     ),
             );
+        // 权益三条：端到端加密同步、每周期 AI 余额、同一账号多设备同步；
+        // 取消说明不占勾选位，改放弹窗底部小字（见 body 尾部）。
         for feature_key in [
             "settings_view.account.subscription_feature_1",
             "settings_view.account.subscription_feature_2",
             "settings_view.account.subscription_feature_3",
-            "settings_view.account.subscription_feature_4",
         ] {
             features = features.child(
                 div()
