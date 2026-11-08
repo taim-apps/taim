@@ -2011,7 +2011,7 @@
       "subscription_feature_1": "Ende-zu-Ende-verschlüsselte Synchronisierung: Hosts, Schlüssel und Passwörter werden auf dem Gerät verschlüsselt; der Server speichert nur Chiffretext",
       "subscription_feature_2": "Cloud-KI-Guthaben pro Abrechnungszeitraum, verbrauchsabhängig für gängige Modelle",
       "subscription_feature_3": "Synchronisierung über Geräte mit demselben Taim-Konto; neue Geräte werden mit derselben Verschlüsselungs-Passphrase entsperrt",
-      "subscription_feature_4": "Jederzeit kündbar unter iPhone-Einstellungen > Apple-ID > Abonnements",
+      "subscription_feature_4": "Jederzeit kündbar",
       "subscription_cta": "Abonnieren · {{price}}",
       "subscription_loading": "Tarife werden geladen…",
       "subscription_auto_renew": "Die Zahlung wird bei Kaufbestätigung über deine Apple-ID abgerechnet. Das Abo verlängert sich automatisch, sofern es nicht mindestens 24 Stunden vor Ablauf der aktuellen Periode gekündigt wird. Verwalte oder kündige es unter iPhone-Einstellungen > Apple-ID > Abonnements.",

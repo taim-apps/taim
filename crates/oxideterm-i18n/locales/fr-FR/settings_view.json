@@ -2011,7 +2011,7 @@
       "subscription_feature_1": "Synchronisation chiffrée de bout en bout : hôtes, clés et mots de passe sont chiffrés sur l’appareil ; le serveur ne conserve que du chiffré",
       "subscription_feature_2": "Solde d’IA cloud accordé à chaque période, consommé à l’usage sur les modèles courants",
       "subscription_feature_3": "Synchronisation entre appareils avec le même compte Taim ; les nouveaux appareils se déverrouillent avec la même phrase de chiffrement",
-      "subscription_feature_4": "Résiliable à tout moment dans Réglages iPhone > Identifiant Apple > Abonnements",
+      "subscription_feature_4": "Résiliable à tout moment",
       "subscription_cta": "S'abonner · {{price}}",
       "subscription_loading": "Chargement des formules…",
       "subscription_auto_renew": "Le paiement est débité de ton compte Apple ID à la confirmation d'achat. L'abonnement se renouvelle automatiquement sauf résiliation au moins 24 heures avant la fin de la période en cours. Gère-le dans Réglages iPhone > Identifiant Apple > Abonnements.",

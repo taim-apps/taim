@@ -384,7 +384,7 @@ impl WorkspaceApp {
                 ),
         );
 
-        // 权益：勾选图标与档位同色。
+        // 权益：无圈细勾与档位同色；行首顶部对齐，多行换行后仍贴第一行。
         let mut features = div()
             .w_full()
             .flex()
@@ -413,13 +413,18 @@ impl WorkspaceApp {
                     .w_full()
                     .flex()
                     .flex_row()
-                    .items_center()
+                    .items_start()
                     .gap(px(8.0))
-                    .child(Self::render_lucide_icon(
-                        LucideIcon::CheckCircle,
-                        14.0,
-                        rgb(accent),
-                    ))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .mt(px(3.0))
+                            .child(Self::render_lucide_icon(
+                                LucideIcon::Check,
+                                14.0,
+                                rgb(accent),
+                            )),
+                    )
                     .child(
                         div()
                             .flex_1()

@@ -2011,7 +2011,7 @@
       "subscription_feature_1": "End-to-end encrypted sync: hosts, keys, and passwords are encrypted on-device; the server stores ciphertext only",
       "subscription_feature_2": "Cloud AI balance granted each billing period, spent by usage across popular models",
       "subscription_feature_3": "Sync across devices with the same Taim account; new devices unlock with the same encryption passphrase",
-      "subscription_feature_4": "Cancel anytime in iPhone Settings > Apple ID > Subscriptions",
+      "subscription_feature_4": "Cancel anytime",
       "subscription_cta": "Subscribe · {{price}}",
       "subscription_loading": "Loading plans…",
       "subscription_auto_renew": "Payment is charged to your Apple ID at confirmation of purchase. The subscription renews automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel it in iPhone Settings > Apple ID > Subscriptions.",

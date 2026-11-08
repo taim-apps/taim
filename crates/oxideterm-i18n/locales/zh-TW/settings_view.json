@@ -2011,7 +2011,7 @@
       "subscription_feature_1": "端對端加密同步：主機、金鑰與密碼在本機加密後同步，伺服器只存密文",
       "subscription_feature_2": "每週期發放雲端 AI 額度，主流大模型按用量扣減",
       "subscription_feature_3": "同一 Taim 帳號多裝置同步，新裝置用同一加密口令解鎖",
-      "subscription_feature_4": "可隨時在 iPhone「設定 > Apple ID > 訂閱項目」中取消",
+      "subscription_feature_4": "隨時可取消訂閱",
       "subscription_cta": "訂閱 · {{price}}",
       "subscription_loading": "正在載入方案…",
       "subscription_auto_renew": "購買確認後將從你的 Apple ID 扣款。除非在目前週期結束前至少 24 小時取消，訂閱會自動續訂。可在 iPhone「設定 > Apple ID > 訂閱項目」中管理或取消。",
