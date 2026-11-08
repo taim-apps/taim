@@ -205,18 +205,6 @@ impl WorkspaceApp {
                 ));
             }
             body = body.child(row);
-            // 取消说明不占权益勾选位：放底部小字，避免与核心权益混淆。
-            body = body.child(
-                div()
-                    .w_full()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(
-                        self.i18n
-                            .t("settings_view.account.subscription_feature_4")
-                            .to_string(),
-                    ),
-            );
         }
         body.into_any_element()
     }
@@ -401,8 +389,7 @@ impl WorkspaceApp {
                             .to_string(),
                     ),
             );
-        // 权益三条：端到端加密同步、每周期 AI 余额、同一账号多设备同步；
-        // 取消说明不占勾选位，改放弹窗底部小字（见 body 尾部）。
+        // 权益三条：端到端加密同步、每周期 AI 余额、同一账号多设备同步。
         for feature_key in [
             "settings_view.account.subscription_feature_1",
             "settings_view.account.subscription_feature_2",

@@ -2011,7 +2011,6 @@
       "subscription_feature_1": "Sincronización con cifrado de extremo a extremo: hosts, claves y contraseñas se cifran en el dispositivo; el servidor solo guarda texto cifrado",
       "subscription_feature_2": "Saldo de IA en la nube en cada período de facturación, consumido por uso en los modelos más usados",
       "subscription_feature_3": "Sincronización entre dispositivos con la misma cuenta Taim; los dispositivos nuevos se desbloquean con la misma frase de cifrado",
-      "subscription_feature_4": "Cancela cuando quieras",
       "subscription_cta": "Suscribirse · {{price}}",
       "subscription_loading": "Cargando planes…",
       "subscription_auto_renew": "El pago se cargará a tu cuenta de Apple ID al confirmar la compra. La suscripción se renueva automáticamente salvo que se cancele al menos 24 horas antes del fin del periodo actual. Gestiona o cancela en Ajustes del iPhone > Apple ID > Suscripciones.",

@@ -2011,7 +2011,6 @@
       "subscription_feature_1": "Sincronizzazione con crittografia end-to-end: host, chiavi e password sono cifrati sul dispositivo; il server conserva solo testo cifrato",
       "subscription_feature_2": "Credito IA cloud a ogni periodo di fatturazione, consumato in base all’uso sui modelli più diffusi",
       "subscription_feature_3": "Sincronizzazione tra dispositivi con lo stesso account Taim; i nuovi dispositivi si sbloccano con la stessa passphrase di cifratura",
-      "subscription_feature_4": "Disdici quando vuoi",
       "subscription_cta": "Abbonati · {{price}}",
       "subscription_loading": "Caricamento dei piani…",
       "subscription_auto_renew": "Il pagamento viene addebitato sull'account ID Apple alla conferma dell'acquisto. L'abbonamento si rinnova automaticamente salvo disdetta almeno 24 ore prima della fine del periodo corrente. Gestiscilo in Impostazioni iPhone > ID Apple > Abbonamenti.",

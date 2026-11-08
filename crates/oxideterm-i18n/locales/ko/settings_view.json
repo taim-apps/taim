@@ -2011,7 +2011,6 @@
       "subscription_feature_1": "종단간 암호화 동기화: 호스트·키·비밀번호는 기기에서 암호화되며, 서버는 암호문만 저장",
       "subscription_feature_2": "결제 주기마다 클라우드 AI 잔액 지급, 주요 모델 사용량만큼 차감",
       "subscription_feature_3": "같은 Taim 계정으로 여러 기기 동기화; 새 기기는 같은 암호화 패스프레이즈로 해제",
-      "subscription_feature_4": "언제든지 취소 가능",
       "subscription_cta": "구독하기 · {{price}}",
       "subscription_loading": "요금제를 불러오는 중…",
       "subscription_auto_renew": "구매 확정 시 Apple ID 계정으로 결제됩니다. 현재 기간 종료 최소 24시간 전에 취소하지 않으면 자동 갱신됩니다. iPhone 설정 > Apple ID > 구독에서 관리하거나 취소할 수 있습니다.",
