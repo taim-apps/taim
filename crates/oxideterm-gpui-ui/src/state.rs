@@ -122,6 +122,29 @@ pub fn inline_empty_state(tokens: &ThemeTokens, label: impl Into<String>) -> Div
         .child(label.into())
 }
 
+/// 行内加载占位：转圈图标 + 文案横排居中，定高避免弹窗塌成一行小字。
+///
+/// 高度由调用方传入：各弹窗内容高度不同，写死一个全局值反而处处不对齐。
+pub fn inline_loading_state(
+    tokens: &ThemeTokens,
+    icon: impl IntoElement,
+    label: impl Into<String>,
+    min_height: f32,
+) -> Div {
+    div()
+        .w_full()
+        .min_h(px(min_height))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(tokens.spacing.two))
+        .text_size(px(tokens.metrics.ui_text_sm))
+        .text_color(rgb(tokens.ui.text_muted))
+        .child(icon)
+        .child(label.into())
+}
+
 pub fn state_notice(
     tokens: &ThemeTokens,
     tone: UiStateTone,

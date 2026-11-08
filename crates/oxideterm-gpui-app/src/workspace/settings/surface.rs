@@ -1112,6 +1112,9 @@ impl WorkspaceApp {
                         // 余额同样每次进入都拉一次:它随时可能被 AI 会话消耗,
                         // 停在旧值会让用户误判额度。
                         this.refresh_account_balance(cx);
+                        // 目录同样按需预取一次:用户点充值时数据多半已在，
+                        // 弹窗内 loading 只是兜底。
+                        this.prefetch_payment_catalog(cx);
                     }
                     cx.stop_propagation();
                     cx.notify();

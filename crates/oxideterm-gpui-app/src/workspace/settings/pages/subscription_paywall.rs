@@ -19,6 +19,8 @@ pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_WIDTH: f32 = 760.0;
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_RADIUS: f32 = 18.0;
 // 非悬停卡淡化透明度：悬停联动时只降对方卡整体不透明度，不改底色。
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_DIM_OPACITY: f32 = 0.55;
+// 加载占位最小高度：通用值只防弹窗塌成一行小字，不硬凑双卡高度。
+pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT: f32 = 160.0;
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn render_subscription_paywall_dialog(
@@ -29,6 +31,7 @@ impl WorkspaceApp {
         let annual = self.payment.subscription_offering_for(BillingPeriod::Annual);
         let discount = self.payment.annual_discount_percent();
         let busy = self.payment.operation.is_some();
+        let catalog_loading = self.payment.subscription_catalog_loading();
 
         let backdrop = dismissible_dialog_backdrop().on_mouse_down(
             MouseButton::Left,
@@ -53,6 +56,7 @@ impl WorkspaceApp {
                     annual.as_ref(),
                     discount,
                     busy,
+                    catalog_loading,
                     cx,
                 )),
         );
@@ -127,6 +131,7 @@ impl WorkspaceApp {
         annual: Option<&(String, &taim_pay::catalog::Offering)>,
         discount: Option<u32>,
         busy: bool,
+        catalog_loading: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut body = oxideterm_gpui_ui::modal::modal_body(&self.tokens)
@@ -147,7 +152,22 @@ impl WorkspaceApp {
             .rounded_b(px(rounded_shell_child_radius(
                 SUBSCRIPTION_PAYWALL_RADIUS,
             )));
-        if monthly.is_none() && annual.is_none() {
+        if catalog_loading {
+            // 加载中用通用行内占位：不硬凑双卡高度，产品与文案变化时仍成立；
+            // 数据到后允许一次高度调整，比精确对齐更通用。
+            body = body.child(oxideterm_gpui_ui::inline_loading_state(
+                &self.tokens,
+                self.render_loading_icon(
+                    "subscription-paywall-loading",
+                    16.0,
+                    rgb(self.tokens.ui.text_muted),
+                ),
+                self.i18n
+                    .t("settings_view.account.subscription_loading")
+                    .to_string(),
+                SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT,
+            ));
+        } else if monthly.is_none() && annual.is_none() {
             body = body.child(
                 div()
                     .w_full()
@@ -399,14 +419,26 @@ impl WorkspaceApp {
         }
         card = card.child(features);
 
-        // 购买按钮：与卡内统一色，整宽实心。
+        // 购买按钮：与卡内统一色，整宽实心；被点的卡切转圈，对方卡只禁用。
+        let purchasing = self
+            .payment
+            .is_purchasing_channel(&offering.1.channel_product_id);
+        let buy_icon = if purchasing {
+            self.render_loading_icon(
+                match period {
+                    BillingPeriod::Monthly => "paywall-buy-monthly-loading",
+                    BillingPeriod::Annual => "paywall-buy-annual-loading",
+                },
+                14.0,
+                rgb(button_text),
+            )
+        } else {
+            Self::render_lucide_icon(LucideIcon::Zap, 14.0, rgb(button_text)).into_any_element()
+        };
         let buy = self
             .workspace_toolbar_action_button(
                 cta,
-                Some(
-                    Self::render_lucide_icon(LucideIcon::Zap, 14.0, rgb(button_text))
-                        .into_any_element(),
-                ),
+                Some(buy_icon),
                 ToolbarButtonOptions {
                     button: ButtonOptions {
                         variant: ButtonVariant::Default,
@@ -414,6 +446,7 @@ impl WorkspaceApp {
                         radius: ButtonRadius::Md,
                         disabled: busy,
                     },
+                    loading: purchasing,
                     background: Some(rgb(accent)),
                     text_color: Some(rgb(button_text)),
                     hover_background: Some(rgb(button_hover)),

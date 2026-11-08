@@ -344,6 +344,8 @@ impl super::WorkspaceApp {
                 // 交易监听同样要等会话存在:没有会员身份就没有认证头,
                 // 监听会持续 401。
                 workspace.start_payment_listener(cx);
+                // 登录后预取目录：用户点充值时数据多半已在。
+                workspace.prefetch_payment_catalog(cx);
             });
         });
         self.signin_task = Some(task);

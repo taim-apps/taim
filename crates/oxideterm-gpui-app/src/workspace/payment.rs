@@ -67,6 +67,11 @@ pub struct PaymentState {
     pub subscription_hovered_period: Option<BillingPeriod>,
     /// 当前正在进行的操作；`None` 表示空闲。
     pub operation: Option<PaymentOperation>,
+    /// 正在购买的渠道商品 ID；只有被点的那张卡转圈，对方卡只禁用。
+    ///
+    /// 购买要等 Apple 原生面板弹起，按钮只变灰看起来像卡死：
+    /// 转圈必须落在被点的卡上，而不是整个弹窗切 loading（那会藏起价格与权益）。
+    pub purchasing_channel_product_id: Option<String>,
     /// 支付域的端点配置；`None` 表示环境配置不可用。
     pub pay_config: Option<PayConfig>,
     /// 余额取数是否在途。
@@ -90,6 +95,7 @@ impl Default for PaymentState {
             catalog: Vec::new(),
             subscription_dialog_open: false,
             operation: None,
+            purchasing_channel_product_id: None,
             pay_config: None,
             balance_fetch_in_flight: false,
             balance_refresh_pending: false,
@@ -164,6 +170,22 @@ impl PaymentState {
         self.subscription_offerings()
             .into_iter()
             .find(|(_, offering)| offering.billing_period == Some(period))
+    }
+
+    /// 指定渠道商品是否正在购买：只有被点的那张卡转圈。
+    pub fn is_purchasing_channel(&self, channel_product_id: &str) -> bool {
+        self.operation == Some(PaymentOperation::Purchase)
+            && self.purchasing_channel_product_id.as_deref() == Some(channel_product_id)
+    }
+
+    /// 订阅目录是否正在加载：目录取数在途且尚无可展示的订阅报价。
+    ///
+    /// 弹窗据此区分「加载中」与「真的无商品」：加载中显示定高占位，
+    /// 避免空态小高度与双卡大高度之间跳变；只有加载完仍无报价，
+    /// 才显示「暂无可购买的商品」。
+    pub fn subscription_catalog_loading(&self) -> bool {
+        self.operation == Some(PaymentOperation::Catalog)
+            && self.subscription_offerings().is_empty()
     }
 
     /// 年付相对月付的折扣百分比。
@@ -248,8 +270,8 @@ fn parse_reference_price(amount: &str) -> Option<f64> {
 impl WorkspaceApp {
     /// 打开订阅弹窗，并按需拉一次商品目录。
     ///
-    /// 目录为空时弹窗会显示「暂无可购买的商品」：购买入口不可用时
-    /// 要给出明确提示，而不是让点击落进一次注定失败的请求。
+    /// 目录取数在途时弹窗显示定高加载占位，而不是「暂无可购买的商品」：
+    /// 加载态与真正无商品是两个分支，由 `subscription_catalog_loading` 区分。
     pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
         self.payment.subscription_dialog_open = true;
         self.payment.subscription_hovered_period = None;
@@ -332,6 +354,8 @@ impl WorkspaceApp {
             return;
         }
         self.start_payment_listener(cx);
+        // 启动即预取目录：用户点充值时数据多半已在，弹窗内 loading 只是兜底。
+        self.prefetch_payment_catalog(cx);
     }
 
     /// 停止交易监听并清空余额状态。
@@ -346,6 +370,7 @@ impl WorkspaceApp {
         self.payment.subscription_dialog_open = false;
         self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
+        self.payment.purchasing_channel_product_id = None;
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;
         self.payment.balance_refresh_pending = false;
@@ -424,6 +449,25 @@ impl WorkspaceApp {
         self.payment_task = Some(task);
     }
 
+    /// 后台预取商品目录：已有数据或已有在途操作时直接跳过。
+    ///
+    /// 预取失败静默：目录拉取的失败不在这里提示，用户点充值时
+    /// 弹窗内 loading 会转成「暂无可购买的商品」，购买入口本身也不可用。
+    /// 未登录时同样跳过：商品目录接口需要会员身份，会 401。
+    pub(in crate::workspace) fn prefetch_payment_catalog(&mut self, cx: &mut Context<Self>) {
+        if !self.payment.catalog.is_empty() {
+            return;
+        }
+        if !self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in())
+        {
+            return;
+        }
+        self.refresh_payment_catalog(cx);
+    }
+
     /// 购买一个商品。
     ///
     /// 目录为空时不发起购买：没有商品 ID 就无法向 StoreKit 提问。
@@ -448,6 +492,8 @@ impl WorkspaceApp {
             return;
         };
         self.payment.operation = Some(PaymentOperation::Purchase);
+        self.payment.purchasing_channel_product_id = Some(channel_product_id.clone());
+        cx.notify();
         let task = cx.spawn(async move |weak, cx| {
             let client = process_runtime::api_client();
             let handle = process_runtime::spawn(async move {
@@ -486,6 +532,7 @@ impl WorkspaceApp {
                     }
                 }
                 workspace.payment.operation = None;
+                workspace.payment.purchasing_channel_product_id = None;
                 cx.notify();
             });
         });
@@ -675,5 +722,53 @@ mod tests {
         assert_eq!(products.len(), 1);
         assert_eq!(products[0].0, "AI 订阅");
         assert_eq!(products[0].1.display_price, "¥68.00");
+    }
+
+    fn subscription_catalog_entry() -> CatalogEntry {
+        CatalogEntry {
+            product_key: "ai_monthly_100".to_owned(),
+            title: "AI 订阅".to_owned(),
+            description: String::new(),
+            offerings: vec![Offering {
+                product_key: "ai_monthly_100".to_owned(),
+                channel_product_id: "com.a".to_owned(),
+                kind: taim_pay::catalog::ProductKind::Subscription,
+                reference_price: "9.990000000000".to_owned(),
+                currency: "USD".to_owned(),
+                display_price: "¥68.00".to_owned(),
+                billing_period: Some(BillingPeriod::Monthly),
+            }],
+        }
+    }
+
+    #[test]
+    fn catalog_fetch_without_offerings_is_loading_not_empty() {
+        // 加载中误显示「暂无可购买的商品」是本次要拦截的错误：
+        // 取数在途且无报价时必须走 loading 分支，取数结束仍无报价才走空态。
+        let mut state = PaymentState::default();
+        state.operation = Some(PaymentOperation::Catalog);
+        assert!(state.subscription_catalog_loading());
+
+        state.catalog = vec![subscription_catalog_entry()];
+        assert!(!state.subscription_catalog_loading());
+
+        state.operation = None;
+        state.catalog = Vec::new();
+        assert!(!state.subscription_catalog_loading());
+    }
+
+    #[test]
+    fn purchasing_spinner_only_marks_the_clicked_card() {
+        // 转圈落在被点的卡上是本次要保证的行为：对方卡只禁用不转，
+        // 否则两张卡同时转会让用户分不清点的哪张。
+        let mut state = PaymentState::default();
+        state.operation = Some(PaymentOperation::Purchase);
+        state.purchasing_channel_product_id = Some("com.a".to_owned());
+        assert!(state.is_purchasing_channel("com.a"));
+        assert!(!state.is_purchasing_channel("com.b"));
+
+        // 目录拉取等非购买操作不该让任何购买按钮转圈。
+        state.operation = Some(PaymentOperation::Catalog);
+        assert!(!state.is_purchasing_channel("com.a"));
     }
 }

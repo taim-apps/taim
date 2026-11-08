@@ -66,8 +66,9 @@ pub use segmented_control::{
     segmented_control_item, segmented_control_item_content, segmented_control_motion,
 };
 pub use state::{
-    UiStateTone, empty_state, error_state, inline_empty_state, loading_state, state_description,
-    state_icon_box, state_notice, state_primary_action, state_shell, state_title,
+    UiStateTone, empty_state, error_state, inline_empty_state, inline_loading_state,
+    loading_state, state_description, state_icon_box, state_notice, state_primary_action,
+    state_shell, state_title,
 };
 pub use surface::{
     SurfaceChrome, SurfaceKind, SurfaceOptions, SurfacePadding, color_for_background,
