@@ -188,7 +188,7 @@ impl WorkspaceApp {
 
     /// 单张价格卡：档位名、价格、权益、购买按钮，购买走各卡按钮。
     ///
-    /// 月付取信息蓝、年付取成功色：勾选图标、档位名与购买按钮用同一颜色，
+    /// 月付取饱和蓝、年付取饱和绿：勾选图标、档位名与购买按钮用同一颜色，
     /// 卡内视觉统一；悬停时本卡边框切主题色粗边框、对方卡整体淡化，
     /// 悬停本身不加灰底只保持高亮。
     fn subscription_plan_card(
@@ -199,19 +199,18 @@ impl WorkspaceApp {
         busy: bool,
         cx: &mut Context<Self>
     ) -> AnyElement {
-        // 卡内统一色：月付信息蓝、年付成功色（推荐档），按钮文字随底色走对应前景。
-        // 月付不用强调色：默认主题下强调色是橙色，且各主题强调色偏暗沉；
-        // 信息蓝在各主题里都是最鲜亮的蓝色，与年付成功绿搭配更接近参考图的蓝绿组合。
+        // 卡内统一色：月付饱和蓝、年付饱和绿（推荐档），按钮文字随底色走对应前景。
+        // 饱和色随主题按卡片底保对比度推导，比通用状态色更贴合订阅卡底。
         let (accent, button_text, button_hover) = match period {
             BillingPeriod::Monthly => (
-                self.tokens.ui.info,
+                self.tokens.ui.saturated_blue,
                 self.tokens.ui.bg,
-                self.tokens.ui.info,
+                self.tokens.ui.saturated_blue,
             ),
             BillingPeriod::Annual => (
-                self.tokens.ui.success,
+                self.tokens.ui.saturated_green,
                 self.tokens.ui.bg,
-                self.tokens.ui.success,
+                self.tokens.ui.saturated_green,
             ),
         };
         let tier_key = match period {
@@ -324,7 +323,7 @@ impl WorkspaceApp {
                 .i18n
                 .t("settings_view.account.subscription_discount")
                 .replace("{{percent}}", &percent.to_string());
-            title_row = title_row.child(self.text_badge(label, self.tokens.ui.success));
+            title_row = title_row.child(self.text_badge(label, accent));
         }
         card = card.child(title_row);
 

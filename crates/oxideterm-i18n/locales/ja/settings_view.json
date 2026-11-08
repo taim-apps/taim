@@ -788,7 +788,10 @@
         "ui_success": "成功",
         "ui_warning": "警告",
         "ui_error": "エラー",
-        "ui_info": "情報"
+        "ui_info": "情報",
+        "ui_saturated_green": "飽和グリーン",
+        "ui_saturated_blue": "飽和ブルー",
+        "ui_saturated_violet": "飽和バイオレット"
       }
     },
     "connections": {

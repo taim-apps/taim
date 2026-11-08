@@ -788,7 +788,10 @@
         "ui_success": "성공",
         "ui_warning": "경고",
         "ui_error": "오류",
-        "ui_info": "정보"
+        "ui_info": "정보",
+        "ui_saturated_green": "포화 녹색",
+        "ui_saturated_blue": "포화 파랑",
+        "ui_saturated_violet": "포화 보라"
       }
     },
     "connections": {

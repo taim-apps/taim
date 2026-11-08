@@ -51,6 +51,10 @@ pub struct AppUiColors {
     pub warning: u32,
     pub error: u32,
     pub info: u32,
+    // 订阅档位饱和色：浅色主题用固定基准，深色主题按卡片底自动保对比度推导。
+    pub saturated_green: u32,
+    pub saturated_blue: u32,
+    pub saturated_violet: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -607,6 +611,12 @@ impl ThemeTokens {
         ui.warning = ensure_minimum_contrast(ui.warning, ui.bg, 3.0);
         ui.error = ensure_minimum_contrast(ui.error, ui.bg, 3.0);
         ui.info = ensure_minimum_contrast(ui.info, ui.bg, 3.0);
+        // 内置覆盖可能改掉卡片底：饱和色以最终卡片底为准重新保对比度。
+        let (saturated_green, saturated_blue, saturated_violet) =
+            saturated_for_card(ui.bg_card);
+        ui.saturated_green = saturated_green;
+        ui.saturated_blue = saturated_blue;
+        ui.saturated_violet = saturated_violet;
         let mut tokens = Self {
             terminal: theme.terminal,
             ui,
@@ -761,10 +771,13 @@ pub fn default_tokens() -> ThemeTokens {
 }
 
 pub fn derive_ui_colors_from_terminal(theme: TerminalTheme) -> AppUiColors {
+    let bg_card = shift(theme.background, 20);
+    let (saturated_green, saturated_blue, saturated_violet) =
+        saturated_for_card(bg_card);
     AppUiColors {
         bg: theme.background,
         bg_panel: shift(theme.background, 15),
-        bg_card: shift(theme.background, 20),
+        bg_card,
         bg_hover: shift(theme.background, 30),
         bg_active: shift(theme.background, 40),
         bg_secondary: shift(theme.background, 10),
@@ -785,7 +798,24 @@ pub fn derive_ui_colors_from_terminal(theme: TerminalTheme) -> AppUiColors {
         warning: theme.yellow,
         error: theme.red,
         info: theme.blue,
+        saturated_green,
+        saturated_blue,
+        saturated_violet,
     }
+}
+
+// 订阅档位饱和色浅色基准：取浅色主题标定值，深色卡片底按对比度自动推导。
+pub const SATURATED_GREEN_BASE: u32 = 0x21b668;
+pub const SATURATED_BLUE_BASE: u32 = 0x2191f6;
+pub const SATURATED_VIOLET_BASE: u32 = 0x6666d2;
+
+pub fn saturated_for_card(bg_card: u32) -> (u32, u32, u32) {
+    // 订阅卡文字画在卡片底上，相对卡片底保 3.0 对比度（与状态色阈值一致）。
+    (
+        ensure_minimum_contrast(SATURATED_GREEN_BASE, bg_card, 3.0),
+        ensure_minimum_contrast(SATURATED_BLUE_BASE, bg_card, 3.0),
+        ensure_minimum_contrast(SATURATED_VIOLET_BASE, bg_card, 3.0),
+    )
 }
 
 fn shift(hex: u32, amount: i32) -> u32 {
@@ -958,6 +988,14 @@ mod tests {
                 ("warning/background", ui.warning, ui.bg, 3.0),
                 ("error/background", ui.error, ui.bg, 3.0),
                 ("info/background", ui.info, ui.bg, 3.0),
+                ("saturated-green/card", ui.saturated_green, ui.bg_card, 3.0),
+                ("saturated-blue/card", ui.saturated_blue, ui.bg_card, 3.0),
+                (
+                    "saturated-violet/card",
+                    ui.saturated_violet,
+                    ui.bg_card,
+                    3.0,
+                ),
             ] {
                 let ratio = color_contrast_ratio(foreground, background);
                 assert!(

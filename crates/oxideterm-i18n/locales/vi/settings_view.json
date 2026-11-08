@@ -788,7 +788,10 @@
         "ui_success": "Thành công",
         "ui_warning": "Cảnh báo",
         "ui_error": "Lỗi",
-        "ui_info": "Thông tin"
+        "ui_info": "Thông tin",
+        "ui_saturated_green": "Xanh lá bão hòa",
+        "ui_saturated_blue": "Xanh dương bão hòa",
+        "ui_saturated_violet": "Tím bão hòa"
       }
     },
     "connections": {

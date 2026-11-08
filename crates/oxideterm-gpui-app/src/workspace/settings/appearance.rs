@@ -1385,7 +1385,7 @@ impl WorkspaceApp {
             ))
             .child(self.theme_editor_ui_section(
                 "settings_view.custom_theme.section_semantic",
-                &[19, 20, 21, 22],
+                &[19, 20, 21, 22, 23, 24, 25],
                 colors,
                 cx,
             ))

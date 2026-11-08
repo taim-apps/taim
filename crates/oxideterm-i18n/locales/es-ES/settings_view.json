@@ -788,7 +788,10 @@
         "ui_success": "Éxito",
         "ui_warning": "Advertencia",
         "ui_error": "Error",
-        "ui_info": "Info"
+        "ui_info": "Info",
+        "ui_saturated_green": "Verde saturado",
+        "ui_saturated_blue": "Azul saturado",
+        "ui_saturated_violet": "Violeta saturado"
       }
     },
     "connections": {

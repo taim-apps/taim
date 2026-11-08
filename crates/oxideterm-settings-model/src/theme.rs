@@ -8,7 +8,9 @@
 //! JSON shape, color normalization, and editor value conversion.
 
 use oxideterm_settings::PersistedSettings;
-use oxideterm_theme::{AppUiColors, BUILT_IN_THEMES, TerminalTheme, ThemeTokens, theme_by_id};
+use oxideterm_theme::{
+    AppUiColors, BUILT_IN_THEMES, TerminalTheme, ThemeTokens, saturated_for_card, theme_by_id,
+};
 
 pub const CUSTOM_THEME_PREFIX: &str = "custom:";
 const CUSTOM_THEME_IMPORT_VERSION: u64 = 1;
@@ -195,6 +197,18 @@ pub const UI_THEME_COLOR_FIELDS: &[ThemeColorField] = &[
         json_key: "info",
         label_key: "ui_info",
     },
+    ThemeColorField {
+        json_key: "saturatedGreen",
+        label_key: "ui_saturated_green",
+    },
+    ThemeColorField {
+        json_key: "saturatedBlue",
+        label_key: "ui_saturated_blue",
+    },
+    ThemeColorField {
+        json_key: "saturatedViolet",
+        label_key: "ui_saturated_violet",
+    },
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -367,10 +381,13 @@ pub fn terminal_theme_from_value(value: &serde_json::Value) -> Option<TerminalTh
 }
 
 pub fn app_ui_colors_from_value(value: &serde_json::Value) -> Option<AppUiColors> {
+    // 老自定义主题缺饱和三键：按最终卡片底自动推导，保证旧数据仍可打开。
+    let bg_card = color_value(value, "bgCard")?;
+    let (fallback_green, fallback_blue, fallback_violet) = saturated_for_card(bg_card);
     Some(AppUiColors {
         bg: color_value(value, "bg")?,
         bg_panel: color_value(value, "bgPanel")?,
-        bg_card: color_value(value, "bgCard")?,
+        bg_card,
         bg_hover: color_value(value, "bgHover")?,
         bg_active: color_value(value, "bgActive")?,
         bg_secondary: color_value(value, "bgSecondary")?,
@@ -393,6 +410,9 @@ pub fn app_ui_colors_from_value(value: &serde_json::Value) -> Option<AppUiColors
         warning: color_value(value, "warning")?,
         error: color_value(value, "error")?,
         info: color_value(value, "info")?,
+        saturated_green: color_value(value, "saturatedGreen").unwrap_or(fallback_green),
+        saturated_blue: color_value(value, "saturatedBlue").unwrap_or(fallback_blue),
+        saturated_violet: color_value(value, "saturatedViolet").unwrap_or(fallback_violet),
     })
 }
 
@@ -493,6 +513,9 @@ pub fn app_ui_colors_to_colors(ui: AppUiColors) -> Vec<String> {
         format_hex_color(ui.warning),
         format_hex_color(ui.error),
         format_hex_color(ui.info),
+        format_hex_color(ui.saturated_green),
+        format_hex_color(ui.saturated_blue),
+        format_hex_color(ui.saturated_violet),
     ]
 }
 
@@ -567,6 +590,9 @@ pub fn editor_ui_colors(colors: &[String]) -> AppUiColors {
         warning: color(20, fallback.warning),
         error: color(21, fallback.error),
         info: color(22, fallback.info),
+        saturated_green: color(23, fallback.saturated_green),
+        saturated_blue: color(24, fallback.saturated_blue),
+        saturated_violet: color(25, fallback.saturated_violet),
     }
 }
 
@@ -764,5 +790,41 @@ mod tests {
                 .custom_themes
                 .contains_key(&settings.terminal.theme)
         );
+    }
+
+    #[test]
+    fn legacy_custom_theme_without_saturated_keys_derives_card_contrast_fallback() {
+        // 旧自定义主题缺饱和三键：解析不得失败，按卡片底推导回填。
+        let azurite = ThemeTokens::from_builtin(theme_by_id("azurite")).ui;
+        let value = serde_json::json!({
+            "bg": format_hex_color(azurite.bg),
+            "bgPanel": format_hex_color(azurite.bg_panel),
+            "bgCard": format_hex_color(azurite.bg_card),
+            "bgHover": format_hex_color(azurite.bg_hover),
+            "bgActive": format_hex_color(azurite.bg_active),
+            "bgSecondary": format_hex_color(azurite.bg_secondary),
+            "bgElevated": format_hex_color(azurite.bg_elevated),
+            "bgSunken": format_hex_color(azurite.bg_sunken),
+            "text": format_hex_color(azurite.text),
+            "textMuted": format_hex_color(azurite.text_muted),
+            "textSecondary": format_hex_color(azurite.text_secondary),
+            "textHeading": format_hex_color(azurite.text_heading),
+            "border": format_hex_color(azurite.border),
+            "borderStrong": format_hex_color(azurite.border_strong),
+            "divider": format_hex_color(azurite.divider),
+            "accent": format_hex_color(azurite.accent),
+            "accentHover": format_hex_color(azurite.accent_hover),
+            "accentText": format_hex_color(azurite.accent_text),
+            "accentSecondary": format_hex_color(azurite.accent_secondary),
+            "success": format_hex_color(azurite.success),
+            "warning": format_hex_color(azurite.warning),
+            "error": format_hex_color(azurite.error),
+            "info": format_hex_color(azurite.info),
+        });
+        let ui = app_ui_colors_from_value(&value).expect("旧主题仍可打开");
+        let (green, blue, violet) = saturated_for_card(azurite.bg_card);
+        assert_eq!(ui.saturated_green, green);
+        assert_eq!(ui.saturated_blue, blue);
+        assert_eq!(ui.saturated_violet, violet);
     }
 }
