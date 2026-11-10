@@ -200,7 +200,21 @@ struct AiModelRefreshWorkerDelivery {
 /// 托管目录拉取结果；失败只带错误码映射键，不带后端 `msg` 原文。
 struct AiBackendCatalogDelivery {
     generation: u64,
+    /// 该次拉取属于哪个目录；对话目录与向量目录共用同一条投递通道。
+    kind: AiBackendCatalogKind,
     result: Result<cloud_ai::BackendModelCatalog, AiBackendCatalogFailure>,
+}
+
+/// 托管目录的种类。
+///
+/// 对话目录与向量目录是后端的两个独立端点、两个独立模型集合，但共用同一条投递
+/// 通道与同一套唤醒机制：两者的生命周期、失败语义与消费方完全一致。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AiBackendCatalogKind {
+    /// 对话模型目录（`/ai/v1/models`）。
+    Chat,
+    /// 向量模型目录（`/ai/v1/embedding-models`）。
+    Embedding,
 }
 
 /// 托管目录的失败分类；文案键由 `cloud-ai` 持有，客户端不解释后端错误原文。
@@ -332,6 +346,11 @@ pub(in crate::workspace) struct AiWorkspaceEntity {
     backend_catalog_tx:
         crate::workspace::delivery::ActiveDeliverySender<AiBackendCatalogDelivery>,
     backend_catalog_rx: std::sync::mpsc::Receiver<AiBackendCatalogDelivery>,
+    /// 托管向量目录缓存；与对话目录分开拉取、分开缓存。
+    backend_embedding_catalog: Option<cloud_ai::BackendModelCatalog>,
+    backend_embedding_catalog_generation: u64,
+    backend_embedding_catalog_loading: bool,
+    backend_embedding_catalog_failure: Option<AiBackendCatalogFailure>,
     provider_key_status: HashMap<String, bool>,
     provider_key_status_pending: HashSet<String>,
     provider_key_status_tx:
@@ -1130,6 +1149,10 @@ impl AiWorkspaceEntity {
             backend_catalog_failure: None,
             backend_catalog_tx,
             backend_catalog_rx,
+            backend_embedding_catalog: None,
+            backend_embedding_catalog_generation: 0,
+            backend_embedding_catalog_loading: false,
+            backend_embedding_catalog_failure: None,
             provider_key_status: HashMap::new(),
             provider_key_status_pending: HashSet::new(),
             provider_key_status_tx,
@@ -4250,7 +4273,49 @@ impl AiWorkspaceEntity {
                     }
                     _ => AiBackendCatalogFailure::Unavailable,
                 });
-            let _ = worker_tx.send(AiBackendCatalogDelivery { generation, result });
+            let _ = worker_tx.send(AiBackendCatalogDelivery {
+                generation,
+                kind: AiBackendCatalogKind::Chat,
+                result,
+            });
+        });
+        true
+    }
+
+    /// 拉取托管向量模型目录；结果通过同一条 delivery 通道回到 UI 线程。
+    ///
+    /// 与对话目录分开拉取：两者是后端的独立端点，模型集合互不重叠，
+    /// 混在一个目录里会让用户选到不能用于该用途的模型。
+    pub(in crate::workspace) fn request_backend_embedding_catalog(
+        &mut self,
+        client: reqwest_middleware::ClientWithMiddleware,
+        gateway_root: String,
+    ) -> bool {
+        if self.backend_embedding_catalog_loading {
+            return false;
+        }
+        self.backend_embedding_catalog_generation =
+            self.backend_embedding_catalog_generation.saturating_add(1);
+        let generation = self.backend_embedding_catalog_generation;
+        self.backend_embedding_catalog_loading = true;
+        self.backend_embedding_catalog_failure = None;
+        let worker_tx = self.backend_catalog_tx.clone();
+        self.task_runtime.spawn(async move {
+            let result = cloud_ai::fetch_backend_embedding_catalog(&client, &gateway_root)
+                .await
+                .map_err(|error| match error {
+                    cloud_ai::CloudAiError::Backend { .. } => {
+                        AiBackendCatalogFailure::Backend(
+                            error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
+                        )
+                    }
+                    _ => AiBackendCatalogFailure::Unavailable,
+                });
+            let _ = worker_tx.send(AiBackendCatalogDelivery {
+                generation,
+                kind: AiBackendCatalogKind::Embedding,
+                result,
+            });
         });
         true
     }
@@ -4265,6 +4330,22 @@ impl AiWorkspaceEntity {
 
     pub(in crate::workspace) fn backend_catalog_failure(&self) -> Option<AiBackendCatalogFailure> {
         self.backend_catalog_failure.clone()
+    }
+
+    pub(in crate::workspace) fn backend_embedding_catalog(
+        &self,
+    ) -> Option<&cloud_ai::BackendModelCatalog> {
+        self.backend_embedding_catalog.as_ref()
+    }
+
+    pub(in crate::workspace) fn backend_embedding_catalog_is_loading(&self) -> bool {
+        self.backend_embedding_catalog_loading
+    }
+
+    pub(in crate::workspace) fn backend_embedding_catalog_failure(
+        &self,
+    ) -> Option<AiBackendCatalogFailure> {
+        self.backend_embedding_catalog_failure.clone()
     }
 
     fn schedule_backend_catalog_delivery(&self, cx: &mut Context<Self>) {
@@ -4302,18 +4383,38 @@ impl AiWorkspaceEntity {
         );
         let delivered = drain.items.len();
         for delivery in drain.items {
-            if delivery.generation != self.backend_catalog_generation {
-                continue;
-            }
-            self.backend_catalog_loading = false;
-            match delivery.result {
-                Ok(catalog) => {
-                    self.backend_catalog = Some(catalog);
-                    self.backend_catalog_failure = None;
+            match delivery.kind {
+                AiBackendCatalogKind::Chat => {
+                    if delivery.generation != self.backend_catalog_generation {
+                        continue;
+                    }
+                    self.backend_catalog_loading = false;
+                    match delivery.result {
+                        Ok(catalog) => {
+                            self.backend_catalog = Some(catalog);
+                            self.backend_catalog_failure = None;
+                        }
+                        Err(failure) => {
+                            // 失败时保留上一次成功的目录，避免已选模型突然从列表消失。
+                            self.backend_catalog_failure = Some(failure);
+                        }
+                    }
                 }
-                Err(failure) => {
-                    // 失败时保留上一次成功的目录，避免已选模型突然从列表消失。
-                    self.backend_catalog_failure = Some(failure);
+                AiBackendCatalogKind::Embedding => {
+                    if delivery.generation != self.backend_embedding_catalog_generation {
+                        continue;
+                    }
+                    self.backend_embedding_catalog_loading = false;
+                    match delivery.result {
+                        Ok(catalog) => {
+                            self.backend_embedding_catalog = Some(catalog);
+                            self.backend_embedding_catalog_failure = None;
+                        }
+                        Err(failure) => {
+                            // 失败时保留上一次成功的目录，避免已选模型突然从列表消失。
+                            self.backend_embedding_catalog_failure = Some(failure);
+                        }
+                    }
                 }
             }
         }

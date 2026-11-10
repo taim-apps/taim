@@ -392,3 +392,44 @@ fn managed_model_keeps_the_platform_as_its_context_window_dimension() {
         "托管模型查不到用户配置的窗口值就会按 8192 裁剪历史"
     );
 }
+
+#[test]
+fn managed_embedding_endpoints_are_distinct_from_the_chat_family() {
+    // 向量透传端点、向量目录端点与对话端点三者互不相同：
+    // 把向量目录推导成对话目录会让用户选到不能对话的模型，
+    // 把向量透传推导成对话透传的子路径会让请求发到错误端点。
+    let backend = "https://api.taim.app";
+
+    assert_eq!(
+        crate::managed_embedding_root(backend),
+        "https://api.taim.app/app-api/ai/v1/embeddings"
+    );
+    assert_eq!(
+        crate::managed_embedding_models_root(backend),
+        "https://api.taim.app/app-api/ai/v1/embedding-models"
+    );
+    assert_eq!(
+        crate::managed_chat_root(backend),
+        "https://api.taim.app/app-api/ai/v1/chat"
+    );
+    // 目录端点不能是向量透传端点的固定替换：那会落到对话目录。
+    assert_ne!(
+        crate::managed_embedding_models_root(backend),
+        crate::managed_chat_root(backend).replace("/chat", "/models")
+    );
+}
+
+#[test]
+fn managed_embedding_roots_tolerate_a_trailing_slash() {
+    // 后端根来自配置，可能带尾斜杠；不修剪会拼出双斜杠路径。
+    let backend = "https://api.taim.app/";
+
+    assert_eq!(
+        crate::managed_embedding_root(backend),
+        "https://api.taim.app/app-api/ai/v1/embeddings"
+    );
+    assert_eq!(
+        crate::managed_embedding_models_root(backend),
+        "https://api.taim.app/app-api/ai/v1/embedding-models"
+    );
+}

@@ -81,7 +81,13 @@ impl WorkspaceApp {
     }
 
     fn configured_agent_models(&self) -> Vec<AgentModel> {
-        ai_provider_views(&self.settings_store.settings().ai.providers)
+        let settings = self.settings_store.settings();
+        // 托管路径的子 Agent 只能用父会话的云端模型，自管 provider 没有对应的
+        // 托管路由；把自管模型列出来只会让用户选到一个必然失败的选择。
+        if settings.ai.active_backend == AiActiveBackend::Backend {
+            return Vec::new();
+        }
+        ai_provider_views(&settings.ai.providers)
             .into_iter()
             .filter(|provider| provider.enabled)
             .flat_map(|provider| {

@@ -698,6 +698,14 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = self.settings_store.settings();
+        // 托管路径的向量计算由后端承担，没有本地 provider 也没有 API key；
+        // 自管路径仍按既有规则解析 provider 与密钥状态。
+        let managed = oxideterm_ai::is_managed_embedding_config(
+            settings.ai.embedding_config.as_ref(),
+        );
+        let managed_model = oxideterm_ai::managed_embedding_model(
+            settings.ai.embedding_config.as_ref(),
+        );
         let preliminary = oxideterm_ai::resolve_ai_embedding_provider(
             &settings.ai.providers,
             settings.ai.active_provider_id.as_deref(),
@@ -714,51 +722,76 @@ impl WorkspaceApp {
             settings.ai.embedding_config.as_ref(),
             has_api_key,
         );
-        let provider_label = settings
-            .ai
-            .embedding_config
-            .as_ref()
-            .and_then(|config| config.get("providerId"))
-            .and_then(serde_json::Value::as_str)
-            .and_then(|provider_id| {
-                ai_provider_views(settings)
-                    .into_iter()
-                    .find(|provider| provider.id == provider_id)
-                    .map(|provider| provider.name)
-            })
-            .unwrap_or_else(|| {
-                self.i18n
-                    .t("settings_view.knowledge.auto_embedding_provider")
-            });
-        let model_value = self.current_settings_input_value(SettingsInput::AiEmbeddingModel, cx);
-        let status = match resolved.reason {
-            oxideterm_ai::AiEmbeddingProviderReason::Ready => resolved
-                .provider
+        let provider_label = if managed {
+            self.i18n.t("settings_view.ai.taim_backend")
+        } else {
+            settings
+                .ai
+                .embedding_config
                 .as_ref()
-                .map(|provider| {
-                    self.i18n
-                        .t("settings_view.knowledge.semantic_search_using")
-                        .replace("{{provider}}", &provider.name)
-                        .replace("{{model}}", &resolved.model)
+                .and_then(|config| config.get("providerId"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(|provider_id| {
+                    ai_provider_views(settings)
+                        .into_iter()
+                        .find(|provider| provider.id == provider_id)
+                        .map(|provider| provider.name)
                 })
                 .unwrap_or_else(|| {
                     self.i18n
-                        .t("settings_view.knowledge.semantic_search_not_configured")
-                }),
-            oxideterm_ai::AiEmbeddingProviderReason::MissingModel => self
-                .i18n
-                .t("settings_view.knowledge.semantic_search_missing_model"),
-            oxideterm_ai::AiEmbeddingProviderReason::MissingApiKey => self
-                .i18n
-                .t("settings_view.knowledge.embedding_api_key_missing"),
-            oxideterm_ai::AiEmbeddingProviderReason::UnsupportedProvider => self
-                .i18n
-                .t("settings_view.knowledge.embedding_provider_unsupported"),
-            oxideterm_ai::AiEmbeddingProviderReason::NoProvider => self
-                .i18n
-                .t("settings_view.knowledge.semantic_search_not_configured"),
+                        .t("settings_view.knowledge.auto_embedding_provider")
+                })
         };
-        let status_color = if resolved.reason == oxideterm_ai::AiEmbeddingProviderReason::Ready {
+        let model_value = if managed {
+            managed_model.clone()
+        } else {
+            self.current_settings_input_value(SettingsInput::AiEmbeddingModel, cx)
+        };
+        let status = if managed {
+            if managed_model.is_empty() {
+                self.i18n
+                    .t("settings_view.knowledge.semantic_search_missing_model")
+            } else {
+                self.i18n
+                    .t("settings_view.knowledge.semantic_search_using")
+                    .replace("{{provider}}", &provider_label)
+                    .replace("{{model}}", &managed_model)
+            }
+        } else {
+            match resolved.reason {
+                oxideterm_ai::AiEmbeddingProviderReason::Ready => resolved
+                    .provider
+                    .as_ref()
+                    .map(|provider| {
+                        self.i18n
+                            .t("settings_view.knowledge.semantic_search_using")
+                            .replace("{{provider}}", &provider.name)
+                            .replace("{{model}}", &resolved.model)
+                    })
+                    .unwrap_or_else(|| {
+                        self.i18n
+                            .t("settings_view.knowledge.semantic_search_not_configured")
+                    }),
+                oxideterm_ai::AiEmbeddingProviderReason::MissingModel => self
+                    .i18n
+                    .t("settings_view.knowledge.semantic_search_missing_model"),
+                oxideterm_ai::AiEmbeddingProviderReason::MissingApiKey => self
+                    .i18n
+                    .t("settings_view.knowledge.embedding_api_key_missing"),
+                oxideterm_ai::AiEmbeddingProviderReason::UnsupportedProvider => self
+                    .i18n
+                    .t("settings_view.knowledge.embedding_provider_unsupported"),
+                oxideterm_ai::AiEmbeddingProviderReason::NoProvider => self
+                    .i18n
+                    .t("settings_view.knowledge.semantic_search_not_configured"),
+            }
+        };
+        let status_ready = if managed {
+            !managed_model.is_empty()
+        } else {
+            resolved.reason == oxideterm_ai::AiEmbeddingProviderReason::Ready
+        };
+        let status_color = if status_ready {
             self.tokens.ui.success
         } else {
             self.tokens.ui.text_muted
@@ -944,13 +977,24 @@ impl WorkspaceApp {
                                                 .text_color(rgb(self.tokens.ui.text_muted))
                                                 .child(self.i18n.t("settings_view.ai.embedding_model")),
                                         )
-                                        .child(self.settings_text_input_control(
-                                            SettingsInput::AiEmbeddingModel,
-                                            model_value,
-                                            self.i18n.t("settings_view.ai.embedding_model"),
-                                            224.0,
-                                            cx,
-                                        )),
+                                        // 托管路径的模型来自后端目录，只能选不能手填：
+                                        // 手填的标识不在目录里，后端会按"模型不存在"拒绝。
+                                        .child(if managed {
+                                            self.ai_settings_select_control(
+                                                SettingsSelect::AiEmbeddingModel,
+                                                model_value,
+                                                224.0,
+                                                cx,
+                                            )
+                                        } else {
+                                            self.settings_text_input_control(
+                                                SettingsInput::AiEmbeddingModel,
+                                                model_value,
+                                                self.i18n.t("settings_view.ai.embedding_model"),
+                                                224.0,
+                                                cx,
+                                            )
+                                        }),
                                 ),
                         ),
                 )

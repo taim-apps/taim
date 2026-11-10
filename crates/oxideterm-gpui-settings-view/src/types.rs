@@ -99,6 +99,7 @@ impl SettingsSelectAnchorExt for SettingsSelect {
             Self::NetworkProxyAuth => SelectAnchorId::SettingsNetworkProxyAuth,
             Self::AiProviderTemplate => SelectAnchorId::SettingsAiProviderTemplate,
             Self::AiEmbeddingProvider => SelectAnchorId::SettingsAiEmbeddingProvider,
+            Self::AiEmbeddingModel => SelectAnchorId::SettingsAiEmbeddingModel,
             Self::KnowledgeCollectionScope => SelectAnchorId::SettingsKnowledgeCollectionScope,
             Self::KnowledgeDocumentFormat => SelectAnchorId::SettingsKnowledgeDocumentFormat,
             Self::AiMcpTransport => SelectAnchorId::SettingsAiMcpTransport,

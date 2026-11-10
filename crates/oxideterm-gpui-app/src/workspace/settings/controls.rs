@@ -1659,6 +1659,37 @@ impl WorkspaceApp {
                         cx.stop_propagation();
                     }),
                 ));
+                // 托管向量是独立于自管 provider 的一档：模型由后端目录给出，凭据由后端承担。
+                // 不把它放进自管列表，否则用户看不出向量计算会走云端并计费。
+                let managed_selected =
+                    current.as_deref() == Some(oxideterm_ai::MANAGED_BACKEND_PROVIDER_ID);
+                popup = popup.child(select_option_action(
+                    select_option(
+                        &self.tokens,
+                        self.i18n.t("settings_view.ai.taim_backend"),
+                        managed_selected,
+                    ),
+                    false,
+                    false,
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.close_settings_select();
+                        this.edit_settings(
+                            |settings| {
+                                // 换到托管路径时旧的模型标识不属于托管目录，
+                                // 留着会让后端按不存在的模型拒绝请求。
+                                settings.ai.embedding_config = Some(serde_json::json!({
+                                    "providerId": oxideterm_ai::MANAGED_BACKEND_PROVIDER_ID,
+                                    "model": ""
+                                }));
+                            },
+                            cx,
+                        );
+                        // 托管路径的模型只能从后端向量目录里选：选中后立刻拉目录，
+                        // 否则用户点开模型选择器只会看到空列表。
+                        this.refresh_ai_backend_embedding_catalog(cx);
+                        cx.stop_propagation();
+                    }),
+                ));
                 for provider in ai_provider_views(settings) {
                     let provider_id = provider.id.clone();
                     let selected = current.as_deref() == Some(provider.id.as_str());
@@ -1683,6 +1714,125 @@ impl WorkspaceApp {
                                         "providerId": provider_id,
                                         "model": model
                                     }));
+                                },
+                                cx,
+                            );
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
+            (SettingsTab::Knowledge, SettingsSelect::AiEmbeddingModel) => {
+                // 托管路径的模型来自后端向量目录；自管路径的模型来自本地 provider 配置。
+                // 两者的候选集合互不重叠，混列会让用户选到不能用于该用途的模型。
+                let managed = oxideterm_ai::is_managed_embedding_config(
+                    settings.ai.embedding_config.as_ref(),
+                );
+                let current = settings
+                    .ai
+                    .embedding_config
+                    .as_ref()
+                    .and_then(|config| config.get("model"))
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string);
+                let mut popup = select_panel_overlay_popup_with_max_height(
+                    &self.tokens,
+                    width.max(AI_PROVIDER_SELECT_W),
+                    320.0,
+                );
+                let candidates: Vec<(String, String)> = if managed {
+                    let catalog = self.ai_entity.read(cx).backend_embedding_catalog().cloned();
+                    match catalog {
+                        Some(catalog) => catalog
+                            .entries()
+                            .iter()
+                            .map(|entry| (entry.id.clone(), entry.taim_display_name.clone()))
+                            .collect(),
+                        // 目录未到手：区分「还在拉」与「拉失败」，两者都给出可点刷新的出口，
+                        // 否则用户看到一个空列表却不知道原因。
+                        None => {
+                            let loading =
+                                self.ai_entity.read(cx).backend_embedding_catalog_is_loading();
+                            let message = if loading {
+                                self.i18n.t("settings_view.ai.cloud_catalog_loading")
+                            } else {
+                                match self
+                                    .ai_entity
+                                    .read(cx)
+                                    .backend_embedding_catalog_failure()
+                                {
+                                    Some(crate::workspace::ai_state::AiBackendCatalogFailure::Backend(
+                                        label,
+                                    )) => self.i18n.t(label),
+                                    _ => self.i18n.t("settings_view.ai.cloud_catalog_unavailable"),
+                                }
+                            };
+                            popup = popup.child(select_option_action(
+                                select_option(&self.tokens, message, false),
+                                false,
+                                false,
+                                cx.listener(|this, _event, _window, cx| {
+                                    this.reload_ai_backend_embedding_catalog(cx);
+                                    cx.stop_propagation();
+                                }),
+                            ));
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    ai_provider_views(settings)
+                        .into_iter()
+                        .flat_map(|provider| {
+                            provider
+                                .models
+                                .into_iter()
+                                .map(|model| (model.clone(), model))
+                        })
+                        .collect()
+                };
+                for (model, label) in candidates {
+                    let selected = current.as_deref() == Some(model.as_str());
+                    // 托管路径把后端模型编号一并持久化：目录是懒加载的，
+                    // 应用重启后目录未到手时仍要能定位后端模型。
+                    let backend_model_id = if managed {
+                        self.ai_entity
+                            .read(cx)
+                            .backend_embedding_catalog()
+                            .and_then(|catalog| catalog.backend_model_id(&model))
+                    } else {
+                        None
+                    };
+                    popup = popup.child(select_option_action(
+                        select_option(&self.tokens, label, selected),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            let model = model.clone();
+                            this.close_settings_select();
+                            this.edit_settings(
+                                move |settings| {
+                                    let provider_id = settings
+                                        .ai
+                                        .embedding_config
+                                        .as_ref()
+                                        .and_then(|config| config.get("providerId"))
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default()
+                                        .to_string();
+                                    let mut config = serde_json::json!({
+                                        "providerId": provider_id,
+                                        "model": model
+                                    });
+                                    if let Some(backend_model_id) = backend_model_id {
+                                        if let Some(object) = config.as_object_mut() {
+                                            object.insert(
+                                                "backendModelId".to_string(),
+                                                serde_json::json!(backend_model_id),
+                                            );
+                                        }
+                                    }
+                                    settings.ai.embedding_config = Some(config);
                                 },
                                 cx,
                             );

@@ -31,7 +31,12 @@ pub enum SearchMode {
     /// BM25 keyword search only (no embeddings required).
     KeywordOnly,
     /// Full hybrid: BM25 + vector similarity with RRF fusion.
-    Hybrid { query_vector: Vec<f32> },
+    ///
+    /// `query_space` 是查询向量的空间标识：只有同一空间的向量参与相似度计算。
+    Hybrid {
+        query_vector: Vec<f32>,
+        query_space: String,
+    },
 }
 
 /// Perform a hybrid search across the given collections.
@@ -50,16 +55,23 @@ pub fn search(
     mode: SearchMode,
     top_k: usize,
 ) -> Result<Vec<SearchResult>, RagError> {
-    let is_hybrid = matches!(mode, SearchMode::Hybrid { .. });
-
     // Phase 1: BM25
     let bm25_hits = search_bm25(store, query, collection_ids, CANDIDATES_PER_PATH)?;
 
     // Phase 2: Vector (optional)
     let vector_hits = match &mode {
         SearchMode::KeywordOnly => Vec::new(),
-        SearchMode::Hybrid { query_vector } => {
-            search_vector(store, query_vector, collection_ids, CANDIDATES_PER_PATH)?
+        SearchMode::Hybrid {
+            query_vector,
+            query_space,
+        } => {
+            search_vector(
+                store,
+                query_vector,
+                query_space,
+                collection_ids,
+                CANDIDATES_PER_PATH,
+            )?
         }
     };
 
@@ -76,12 +88,15 @@ pub fn search(
 
     // Phase 5: MMR diversity reranking (hybrid mode only)
     // Overfetch 2×top_k candidates, then diversify to top_k
-    let selected = if is_hybrid && fused.len() > top_k {
-        let candidates: Vec<(String, f64, SearchSource)> =
-            fused.into_iter().take(top_k * 2).collect();
-        apply_mmr(store, &candidates, top_k)?
-    } else {
-        fused.into_iter().take(top_k).collect()
+    let selected = match &mode {
+        // 关键词模式不做 MMR：没有向量可比，多样性无从计算。
+        SearchMode::KeywordOnly => fused.into_iter().take(top_k).collect(),
+        SearchMode::Hybrid { query_space, .. } if fused.len() > top_k => {
+            let candidates: Vec<(String, f64, SearchSource)> =
+                fused.into_iter().take(top_k * 2).collect();
+            apply_mmr(store, &candidates, top_k, query_space)?
+        }
+        SearchMode::Hybrid { .. } => fused.into_iter().take(top_k).collect(),
     };
 
     // Phase 6: Batch-load chunks and metadata, then assemble results
@@ -172,11 +187,15 @@ fn rrf_fuse(bm25_hits: &[Bm25Hit], vector_hits: &[VectorHit]) -> Vec<(String, f6
 /// Maximal Marginal Relevance: select `top_k` results that balance
 /// relevance (from RRF score) and diversity (low inter-chunk cosine similarity).
 ///
+/// `query_space` 是查询向量的空间标识：多样性比较用的是块之间的向量相似度，
+/// 跨空间的相似度没有语义，因此只取同一空间的向量参与比较。
+///
 /// Falls back to simple truncation when no embeddings are available.
 fn apply_mmr(
     store: &RagStore,
     candidates: &[(String, f64, SearchSource)],
     top_k: usize,
+    query_space: &str,
 ) -> Result<Vec<(String, f64, SearchSource)>, RagError> {
     if candidates.len() <= top_k {
         return Ok(candidates.to_vec());
@@ -189,6 +208,7 @@ fn apply_mmr(
     // Build map: chunk_id → vector
     let emb_map: HashMap<String, &[f32]> = embeddings
         .iter()
+        .filter(|e| e.space_id == query_space)
         .map(|e| (e.chunk_id.clone(), e.vector.as_slice()))
         .collect();
 

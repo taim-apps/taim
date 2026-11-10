@@ -123,6 +123,7 @@ pub enum SettingsSelect {
     NetworkProxyAuth,
     AiProviderTemplate,
     AiEmbeddingProvider,
+    AiEmbeddingModel,
     KnowledgeCollectionScope,
     KnowledgeDocumentFormat,
     AiMcpTransport,

@@ -89,7 +89,7 @@ pub(crate) fn chat_stream_timeout(config: &AiChatStreamConfig) -> std::time::Dur
 }
 
 /// 从信封里取网关错误码；只有 `code` 与 `msg` 同时成立才算后端自身错误。
-fn gateway_error_code(body: &str) -> Option<i64> {
+pub(crate) fn gateway_error_code(body: &str) -> Option<i64> {
     let json: serde_json::Value = serde_json::from_str(body).ok()?;
     json.get("msg").and_then(serde_json::Value::as_str)?;
     json.get("code").and_then(serde_json::Value::as_i64)

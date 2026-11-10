@@ -26,7 +26,11 @@ const MAX_QUERY_LENGTH: usize = 10_000;
 #[derive(Default)]
 struct HnswRebuildState {
     running: bool,
-    rerun_requested: bool,
+    /// 待重建的向量空间。
+    ///
+    /// 一个索引文件只服务一个空间，因此重建必须知道建的是哪个空间的索引；
+    /// 多个空间同时排队时后者覆盖前者，与索引文件只能存一份的现实一致。
+    pending_space: Option<String>,
 }
 
 #[derive(Default)]
@@ -35,41 +39,45 @@ struct HnswRebuildCoordinator {
 }
 
 impl HnswRebuildCoordinator {
-    fn request_or_queue(&self) -> bool {
+    /// 登记一次重建请求；返回是否需要新起后台线程。
+    fn request_or_queue(&self, space_id: String) -> bool {
         let mut state = self.state.lock().expect("hnsw rebuild lock poisoned");
+        state.pending_space = Some(space_id);
         if state.running {
-            state.rerun_requested = true;
             false
         } else {
             state.running = true;
-            state.rerun_requested = false;
             true
         }
     }
 
-    fn finish_cycle(&self) -> bool {
+    /// 取出待重建的空间标识；没有排队请求时同时释放运行权。
+    ///
+    /// 取空与释放运行权必须在同一次持锁里完成：否则请求落在两者之间时，
+    /// 既没有线程会接手重建，运行权又已经被释放，这次重建就永远丢了。
+    fn take_space(&self) -> Option<String> {
         let mut state = self.state.lock().expect("hnsw rebuild lock poisoned");
-        if state.rerun_requested {
-            state.rerun_requested = false;
-            true
-        } else {
-            state.running = false;
-            false
+        match state.pending_space.take() {
+            Some(space_id) => Some(space_id),
+            None => {
+                state.running = false;
+                None
+            }
         }
     }
 
     fn abort(&self) {
         let mut state = self.state.lock().expect("hnsw rebuild lock poisoned");
         state.running = false;
-        state.rerun_requested = false;
+        state.pending_space = None;
     }
 }
 
 static HNSW_REBUILD_COORDINATOR: LazyLock<HnswRebuildCoordinator> =
     LazyLock::new(HnswRebuildCoordinator::default);
 
-fn queue_hnsw_rebuild(store: RagStore) {
-    if !HNSW_REBUILD_COORDINATOR.request_or_queue() {
+fn queue_hnsw_rebuild(store: RagStore, space_id: String) {
+    if !HNSW_REBUILD_COORDINATOR.request_or_queue(space_id) {
         tracing::debug!("HNSW rebuild already running; queued another pass");
         return;
     }
@@ -77,13 +85,10 @@ fn queue_hnsw_rebuild(store: RagStore) {
     if let Err(error) = std::thread::Builder::new()
         .name("oxideterm-rag-hnsw-rebuild".to_string())
         .spawn(move || {
-            loop {
-                if let Err(error) = store.rebuild_hnsw_index() {
+            // 取不到待重建的空间说明没有排队请求：运行权已随之释放，退出即可。
+            while let Some(space_id) = HNSW_REBUILD_COORDINATOR.take_space() {
+                if let Err(error) = store.rebuild_hnsw_index(&space_id) {
                     tracing::warn!("Async HNSW rebuild failed: {}", error);
-                }
-
-                if !HNSW_REBUILD_COORDINATOR.finish_cycle() {
-                    break;
                 }
             }
         })
@@ -120,7 +125,8 @@ pub struct AddDocumentRequest {
 #[serde(rename_all = "camelCase")]
 pub struct StoreEmbeddingsRequest {
     pub embeddings: Vec<EmbeddingInputRequest>,
-    pub model_name: String,
+    /// 产出这些向量的空间标识。
+    pub space_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -136,6 +142,11 @@ pub struct SearchRequest {
     pub query: String,
     pub collection_ids: Vec<String>,
     pub query_vector: Option<Vec<f32>>,
+    /// 查询向量所属的向量空间标识。
+    ///
+    /// 为空表示调用方没有可比较的空间：检索退化为纯关键词检索。给了向量但
+    /// 不给空间标识会让检索方无从判断向量可比性，只能放弃向量路径。
+    pub query_space: Option<String>,
     pub top_k: Option<usize>,
 }
 
@@ -467,9 +478,10 @@ pub fn rag_list_documents(
 pub fn rag_get_pending_embeddings(
     store: &RagStore,
     collection_id: &str,
+    space_id: &str,
     limit: Option<usize>,
 ) -> Result<Vec<PendingEmbeddingResponse>, String> {
-    embedding::get_pending_embeddings(store, collection_id, limit.unwrap_or(50))
+    embedding::get_pending_embeddings(store, collection_id, space_id, limit.unwrap_or(50))
         .map_err(|e| e.to_string())
         .map(|pending| {
             pending
@@ -483,6 +495,10 @@ pub fn rag_store_embeddings(
     store: &RagStore,
     request: StoreEmbeddingsRequest,
 ) -> Result<usize, String> {
+    if request.space_id.trim().is_empty() {
+        return Err("Embedding space id must not be empty".to_string());
+    }
+    let space_id = request.space_id.clone();
     let records: Vec<EmbeddingRecord> = request
         .embeddings
         .into_iter()
@@ -491,7 +507,7 @@ pub fn rag_store_embeddings(
             EmbeddingRecord {
                 chunk_id: input.chunk_id,
                 vector: input.vector,
-                model_name: request.model_name.clone(),
+                space_id: space_id.clone(),
                 dimensions,
             }
         })
@@ -512,7 +528,7 @@ pub fn rag_store_embeddings(
         }
     }
     let count = embedding::store_embeddings(store, records).map_err(|e| e.to_string())?;
-    queue_hnsw_rebuild(store.clone());
+    queue_hnsw_rebuild(store.clone(), space_id);
     Ok(count)
 }
 
@@ -529,9 +545,13 @@ pub fn rag_search(
         }
     }
     let top_k = request.top_k.unwrap_or(5);
-    let mode = match request.query_vector {
-        Some(query_vector) => search::SearchMode::Hybrid { query_vector },
-        None => search::SearchMode::KeywordOnly,
+    // 有向量但没有空间标识时不能走向量路径：检索方无从判断向量是否可比，
+    // 强行比较会得到跨空间的相似度。此时退化为纯关键词检索。
+    let mode = match (request.query_vector, request.query_space) {
+        (Some(query_vector), Some(query_space)) => {
+            search::SearchMode::Hybrid { query_vector, query_space }
+        }
+        _ => search::SearchMode::KeywordOnly,
     };
     search::search(store, &request.query, &request.collection_ids, mode, top_k)
         .map_err(|e| e.to_string())
@@ -743,6 +763,7 @@ pub fn rag_copy_document(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider_embeddings::{embedding_space_identity, managed_embedding_space_identity};
 
     fn temp_store(test_name: &str) -> RagStore {
         let directory = std::env::temp_dir().join(format!(
@@ -756,14 +777,237 @@ mod tests {
     }
 
     #[test]
-    fn hnsw_rebuild_coordinator_queues_one_follow_up_pass() {
+    fn hnsw_rebuild_coordinator_keeps_the_latest_request_and_releases_when_idle() {
         let coordinator = HnswRebuildCoordinator::default();
 
-        assert!(coordinator.request_or_queue());
-        assert!(!coordinator.request_or_queue());
-        assert!(coordinator.finish_cycle());
-        assert!(!coordinator.finish_cycle());
-        assert!(coordinator.request_or_queue());
+        // 第一轮请求自己起线程；运行期间的请求只能覆盖待重建空间，因为索引文件
+        // 只能服务一个空间，最后一次入库的空间就是索引应当服务的空间。
+        assert!(coordinator.request_or_queue("space-a".to_string()));
+        assert!(!coordinator.request_or_queue("space-b".to_string()));
+
+        assert_eq!(coordinator.take_space(), Some("space-b".to_string()));
+        // 没有待重建请求时运行权随之释放，下一次请求重新起线程。
+        assert_eq!(coordinator.take_space(), None);
+        assert!(coordinator.request_or_queue("space-c".to_string()));
+    }
+
+    #[test]
+    fn search_degrades_to_keyword_retrieval_for_a_foreign_vector_space() {
+        let store = temp_store("search_space_guard");
+        let collection = rag_create_collection(
+            &store,
+            CreateCollectionRequest {
+                name: "docs".to_string(),
+                scope: DocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let document = rag_add_document(
+            &store,
+            AddDocumentRequest {
+                collection_id: collection.id,
+                title: "runbook".to_string(),
+                content: "restart the gateway service to apply the configuration".to_string(),
+                format: "plaintext".to_string(),
+                source_path: None,
+            },
+        )
+        .unwrap();
+        let chunks = store.get_chunks_for_doc(&document.id).unwrap();
+        let chunk_id = chunks[0].id.clone();
+        // 维度相同的向量，但来自另一个空间：维度检查无法把它们区分开。
+        store
+            .store_embeddings_batch(&[EmbeddingRecord {
+                chunk_id: chunk_id.clone(),
+                vector: vec![1.0, 0.0],
+                space_id: "other-space".to_string(),
+                dimensions: 2,
+            }])
+            .unwrap();
+        store.wait_for_bm25_rebuild(std::time::Duration::from_secs(5));
+        // 查询空间与向量空间不匹配时，向量路径不得参与：检索退化为关键词检索，
+        // 结果仍然可用但不会声称命中向量。
+        let results = rag_search(
+            &store,
+            SearchRequest {
+                query: "gateway".to_string(),
+                collection_ids: Vec::new(),
+                query_vector: Some(vec![1.0, 0.0]),
+                query_space: Some("test-space".to_string()),
+                top_k: Some(5),
+            },
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].chunk_id, chunk_id);
+        assert_eq!(results[0].source, "bm25");
+
+        // 查询空间与向量空间一致时，向量路径参与检索。
+        let results = rag_search(
+            &store,
+            SearchRequest {
+                query: "gateway".to_string(),
+                collection_ids: Vec::new(),
+                query_vector: Some(vec![1.0, 0.0]),
+                query_space: Some("other-space".to_string()),
+                top_k: Some(5),
+            },
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].source, "both");
+    }
+
+    #[test]
+    fn search_without_a_vector_space_ignores_the_query_vector() {
+        let store = temp_store("search_missing_space");
+        let collection = rag_create_collection(
+            &store,
+            CreateCollectionRequest {
+                name: "docs".to_string(),
+                scope: DocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let document = rag_add_document(
+            &store,
+            AddDocumentRequest {
+                collection_id: collection.id,
+                title: "runbook".to_string(),
+                content: "restart the gateway service to apply the configuration".to_string(),
+                format: "plaintext".to_string(),
+                source_path: None,
+            },
+        )
+        .unwrap();
+        let chunks = store.get_chunks_for_doc(&document.id).unwrap();
+        store
+            .store_embeddings_batch(&[EmbeddingRecord {
+                chunk_id: chunks[0].id.clone(),
+                vector: vec![1.0, 0.0],
+                space_id: "some-space".to_string(),
+                dimensions: 2,
+            }])
+            .unwrap();
+        store.wait_for_bm25_rebuild(std::time::Duration::from_secs(5));
+
+        // 没有空间标识就无从判断向量可比性，只能放弃向量路径。
+        let results = rag_search(
+            &store,
+            SearchRequest {
+                query: "gateway".to_string(),
+                collection_ids: Vec::new(),
+                query_vector: Some(vec![1.0, 0.0]),
+                query_space: None,
+                top_k: Some(5),
+            },
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].source, "bm25");
+    }
+
+    /// 入库空间与查询空间必须一致：索引期写入的空间与查询期声明的空间不同时，
+    /// 向量路径不得参与，否则跨空间的余弦相似度没有意义。
+    ///
+    /// 覆盖自建与云托管两条路径：两者构造空间标识的方式不同，但合同一致。
+    #[test]
+    fn embeddings_are_recomputed_when_the_target_space_changes() {
+        let store = temp_store("space_reindex");
+        let collection = rag_create_collection(
+            &store,
+            CreateCollectionRequest {
+                name: "docs".to_string(),
+                scope: DocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let document = rag_add_document(
+            &store,
+            AddDocumentRequest {
+                collection_id: collection.id.clone(),
+                title: "runbook".to_string(),
+                content: "restart the gateway service to apply the configuration".to_string(),
+                format: "plaintext".to_string(),
+                source_path: None,
+            },
+        )
+        .unwrap();
+        let chunk_id = store.get_chunks_for_doc(&document.id).unwrap()[0].id.clone();
+
+        // 自建路径：空间标识由 provider 与模型共同决定。
+        let self_hosted_space = embedding_space_identity("openai-compatible", "text-embedding-3-small");
+        // 云托管路径：空间标识由托管后端与模型共同决定。
+        let managed_space = managed_embedding_space_identity("text-embedding-3-small");
+
+        // 用自建空间入库。
+        let stored = rag_store_embeddings(
+            &store,
+            StoreEmbeddingsRequest {
+                embeddings: vec![EmbeddingInputRequest {
+                    chunk_id: chunk_id.clone(),
+                    vector: vec![1.0, 0.0],
+                }],
+                space_id: self_hosted_space.clone(),
+            },
+        )
+        .unwrap();
+        assert_eq!(stored, 1);
+
+        // 目标空间仍是自建空间时，块已有向量，不该重复入库。
+        let pending = rag_get_pending_embeddings(&store, &collection.id, &self_hosted_space, None)
+            .unwrap();
+        assert!(pending.is_empty(), "同一空间的向量不应被判定为待处理");
+
+        // 换成云托管空间：旧向量属于另一个空间，必须重算。
+        let pending = rag_get_pending_embeddings(&store, &collection.id, &managed_space, None).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].chunk_id, chunk_id);
+
+        // 云托管空间入库后，该空间不再有待处理块。
+        rag_store_embeddings(
+            &store,
+            StoreEmbeddingsRequest {
+                embeddings: vec![EmbeddingInputRequest {
+                    chunk_id,
+                    vector: vec![1.0, 0.0],
+                }],
+                space_id: managed_space.clone(),
+            },
+        )
+        .unwrap();
+        let pending = rag_get_pending_embeddings(&store, &collection.id, &managed_space, None).unwrap();
+        assert!(pending.is_empty(), "目标空间的向量不应被判定为待处理");
+
+        // 查询期声明的空间与入库空间不同时，只能命中关键词检索。
+        let results = rag_search(
+            &store,
+            SearchRequest {
+                query: "gateway".to_string(),
+                collection_ids: Vec::new(),
+                query_vector: Some(vec![1.0, 0.0]),
+                query_space: Some(self_hosted_space),
+                top_k: Some(5),
+            },
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].source, "bm25");
+
+        // 查询期声明的空间与入库空间一致时，向量路径参与检索。
+        let results = rag_search(
+            &store,
+            SearchRequest {
+                query: "gateway".to_string(),
+                collection_ids: Vec::new(),
+                query_vector: Some(vec![1.0, 0.0]),
+                query_space: Some(managed_space),
+                top_k: Some(5),
+            },
+        )
+        .unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].source, "both");
     }
 
     #[test]
@@ -818,14 +1062,19 @@ mod tests {
         assert_eq!(loaded.content, "# Updated guide\n\nSearchable content.");
         assert_eq!(loaded.semantic_index, outcome.semantic_index);
 
-        let pending =
-            rag_get_pending_embeddings(&store, &loaded.document.collection_id, None).unwrap();
+        let pending = rag_get_pending_embeddings(
+            &store,
+            &loaded.document.collection_id,
+            "test-space",
+            None,
+        )
+        .unwrap();
         let embeddings = pending
             .into_iter()
             .map(|chunk| EmbeddingRecord {
                 chunk_id: chunk.chunk_id,
                 vector: vec![1.0, 0.0],
-                model_name: "test-model".to_string(),
+                space_id: "test-space".to_string(),
                 dimensions: 2,
             })
             .collect::<Vec<_>>();
@@ -886,7 +1135,7 @@ mod tests {
             .store_embeddings_batch(&[EmbeddingRecord {
                 chunk_id: stable.id.clone(),
                 vector: vec![1.0, 0.0],
-                model_name: "fixture".into(),
+                space_id: "fixture".into(),
                 dimensions: 2,
             }])
             .unwrap();

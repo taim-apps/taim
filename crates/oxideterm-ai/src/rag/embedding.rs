@@ -20,14 +20,18 @@ pub struct VectorHit {
 
 /// Search by cosine similarity against stored embeddings.
 /// `query_vector` comes from the provider's embedding API.
+/// `query_space` is the vector space identity of that query vector: only vectors
+/// produced by the same model are comparable, so records from other spaces are
+/// excluded rather than scored.
 /// Only chunks within `collection_ids` are considered.
 ///
-/// If an HNSW index is provided and its dimensions match, uses approximate
+/// If an HNSW index is provided and it matches the query space, uses approximate
 /// nearest neighbor search (O(log n)). Otherwise falls back to brute-force
 /// cosine scan (O(n)).
 pub fn search_vector(
     store: &RagStore,
     query_vector: &[f32],
+    query_space: &str,
     collection_ids: &[String],
     top_k: usize,
 ) -> Result<Vec<VectorHit>, RagError> {
@@ -48,7 +52,7 @@ pub fn search_vector(
 
     // Try HNSW path first
     if let Some(index) = store.ensure_hnsw_loaded()? {
-        if index.is_compatible(query_vector.len()) {
+        if index.is_compatible(query_vector.len(), query_space) {
             let allowed: HashSet<String> = chunk_ids.iter().cloned().collect();
             let results = index.search(query_vector, top_k, Some(&allowed));
             debug!(
@@ -65,13 +69,14 @@ pub fn search_vector(
     }
 
     // Brute-force fallback
-    search_vector_bruteforce(store, query_vector, &chunk_ids, top_k)
+    search_vector_bruteforce(store, query_vector, query_space, &chunk_ids, top_k)
 }
 
 /// Brute-force cosine similarity scan (original O(n) path).
 fn search_vector_bruteforce(
     store: &RagStore,
     query_vector: &[f32],
+    query_space: &str,
     chunk_ids: &[String],
     top_k: usize,
 ) -> Result<Vec<VectorHit>, RagError> {
@@ -91,6 +96,9 @@ fn search_vector_bruteforce(
     let mut hits: Vec<VectorHit> = embeddings
         .iter()
         .filter_map(|emb| {
+            if emb.space_id != query_space {
+                return None; // 其他向量空间的向量不可比
+            }
             if emb.vector.len() != query_vector.len() {
                 return None; // dimension mismatch
             }
@@ -113,13 +121,18 @@ fn search_vector_bruteforce(
     Ok(hits)
 }
 
-/// Get chunk IDs that need embedding (not yet embedded).
+/// Get chunk IDs that need embedding.
+///
+/// `space_id` is the target vector space: chunks whose stored vector belongs to a
+/// different space count as pending, because a vector from another model cannot
+/// serve the current space even though a vector row exists.
 pub fn get_pending_embeddings(
     store: &RagStore,
     collection_id: &str,
+    space_id: &str,
     limit: usize,
 ) -> Result<Vec<(String, String)>, RagError> {
-    store.get_unembedded_chunk_ids(collection_id, limit)
+    store.get_unembedded_chunk_ids(collection_id, space_id, limit)
 }
 
 /// Store embedding results from the provider.
@@ -169,6 +182,8 @@ mod tests {
     use crate::rag::types::{DocCollection, DocFormat, DocMetadata, DocScope};
     use tempfile::tempdir;
 
+    const TEST_SPACE: &str = "test-space";
+
     fn add_chunk_with_embedding(
         store: &RagStore,
         collection_id: &str,
@@ -176,6 +191,18 @@ mod tests {
         chunk_id: &str,
         content: &str,
         vector: Vec<f32>,
+    ) {
+        add_chunk_with_embedding_in_space(store, collection_id, doc_id, chunk_id, content, vector, TEST_SPACE);
+    }
+
+    fn add_chunk_with_embedding_in_space(
+        store: &RagStore,
+        collection_id: &str,
+        doc_id: &str,
+        chunk_id: &str,
+        content: &str,
+        vector: Vec<f32>,
+        space_id: &str,
     ) {
         let now = chrono::Utc::now().timestamp_millis();
         store
@@ -216,7 +243,7 @@ mod tests {
             .store_embeddings_batch(&[EmbeddingRecord {
                 chunk_id: chunk_id.to_string(),
                 dimensions: vector.len(),
-                model_name: "test-model".to_string(),
+                space_id: space_id.to_string(),
                 vector,
             }])
             .unwrap();
@@ -228,7 +255,7 @@ mod tests {
         let store = RagStore::new(dir.path()).unwrap();
         add_chunk_with_embedding(&store, "col-a", "doc-a", "chunk-a", "alpha", vec![1.0, 0.0]);
         add_chunk_with_embedding(&store, "col-b", "doc-b", "chunk-b", "beta", vec![0.0, 1.0]);
-        let results = search_vector(&store, &[0.9, 0.1], &[], 2).unwrap();
+        let results = search_vector(&store, &[0.9, 0.1], TEST_SPACE, &[], 2).unwrap();
         assert_eq!(
             results
                 .iter()
@@ -236,12 +263,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["chunk-a", "chunk-b"]
         );
-        store.rebuild_hnsw_index().unwrap();
+        store.rebuild_hnsw_index(TEST_SPACE).unwrap();
         drop(store);
 
         let reopened = RagStore::new(dir.path()).unwrap();
         assert_eq!(reopened.hnsw_status(), HnswIndexStatus::Unloaded);
-        let results = search_vector(&reopened, &[0.9, 0.1], &[], 2).unwrap();
+        let results = search_vector(&reopened, &[0.9, 0.1], TEST_SPACE, &[], 2).unwrap();
         assert_eq!(
             results
                 .iter()
@@ -253,7 +280,8 @@ mod tests {
             reopened.hnsw_status(),
             HnswIndexStatus::Ready { .. }
         ));
-        let filtered = search_vector(&reopened, &[0.9, 0.1], &["col-b".to_string()], 2).unwrap();
+        let filtered = search_vector(&reopened, &[0.9, 0.1], TEST_SPACE, &["col-b".to_string()], 2)
+            .unwrap();
         assert_eq!(
             filtered
                 .iter()
@@ -267,14 +295,14 @@ mod tests {
             vec![EmbeddingRecord {
                 chunk_id: "chunk-a".to_string(),
                 dimensions: 2,
-                model_name: "test-model".to_string(),
+                space_id: TEST_SPACE.to_string(),
                 vector: vec![-1.0, 0.0],
             }],
         )
         .unwrap();
         assert_eq!(reopened.hnsw_status(), HnswIndexStatus::Stale);
         assert!(!hnsw_index_path(dir.path()).exists());
-        let results = search_vector(&reopened, &[0.9, 0.1], &[], 2).unwrap();
+        let results = search_vector(&reopened, &[0.9, 0.1], TEST_SPACE, &[], 2).unwrap();
         assert_eq!(
             results
                 .iter()
@@ -283,5 +311,94 @@ mod tests {
             vec!["chunk-b", "chunk-a"]
         );
         assert_eq!(reopened.hnsw_status(), HnswIndexStatus::Stale);
+    }
+
+    #[test]
+    fn vector_search_excludes_vectors_from_another_space() {
+        let dir = tempdir().unwrap();
+        let store = RagStore::new(dir.path()).unwrap();
+        // 两条向量维度相同但来自不同空间：维度检查无法把它们区分开。
+        add_chunk_with_embedding_in_space(
+            &store,
+            "col-a",
+            "doc-a",
+            "chunk-a",
+            "alpha",
+            vec![1.0, 0.0],
+            TEST_SPACE,
+        );
+        add_chunk_with_embedding_in_space(
+            &store,
+            "col-b",
+            "doc-b",
+            "chunk-b",
+            "beta",
+            vec![1.0, 0.0],
+            "other-space",
+        );
+
+        // 落在另一个空间的向量不得参与比较：跨空间的相似度没有语义。
+        let results = search_vector(&store, &[0.9, 0.1], TEST_SPACE, &[], 2).unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|hit| hit.chunk_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["chunk-a"]
+        );
+
+        // 反向查询同样只认自己的空间。
+        let results = search_vector(&store, &[0.9, 0.1], "other-space", &[], 2).unwrap();
+        assert_eq!(
+            results
+                .iter()
+                .map(|hit| hit.chunk_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["chunk-b"]
+        );
+    }
+
+    #[test]
+    fn vector_search_ignores_an_index_built_for_another_space() {
+        let dir = tempdir().unwrap();
+        let store = RagStore::new(dir.path()).unwrap();
+        add_chunk_with_embedding_in_space(
+            &store,
+            "col-a",
+            "doc-a",
+            "chunk-a",
+            "alpha",
+            vec![1.0, 0.0],
+            "other-space",
+        );
+        store.rebuild_hnsw_index("other-space").unwrap();
+
+        // 索引属于另一个空间时不能用于本次查询，但仍要能按空间暴力扫描出结果。
+        let results = search_vector(&store, &[0.9, 0.1], TEST_SPACE, &[], 2).unwrap();
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn pending_embeddings_include_chunks_whose_vector_belongs_to_another_space() {
+        let dir = tempdir().unwrap();
+        let store = RagStore::new(dir.path()).unwrap();
+        add_chunk_with_embedding_in_space(
+            &store,
+            "col-a",
+            "doc-a",
+            "chunk-a",
+            "alpha",
+            vec![1.0, 0.0],
+            "other-space",
+        );
+
+        // 换空间后旧向量必须可重算，否则新空间的检索永远拿不到可用向量。
+        let pending = get_pending_embeddings(&store, "col-a", TEST_SPACE, 50).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, "chunk-a");
+
+        // 同一空间的块不算待处理。
+        let pending = get_pending_embeddings(&store, "col-a", "other-space", 50).unwrap();
+        assert!(pending.is_empty());
     }
 }

@@ -1,5 +1,28 @@
 use super::*;
 
+use super::agents::ManagedEmbeddingRuntime;
+
+/// 知识库向量计算的来源。
+///
+/// 两条路径的凭据、模型来源与失败语义都不同：自管路径用本地 provider 与本地密钥，
+/// 托管路径由后端承担凭据与模型路由。
+pub(in crate::workspace) enum KnowledgeEmbeddingSource {
+    /// 自管 provider。
+    SelfHosted {
+        provider: oxideterm_ai::AiProviderView,
+        /// 该 provider 是否需要 API key。
+        requires_api_key: bool,
+    },
+    /// 云端托管：向量由后端计算，模型来自后端向量目录。
+    Managed {
+        runtime: ManagedEmbeddingRuntime,
+        /// 配置里持久化的后端模型编号与它所属的模型标识。
+        ///
+        /// 目录是懒加载的，应用重启后目录尚未到手；这个编号让重启后的向量计算
+        /// 仍能定位后端模型，而不必退化成关键词检索。
+        persisted: Option<(String, u64)>,
+    },
+}
 pub(in crate::workspace) enum KnowledgeExternalSyncOutcome {
     NoEdit,
     NoChanges,
@@ -685,13 +708,15 @@ impl AiWorkspaceEntity {
         true
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// 知识库向量计算的来源。
+    ///
+    /// 两条路径的凭据、模型来源与失败语义都不同：自管路径用本地 provider 与本地密钥，
+    /// 托管路径由后端承担凭据与模型路由。
     pub(in crate::workspace) fn start_knowledge_embeddings(
         &mut self,
         collection_id: String,
-        provider: oxideterm_ai::AiProviderView,
+        source: KnowledgeEmbeddingSource,
         model: String,
-        requires_api_key: bool,
         missing_key_error: String,
         embedding_error: String,
         partial_failure_template: String,
@@ -703,10 +728,18 @@ impl AiWorkspaceEntity {
         self.knowledge_page.error = None;
         let store = self.rag_store();
         let key_store = self.key_store.clone();
-        let provider_id = provider.id.clone();
+        let provider_id = source
+            .self_hosted_provider()
+            .map(|provider| provider.id.clone());
+        let requires_api_key = source.self_hosted_requires_api_key();
+        // 空间标识绑定产出向量的 provider 与模型：入库与检索必须用同一个标识，
+        // 否则同一批文档在检索时会因为空间对不上而全部落空。
+        let space_id = source.space_id(&model);
         let task_runtime = self.task_runtime.clone();
         let task = cx.spawn(async move |entity, cx| {
             let api_key = if requires_api_key {
+                let provider_id = provider_id
+                    .expect("自管路径必须带 provider id：需要 API key 的 provider 已解析");
                 let key = task_runtime
                     .spawn_blocking(move || key_store.get_provider_key(&provider_id).ok().flatten())
                     .await
@@ -729,24 +762,45 @@ impl AiWorkspaceEntity {
             } else {
                 None
             };
-            let mut pending =
-                match oxideterm_ai::rag_get_pending_embeddings(&store, &collection_id, Some(500)) {
-                    Ok(pending) => pending,
-                    Err(_) => {
-                        let _ = entity.update(cx, |entity, cx| {
-                            entity.knowledge_page.error = Some(embedding_error);
-                            entity.knowledge_embedding_task = None;
-                            entity.emit_knowledge_page_changed(cx);
-                        });
-                        return;
-                    }
-                };
+            let mut pending = match oxideterm_ai::rag_get_pending_embeddings(
+                &store,
+                &collection_id,
+                &space_id,
+                Some(500),
+            ) {
+                Ok(pending) => pending,
+                Err(_) => {
+                    let _ = entity.update(cx, |entity, cx| {
+                        entity.knowledge_page.error = Some(embedding_error);
+                        entity.knowledge_embedding_task = None;
+                        entity.emit_knowledge_page_changed(cx);
+                    });
+                    return;
+                }
+            };
             if pending.is_empty() {
                 let _ = entity.update(cx, |entity, _cx| {
                     entity.knowledge_embedding_task = None;
                 });
                 return;
             }
+            // 托管路径的模型必须能定位到后端模型；目录未到手时用配置里持久化的编号，
+            // 查不到就不发请求，否则后端只会回"模型不存在"，用户看不到真正的原因。
+            let managed_target = match &source {
+                KnowledgeEmbeddingSource::Managed { runtime, .. } => {
+                    let persisted = source.managed_backend_model_id();
+                    let Some(target) = runtime.target_for(&model, persisted) else {
+                        let _ = entity.update(cx, |entity, cx| {
+                            entity.knowledge_page.error = Some(embedding_error);
+                            entity.knowledge_embedding_task = None;
+                            entity.emit_knowledge_page_changed(cx);
+                        });
+                        return;
+                    };
+                    Some(target)
+                }
+                KnowledgeEmbeddingSource::SelfHosted { .. } => None,
+            };
             let total = pending.len();
             let _ = entity.update(cx, |entity, cx| {
                 entity.knowledge_page.embedding_config_expanded = true;
@@ -767,7 +821,16 @@ impl AiWorkspaceEntity {
                     .iter_mut()
                     .map(|pending| std::mem::take(&mut pending.content))
                     .collect::<Vec<_>>();
-                match oxideterm_ai::embed_texts(&provider, api_key.as_ref(), &model, texts).await {
+                let vectors = match (&source, &managed_target) {
+                    (KnowledgeEmbeddingSource::Managed { runtime, .. }, Some(target)) => {
+                        oxideterm_ai::embed_texts_managed(&runtime.client, target, texts).await
+                    }
+                    (KnowledgeEmbeddingSource::SelfHosted { provider, .. }, _) => {
+                        oxideterm_ai::embed_texts(provider, api_key.as_ref(), &model, texts).await
+                    }
+                    _ => Err(anyhow::anyhow!("embedding source is not resolvable")),
+                };
+                match vectors {
                     Ok(vectors) => {
                         let embeddings = batch
                             .into_iter()
@@ -781,7 +844,7 @@ impl AiWorkspaceEntity {
                             &store,
                             oxideterm_ai::RagStoreEmbeddingsRequest {
                                 embeddings,
-                                model_name: model.clone(),
+                                space_id: space_id.clone(),
                             },
                         )
                         .is_err()
@@ -814,6 +877,43 @@ impl AiWorkspaceEntity {
         });
         self.knowledge_embedding_task = Some(task);
         true
+    }
+}
+
+impl KnowledgeEmbeddingSource {
+    fn self_hosted_provider(&self) -> Option<&oxideterm_ai::AiProviderView> {
+        match self {
+            Self::SelfHosted { provider, .. } => Some(provider),
+            Self::Managed { .. } => None,
+        }
+    }
+
+    fn self_hosted_requires_api_key(&self) -> bool {
+        match self {
+            Self::SelfHosted {
+                requires_api_key, ..
+            } => *requires_api_key,
+            Self::Managed { .. } => false,
+        }
+    }
+
+    fn managed_backend_model_id(&self) -> Option<(String, u64)> {
+        match self {
+            Self::Managed { persisted, .. } => persisted.clone(),
+            Self::SelfHosted { .. } => None,
+        }
+    }
+
+    /// 该来源产出向量的空间标识。
+    ///
+    /// 与检索路径用同一套标识计算：入库时写什么空间，检索时就按什么空间过滤。
+    fn space_id(&self, model: &str) -> String {
+        match self {
+            Self::SelfHosted { provider, .. } => {
+                oxideterm_ai::embedding_space_identity(&provider.id, model)
+            }
+            Self::Managed { .. } => oxideterm_ai::managed_embedding_space_identity(model),
+        }
     }
 }
 

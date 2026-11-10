@@ -74,7 +74,11 @@ pub struct DocChunk {
 pub struct EmbeddingRecord {
     pub chunk_id: String,
     pub vector: Vec<f32>,
-    pub model_name: String,
+    /// 向量空间标识：绑定产出该向量的 provider 与模型。
+    ///
+    /// 只记模型名不够：不同 provider 的同名模型产出的是不同空间的向量，
+    /// 维度相同也不可比。标识必须同时绑定两者。
+    pub space_id: String,
     pub dimensions: usize,
 }
 

@@ -42,8 +42,29 @@ pub async fn fetch_backend_catalog(
     gateway_chat_root: &str,
 ) -> Result<BackendModelCatalog, CloudAiError> {
     let url = catalog_url(gateway_chat_root);
+    fetch_catalog_at(client, &url).await
+}
+
+/// 拉取该租户可用的云端向量模型目录。
+///
+/// 与对话目录分开端点，路径也分开推导：向量目录是 `.../ai/v1/embedding-models`，
+/// 既不是对话目录的兄弟推导规则（`.../ai/v1/models`），也不是向量透传根的
+/// 固定替换（`.../ai/v1/embeddings` → `.../ai/v1/models` 会落到对话目录）。
+pub async fn fetch_backend_embedding_catalog(
+    client: &reqwest_middleware::ClientWithMiddleware,
+    gateway_embedding_models_root: &str,
+) -> Result<BackendModelCatalog, CloudAiError> {
+    let url = gateway_embedding_models_root.trim().trim_end_matches('/');
+    fetch_catalog_at(client, url).await
+}
+
+/// 按给定 URL 拉取目录并解析。
+async fn fetch_catalog_at(
+    client: &reqwest_middleware::ClientWithMiddleware,
+    url: &str,
+) -> Result<BackendModelCatalog, CloudAiError> {
     let response = client
-        .get(&url)
+        .get(url)
         .timeout(CATALOG_TIMEOUT)
         .send()
         .await

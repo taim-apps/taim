@@ -8,6 +8,18 @@ use crate::catalog::{BackendModelCatalog, BackendModelEntry, CloudAiError};
 /// AI 透传控制器在其下声明 `/ai/v1/chat`；客户端必须逐字对齐，改这里等于改契约。
 const MANAGED_CHAT_PATH: &str = "/app-api/ai/v1/chat";
 
+/// 托管向量透传端点根相对后端根的固定路径段。
+///
+/// 与对话透传同级（`/app-api/ai/v1/embeddings`），但不是对话根的子路径：
+/// 向量响应是完整 JSON 而不是 SSE，两者的请求体与响应体处理方式完全不同。
+const MANAGED_EMBEDDING_PATH: &str = "/app-api/ai/v1/embeddings";
+
+/// 托管向量目录相对后端根的固定路径段。
+///
+/// 目录与对话目录分开端点：客户端按模型类型分流，向量模型混进对话目录会让
+/// 对话选择器出现不能对话的模型，对话模型混进向量目录同理。
+const MANAGED_EMBEDDING_MODELS_PATH: &str = "/app-api/ai/v1/embedding-models";
+
 /// 由后端根推出托管透传端点根。
 ///
 /// 后端根来自 `base_config::ApiProfile#backend_base_url`，不含 `/app-api`，
@@ -15,6 +27,22 @@ const MANAGED_CHAT_PATH: &str = "/app-api/ai/v1/chat";
 pub fn managed_chat_root(backend_base_url: &str) -> String {
     format!(
         "{}{MANAGED_CHAT_PATH}",
+        backend_base_url.trim().trim_end_matches('/')
+    )
+}
+
+/// 由后端根推出托管向量透传端点根。
+pub fn managed_embedding_root(backend_base_url: &str) -> String {
+    format!(
+        "{}{MANAGED_EMBEDDING_PATH}",
+        backend_base_url.trim().trim_end_matches('/')
+    )
+}
+
+/// 由后端根推出托管向量目录端点根。
+pub fn managed_embedding_models_root(backend_base_url: &str) -> String {
+    format!(
+        "{}{MANAGED_EMBEDDING_MODELS_PATH}",
         backend_base_url.trim().trim_end_matches('/')
     )
 }

@@ -34,13 +34,20 @@ impl AiModelBackendServices {
         }
 
         let query = clean_query.chars().take(500).collect::<String>();
+        // 查询向量必须带上它的空间标识：检索方据此排除其他空间的向量，
+        // 跨空间的相似度没有语义，混用会让结果失真且不报错。
         let query_vector = self.embedding_query_vector(&query, config).await;
+        let (query_vector, query_space) = match query_vector {
+            Some((vector, space)) => (Some(vector), Some(space)),
+            None => (None, None),
+        };
         let results = oxideterm_ai::rag_search(
             &self.rag_store,
             oxideterm_ai::RagSearchRequest {
                 query,
                 collection_ids: Vec::new(),
                 query_vector,
+                query_space,
                 top_k: Some(5),
             },
         )
@@ -71,14 +78,33 @@ impl AiModelBackendServices {
         ))
     }
 
+    /// 查询向量的空间标识与向量一起返回。
+    ///
+    /// 检索方据此排除其他空间的向量：跨空间的余弦相似度没有语义，混用会让
+    /// 结果失真且不报错。
     pub(in crate::workspace) async fn embedding_query_vector(
         &self,
         query: &str,
         config: &AiChatStreamConfig,
-    ) -> Option<Vec<f32>> {
+    ) -> Option<(Vec<f32>, String)> {
+        // 托管路径优先：向量计算走云端后端，凭据与模型都由后端承担，
+        // 不查自管 provider，也不碰系统钥匙串。
+        if let Some(managed) = self.ai_managed_embedding.as_ref() {
+            let model = oxideterm_ai::managed_embedding_model(self.ai_embedding_config.as_ref());
+            let persisted = oxideterm_ai::managed_embedding_backend_model_id(
+                self.ai_embedding_config.as_ref(),
+            );
+            let target = managed.target_for(&model, persisted)?;
+            let vector = oxideterm_ai::embed_query_text_managed(&managed.client, &target, query)
+                .await
+                .ok()
+                .and_then(|vectors| vectors.into_iter().next())?;
+            let space = oxideterm_ai::managed_embedding_space_identity(&model);
+            return Some((vector, space));
+        }
         let resolved = oxideterm_ai::resolve_ai_embedding_provider(
             &self.ai_providers,
-            config.provider_id.as_deref(),
+            self.ai_active_provider_id.as_deref(),
             self.ai_embedding_config.as_ref(),
             None,
         );
@@ -86,6 +112,9 @@ impl AiModelBackendServices {
             return None;
         }
         let provider = resolved.provider?;
+        // 密钥必须属于算出向量的那个 provider：会话手上的密钥是聊天 provider 的，
+        // 与向量 provider 不是同一个时不能拿来用，否则会把一个 provider 的凭据
+        // 发给另一个 provider。
         let key_decision = oxideterm_ai::resolve_chat_embedding_api_key(
             &provider.id,
             config.provider_id.as_deref(),
@@ -93,31 +122,35 @@ impl AiModelBackendServices {
             oxideterm_ai::ai_embedding_requires_api_key(&provider),
             resolved.mode,
         );
-        let loaded_api_key = match &key_decision {
-            oxideterm_ai::AiChatEmbeddingApiKeyDecision::LoadProviderKey(provider_id) => self
-                .ai_key_store
-                .get_provider_key(provider_id)
-                .ok()
-                .flatten()
+        // 检索预检是可失败可降级的路径：这里只读会话缓存，不去碰系统钥匙串。
+        // macOS 上读取钥匙串条目会弹 Touch ID，嵌在预检里会让用户为一次可选的
+        // 向量检索付出系统级授权代价；缓存未命中就退回关键词检索。
+        let cached_key = |provider_id: &str| {
+            self.ai_key_store
+                .cached_provider_key(provider_id)
                 .filter(|key| !key.trim().is_empty())
-                .map(oxideterm_ai::SharedAiProviderKey::new),
-            _ => None,
+                .map(oxideterm_ai::SharedAiProviderKey::new)
         };
-        let api_key = match key_decision {
+        let owned_key = match key_decision {
             oxideterm_ai::AiChatEmbeddingApiKeyDecision::NoKey => None,
-            oxideterm_ai::AiChatEmbeddingApiKeyDecision::UseKey(key) => Some(key),
-            oxideterm_ai::AiChatEmbeddingApiKeyDecision::LoadProviderKey(_) => {
-                loaded_api_key.as_ref()
+            oxideterm_ai::AiChatEmbeddingApiKeyDecision::UseKey(key) => Some(key.clone()),
+            oxideterm_ai::AiChatEmbeddingApiKeyDecision::LoadProviderKey(provider_id) => {
+                cached_key(&provider_id)
             }
-            oxideterm_ai::AiChatEmbeddingApiKeyDecision::Skip => None,
+            // 会话手上没有这个 provider 的密钥：只能退回会话缓存，
+            // 缓存里也没有就说明这条向量路径不可用。
+            oxideterm_ai::AiChatEmbeddingApiKeyDecision::Skip => cached_key(&provider.id),
         };
+        let api_key = owned_key.as_ref();
         if oxideterm_ai::ai_embedding_requires_api_key(&provider) && api_key.is_none() {
             return None;
         }
-        oxideterm_ai::embed_query_text(&provider, api_key, &resolved.model, query)
+        let vector = oxideterm_ai::embed_query_text(&provider, api_key, &resolved.model, query)
             .await
             .ok()
-            .and_then(|vectors| vectors.into_iter().next())
+            .and_then(|vectors| vectors.into_iter().next())?;
+        let space = oxideterm_ai::embedding_space_identity(&provider.id, &resolved.model);
+        Some((vector, space))
     }
 
 

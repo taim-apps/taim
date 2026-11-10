@@ -94,8 +94,12 @@ pub use policy::{
 pub use profiles::{AiExecutionBackend, resolve_ai_reasoning_effort, tool_policy_from_parts};
 pub use provider_embeddings::{
     AiChatEmbeddingApiKeyDecision, AiEmbeddingMode, AiEmbeddingProviderReason,
-    ResolvedAiEmbeddingProvider, ai_embedding_requires_api_key, ai_provider_supports_embeddings,
-    embed_query_text, embed_texts, resolve_ai_embedding_provider, resolve_chat_embedding_api_key,
+    MANAGED_BACKEND_PROVIDER_ID, ManagedEmbeddingTarget, ResolvedAiEmbeddingProvider,
+    ai_embedding_requires_api_key, ai_provider_supports_embeddings,
+    embed_query_text, embed_query_text_managed, embed_texts, embed_texts_managed,
+    embedding_space_identity, is_managed_embedding_config, managed_embedding_backend_model_id,
+    managed_embedding_model, managed_embedding_space_identity, resolve_ai_embedding_provider,
+    resolve_chat_embedding_api_key,
 };
 pub use providers::{
     AI_PROVIDER_TEMPLATES, active_model_selection, active_provider_view,

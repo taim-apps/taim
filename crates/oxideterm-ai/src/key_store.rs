@@ -51,6 +51,18 @@ impl AiProviderKeyStore {
         Ok(())
     }
 
+    /// 只读会话缓存，不触碰系统钥匙串。
+    ///
+    /// 存在于此的目的：检索预检这类**可失败可降级**的路径不允许触发系统授权弹窗。
+    /// macOS 上读取钥匙串条目会弹 Touch ID 提示，嵌在聊天预检里会让用户为一次
+    /// 可选的向量检索付出系统级授权代价；缓存未命中时调用方应降级而不是索取授权。
+    pub fn cached_provider_key(&self, provider_id: &str) -> Option<Zeroizing<String>> {
+        self.cache
+            .read()
+            .get(provider_id)
+            .map(|cached| Zeroizing::new(cached.to_string()))
+    }
+
     pub fn get_provider_key(&self, provider_id: &str) -> Result<Option<Zeroizing<String>>> {
         if let Some(cached) = self.cache.read().get(provider_id) {
             return Ok(Some(Zeroizing::new(cached.to_string())));

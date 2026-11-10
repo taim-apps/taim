@@ -689,6 +689,8 @@ impl WorkspaceApp {
             ai_key_store: ai.key_store().clone(),
             ai_providers: settings.ai.providers.clone(),
             ai_embedding_config: settings.ai.embedding_config.clone(),
+            ai_active_provider_id: settings.ai.active_provider_id.clone(),
+            ai_managed_embedding: self.ai_managed_embedding_runtime(cx),
             agent_model_limits: ai_provider_views(&settings.ai.providers).into_iter().flat_map(|provider| {
                 provider.models.into_iter().map(move |model| {
                     let context = ai_context_window_from_maps(&settings.ai.user_context_windows, &settings.ai.model_context_windows, &provider.id, &model).unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW);
@@ -1506,6 +1508,7 @@ impl WorkspaceApp {
                         query: ai_rag_query_arg(args).to_string(),
                         collection_ids: Vec::new(),
                         query_vector: None,
+                        query_space: None,
                         top_k: Some(8),
                     },
                 );

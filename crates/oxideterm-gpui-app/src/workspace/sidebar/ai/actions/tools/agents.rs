@@ -36,6 +36,20 @@ async fn configure_ai_child_model(
         .runtime
         .lock_model(&agent.run)
         .map_err(|error| error.to_string())?;
+    // 托管路径的子 Agent 只能沿用父会话的云端路由。子 Agent 没有自管 provider id，
+    // 去自管列表里找必然落空；而退回钥匙串读 key 会让云端会话弹出系统授权框，
+    // 还把本该由后端托管的凭据拉到客户端。
+    if config.execution_backend == AiExecutionBackend::Backend {
+        if model.provider_id != config.provider_id.clone().unwrap_or_default()
+            || model.model != config.model
+        {
+            return Err(
+                "Cloud sessions only run subagents on the same cloud model as the parent."
+                    .into(),
+            );
+        }
+        return Ok(());
+    }
     let provider = ai_provider_views(&services.ai_providers)
         .into_iter()
         .find(|provider| {
@@ -557,11 +571,26 @@ impl WorkspaceApp {
                         | "manage_forward"
                 )
             });
-            let model = self
+            // 托管路径没有自管 provider id，子 Agent 必须沿用父会话的云端模型；
+            // 让会话级的「默认模型」覆盖它会把子 Agent 拉到自管 provider 上，
+            // 那里既查不到 provider 也拿不到 key。
+            let parent_is_managed = self
                 .ai_entity
                 .read(cx)
-                .agent_options(conversation_id)
-                .default_model;
+                .agents
+                .groups
+                .get(&run.group_id)
+                .is_some_and(|group| {
+                    group.config.execution_backend == AiExecutionBackend::Backend
+                });
+            let model = if parent_is_managed {
+                None
+            } else {
+                self.ai_entity
+                    .read(cx)
+                    .agent_options(conversation_id)
+                    .default_model
+            };
             let parent_targets = self
                 .ai_runtime_context
                 .read(cx)

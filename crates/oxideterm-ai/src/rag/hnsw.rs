@@ -73,7 +73,10 @@ fn l2_norm(v: &[f32]) -> f32 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HnswIndexMeta {
     pub dimensions: usize,
-    pub model_name: String,
+    /// 索引服务的向量空间标识。
+    ///
+    /// 一个索引只服务一个空间：图的邻接关系按距离连出，跨空间比较没有意义。
+    pub space_id: String,
     pub point_count: usize,
     pub built_at: i64,
 }
@@ -91,6 +94,10 @@ pub struct PersistedHnswIndex {
 impl PersistedHnswIndex {
     /// Build an HNSW index from a set of embedding records.
     /// Returns `None` if the input is empty.
+    ///
+    /// 只收与第一条记录同空间（模型标识与维度都相同）的向量：HNSW 的邻接关系是
+    /// 按距离连出来的，混进另一个空间的向量会让图的连通结构跨空间失效，
+    /// 检索结果既不属于任何单一空间也不再可信。
     pub fn build(embeddings: &[EmbeddingRecord]) -> Option<Self> {
         if embeddings.is_empty() {
             return None;
@@ -98,11 +105,11 @@ impl PersistedHnswIndex {
 
         let first = &embeddings[0];
         let dimensions = first.dimensions;
-        let model_name = first.model_name.clone();
+        let space_id = first.space_id.clone();
 
         let (points, values): (Vec<CosinePoint>, Vec<String>) = embeddings
             .iter()
-            .filter(|e| e.dimensions == dimensions)
+            .filter(|e| e.dimensions == dimensions && e.space_id == space_id)
             .map(|e| (CosinePoint::new(e.vector.clone()), e.chunk_id.clone()))
             .unzip();
 
@@ -112,8 +119,8 @@ impl PersistedHnswIndex {
 
         let point_count = points.len();
         info!(
-            "Building HNSW index: {} points, {} dimensions, model={}",
-            point_count, dimensions, model_name
+            "Building HNSW index: {} points, {} dimensions, space={}",
+            point_count, dimensions, space_id
         );
 
         let map = Builder::default()
@@ -123,7 +130,7 @@ impl PersistedHnswIndex {
 
         let meta = HnswIndexMeta {
             dimensions,
-            model_name,
+            space_id,
             point_count,
             built_at: chrono::Utc::now().timestamp_millis(),
         };
@@ -279,8 +286,8 @@ impl PersistedHnswIndex {
         match rmp_serde::from_slice::<Self>(&data) {
             Ok(index) => {
                 info!(
-                    "HNSW index loaded: {} points, {} dimensions, model={}",
-                    index.meta.point_count, index.meta.dimensions, index.meta.model_name
+                    "HNSW index loaded: {} points, {} dimensions, space={}",
+                    index.meta.point_count, index.meta.dimensions, index.meta.space_id
                 );
                 HnswLoadOutcome::Loaded(index)
             }
@@ -291,9 +298,12 @@ impl PersistedHnswIndex {
         }
     }
 
-    /// Check if this index is compatible with the given query dimensions.
-    pub fn is_compatible(&self, dimensions: usize) -> bool {
-        self.meta.dimensions == dimensions
+    /// Check if this index can serve a query from the given vector space.
+    ///
+    /// 维度相同只是必要条件：不同空间产出的向量即使维度一致也不可比，
+    /// 混用会让相似度失去语义。因此空间标识必须与索引记录的一致。
+    pub fn is_compatible(&self, dimensions: usize, space_id: &str) -> bool {
+        self.meta.dimensions == dimensions && self.meta.space_id == space_id
     }
 }
 
@@ -315,7 +325,7 @@ mod tests {
         EmbeddingRecord {
             chunk_id: chunk_id.to_string(),
             vector,
-            model_name: "test-model".to_string(),
+            space_id: "test-model".to_string(),
             dimensions,
         }
     }
@@ -354,5 +364,32 @@ mod tests {
                 vec!["d", "c"]
             );
         }
+    }
+
+    #[test]
+    fn persisted_index_excludes_vectors_from_another_space() {
+        let mut other_space = make_embedding("x", vec![0.0, 1.0, 0.0]);
+        other_space.space_id = "other-space".to_string();
+        let embeddings = vec![
+            make_embedding("a", vec![1.0, 0.0, 0.0]),
+            other_space,
+            make_embedding("b", vec![0.0, 0.0, 1.0]),
+        ];
+
+        let index = PersistedHnswIndex::build(&embeddings).unwrap();
+
+        // 混进另一个空间的向量会让图的邻接结构跨空间失效，因此不得入图。
+        assert_eq!(index.meta.point_count, 2);
+        assert_eq!(index.meta.space_id, "test-model");
+        let hits = index.search(&[0.9, 0.1, 0.0], 3, None);
+        assert!(
+            !hits.iter().any(|hit| hit.chunk_id == "x"),
+            "另一个空间的向量不得出现在索引结果中，实际结果：{hits:?}"
+        );
+
+        // 空间不匹配的索引不得用于该空间的查询。
+        assert!(index.is_compatible(3, "test-model"));
+        assert!(!index.is_compatible(3, "other-space"));
+        assert!(!index.is_compatible(2, "test-model"));
     }
 }

@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::workspace::ai_state::knowledge::KnowledgeEmbeddingSource;
+
 impl WorkspaceApp {
     pub(in crate::workspace) fn show_knowledge_document_page(
         &mut self,
@@ -162,6 +164,49 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let settings = self.settings_store.settings();
+        let missing_key_error = self
+            .i18n
+            .t("settings_view.knowledge.error_no_embedding_api_key");
+        let embedding_error = self
+            .i18n
+            .t("settings_view.knowledge.error_generate_embeddings");
+        let partial_failure_template = self
+            .i18n
+            .t("settings_view.knowledge.embedding_partial_failure");
+        // 托管路径：向量由后端计算，模型来自后端向量目录，不需要本地 API key。
+        if oxideterm_ai::is_managed_embedding_config(settings.ai.embedding_config.as_ref()) {
+            let model = oxideterm_ai::managed_embedding_model(settings.ai.embedding_config.as_ref());
+            if model.is_empty() {
+                self.report_knowledge_embedding_configuration_error(
+                    "settings_view.knowledge.error_no_embedding_model",
+                    cx,
+                );
+                return;
+            }
+            let Some(runtime) = self.ai_managed_embedding_runtime(cx) else {
+                self.report_knowledge_embedding_configuration_error(
+                    "settings_view.knowledge.error_no_embedding_support",
+                    cx,
+                );
+                return;
+            };
+            let persisted = oxideterm_ai::managed_embedding_backend_model_id(
+                settings.ai.embedding_config.as_ref(),
+            );
+            self.ai_entity.update(cx, |entity, cx| {
+                entity.start_knowledge_embeddings(
+                    collection_id,
+                    KnowledgeEmbeddingSource::Managed { runtime, persisted },
+                    model,
+                    missing_key_error,
+                    embedding_error,
+                    partial_failure_template,
+                    cx,
+                );
+            });
+            cx.notify();
+            return;
+        }
         let resolved = oxideterm_ai::resolve_ai_embedding_provider(
             &settings.ai.providers,
             settings.ai.active_provider_id.as_deref(),
@@ -195,21 +240,14 @@ impl WorkspaceApp {
             | oxideterm_ai::AiEmbeddingProviderReason::MissingApiKey => {}
         }
         let requires_api_key = oxideterm_ai::ai_embedding_requires_api_key(&provider);
-        let missing_key_error = self
-            .i18n
-            .t("settings_view.knowledge.error_no_embedding_api_key");
-        let embedding_error = self
-            .i18n
-            .t("settings_view.knowledge.error_generate_embeddings");
-        let partial_failure_template = self
-            .i18n
-            .t("settings_view.knowledge.embedding_partial_failure");
         self.ai_entity.update(cx, |entity, cx| {
             entity.start_knowledge_embeddings(
                 collection_id,
-                provider,
+                KnowledgeEmbeddingSource::SelfHosted {
+                    provider,
+                    requires_api_key,
+                },
                 resolved.model,
-                requires_api_key,
                 missing_key_error,
                 embedding_error,
                 partial_failure_template,

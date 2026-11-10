@@ -11,6 +11,8 @@ mod agent_loop_tests {
             ai_key_store: keys,
             ai_providers: vec![],
             ai_embedding_config: None,
+            ai_active_provider_id: None,
+            ai_managed_embedding: None,
             agent_model_limits: HashMap::new(),
         }
     }

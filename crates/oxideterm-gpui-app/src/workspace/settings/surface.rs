@@ -88,6 +88,8 @@ impl WorkspaceApp {
         self.focused_settings_input = None;
         self.settings_slider_drag = None;
         self.clear_ime_selection();
+        // 托管向量目录是懒加载的：进入知识库页签时才拉。
+        self.refresh_ai_backend_embedding_catalog(cx);
         self.sync_settings_section_list_state(cx);
         self.open_settings(window, cx);
     }
@@ -1103,6 +1105,11 @@ impl WorkspaceApp {
                     }
                     if tab == SettingsTab::Portable {
                         this.refresh_portable_settings_snapshot(true, cx);
+                    }
+                    if tab == SettingsTab::Knowledge {
+                        // 托管向量目录是懒加载的：进入知识库页签时才拉，
+                        // 避免应用启动就发请求。
+                        this.refresh_ai_backend_embedding_catalog(cx);
                     }
                     if tab == SettingsTab::Account {
                         // 与上方几个 tab 同一模式:进入页签时按需拉一次后端状态,

@@ -9,8 +9,59 @@ pub(in crate::workspace) struct AiModelBackendServices {
     pub(in crate::workspace) ai_key_store: oxideterm_ai::AiProviderKeyStore,
     pub(in crate::workspace) ai_providers: Vec<serde_json::Value>,
     pub(in crate::workspace) ai_embedding_config: Option<serde_json::Value>,
+    /// 设置里当前激活的 provider。
+    ///
+    /// 向量的入库与检索都必须按这个 provider 解析：会话用的 provider 可能与设置里
+    /// 激活的 provider 不同（例如会话切到托管模型而设置仍指向自管 provider），
+    /// 两边解析出不同的 provider 就会算出不同的向量空间，检索结果全部落空。
+    pub(in crate::workspace) ai_active_provider_id: Option<String>,
+    /// 托管向量的运行时：后端透传客户端、端点与向量目录。
+    ///
+    /// 只有配置把向量计算指向云端时才存在；不存在即走自管 provider 路径。
+    pub(in crate::workspace) ai_managed_embedding: Option<ManagedEmbeddingRuntime>,
     pub(in crate::workspace) agent_model_limits:
         HashMap<(String, String), (usize, Option<i64>, String)>,
+}
+
+/// 托管向量计算所需的运行时依赖。
+///
+/// 后端模型编号优先取配置里持久化的值：目录是懒加载的，应用重启后目录尚未到手，
+/// 只靠目录就查不到编号，向量检索会静默退化成关键词检索。目录在手时用目录的值
+/// 覆盖，避免配置里的编号与后端目录不一致。
+#[derive(Clone)]
+pub(in crate::workspace) struct ManagedEmbeddingRuntime {
+    pub(in crate::workspace) client: reqwest_middleware::ClientWithMiddleware,
+    /// 托管向量透传端点根。
+    pub(in crate::workspace) endpoint: String,
+    /// 后端向量模型目录；未到手时为空。
+    pub(in crate::workspace) catalog: Option<cloud_ai::BackendModelCatalog>,
+}
+
+impl ManagedEmbeddingRuntime {
+    /// 按配置里的模型标识装配托管向量目标。
+    ///
+    /// 查不到模型即返回 `None`：后端按不存在的模型拒绝只会给出"模型不存在"，
+    /// 而客户端在这里失败能直接说明"选的模型不在可用目录里"。
+    pub(in crate::workspace) fn target_for(
+        &self,
+        model: &str,
+        persisted: Option<(String, u64)>,
+    ) -> Option<oxideterm_ai::ManagedEmbeddingTarget> {
+        let backend_model_id = self
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.backend_model_id(model))
+            .or_else(|| {
+                persisted
+                    .filter(|(persisted_model, _)| persisted_model == model)
+                    .map(|(_, backend_model_id)| backend_model_id)
+            })?;
+        Some(oxideterm_ai::ManagedEmbeddingTarget {
+            endpoint: self.endpoint.clone(),
+            backend_model_id,
+            model: model.to_string(),
+        })
+    }
 }
 use oxideterm_ai::agent::{
     AgentConversationOptions, AgentGroupId, AgentRecord, AgentResourceCoordinator, AgentRunId,

@@ -943,10 +943,14 @@ impl RagStore {
         Ok(result)
     }
 
-    /// Get chunk_ids in a collection that have no embedding yet.
+    /// Get chunk_ids in a collection whose vector is missing or belongs to another space.
+    ///
+    /// `space_id` 是目标向量空间：已存向量若来自另一个空间就不能服务当前空间，
+    /// 因此这类块仍算待处理，否则换模型后旧向量永远不会被重算。
     pub fn get_unembedded_chunk_ids(
         &self,
         collection_id: &str,
+        space_id: &str,
         limit: usize,
     ) -> Result<Vec<(String, String)>, RagError> {
         let doc_ids = self.get_collection_doc_ids(collection_id)?;
@@ -960,7 +964,14 @@ impl RagStore {
             if let Some(guard) = idx_t.get(doc_id.as_str())? {
                 let cids: Vec<String> = rmp_serde::from_slice(guard.value())?;
                 for cid in cids {
-                    if emb_t.get(cid.as_str())?.is_none() {
+                    let needs_embedding = match emb_t.get(cid.as_str())? {
+                        None => true,
+                        Some(guard) => {
+                            let record: EmbeddingRecord = rmp_serde::from_slice(guard.value())?;
+                            record.space_id != space_id
+                        }
+                    };
+                    if needs_embedding {
                         // Get the content, prepending context_prefix for richer embeddings
                         if let Some(chunk_guard) = chunks_t.get(cid.as_str())? {
                             let chunk = self.decode_chunk(chunk_guard.value())?;
@@ -1005,10 +1016,18 @@ impl RagStore {
         Ok(result)
     }
 
-    /// Rebuild the HNSW index from all stored embeddings and persist to disk.
-    pub fn rebuild_hnsw_index(&self) -> Result<(), RagError> {
+    /// Rebuild the HNSW index for one vector space and persist to disk.
+    ///
+    /// 索引只能服务一个空间：图的邻接关系按距离连出，混入另一个空间的向量会让
+    /// 检索结果跨空间失真。因此只收 `space_id` 指定空间的向量，其余空间的向量由
+    /// 暴力扫描按空间过滤后参与检索。
+    pub fn rebuild_hnsw_index(&self, space_id: &str) -> Result<(), RagError> {
         let rebuild_generation = self.hnsw_index.generation.load(Ordering::SeqCst);
-        let embeddings = self.get_all_embeddings()?;
+        let embeddings = self
+            .get_all_embeddings()?
+            .into_iter()
+            .filter(|record| record.space_id == space_id)
+            .collect::<Vec<_>>();
 
         let new_index = PersistedHnswIndex::build(&embeddings);
         let hnsw_path = hnsw_index_path(&self.data_dir);

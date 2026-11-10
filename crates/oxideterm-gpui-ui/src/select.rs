@@ -98,6 +98,7 @@ pub enum SelectAnchorId {
     SettingsNetworkProxyAuth,
     SettingsAiProviderTemplate,
     SettingsAiEmbeddingProvider,
+    SettingsAiEmbeddingModel,
     SettingsKnowledgeCollectionScope,
     SettingsKnowledgeDocumentFormat,
     SettingsAiMcpTransport,
@@ -219,6 +220,7 @@ impl SelectAnchorId {
                 | Self::SettingsNetworkProxyAuth
                 | Self::SettingsAiProviderTemplate
                 | Self::SettingsAiEmbeddingProvider
+                | Self::SettingsAiEmbeddingModel
                 | Self::SettingsKnowledgeCollectionScope
                 | Self::SettingsKnowledgeDocumentFormat
                 | Self::SettingsAiMcpTransport
