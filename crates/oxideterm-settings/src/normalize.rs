@@ -986,7 +986,7 @@ pub fn sanitize_settings_value(raw: Value) -> Result<SanitizedSettings> {
     sanitize_enum(
         &mut settings,
         &["ai", "activeBackend"],
-        &["provider", "acp"],
+        &["provider", "acp", "backend"],
         "provider",
         &mut validation_warnings,
     );
@@ -1650,6 +1650,40 @@ mod tests {
                 .ai
                 .extra
                 .contains_key("executionProfiles")
+        );
+    }
+
+    #[test]
+    fn cloud_ai_backend_selection_survives_sanitization() {
+        // 托管路径的凭据只存在后端，客户端不索取 API key。`activeBackend` 一旦被
+        // 重置成 `provider`，聊天就会退回自管 provider 并弹出系统钥匙串授权框。
+        let sanitized = sanitize_settings_value(json!({
+            "ai": {
+                "activeBackend": "backend",
+                "activeModel": "gpt-4o",
+                "activeProviderId": "builtin-deepseek",
+                "providers": [{
+                    "id": "builtin-deepseek",
+                    "type": "deepseek",
+                    "name": "DeepSeek",
+                    "baseUrl": "https://api.deepseek.com",
+                    "models": ["deepseek-chat"],
+                    "enabled": true,
+                    "createdAt": 1
+                }]
+            }
+        }))
+        .expect("sanitize settings");
+
+        assert_eq!(
+            sanitized.settings.ai.active_backend,
+            AiActiveBackend::Backend
+        );
+        assert_eq!(sanitized.settings.ai.active_model.as_deref(), Some("gpt-4o"));
+        assert!(
+            sanitized.validation_warnings.is_empty(),
+            "托管路径不该被判定为非法取值：{:?}",
+            sanitized.validation_warnings
         );
     }
 
