@@ -236,6 +236,14 @@ pub(in crate::workspace) fn send_ai_stream_delivery(
         {
             event
         }
+        // 托管网关错误只由错误码组成，不含 provider 原文与凭据，必须原样放行：
+        // 换成通用失败标记后，未登录与余额不足都识别不出来，登录引导与充值引导
+        // 也就永远不会触发。
+        AiStreamDeliveryEvent::Stream(AiStreamEvent::Error(ref error))
+            if cloud_ai::is_gateway_error(error) =>
+        {
+            event
+        }
         AiStreamDeliveryEvent::Stream(AiStreamEvent::Error(_)) => {
             AiStreamDeliveryEvent::Stream(AiStreamEvent::Error("stream_failed".to_string()))
         }

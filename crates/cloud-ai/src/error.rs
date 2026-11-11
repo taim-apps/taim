@@ -33,6 +33,16 @@ pub fn gateway_error_code(error: &str) -> Option<i64> {
         .ok()
 }
 
+/// 错误串是否是可识别的托管网关错误。
+///
+/// 投递层只放行「已知类别」的错误串，其余一律换成通用失败标记，避免 provider 原文
+/// 进入界面与持久化。托管网关错误必须在这里被认出来：它只由错误码组成，既不含
+/// provider 的响应体，也不含凭据，放行它不会泄露任何敏感内容；而一旦被替换成通用
+/// 标记，`cloud_gateway:401` 就再也到不了界面，未登录的登录引导也就永远不会触发。
+pub fn is_gateway_error(error: &str) -> bool {
+    gateway_error_code(error).is_some()
+}
+
 /// 托管错误是否是「余额不足」。
 ///
 /// 后端把「从没发放过余额」与「余额已用尽」都归到这个码：两者的可用余额口径
@@ -125,6 +135,17 @@ mod tests {
             error.label(),
             Some("settings_view.ai.cloud_model_not_found")
         );
+    }
+
+    #[test]
+    fn a_gateway_token_is_a_recognized_category_but_provider_text_is_not() {
+        // 投递层据此放行托管网关错误：它只由错误码组成，不含 provider 原文。
+        let error = format!("{GATEWAY_ERROR_PREFIX}401");
+        assert!(is_gateway_error(&error));
+        // 码不可解析时不是网关错误，否则 provider 原文会被当成错误码放行。
+        assert!(!is_gateway_error(&format!("{GATEWAY_ERROR_PREFIX}abc")));
+        assert!(!is_gateway_error("rate limit exceeded"));
+        assert!(!is_gateway_error("ai_stream_interrupted"));
     }
 
     #[test]

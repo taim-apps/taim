@@ -156,6 +156,70 @@ mod ai_turn_order_tests {
     }
 
     #[test]
+    fn ai_delivery_keeps_the_managed_gateway_error_token_intact() {
+        // 托管网关错误（`cloud_gateway:<code>`）必须原样送到界面：换成通用失败标记后，
+        // 未登录与余额不足都识别不出来，登录引导与充值引导永远不会触发。
+        let (tx, rx) = crate::workspace::delivery::ActiveDeliverySender::channel();
+
+        send_ai_stream_delivery(
+            &tx,
+            1,
+            "conversation-1",
+            "assistant-1",
+            AiStreamDeliveryEvent::Stream(AiStreamEvent::Error("cloud_gateway:401".to_string())),
+        )
+        .expect("gateway error");
+
+        let delivery = rx.recv().expect("error delivery");
+        assert!(
+            matches!(
+                delivery.event,
+                AiStreamDeliveryEvent::Stream(AiStreamEvent::Error(ref error))
+                    if error == "cloud_gateway:401"
+            ),
+            "托管网关错误必须原样放行"
+        );
+        assert!(
+            cloud_ai::is_not_logged_in("cloud_gateway:401"),
+            "放行的错误串必须仍能驱动登录引导判定"
+        );
+    }
+
+    #[test]
+    fn a_delivered_unauthenticated_error_reaches_the_login_prompt_decision() {
+        // 端到端：后端未登录回 `cloud_gateway:401`，经投递层后仍要能判定为未登录。
+        // 这条链路断开时，用户看到的是「未知错误」，登录引导也永远不弹。
+        let (tx, rx) = crate::workspace::delivery::ActiveDeliverySender::channel();
+
+        send_ai_stream_delivery(
+            &tx,
+            1,
+            "conversation-1",
+            "assistant-1",
+            AiStreamDeliveryEvent::Stream(AiStreamEvent::Error("cloud_gateway:401".to_string())),
+        )
+        .expect("gateway error");
+
+        let delivery = rx.recv().expect("error delivery");
+        let AiStreamDeliveryEvent::Stream(AiStreamEvent::Error(error)) = delivery.event else {
+            panic!("错误事件必须原样到达界面");
+        };
+        assert!(
+            cloud_ai::is_not_logged_in(&error),
+            "未登录判定必须成立：{error}"
+        );
+        assert!(
+            !cloud_ai::is_balance_insufficient(&error),
+            "未登录不能被余额判定吞掉：那会让用户看到充值入口"
+        );
+        assert_eq!(
+            cloud_ai::gateway_error_label(&error),
+            Some("settings_view.ai.cloud_not_logged_in"),
+            "未登录必须映射到固定文案，而不是兜底的「未知错误」"
+        );
+    }
+
+    #[test]
     fn ai_delivery_redacts_tool_payloads_and_classifies_provider_errors() {
         let (tx, rx) = crate::workspace::delivery::ActiveDeliverySender::channel();
         let call = AiToolCall {

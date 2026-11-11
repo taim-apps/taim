@@ -19,5 +19,5 @@ pub use config::{
 pub use error::{
     GATEWAY_ERROR_FALLBACK_LABEL, GATEWAY_ERROR_PREFIX, backend_error_code_from_body,
     classify_backend_error, gateway_error_code, gateway_error_label, is_balance_insufficient,
-    is_not_logged_in,
+    is_gateway_error, is_not_logged_in,
 };
