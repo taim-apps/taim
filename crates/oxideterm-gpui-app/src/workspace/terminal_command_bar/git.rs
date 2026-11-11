@@ -1636,9 +1636,16 @@ impl WorkspaceApp {
             TerminalGitAiCommitError::InvalidMessage => {
                 self.i18n.t("terminal.git.ai_commit_failed")
             }
-            TerminalGitAiCommitError::Message(message) => oxideterm_ai::stream_error_label(message)
-                .map(|key| self.i18n.t(key))
-                .unwrap_or_else(|| message.clone()),
+            TerminalGitAiCommitError::Message(message) => message.clone(),
+            // 模型失败按类别映射固定文案：已知类别给对应文案，未知类别给兜底文案。
+            // provider 原文与 `cloud_gateway:<code>` token 都不显示。
+            TerminalGitAiCommitError::ProviderError(message) => {
+                let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+                    message,
+                    "terminal.git.ai_commit_failed",
+                );
+                self.i18n.t(outcome.label_key)
+            }
         }
     }
 

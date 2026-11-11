@@ -1,6 +1,7 @@
 mod acp_workspace;
 mod actions;
 mod ai_background_tasks;
+mod ai_failure;
 mod ai_lazy;
 mod ai_runtime_context;
 mod ai_state;

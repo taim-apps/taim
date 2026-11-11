@@ -26,6 +26,11 @@ const TERMINAL_PROJECT_REMOTE_MAX_OUTPUT: usize = 512 * 1024;
 pub(in crate::workspace) enum WorkspaceTerminalEvent {
     GitMetadataChanged,
     ProjectMetadataChanged,
+    /// 终端 Git AI 提交信息生成失败，携带原始错误串。
+    ///
+    /// 引导只能由工作区发起，终端实体够不到引导入口，因此这里只上报事实：
+    /// 原始错误串交给工作区判定类别、映射文案并发起登录引导。
+    GitAiCommitFailed(String),
 }
 
 enum TerminalGitProbeDelivery {
@@ -902,6 +907,7 @@ pub(super) mod tests {
                     WorkspaceTerminalEvent::ProjectMetadataChanged => {
                         recorder.project_metadata_changes += 1;
                     }
+                    WorkspaceTerminalEvent::GitAiCommitFailed(_) => {}
                 },
             );
             TerminalEventRecorder {
@@ -1002,6 +1008,7 @@ pub(super) mod tests {
                     WorkspaceTerminalEvent::ProjectMetadataChanged => {
                         recorder.project_metadata_changes += 1;
                     }
+                    WorkspaceTerminalEvent::GitAiCommitFailed(_) => {}
                 },
             );
             TerminalEventRecorder {

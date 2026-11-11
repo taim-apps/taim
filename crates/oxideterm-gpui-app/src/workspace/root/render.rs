@@ -1627,6 +1627,15 @@ impl WorkspaceApp {
                 }
                 cx.notify();
             }
+            WorkspaceTerminalEvent::GitAiCommitFailed(failure) => {
+                // 类别判定先于文案映射：未登录与余额不足决定的是引导动作而不是文案。
+                let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+                    &failure,
+                    "terminal.git.ai_commit_failed",
+                );
+                self.apply_ai_failure_action(outcome, cx);
+                cx.notify();
+            }
         }
     }
 

@@ -36,7 +36,15 @@ pub(in crate::workspace) async fn run_ai_chat_tool_loop(
             }
         }
         let _ = agent.runtime.save_context(&agent.run, history);
-        let _ = agent.runtime.complete(&agent.run, AgentResult { summary: AgentText::new(&outcome.content), evidence,
+        // 失败摘要不直接放错误串：托管网关 token 是协议细节，provider 原文可能含
+        // 响应体与凭据，两者都不该出现在 agent 运行记录里。成功时的摘要是模型
+        // 回复本身，不是错误文本，不做处理。
+        let summary_text = if outcome.failed() {
+            crate::workspace::ai_failure::ai_failure_summary_text(&outcome.content)
+        } else {
+            &outcome.content
+        };
+        let _ = agent.runtime.complete(&agent.run, AgentResult { summary: AgentText::new(summary_text), evidence,
             actions, unfinished, error_code: outcome.failed().then(|| if cancelled { "agent_cancelled" } else if outcome.status == AiAgentLoopStatus::Stalled { "agent_no_progress" } else { "agent_execution_failed" }.into()) });
         if !agent.is_child() { let _ = agent.runtime.finish_group(&agent.run); }
         let event = if outcome.status == AiAgentLoopStatus::Failed && !cancelled { AiStreamEvent::Error(outcome.content) } else { AiStreamEvent::Done };

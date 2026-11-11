@@ -10,7 +10,14 @@ pub(in crate::workspace) struct AiInlinePanelState {
     pub(in crate::workspace) open: bool,
     pub(in crate::workspace) prompt: String,
     pub(in crate::workspace) response: String,
+    /// 面板上直接显示的失败文案，由工作区侧本地化后写入。
     pub(in crate::workspace) error: Option<String>,
+    /// 尚未消费的原始失败串。
+    ///
+    /// 后台流任务跑在 AI 状态实体里，够不到工作区的登录引导入口，因此这里只搬运
+    /// 事实：原始错误串跨层交给工作区，由它判定类别、映射文案并发起引导。
+    /// 已消费的失败串会清空，避免同一次失败重复触发引导。
+    pub(in crate::workspace) failure: Option<String>,
     pub(in crate::workspace) loading: bool,
     pub(in crate::workspace) copied: bool,
     pub(in crate::workspace) prompt_focused: bool,
@@ -637,6 +644,28 @@ window.focus(&this.focus_handle, cx);
             .into_any_element()
     }
 
+    /// 消费内联面板的失败事实：判定类别、映射文案、发起引导。
+    ///
+    /// 判定必须在文案映射之前完成：未登录与余额不足决定的是引导动作而不是文案，
+    /// 先映射成文案事实就没了。provider 原文不进入面板，只有固定文案键能显示。
+    pub(in crate::workspace) fn apply_terminal_inline_failure(&mut self, cx: &mut Context<Self>) {
+        let Some(failure) = self
+            .ai_entity
+            .update(cx, |ai, _cx| ai.take_terminal_inline_failure())
+        else {
+            return;
+        };
+        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+            &failure,
+            "settings_view.ai.acp_agent_error_unknown",
+        );
+        let message = self.i18n.t(outcome.label_key);
+        self.ai_entity.update(cx, |ai, _cx| {
+            ai.terminal_inline_panel_mut().error = Some(message);
+        });
+        self.apply_ai_failure_action(outcome, cx);
+    }
+
     pub(in crate::workspace) fn send_terminal_ai_inline_prompt(&mut self, cx: &mut Context<Self>) {
         let Some((prompt, selection)) = self
             .ai_entity
@@ -653,14 +682,12 @@ window.focus(&this.focus_handle, cx);
         let config_result = self.resolve_terminal_ai_inline_config(cx);
         let api_key_not_found = self.i18n.t("ai.model_selector.api_key_not_found");
         let failed_to_get_key = self.i18n.t("ai.model_selector.failed_to_get_api_key");
-        let stream_failed = self.i18n.t("settings_view.ai.acp_agent_error_unknown");
         self.ai_entity.update(cx, |ai, _cx| {
             ai.request_terminal_inline(
                 config_result,
                 messages,
                 api_key_not_found,
                 failed_to_get_key,
-                stream_failed,
             );
         });
         cx.notify();
@@ -677,6 +704,7 @@ window.focus(&this.focus_handle, cx);
             let panel = ai.terminal_inline_panel_mut();
             panel.response.clear();
             panel.error = None;
+            panel.failure = None;
         });
         self.send_terminal_ai_inline_prompt(cx);
     }
@@ -1060,5 +1088,21 @@ mod terminal_inline_tests {
         );
         assert_eq!(placement.left, 140.0);
         assert_eq!(placement.top, 396.0);
+    }
+
+    #[test]
+    pub(in crate::workspace) fn a_managed_not_logged_in_failure_keeps_its_category_for_the_workspace() {
+        // 内联面板的后台流任务跑在 AI 状态实体里，够不到工作区的登录引导入口，
+        // 因此它必须把原始错误串带过去，而不是就地换成通用文案。
+        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+            "cloud_gateway:401",
+            "settings_view.ai.acp_agent_error_unknown",
+        );
+        assert_eq!(outcome.label_key, "settings_view.ai.cloud_not_logged_in");
+        assert_eq!(
+            outcome.action,
+            crate::workspace::ai_failure::AiFailureAction::SignIn,
+            "内联面板的未登录必须能驱动登录引导"
+        );
     }
 }

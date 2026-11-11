@@ -15,7 +15,11 @@ pub(in crate::workspace) struct AiCompactionDelivery {
     pub(in crate::workspace) base_ids: Vec<String>,
     pub(in crate::workspace) plan: Option<AiCompactionPlan>,
     pub(in crate::workspace) summary: String,
-    pub(in crate::workspace) failed: bool,
+    /// 失败时携带原始错误串，由工作区侧判定类别。
+    ///
+    /// 压缩工作流过去只关心「成功还是失败」，错误类别在跨越工作边界时被压成布尔值，
+    /// 会话失效因此既看不到真实原因也等不到登录引导。
+    pub(in crate::workspace) failure: Option<String>,
     pub(in crate::workspace) resume_after: Option<AiPendingChatStream>,
     pub(in crate::workspace) silent: bool,
 }

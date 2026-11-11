@@ -212,8 +212,11 @@ impl WorkspaceApp {
                 cx.notify();
             }
             ai_state::AiWorkspaceEvent::ProviderKeyStatusChanged
-            | ai_state::AiWorkspaceEvent::SelectorProviderStatusChanged
-            | ai_state::AiWorkspaceEvent::TerminalInlineDeliveryReady => cx.notify(),
+            | ai_state::AiWorkspaceEvent::SelectorProviderStatusChanged => cx.notify(),
+            ai_state::AiWorkspaceEvent::TerminalInlineDeliveryReady => {
+                self.apply_terminal_inline_failure(cx);
+                cx.notify();
+            }
             ai_state::AiWorkspaceEvent::SettingsConfirmChanged => {
                 let intents = self
                     .ai_entity

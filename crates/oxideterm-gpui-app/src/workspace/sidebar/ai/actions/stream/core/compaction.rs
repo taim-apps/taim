@@ -549,7 +549,7 @@ impl WorkspaceApp {
         let task = self.forwarding_runtime.spawn(async move {
             let _model = model;
             let mut summary = String::new();
-            let mut failed = false;
+            let mut failure: Option<String> = None;
             while let Some(event) = rx.recv().await {
                 match event {
                     AiStreamEvent::Content(chunk) => {
@@ -561,11 +561,11 @@ impl WorkspaceApp {
                     | AiStreamEvent::ToolCall { .. }
                     | AiStreamEvent::ToolCallComplete { .. } => {}
                     AiStreamEvent::Done => break,
-                    AiStreamEvent::Error(_error) => {
-                        // Provider details can include response bodies or
-                        // request metadata; only a failure category crosses
-                        // the compaction worker boundary.
-                        failed = true;
+                    AiStreamEvent::Error(error) => {
+                        // 错误类别必须原样带出：托管路径下未登录是 `cloud_gateway:401`，
+                        // 换成通用文案或压成布尔值后，登录引导就再也触发不了。
+                        // provider 原文不直达界面——脱敏在工作区侧完成。
+                        failure = Some(error);
                         break;
                     }
                 }
@@ -577,7 +577,7 @@ impl WorkspaceApp {
                 base_ids,
                 plan,
                 summary,
-                failed,
+                failure,
                 resume_after,
                 silent,
             });
@@ -589,5 +589,25 @@ impl WorkspaceApp {
                 task.abort();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod compaction_failure_tests {
+    #[test]
+    fn a_managed_not_logged_in_compaction_failure_keeps_its_category() {
+        // 压缩过去只关心成功与否，错误类别在跨越工作边界时被压成布尔值，
+        // 会话失效因此既看不到真实原因也等不到登录引导。
+        let failure = Some("cloud_gateway:401".to_string());
+        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+            failure.as_deref().expect("failure"),
+            "settings_view.ai.acp_agent_error_unknown",
+        );
+        assert_eq!(outcome.label_key, "settings_view.ai.cloud_not_logged_in");
+        assert_eq!(
+            outcome.action,
+            crate::workspace::ai_failure::AiFailureAction::SignIn,
+            "压缩路径的未登录必须能驱动登录引导"
+        );
     }
 }

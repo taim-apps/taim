@@ -57,7 +57,13 @@ pub(in crate::workspace) enum TerminalGitAiCommitMessageOutcome {
     NotRepository,
     GitUnavailable,
     CwdUnavailable,
+    /// 本地失败：配置解析、密钥缺失、Git 探测等，文案是本地固定文案。
     Error(String),
+    /// 模型请求失败：携带原始错误串，类别在工作区侧判定。
+    ///
+    /// 本地失败与模型失败必须分开：本地失败的文案已经是本地化过的固定文案，
+    /// 而模型失败可能含 provider 原文，需要按类别脱敏后才能显示。
+    ProviderError(String),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -77,7 +83,12 @@ pub(in crate::workspace) enum TerminalGitAiCommitError {
     CwdUnavailable,
     NodeUnavailable,
     InvalidMessage,
+    /// 本地失败：文案已经是本地固定文案，可直接显示。
     Message(String),
+    /// 模型请求失败：携带原始错误串，工作区侧判定类别后映射文案。
+    ///
+    /// 这条路径不走投递层，缺了投递层的脱敏，因此必须由本路径自己挡住原文。
+    ProviderError(String),
 }
 
 pub(in crate::workspace) struct TerminalGitAiCommitRequest {
@@ -570,7 +581,13 @@ impl WorkspaceTerminalEntity {
                     generation,
                     outcome,
                 } => {
-                    changed |= self.apply_git_ai_commit_message_result(generation, outcome);
+                    let (applied, failure) =
+                        self.apply_git_ai_commit_message_result(generation, outcome);
+                    changed |= applied;
+                    if let Some(failure) = failure {
+                        // 会话失效的事实交给工作区：引导只能由工作区发起。
+                        cx.emit(WorkspaceTerminalEvent::GitAiCommitFailed(failure));
+                    }
                 }
             }
         }
@@ -694,13 +711,17 @@ impl WorkspaceTerminalEntity {
         true
     }
 
+    /// 应用 AI 提交信息的生成结果。
+    ///
+    /// 返回值第一项是界面是否变化，第二项是模型请求失败的原始错误串：
+    /// 错误串要交给工作区判定类别并发起引导，终端实体够不到引导入口。
     fn apply_git_ai_commit_message_result(
         &mut self,
         generation: u64,
         outcome: TerminalGitAiCommitMessageOutcome,
-    ) -> bool {
+    ) -> (bool, Option<String>) {
         if !self.git_panel.open || self.git_panel.ai_commit_generation != generation {
-            return false;
+            return (false, None);
         }
 
         self.git_panel.ai_commit_loading = false;
@@ -708,7 +729,7 @@ impl WorkspaceTerminalEntity {
             TerminalGitAiCommitMessageOutcome::Ready(message) => {
                 let Some(subject) = terminal_git_clean_ai_commit_subject(&message) else {
                     self.git_panel.ai_commit_error = Some(TerminalGitAiCommitError::InvalidMessage);
-                    return true;
+                    return (true, None);
                 };
                 // AI output remains an editable, transient draft. It is never
                 // persisted or sent back to a model after this boundary.
@@ -730,8 +751,13 @@ impl WorkspaceTerminalEntity {
             TerminalGitAiCommitMessageOutcome::Error(message) => {
                 self.git_panel.ai_commit_error = Some(TerminalGitAiCommitError::Message(message));
             }
+            TerminalGitAiCommitMessageOutcome::ProviderError(message) => {
+                // 类别在工作区侧判定并脱敏：这里只保存原始错误串。
+                self.git_panel.ai_commit_error = Some(TerminalGitAiCommitError::ProviderError(message.clone()));
+                return (true, Some(message));
+            }
         }
-        true
+        (true, None)
     }
 
     fn ensure_git_branch_highlight(&mut self) {
@@ -1384,7 +1410,9 @@ async fn terminal_git_generate_ai_commit_message(
                 return TerminalGitAiCommitMessageOutcome::Ready(generated);
             }
             AiStreamEvent::Error(message) => {
-                return TerminalGitAiCommitMessageOutcome::Error(message);
+                // 原始错误串交给工作区侧判定类别：托管路径下未登录是 `cloud_gateway:401`，
+                // 必须保留到能发起引导的地方；provider 原文不直达界面。
+                return TerminalGitAiCommitMessageOutcome::ProviderError(message);
             }
             AiStreamEvent::Thinking(_)
             | AiStreamEvent::Usage { .. }
@@ -1621,5 +1649,32 @@ mod tests {
         let prompt = terminal_git_ai_diff_context(&context, 200);
         assert!(!prompt.contains("sk-test-secret"));
         assert!(prompt.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn a_managed_not_logged_in_git_failure_keeps_its_category_for_the_workspace() {
+        // 终端实体够不到登录引导入口，原始错误串必须上报给工作区判定类别。
+        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+            "cloud_gateway:401",
+            "terminal.git.ai_commit_failed",
+        );
+        assert_eq!(outcome.label_key, "settings_view.ai.cloud_not_logged_in");
+        assert_eq!(
+            outcome.action,
+            crate::workspace::ai_failure::AiFailureAction::SignIn,
+            "Git 路径的未登录必须能驱动登录引导"
+        );
+    }
+
+    #[test]
+    fn a_git_provider_failure_never_renders_provider_text() {
+        // 这条路径不走投递层，缺了投递层的脱敏，必须自己挡住 provider 原文。
+        let secret = "sk-live-0123456789";
+        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+            &format!("upstream rejected: {secret}"),
+            "terminal.git.ai_commit_failed",
+        );
+        assert_eq!(outcome.label_key, "terminal.git.ai_commit_failed");
+        assert!(!outcome.label_key.contains(secret));
     }
 }

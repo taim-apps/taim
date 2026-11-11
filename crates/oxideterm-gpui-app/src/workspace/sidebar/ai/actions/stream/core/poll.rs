@@ -1099,7 +1099,7 @@ impl WorkspaceApp {
                             delivery.base_ids,
                             plan,
                             delivery.summary,
-                            delivery.failed,
+                            delivery.failure,
                             delivery.resume_after,
                             delivery.silent,
                             cx,
@@ -1111,7 +1111,7 @@ impl WorkspaceApp {
                         delivery.conversation_id,
                         delivery.base_ids,
                         delivery.summary,
-                        delivery.failed,
+                        delivery.failure,
                         cx,
                     );
                 }

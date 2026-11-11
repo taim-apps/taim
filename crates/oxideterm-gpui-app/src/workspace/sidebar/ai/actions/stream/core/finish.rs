@@ -199,15 +199,20 @@ impl WorkspaceApp {
         base_ids: Vec<String>,
         plan: AiCompactionPlan,
         summary: String,
-        failed: bool,
+        failure: Option<String>,
         resume_after: Option<AiPendingChatStream>,
         silent: bool,
         cx: &mut Context<Self>,
     ) {
         self.ai_entity
             .update(cx, |ai, _cx| ai.finish_compaction(&conversation_id));
-        if failed {
+        if let Some(failure) = failure {
             self.ai_entity.update(cx, |ai, _| { ai.history.compaction_sources.remove(&conversation_id); });
+            // 类别判定先于文案映射：未登录与余额不足决定的是引导动作而不是文案。
+            let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+                &failure,
+                "settings_view.ai.acp_agent_error_unknown",
+            );
             if silent {
                 self.ai_entity.update(cx, |ai, cx| {
                     ai.clear_compaction_notice_for(&conversation_id, cx);
@@ -215,11 +220,12 @@ impl WorkspaceApp {
             }
             if !silent {
                 self.push_ai_settings_toast(
-                    self.i18n.t("settings_view.ai.acp_agent_error_unknown"),
+                    self.i18n.t(outcome.label_key),
                     TerminalNoticeVariant::Error,
                     cx,
                 );
             }
+            self.apply_ai_failure_action(outcome, cx);
             self.resume_ai_chat_after_pre_send_compaction(resume_after, cx);
             cx.notify();
             return;
@@ -316,19 +322,25 @@ impl WorkspaceApp {
         conversation_id: String,
         base_ids: Vec<String>,
         summary: String,
-        failed: bool,
+        failure: Option<String>,
         cx: &mut Context<Self>,
     ) {
         self.ai_entity
             .update(cx, |ai, _cx| ai.finish_compaction(&conversation_id));
         self.ai_entity.update(cx, |ai, _cx| ai.set_conversation_loading(&conversation_id, false));
-        if failed {
+        if let Some(failure) = failure {
             self.ai_entity.update(cx, |ai, _| { ai.history.compaction_sources.remove(&conversation_id); });
+            // 类别判定先于文案映射：未登录与余额不足决定的是引导动作而不是文案。
+            let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+                &failure,
+                "settings_view.ai.acp_agent_error_unknown",
+            );
             self.push_ai_settings_toast(
-                self.i18n.t("settings_view.ai.acp_agent_error_unknown"),
+                self.i18n.t(outcome.label_key),
                 TerminalNoticeVariant::Error,
                 cx,
             );
+            self.apply_ai_failure_action(outcome, cx);
             cx.notify();
             return;
         }

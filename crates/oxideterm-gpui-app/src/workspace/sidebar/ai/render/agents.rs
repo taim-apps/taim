@@ -490,6 +490,13 @@ impl WorkspaceApp {
                     .map(|result| result.summary.as_str())
                     .filter(|summary| !summary.is_empty())
                     .unwrap_or(snapshot.progress.as_str());
+                // 失败摘要存的是文案键：渲染时才知道当前语言。
+                let summary = match oxideterm_ai::stream_error_label(summary)
+                    .or_else(|| crate::workspace::ai_failure::ai_failure_summary_label_key(summary))
+                {
+                    Some(key) => self.i18n.t(key),
+                    None => summary.to_owned(),
+                };
                 let body = div()
                     .w_full()
                     .min_w_0()

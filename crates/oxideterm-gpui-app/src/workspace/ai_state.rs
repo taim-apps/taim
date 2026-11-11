@@ -259,6 +259,10 @@ enum AiTerminalInlineDelivery {
     KeyStatus { generation: u64, has_key: bool },
     Content { generation: u64, chunk: String },
     Done { generation: u64 },
+    /// 失败携带原始错误串，类别在工作区侧判定。
+    ///
+    /// 后台流任务跑在 AI 状态实体里，够不到工作区的登录引导入口；
+    /// 错误串在这里只做跨层搬运，判定与文案映射都在工作区侧完成。
     Error { generation: u64, message: String },
 }
 
@@ -3263,6 +3267,14 @@ impl AiWorkspaceEntity {
         &mut self.terminal_inline_panel
     }
 
+    /// 取走内联面板待消费的失败串。
+    ///
+    /// 取走即消费：同一次失败不会重复触发登录引导。工作区侧据此判定类别、
+    /// 映射文案并发起引导。
+    pub(in crate::workspace) fn take_terminal_inline_failure(&mut self) -> Option<String> {
+        self.terminal_inline_panel.failure.take()
+    }
+
     pub(in crate::workspace) fn open_terminal_inline_panel(&mut self, selection_context: String) {
         self.abort_terminal_inline_stream();
         let panel = &mut self.terminal_inline_panel;
@@ -3270,6 +3282,7 @@ impl AiWorkspaceEntity {
         panel.prompt.clear();
         panel.response.clear();
         panel.error = None;
+        panel.failure = None;
         panel.loading = false;
         panel.copied = false;
         panel.prompt_focused = true;
@@ -3286,6 +3299,7 @@ impl AiWorkspaceEntity {
         panel.prompt_focused = false;
         panel.loading = false;
         panel.error = None;
+        panel.failure = None;
         panel.generation = panel.generation.wrapping_add(1);
     }
 
@@ -3306,7 +3320,6 @@ impl AiWorkspaceEntity {
         messages: Vec<oxideterm_ai::AiChatMessage>,
         api_key_not_found: String,
         failed_to_get_key: String,
-        stream_failed: String,
     ) -> bool {
         if self.terminal_inline_panel.loading || self.terminal_inline_panel.prompt.trim().is_empty()
         {
@@ -3318,6 +3331,7 @@ impl AiWorkspaceEntity {
         panel.generation = generation;
         panel.response.clear();
         panel.error = None;
+        panel.failure = None;
         panel.copied = false;
         panel.loading = true;
         panel.has_api_key = None;
@@ -3385,12 +3399,13 @@ impl AiWorkspaceEntity {
                             let _ = worker_tx.send(AiTerminalInlineDelivery::Done { generation });
                             break;
                         }
-                        oxideterm_ai::AiStreamEvent::Error(_) => {
-                            // Provider errors may contain response bodies or request
-                            // metadata, so only localized safe copy reaches the UI.
+                        oxideterm_ai::AiStreamEvent::Error(error) => {
+                            // 错误类别必须原样带出：托管路径下未登录是
+                            // `cloud_gateway:401`，换成通用文案后登录引导就再也触发不了。
+                            // provider 原文不直达界面——脱敏在工作区侧完成。
                             let _ = worker_tx.send(AiTerminalInlineDelivery::Error {
                                 generation,
-                                message: stream_failed,
+                                message: error,
                             });
                             break;
                         }
@@ -4761,7 +4776,9 @@ impl AiWorkspaceEntity {
                     message,
                 } if generation == panel.generation => {
                     panel.loading = false;
-                    panel.error = Some(message);
+                    // 原始错误串只在这里搬运：判定类别、映射文案与发起登录引导
+                    // 都需要工作区层的能力（AI 状态实体够不到引导入口）。
+                    panel.failure = Some(message);
                     changed = true;
                     stream_finished = true;
                 }

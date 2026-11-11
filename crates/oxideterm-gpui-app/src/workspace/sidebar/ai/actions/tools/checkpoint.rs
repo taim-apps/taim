@@ -1,3 +1,14 @@
+/// 检查点压缩失败时的错误串。
+///
+/// 托管网关错误只由错误码组成，不含 provider 原文与凭据，原样返回即可让投递层
+/// 按类别放行；其余失败一律换成固定标记，provider 原文不得进入投递层与界面。
+fn agent_compaction_failure(error: &str) -> String {
+    if cloud_ai::is_gateway_error(error) {
+        return error.to_string();
+    }
+    "agent_compaction_failed".to_string()
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn compact_running_ai_task(
     history: &mut Vec<AiChatMessage>,
@@ -74,7 +85,11 @@ async fn compact_running_ai_task(
                     completed = true;
                     break;
                 }
-                AiStreamEvent::Error(_) => return Err("agent_compaction_failed".into()),
+                AiStreamEvent::Error(error) => {
+                    // 错误类别必须保留：托管路径下未登录是 `cloud_gateway:401`，
+                    // 换成固定标记后投递层放行不了，登录引导也就永远不会触发。
+                    return Err(agent_compaction_failure(&error));
+                }
                 _ => {}
             }
         }
@@ -129,4 +144,29 @@ fn summary_chunk_end(text: &str, token_budget: usize) -> usize {
         low = end;
     }
     low
+}
+
+#[cfg(test)]
+mod checkpoint_failure_tests {
+    use super::agent_compaction_failure;
+
+    #[test]
+    fn a_managed_not_logged_in_error_keeps_its_category_for_the_delivery_layer() {
+        // 检查点压缩的错误串会走投递层，投递层按类别放行托管 token；
+        // 换成固定标记后未登录就识别不出来，登录引导永远不会触发。
+        let error = agent_compaction_failure("cloud_gateway:401");
+        assert_eq!(error, "cloud_gateway:401");
+        assert!(
+            cloud_ai::is_not_logged_in(&error),
+            "放行的错误串必须仍能驱动登录引导判定"
+        );
+    }
+
+    #[test]
+    fn a_provider_error_is_replaced_by_a_fixed_marker() {
+        // provider 原文可能含响应体与请求元数据，不得进入投递层与界面。
+        let error = agent_compaction_failure("upstream rejected: sk-live-0123456789");
+        assert_eq!(error, "agent_compaction_failed");
+        assert!(!error.contains("sk-live-0123456789"));
+    }
 }
