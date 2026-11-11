@@ -355,15 +355,7 @@ impl AiWorkspaceEntity {
                 let agent = self.agent_run(generation);
                 let safe_error = safe_error.unwrap_or_default();
                 self.update_chat_message(conversation_id, message_id, |message| {
-                    message.is_streaming = false;
-                    if message.content.is_empty() {
-                        message.content = safe_error.clone();
-                    } else {
-                        message.content.push_str("\n\n");
-                        message.content.push_str(&safe_error);
-                    }
-                    append_ai_turn_error_part(message, &safe_error);
-                    set_ai_turn_status(message, "error");
+                    apply_ai_stream_failure(message, &safe_error);
                 });
                 self.complete_chat_stream(generation);
                 if !child {
@@ -376,6 +368,17 @@ impl AiWorkspaceEntity {
             }
         }
     }
+}
+
+/// 失败轮次对消息的处置。
+///
+/// 失败文案只进分段结构，不进正文：正文是模型输入的一部分，写进去等于让模型
+/// 读到「你未登录」这类与任务无关的陈述。分段结构已经承载失败提示的界面呈现，
+/// 正文因此只保留模型产出的内容——流到一半失败时已产出的部分照样留在上下文里。
+pub(in crate::workspace) fn apply_ai_stream_failure(message: &mut AiChatMessage, safe_error: &str) {
+    message.is_streaming = false;
+    append_ai_turn_error_part(message, safe_error);
+    set_ai_turn_status(message, "error");
 }
 
 pub(in crate::workspace) fn store_ai_acp_handoff_cursor_in_conversation(
@@ -1460,4 +1463,105 @@ pub(in crate::workspace) fn detect_ai_cli_agent_kind(command: &str) -> Option<St
         };
     }
     None
+}
+
+#[cfg(test)]
+mod failure_content_isolation_tests {
+    use super::*;
+    use oxideterm_ai::stream_state::normalize_ai_stream_history_for_provider;
+
+    fn assistant_message(content: &str) -> AiChatMessage {
+        AiChatMessage {
+            id: "assistant-1".to_string(),
+            role: AiChatRole::Assistant,
+            content: content.to_string(),
+            timestamp_ms: 1,
+            model: None,
+            context: None,
+            is_streaming: false,
+            thinking_content: None,
+            metadata: None,
+            tool_call_id: None,
+            tool_calls: Vec::new(),
+            turn: None,
+            transcript_ref: None,
+            summary_ref: None,
+            branches: None,
+            suggestions: Vec::new(),
+        }
+    }
+
+    fn error_part_message(message: &AiChatMessage) -> Option<String> {
+        message
+            .turn
+            .as_ref()
+            .and_then(|turn| turn.get("parts"))
+            .and_then(serde_json::Value::as_array)?
+            .iter()
+            .find(|part| part.get("type").and_then(serde_json::Value::as_str) == Some("error"))
+            .and_then(|part| part.get("message"))
+            .and_then(serde_json::Value::as_str)
+            .map(ToString::to_string)
+    }
+
+    #[test]
+    fn a_failure_message_never_reaches_the_model_context() {
+        // 失败文案进上下文等于让模型读到「你未登录」这类与任务无关的陈述。
+        let mut message = assistant_message("");
+        apply_ai_stream_failure(&mut message, "你未登录，请登录后继续。");
+
+        assert!(
+            message.content.is_empty(),
+            "失败文案不得进入正文：正文是模型输入的一部分"
+        );
+        assert_eq!(
+            error_part_message(&message).as_deref(),
+            Some("你未登录，请登录后继续。"),
+            "失败文案必须仍然可见：可见性由分段结构承担"
+        );
+
+        let mut history = vec![message];
+        normalize_ai_stream_history_for_provider(&mut history);
+        assert!(
+            history.is_empty(),
+            "正文为空的失败轮次不得进入模型上下文"
+        );
+    }
+
+    #[test]
+    fn a_failure_after_partial_output_keeps_the_model_content_and_drops_the_failure() {
+        // 流到一半失败时，已产出的正文是模型产出，必须留在上下文里；
+        // 追加进正文的失败文案必须被剔除。
+        let mut message = assistant_message("正在检查磁盘占用");
+        apply_ai_stream_failure(&mut message, "上下文已满");
+
+        assert_eq!(message.content, "正在检查磁盘占用");
+        assert_eq!(error_part_message(&message).as_deref(), Some("上下文已满"));
+
+        let mut history = vec![message];
+        normalize_ai_stream_history_for_provider(&mut history);
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].content, "正在检查磁盘占用");
+        assert!(
+            !history[0].content.contains("上下文已满"),
+            "失败文案不得混进模型输入"
+        );
+    }
+
+    #[test]
+    fn a_provider_failure_is_isolated_by_the_same_rule_as_a_managed_failure() {
+        // 隔离判据是「这段内容是不是模型输入」，与失败来源无关：
+        // 自管路径的 provider 失败与托管路径的会话失效走同一条规则。
+        for error in ["stream_failed", "你未登录，请登录后继续。"] {
+            let mut message = assistant_message("");
+            apply_ai_stream_failure(&mut message, error);
+
+            assert!(message.content.is_empty(), "{error} 不得进入正文");
+            assert_eq!(error_part_message(&message).as_deref(), Some(error));
+
+            let mut history = vec![message];
+            normalize_ai_stream_history_for_provider(&mut history);
+            assert!(history.is_empty(), "{error} 不得进入模型上下文");
+        }
+    }
 }
