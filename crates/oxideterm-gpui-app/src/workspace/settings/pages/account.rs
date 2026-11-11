@@ -412,7 +412,9 @@ impl WorkspaceApp {
                 self.i18n.t(label_key).to_string(),
                 icon,
                 sign_in_busy,
-                |this, _, _, cx| this.begin_taim_member_sign_in(cx),
+                |this, _, _, cx| {
+                    let _ = this.begin_taim_member_sign_in(cx);
+                },
                 cx,
             ))
             .into_any_element()
@@ -448,22 +450,13 @@ impl WorkspaceApp {
     /// 退出登录:清 session、清 token-store、关闭登录面板在途任务。MVP 不做
     /// 确认 dialog(spec §3.3),点击即生效。
     fn account_sign_out(&mut self, cx: &mut Context<Self>) {
-        if let Some(account) = self.account.as_mut() {
-            account.clear();
-        }
+        // 登出与会话失效走同一条清理路径：内容漂移会漏掉某个状态。
+        self.clear_cross_account_state();
+        self.reset_sign_in_prompt();
         // 在途登录也清掉:它已经完成流程的话,后续不会触发回归;
         // 未完成的话,等 `begin_taim_member_sign_in` 的 `cx.spawn` 走完后,
         // 仍会回到 `push_signin_outcome`,用户在通知中心看到失败即可。
         self.signin_task = None;
-        // 取消在途身份拉取:响应回来后不能重新写回上一个账号的邮箱。
-        // 任务内的登录态复查是第二道保险,取消本身才是第一道。
-        self.member_fetch_task = None;
-        // 身份已在 `account.clear()` 里丢弃;复制提示同理,
-        // 否则登出后的空态仍会挂着上一次账号的"已复制"。
-        self.account_id_copied_at = None;
-        // 交易监听与余额状态一并清掉:监听带着上一个账号的认证头继续跑
-        // 会持续 401,余额也不能跨账号残留。
-        self.stop_payment_listener();
         cx.notify();
     }
 }

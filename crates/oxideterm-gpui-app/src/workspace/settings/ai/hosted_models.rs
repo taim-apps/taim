@@ -32,6 +32,8 @@ impl WorkspaceApp {
         }
 
         if let Some(failure) = failure {
+            // 目录端点已免登录：失败只有网络失败与后端业务失败两档，
+            // 失败态只给刷新出口，不引导登录。
             body = body.child(
                 div()
                     .flex()

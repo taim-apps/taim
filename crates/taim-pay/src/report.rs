@@ -12,6 +12,7 @@
 use std::future::Future;
 
 use handle_api_client::ApiClient;
+use handle_api_client::ApiError;
 use serde::{Deserialize, Serialize};
 
 use crate::config::PayConfig;
@@ -95,7 +96,15 @@ pub async fn report_apple_transaction(
     client
         .post_json_with_decode::<AppleSyncResult>(&url, &request, "report_apple_transaction")
         .await
-        .map_err(|e| PayError::ReportFailed(e.to_string()))
+        .map_err(|e| {
+            // 会话失效必须原样透出：上报带着旧认证头持续 401 时，
+            // 工作区据此走统一清理与登录引导，而不是静默重试。
+            if matches!(e, ApiError::SessionExpired { .. }) {
+                PayError::SessionExpired
+            } else {
+                PayError::ReportFailed(e.to_string())
+            }
+        })
 }
 
 /// 取购买所需的 `appAccountToken`。
@@ -110,7 +119,15 @@ pub async fn fetch_app_account_token(
     let token = client
         .get_json_with_decode::<String>(&url, None, "fetch_app_account_token")
         .await
-        .map_err(|e| PayError::ReportFailed(e.to_string()))?;
+        .map_err(|e| {
+            // 会话失效必须原样透出：没有会员身份就不能产出归属交易，
+            // 调用方据此走统一清理与登录引导，而不是报「拿不到 token」。
+            if matches!(e, ApiError::SessionExpired { .. }) {
+                PayError::SessionExpired
+            } else {
+                PayError::ReportFailed(e.to_string())
+            }
+        })?;
     if token.trim().is_empty() {
         return Err(PayError::NotSignedIn);
     }

@@ -16,6 +16,12 @@ pub enum PayError {
     #[error("not signed in")]
     NotSignedIn,
 
+    /// 后端以 `CommonResult` 信封回了全局 401：会话已失效。
+    ///
+    /// 调用方不得把它降级成平台错误，应交由工作区的统一认证入口处理。
+    #[error("session expired")]
+    SessionExpired,
+
     /// StoreKit 不可用：未登录 App Store 账号、沙箱环境不可用等。
     #[error("store unavailable: {0}")]
     StoreUnavailable(String),

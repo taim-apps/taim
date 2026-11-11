@@ -621,7 +621,9 @@ impl WorkspaceApp {
             "app.closeOtherTabs" => self.request_close_other_tabs_or_active_pane(window, cx),
             "app.newConnection" => self.open_new_connection_form(window, cx),
             "app.settings" => self.open_settings(window, cx),
-            "app.signInWithApple" => self.begin_taim_member_sign_in(cx),
+            "app.signInWithApple" => {
+                let _ = self.begin_taim_member_sign_in(cx);
+            }
             "app.toggleSidebar" => self.toggle_sidebar(cx),
             "app.commandPalette" => self.open_command_palette(window, cx),
             "app.zenMode" => self.toggle_zen_mode(cx),

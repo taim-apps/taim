@@ -218,6 +218,7 @@ enum AiBackendCatalogKind {
 }
 
 /// 托管目录的失败分类；文案键由 `cloud-ai` 持有，客户端不解释后端错误原文。
+/// 目录端点已免登录：失败只有网络失败与后端业务失败两档，不产出「会话失效」。
 #[derive(Clone, Copy)]
 pub(in crate::workspace) enum AiBackendCatalogFailure {
     /// 目录不可达或响应不可解析：提示重试，不猜默认模型。
@@ -4266,11 +4267,10 @@ impl AiWorkspaceEntity {
             let result = cloud_ai::fetch_backend_catalog(&client, &gateway_root)
                 .await
                 .map_err(|error| match error {
-                    cloud_ai::CloudAiError::Backend { .. } => {
-                        AiBackendCatalogFailure::Backend(
-                            error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
-                        )
-                    }
+                    // 目录已免登录：失败只有网络与业务两档，不产出会话失效。
+                    cloud_ai::CloudAiError::Backend { .. } => AiBackendCatalogFailure::Backend(
+                        error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
+                    ),
                     _ => AiBackendCatalogFailure::Unavailable,
                 });
             let _ = worker_tx.send(AiBackendCatalogDelivery {
@@ -4304,11 +4304,10 @@ impl AiWorkspaceEntity {
             let result = cloud_ai::fetch_backend_embedding_catalog(&client, &gateway_root)
                 .await
                 .map_err(|error| match error {
-                    cloud_ai::CloudAiError::Backend { .. } => {
-                        AiBackendCatalogFailure::Backend(
-                            error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
-                        )
-                    }
+                    // 目录已免登录：失败只有网络与业务两档，不产出会话失效。
+                    cloud_ai::CloudAiError::Backend { .. } => AiBackendCatalogFailure::Backend(
+                        error.label().unwrap_or(cloud_ai::GATEWAY_ERROR_FALLBACK_LABEL),
+                    ),
                     _ => AiBackendCatalogFailure::Unavailable,
                 });
             let _ = worker_tx.send(AiBackendCatalogDelivery {

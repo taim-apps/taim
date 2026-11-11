@@ -274,6 +274,7 @@ fn map_error(err: &TaimMemberError) -> SignInOutcome {
         TaimMemberError::BridgeExpired => SignInOutcome::BridgeExpired,
         TaimMemberError::Timeout(_) => SignInOutcome::Timeout,
         TaimMemberError::IdentityTokenRejected(_) => SignInOutcome::IdentityTokenRejected,
+        TaimMemberError::SessionExpired(_) => SignInOutcome::BackendRejected,
         TaimMemberError::BackendRejected(_) => SignInOutcome::BackendRejected,
         // 加密列的业务码不会出现在登录链路上(登录只调 oauth-callback),
         // 但 `TaimMemberError` 是共享枚举,这里必须穷举。它们在 GUI 上与
@@ -312,12 +313,15 @@ impl super::WorkspaceApp {
     /// Begin a Sign in with Apple attempt. Called from the menu
     /// action registered in `main.rs`. Idempotent — clicks during an
     /// in-flight attempt are ignored.
-    pub(crate) fn begin_taim_member_sign_in(&mut self, cx: &mut gpui::Context<Self>) {
+    ///
+    /// 返回是否真的发起了登录：调用方据此决定后续动作是否还成立。
+    /// 「未发起」的三种情形是：已有登录在途、账号配置缺失、登录状态尚未就绪。
+    pub(crate) fn begin_taim_member_sign_in(&mut self, cx: &mut gpui::Context<Self>) -> bool {
         if self.signin_task.is_some() {
             // A previous attempt is still running; ignore the
             // second click rather than stacking concurrent Apple
             // sign-in sheets.
-            return;
+            return false;
         }
         // Take the account state out so we can move it into the
         // async task. A missing state means configuration was not
@@ -326,7 +330,7 @@ impl super::WorkspaceApp {
             Some(state) => state,
             None => {
                 self.push_signin_outcome(SignInOutcome::Misconfigured);
-                return;
+                return false;
             }
         };
         let task = cx.spawn(async move |weak, cx| {
@@ -346,9 +350,24 @@ impl super::WorkspaceApp {
                 workspace.start_payment_listener(cx);
                 // 登录后预取目录：用户点充值时数据多半已在。
                 workspace.prefetch_payment_catalog(cx);
+                // 余额不足时发起过登录的，接着开付费墙。
+                // 登录没有成功时，这次充值引导的意图到此为止：
+                // 待办属于这一次引导，不属于账号，留着会让用户下次
+                // 正常登录时莫名弹出付费墙。
+                workspace.settle_paywall_after_sign_in(cx);
+                // 登录后恢复账号数据：余额按账号给，立即重拉；
+                // 商品目录已在上面预取，模型目录是租户级的，不随登录重拉。
+                if workspace
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| account.is_signed_in())
+                {
+                    workspace.refresh_account_balance(cx);
+                }
             });
         });
         self.signin_task = Some(task);
+        true
     }
 
     /// Fetch the signed-in member's identity from `/member/user/get` and
@@ -367,31 +386,32 @@ impl super::WorkspaceApp {
         &mut self,
         cx: &mut gpui::Context<Self>,
     ) {
-        // 临时诊断:三个提前返回各自会静默跳过请求,不打日志就无法判断
-        // "接口有没有被调用"。排查完成后应删除。
         if self.member_fetch_task.is_some() {
-            eprintln!("[account_info] 跳过:已有请求在途");
             return;
         }
         let Some(state) = self.account.as_ref() else {
-            eprintln!("[account_info] 跳过:account 状态为空");
             return;
         };
         if !state.is_signed_in() {
-            eprintln!("[account_info] 跳过:未处于登录态");
             return;
         }
-        eprintln!("[account_info] 触发请求");
         let config = state.config();
         let member_handle = state.member_handle();
         let task = cx.spawn(async move |weak, cx| {
-            // 临时诊断:区分"根本没发请求"与"请求失败但被静默吞掉"。
-            // JoinError 只在任务被取消或 panic 时出现,足以定位取消路径。
             let handle = AccountState::fetch_member(config);
-            eprintln!("[account_info] 已提交到 process-runtime,等待结果");
             let result = handle.await;
-            eprintln!("[account_info] tokio 任务结束,ok={}", result.is_ok());
             let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：身份查询是通用认证路径，清理无条件先行。
+                if matches!(
+                    &result,
+                    Ok(Err(taim_member::TaimMemberError::SessionExpired(_)))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
                 // 写回前重新确认仍处于登录态:登出会取消本任务,但取消与
                 // 完成可能同帧竞态,不能只依赖取消。一旦用户已登出,这次
                 // 响应属于上一个账号,落盘会把邮箱重新显示在空态页面上。

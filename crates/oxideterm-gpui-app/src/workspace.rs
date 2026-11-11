@@ -60,6 +60,7 @@ mod session_icons;
 mod session_manager;
 mod settings;
 mod sftp;
+mod sign_in_prompt;
 mod sidebar;
 mod standalone_connections;
 mod tabs;
@@ -933,6 +934,13 @@ pub(crate) struct WorkspaceApp {
     account_id_copied_at: Option<std::time::Instant>,
     /// 账号页的余额与购买状态（余额卡片 + 购买面板 + 交易监听）。
     payment: payment::PaymentState,
+    /// 登录引导弹窗状态。
+    ///
+    /// 余额不足要充值、云端模型请求被拒（未登录）都归到这里：两者都要用户先登录，
+    /// 弹窗本体与登录流程共用，差异只在文案与登录后的动作。
+    sign_in_prompt: sign_in_prompt::SignInPromptState,
+    /// 登录引导上次关闭的时间；冷却期内不再弹出，避免后台轮询把弹窗反复顶上来。
+    sign_in_prompt_closed_at: Option<std::time::Instant>,
     /// In-flight `/app-api/ai/balance` fetch. Held while a request is
     /// running so the account-page refresh and the transaction listener
     /// cannot stack duplicate balance requests.

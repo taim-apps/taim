@@ -187,7 +187,8 @@ impl WorkspaceApp {
         let failure = self.ai_entity.read(cx).backend_catalog_failure();
         let catalog = self.ai_entity.read(cx).backend_catalog().cloned();
         let Some(catalog) = catalog else {
-            // 目录未到手：区分「还在拉」与「拉失败」，两者都给出可点刷新的出口。
+            // 目录端点已免登录：失败只有网络失败与后端业务失败两档，
+            // 失败态只给刷新出口，不引导登录。
             let message = if loading {
                 self.i18n.t("settings_view.ai.cloud_catalog_loading")
             } else {
@@ -201,21 +202,38 @@ impl WorkspaceApp {
                     None => self.i18n.t("settings_view.ai.cloud_catalog_unavailable"),
                 }
             };
+            let action_label = self.i18n.t("settings_view.ai.cloud_catalog_refresh");
+            let message_row = ai_model_selector_provider_message(
+                &self.tokens,
+                message,
+                AiModelSelectorProviderState::Offline,
+                false,
+            );
             return panel
                 .child(
-                    ai_model_selector_provider_message(
-                        &self.tokens,
-                        message,
-                        AiModelSelectorProviderState::Offline,
-                        false,
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _event, _window, cx| {
-                            this.reload_ai_backend_catalog(cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(self.tokens.spacing.one))
+                        .child(message_row)
+                        .child(
+                            ai_model_selector_no_provider_button(
+                                &self.tokens,
+                                Self::render_lucide_icon(
+                                    LucideIcon::Settings,
+                                    12.0,
+                                    rgb(self.tokens.ui.warning),
+                                ),
+                                action_label,
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _event, _window, cx| {
+                                    this.reload_ai_backend_catalog(cx);
+                                    cx.stop_propagation();
+                                }),
+                            ),
+                        ),
                 )
                 .into_any_element();
         };

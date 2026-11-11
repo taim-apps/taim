@@ -164,12 +164,24 @@ pub mod backend_error_code {
     pub const CLOUD_API_KEY_URL_INVALID: i64 = 1_040_012_001;
     /// `CLOUD_UPSTREAM_ERROR`：provider 建连失败或中断。
     pub const CLOUD_UPSTREAM_ERROR: i64 = 1_040_012_002;
+    /// `CLOUD_PROVIDER_UNAUTHORIZED`：provider 回 401，由网关封装为后端信封。
+    /// 不是会话失效：provider 密钥问题不能引导用户重新登录。
+    pub const CLOUD_PROVIDER_UNAUTHORIZED: i64 = 1_040_012_003;
+    /// `CLOUD_PROVIDER_FORBIDDEN`：provider 回 403，由网关封装。
+    pub const CLOUD_PROVIDER_FORBIDDEN: i64 = 1_040_012_004;
+    /// `CLOUD_PROVIDER_RATE_LIMITED`：provider 回 429，由网关封装。
+    pub const CLOUD_PROVIDER_RATE_LIMITED: i64 = 1_040_012_005;
+    /// `CLOUD_PROVIDER_BAD_REQUEST`：provider 回其它 4xx，由网关封装。
+    pub const CLOUD_PROVIDER_BAD_REQUEST: i64 = 1_040_012_006;
+    /// `CLOUD_PROVIDER_ERROR`：provider 回 5xx，由网关封装。
+    pub const CLOUD_PROVIDER_ERROR: i64 = 1_040_012_007;
     /// `BALANCE_INSUFFICIENT`：任一币种账户的可用余额为 0，请求被拒绝、未转发给 provider。
     pub const BALANCE_INSUFFICIENT: i64 = 1_040_016_003;
     /// `BALANCE_PRICING_RATE_MISSING`：计价币种缺少可用汇率，请求被拒绝、未转发给 provider。
     pub const BALANCE_PRICING_RATE_MISSING: i64 = 1_040_016_004;
-    /// `UNAUTHORIZED`：全局错误码（`yudao-framework/yudao-common/.../GlobalErrorCodeConstants.java`），
-    /// 目录端点要求登录，未登录时后端回此码且 HTTP 状态仍是 200。
+    /// `UNAUTHORIZED`：全局错误码（`yudao-framework/yudao-common/.../GlobalErrorCodeConstants.java`）。
+    /// 流式路径（对话透传、向量透传）未登录时后端回此码且 HTTP 状态仍是 200。
+    /// 目录端点已免登录，不会再回此码。
     pub const UNAUTHORIZED: i64 = 401;
 }
 
@@ -187,6 +199,23 @@ pub fn backend_error_label(code: i64) -> Option<&'static str> {
             Some("settings_view.ai.cloud_api_key_url_invalid")
         }
         backend_error_code::CLOUD_UPSTREAM_ERROR => Some("settings_view.ai.cloud_upstream_error"),
+        // provider 失败由网关封装为后端信封：只展示固定文案，不引导登录。
+        // provider 的 401 是 provider 侧密钥问题，与用户会话无关。
+        backend_error_code::CLOUD_PROVIDER_UNAUTHORIZED => {
+            Some("settings_view.ai.cloud_provider_unauthorized")
+        }
+        backend_error_code::CLOUD_PROVIDER_FORBIDDEN => {
+            Some("settings_view.ai.cloud_provider_forbidden")
+        }
+        backend_error_code::CLOUD_PROVIDER_RATE_LIMITED => {
+            Some("settings_view.ai.cloud_provider_rate_limited")
+        }
+        backend_error_code::CLOUD_PROVIDER_BAD_REQUEST => {
+            Some("settings_view.ai.cloud_provider_bad_request")
+        }
+        backend_error_code::CLOUD_PROVIDER_ERROR => {
+            Some("settings_view.ai.cloud_provider_error")
+        }
         // 余额不足的文案要指向充值动作：被拒绝的只是当次请求，会话没有被终结。
         backend_error_code::BALANCE_INSUFFICIENT => {
             Some("settings_view.ai.cloud_balance_insufficient")
@@ -194,8 +223,8 @@ pub fn backend_error_label(code: i64) -> Option<&'static str> {
         backend_error_code::BALANCE_PRICING_RATE_MISSING => {
             Some("settings_view.ai.cloud_balance_rate_missing")
         }
-        // 目录端点要求登录：未登录时后端回全局 401 且 HTTP 状态仍是 200。
-        // 单列分支让模型选择器提示去登录，而不是落进网关兜底。
+        // 未登录是流式路径的会话失效：透传与向量透传未登录时后端回全局 401
+        // 且 HTTP 状态仍是 200。目录端点已免登录，不会再回此码。
         backend_error_code::UNAUTHORIZED => Some("settings_view.ai.cloud_not_logged_in"),
         _ => None,
     }

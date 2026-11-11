@@ -1371,6 +1371,12 @@ impl WorkspaceApp {
             .when(self.payment.subscription_dialog_open, |root| {
                 root.child(self.render_subscription_paywall_dialog(cx))
             })
+            .when(
+                self.sign_in_prompt != sign_in_prompt::SignInPromptState::Closed,
+                |root| {
+                    root.child(self.render_sign_in_prompt_dialog(cx))
+                },
+            )
             .children(overlay_layers)
             .child(WorkspaceImeElement::new(
                 cx.entity(),

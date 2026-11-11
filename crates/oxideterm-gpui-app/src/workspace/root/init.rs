@@ -932,6 +932,8 @@ impl WorkspaceApp {
             balance_fetch_task: None,
             payment_task: None,
             payment_listener_task: None,
+            sign_in_prompt: sign_in_prompt::SignInPromptState::Closed,
+            sign_in_prompt_closed_at: None,
         };
         // App Store sandbox: if the user has previously authorized
         // `~/.ssh/` (the persisted security-scoped bookmark is

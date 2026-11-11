@@ -1749,19 +1749,17 @@ impl WorkspaceApp {
                             .iter()
                             .map(|entry| (entry.id.clone(), entry.taim_display_name.clone()))
                             .collect(),
-                        // 目录未到手：区分「还在拉」与「拉失败」，两者都给出可点刷新的出口，
-                        // 否则用户看到一个空列表却不知道原因。
+                        // 目录端点已免登录：失败只有网络失败与后端业务失败两档，
+                        // 失败态只给刷新出口，不引导登录。
                         None => {
                             let loading =
                                 self.ai_entity.read(cx).backend_embedding_catalog_is_loading();
+                            let failure =
+                                self.ai_entity.read(cx).backend_embedding_catalog_failure();
                             let message = if loading {
                                 self.i18n.t("settings_view.ai.cloud_catalog_loading")
                             } else {
-                                match self
-                                    .ai_entity
-                                    .read(cx)
-                                    .backend_embedding_catalog_failure()
-                                {
+                                match failure {
                                     Some(crate::workspace::ai_state::AiBackendCatalogFailure::Backend(
                                         label,
                                     )) => self.i18n.t(label),

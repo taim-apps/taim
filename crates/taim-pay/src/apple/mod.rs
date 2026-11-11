@@ -150,6 +150,9 @@ impl AppleProvider {
                     Ok(result) => {
                         summary.reported.push(transaction_id_of(&result, &transaction));
                     }
+                    // 会话失效不能计入失败笔数：调用方据此走统一清理与登录引导，
+                    // 吞掉会让恢复静默失败而余额停在旧值。
+                    Err(PayError::SessionExpired) => return Err(PayError::SessionExpired),
                     // 单笔失败不能让整轮恢复失败：其余交易仍然可以恢复。
                     Err(_) => summary.failed += 1,
                 }

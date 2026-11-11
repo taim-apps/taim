@@ -33,6 +33,8 @@ use taim_pay::provider::PaymentProvider;
 
 use super::WorkspaceApp;
 
+pub(in crate::workspace) mod topup_prompt;
+
 /// 正在进行的支付相关操作。
 ///
 /// 用它做互斥：商品目录、购买、恢复购买不并发，
@@ -86,6 +88,12 @@ pub struct PaymentState {
     /// 真正的监听任务句柄在 `WorkspaceApp` 上：它要被登出时直接取消。
     /// 这里只记「是否在跑」，用来避免重复启动。
     pub listener_running: bool,
+    /// 登录完成后要打开订阅弹窗。
+    ///
+    /// 余额不足时若用户未登录，充值路径要先登录：会员身份既决定商品目录能不能取到，
+    /// 也决定购买交易归属谁。把「登录后开付费墙」记成待办，而不是让登录回调去猜
+    /// 上一次的意图——意图只有一个来源时，猜错就会在无关的登录后弹出付费墙。
+    pub open_paywall_after_sign_in: bool,
 }
 
 impl Default for PaymentState {
@@ -101,6 +109,7 @@ impl Default for PaymentState {
             balance_refresh_pending: false,
             listener_running: false,
             subscription_hovered_period: None,
+            open_paywall_after_sign_in: false,
         }
     }
 }
@@ -319,14 +328,32 @@ impl WorkspaceApp {
                         provider.report_transaction(&transaction).await
                     });
                     let result = handle.await;
-                    let _ = weak.update(cx, |workspace, cx| {
-                        // 上报失败时不 finish：StoreKit 会重新投递这笔交易，
-                        // 下次监听时再报一次。此时余额还没变，不刷新。
-                        if result.ok().and_then(|inner| inner.ok()).is_some() {
-                            workspace.refresh_account_balance(cx);
-                        }
-                        cx.notify();
-                    });
+                    let expired = weak
+                        .update(cx, |workspace, cx| {
+                            // 会话失效走统一入口：监听带着旧认证头会持续 401，
+                            // 退出循环避免旧认证头继续上报。
+                            if matches!(
+                                &result,
+                                Ok(Err(taim_pay::error::PayError::SessionExpired))
+                            ) {
+                                workspace.handle_session_expired(
+                                    crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                                    cx,
+                                );
+                                return true;
+                            }
+                            // 上报失败时不 finish：StoreKit 会重新投递这笔交易，
+                            // 下次监听时再报一次。此时余额还没变，不刷新。
+                            if result.ok().and_then(|inner| inner.ok()).is_some() {
+                                workspace.refresh_account_balance(cx);
+                            }
+                            cx.notify();
+                            false
+                        })
+                        .unwrap_or(true);
+                    if expired {
+                        break;
+                    }
                 }
                 let _ = weak.update(cx, |workspace, _cx| {
                     workspace.payment.listener_running = false;
@@ -371,6 +398,9 @@ impl WorkspaceApp {
         self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
         self.payment.purchasing_channel_product_id = None;
+        // 待开付费墙的意图属于上一个会话：留着会让用户下次正常登录时
+        // 莫名弹出付费墙。
+        self.payment.open_paywall_after_sign_in = false;
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;
         self.payment.balance_refresh_pending = false;
@@ -400,6 +430,17 @@ impl WorkspaceApp {
             let handle = taim_member::spawn_balance_fetch(process_runtime::api_client(), config);
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：清理无条件先行，保证余额不残留旧账号数据。
+                if matches!(
+                    result,
+                    Ok(Err(taim_member::TaimMemberError::SessionExpired(_)))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
                 let fetched = result.ok().and_then(|inner| inner.ok());
                 // 写回前复查登录态：登出会取消本任务，但取消与完成可能同帧竞态。
                 let still_signed_in = workspace
@@ -439,6 +480,17 @@ impl WorkspaceApp {
                 process_runtime::spawn(async move { AppleProvider::load_catalog(client, &config).await });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：旧目录不能继续展示，清理无条件先行。
+                if matches!(
+                    &result,
+                    Ok(Err(taim_pay::error::PayError::SessionExpired))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
                 if let Some(entries) = result.ok().and_then(|inner| inner.ok()) {
                     workspace.payment.catalog = entries;
                 }
@@ -502,6 +554,17 @@ impl WorkspaceApp {
             });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：在途购买属于旧账号，清理无条件先行。
+                if matches!(
+                    &result,
+                    Ok(Err(taim_pay::error::PayError::SessionExpired))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
                 match result.ok().and_then(|inner| inner.ok()) {
                     Some(PurchaseOutcome::PlatformPaid { .. }) => {
                         // 已完成：后端已受理上报，余额随后到位。
@@ -556,6 +619,17 @@ impl WorkspaceApp {
             });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：在途恢复属于旧账号，清理无条件先行。
+                if matches!(
+                    &result,
+                    Ok(Err(taim_pay::error::PayError::SessionExpired))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
                 match result.ok().and_then(|inner| inner.ok()) {
                     Some(summary) if summary.failed > 0 => {
                         // 部分交易上报失败：其余交易已经补上了，

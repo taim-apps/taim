@@ -5,6 +5,7 @@
 //! 它是用户所在地区、货币的真实定价。后端的 `price` 只用于校验与对账。
 
 use handle_api_client::ApiClient;
+use handle_api_client::ApiError;
 use serde::{Deserialize, Serialize};
 
 use crate::config::PayConfig;
@@ -143,7 +144,15 @@ pub async fn fetch_catalog(
     let payload = client
         .get_json_with_decode::<Vec<ProductListPayload>>(&url, None, "fetch_product_catalog")
         .await
-        .map_err(|e| PayError::Platform(e.to_string()))?;
+        .map_err(|e| {
+            // 会话失效必须原样透出：调用方据此走统一清理与登录引导，
+            // 降级成平台错误会让工作区只显示失败通知而不弹登录。
+            if matches!(e, ApiError::SessionExpired { .. }) {
+                PayError::SessionExpired
+            } else {
+                PayError::Platform(e.to_string())
+            }
+        })?;
     Ok(payload
         .into_iter()
         .filter_map(|item| to_catalog_entry(item, channel_code))

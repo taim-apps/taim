@@ -18,6 +18,12 @@ const APPLE_ID_TOKEN_INVALID: i32 = 1_004_003_010;
 const APPLE_ID_TOKEN_CLAIMS_INVALID: i32 = 1_004_003_011;
 const APPLE_EMAIL_NOT_VERIFIED: i32 = 1_004_003_012;
 
+/// 全局未登录码，与 `yudao-framework/yudao-common` 的
+/// `GlobalErrorCodeConstants.UNAUTHORIZED` 对齐。
+/// 后端两种形态（安全链拦截、业务异常抛 401）的响应体完全相同，
+/// 客户端只认信封里的 `code`，不认 HTTP 状态。
+pub const UNAUTHORIZED: i32 = 401;
+
 /// E2EE 加密列的错误码,与
 /// `cn.iocoder.yudao.module.member.enums.ErrorCodeConstants` 一一对应。
 ///
@@ -59,6 +65,12 @@ pub enum ApiError {
     #[error("Apple identityToken rejected by backend (code {code})")]
     IdentityTokenRejected { code: i32 },
 
+    /// 后端以 `CommonResult` 信封回了全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`），
+    /// HTTP 状态可能是 200 也可能是 401，两者的响应体完全相同。
+    /// 调用方拿到它后不得降级成传输失败或业务失败，应交由工作区的统一认证入口处理。
+    #[error("Session expired or missing (code {code})")]
+    SessionExpired { code: i32 },
+
     #[error("Backend rejected the request (code {code})")]
     BackendRejected { code: i32 },
 
@@ -96,6 +108,10 @@ pub fn map_http_status(status: u16, context: impl Into<String>) -> ApiError {
 /// deliberately NOT stored on [`ApiError`]: sensitive data may travel in it and
 /// the GUI must never render it verbatim.
 pub fn map_envelope(http_status: u16, code: i32, msg: Option<&str>, context: &str) -> ApiError {
+    if code == UNAUTHORIZED {
+        return ApiError::SessionExpired { code };
+    }
+
     if is_identity_token_rejected(code) {
         return ApiError::IdentityTokenRejected { code };
     }
@@ -200,6 +216,25 @@ mod tests {
             err,
             ApiError::BackendRejected { code: 9_999 }
         ));
+    }
+
+    #[test]
+    fn unauthorized_code_maps_to_session_expired_regardless_of_http_status() {
+        // 后端两种形态（安全链拦截、业务异常抛 401）的响应体完全相同，
+        // 判定只认信封里的 `code`，不认 HTTP 状态。
+        for status in [200, 401] {
+            let err = map_envelope(status, 401, Some("unauthorized"), "get_balance");
+            assert!(
+                matches!(err, ApiError::SessionExpired { code: 401 }),
+                "status {status} 下 401 必须产出会话失效"
+            );
+            let err: ApiResult<serde_json::Value> =
+                decode(status, r#"{"code":401,"data":null,"msg":"unauthorized"}"#, "get_balance");
+            assert!(
+                matches!(err.unwrap_err(), ApiError::SessionExpired { code: 401 }),
+                "status {status} 下解码必须产出会话失效"
+            );
+        }
     }
 
     #[test]

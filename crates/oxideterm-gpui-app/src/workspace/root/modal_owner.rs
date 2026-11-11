@@ -132,6 +132,7 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
     AppLockDialog,
     MermaidZoom,
     SubscriptionPaywall,
+    SignInPrompt,
 }
 
 impl ActiveWindowModalOwner {
@@ -187,6 +188,7 @@ impl ActiveWindowModalOwner {
             Self::AppLockDialog => 45,
             Self::MermaidZoom => 46,
             Self::SubscriptionPaywall => 47,
+            Self::SignInPrompt => 48,
         }
     }
 
@@ -239,7 +241,8 @@ impl ActiveWindowModalOwner {
             | Self::Shortcuts
             | Self::AppLockDialog
             | Self::MermaidZoom
-            | Self::SubscriptionPaywall => oxideterm_gpui_ui::motion::ExitPhase::Visible,
+            | Self::SubscriptionPaywall
+            | Self::SignInPrompt => oxideterm_gpui_ui::motion::ExitPhase::Visible,
         }
     }
 
@@ -344,6 +347,7 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) app_lock_dialog_open: bool,
     pub(in crate::workspace) mermaid_zoom_open: bool,
     pub(in crate::workspace) subscription_paywall_open: bool,
+    pub(in crate::workspace) sign_in_prompt_open: bool,
     pub(in crate::workspace) native_update_toast_visible: bool,
 }
 
@@ -511,6 +515,9 @@ impl ActiveWindowModalProjection {
         let subscription_paywall_owner = self
             .subscription_paywall_open
             .then_some(ActiveWindowModalOwner::SubscriptionPaywall);
+        let sign_in_prompt_owner = self
+            .sign_in_prompt_open
+            .then_some(ActiveWindowModalOwner::SignInPrompt);
 
         // Toasts, select popovers, context menus, drag previews, return
         // handoffs, the broadcast menu, and AI floating controls are excluded.
@@ -554,6 +561,7 @@ impl ActiveWindowModalProjection {
             app_lock_owner,
             mermaid_owner,
             subscription_paywall_owner,
+            sign_in_prompt_owner,
         ]
         .into_iter()
         .flatten()
@@ -713,6 +721,8 @@ impl WorkspaceApp {
                     .is_some_and(|handle| handle.window_id() == state.window_id)
             }),
             subscription_paywall_open: self.payment.subscription_dialog_open,
+            sign_in_prompt_open: self.sign_in_prompt
+                != sign_in_prompt::SignInPromptState::Closed,
             native_update_toast_visible: self.native_update_notification_open,
         }
         .top_owner()
@@ -1157,6 +1167,11 @@ impl WorkspaceApp {
             ActiveWindowModalOwner::SubscriptionPaywall => {
                 if event.keystroke.key.as_str() == "escape" {
                     self.close_payment_panel(cx);
+                }
+            }
+            ActiveWindowModalOwner::SignInPrompt => {
+                if event.keystroke.key.as_str() == "escape" {
+                    self.close_sign_in_prompt(cx);
                 }
             }
         }

@@ -443,6 +443,18 @@ impl WorkspaceApp {
         event: AiStreamEvent,
         cx: &mut Context<Self>,
     ) {
+        // 余额不足要在事件被消费前判定：它决定的不只是文案，还有「是否弹充值引导」。
+        // 错误串在这里还保留后端错误码，消费后只剩本地化文案。
+        let balance_insufficient = match &event {
+            AiStreamEvent::Error(error) => cloud_ai::is_balance_insufficient(error),
+            _ => false,
+        };
+        // 未登录同样要在消费前判定：它决定要不要弹登录引导。未登录与余额不足是
+        // 两回事——后者引导充值，前者引导登录，混用会让没有账号的用户看到充值入口。
+        let not_logged_in = match &event {
+            AiStreamEvent::Error(error) => cloud_ai::is_not_logged_in(error),
+            _ => false,
+        };
         let safe_error = match &event {
             // 托管路径的错误由 `oxideterm-ai` 编码成 `cloud_gateway:<code>` 交给
             // `cloud-ai` 翻译；自管路径仍走 `oxideterm-ai` 自己的错误表。
@@ -492,7 +504,16 @@ impl WorkspaceApp {
                 });
                 if child_message {
                     self.notify_ai_agent_attention(conversation_id, message_id, "ai.agents.failed", cx);
-                    self.ai_entity.read(cx).persist_agent_records(); return;
+                    self.ai_entity.read(cx).persist_agent_records();
+                    if balance_insufficient {
+                        self.prompt_top_up_for_insufficient_balance(cx);
+                    } else if not_logged_in {
+                        self.handle_session_expired(
+                            crate::workspace::sign_in_prompt::SignInPromptReason::CloudModel,
+                            cx,
+                        );
+                    }
+                    return;
                 }
                 // Provider errors may contain response bodies or request
                 // metadata. Only a localized stable category reaches the
@@ -515,6 +536,17 @@ impl WorkspaceApp {
                     cx,
                 );
                 self.push_ai_settings_toast(safe_error, TerminalNoticeVariant::Error, cx);
+                // 余额不足引导充值：拒绝的只是当次请求，用户充值后可在同一会话继续。
+                if balance_insufficient {
+                    self.prompt_top_up_for_insufficient_balance(cx);
+                } else if not_logged_in {
+                    // 未登录引导登录：会话没建立起来，聊天请求根本发不出去，
+                    // 唯一能推进的动作是登录。清理无条件先行，冷却只推迟呈现。
+                    self.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::CloudModel,
+                        cx,
+                    );
+                }
             }
             AiStreamApplyOutcome::Stale => return,
         }

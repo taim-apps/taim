@@ -16,12 +16,38 @@ pub const GATEWAY_ERROR_FALLBACK_LABEL: &str = "settings_view.ai.cloud_gateway_e
 ///
 /// 只认错误码，不认后端 `msg`：`msg` 可能含内部信息，且客户端只暴露固定文案。
 pub fn gateway_error_label(error: &str) -> Option<&'static str> {
-    let code = error
+    let code = gateway_error_code(error)?;
+    Some(backend_error_label(code).unwrap_or(GATEWAY_ERROR_FALLBACK_LABEL))
+}
+
+/// 从托管错误串里取回后端错误码。
+///
+/// 文案键不足以驱动引导动作：余额不足要弹付费墙、模型不存在要提示换模型，
+/// 两者需要的是错误码而不是同一句文案。解析口径与 `gateway_error_label` 一致，
+/// 避免同一个错误串在两处得到不同的判定。
+pub fn gateway_error_code(error: &str) -> Option<i64> {
+    error
         .strip_prefix(GATEWAY_ERROR_PREFIX)?
         .trim()
         .parse::<i64>()
-        .ok()?;
-    Some(backend_error_label(code).unwrap_or(GATEWAY_ERROR_FALLBACK_LABEL))
+        .ok()
+}
+
+/// 托管错误是否是「余额不足」。
+///
+/// 后端把「从没发放过余额」与「余额已用尽」都归到这个码：两者的可用余额口径
+/// 都是 0，客户端无法从错误码区分，而引导动作（充值）对两者一致，因此不需要区分。
+pub fn is_balance_insufficient(error: &str) -> bool {
+    gateway_error_code(error) == Some(crate::catalog::backend_error_code::BALANCE_INSUFFICIENT)
+}
+
+/// 托管错误是否是「未登录」。
+///
+/// 后端的未登录是全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`），HTTP 状态仍是 200。
+/// 它必须与余额不足分开：余额不足引导充值，未登录引导登录——混为一谈会让未登录用户
+/// 看到充值入口，而那笔交易根本没有归属的账号。
+pub fn is_not_logged_in(error: &str) -> bool {
+    gateway_error_code(error) == Some(crate::catalog::backend_error_code::UNAUTHORIZED)
 }
 
 /// 后端自身错误的完整判定；供目录拉取等非流式路径复用同一套码识别。
@@ -99,5 +125,43 @@ mod tests {
             error.label(),
             Some("settings_view.ai.cloud_model_not_found")
         );
+    }
+
+    #[test]
+    fn balance_insufficient_is_recognized_from_the_managed_token() {
+        // 后端「余额不足」码：既要走固定文案，也要触发充值引导。
+        let error = format!("{GATEWAY_ERROR_PREFIX}1040016003");
+        assert_eq!(
+            gateway_error_code(&error),
+            Some(crate::catalog::backend_error_code::BALANCE_INSUFFICIENT)
+        );
+        assert!(is_balance_insufficient(&error));
+    }
+
+    #[test]
+    fn other_backend_codes_are_not_balance_insufficient() {
+        // 模型不存在同属后端信封，但引导动作不同：不能被余额判定吞掉。
+        let error = format!("{GATEWAY_ERROR_PREFIX}1040001000");
+        assert!(!is_balance_insufficient(&error));
+        // provider 原始错误与流中断都不是后端信封。
+        assert!(!is_balance_insufficient("rate limit exceeded"));
+        assert!(!is_balance_insufficient("ai_stream_interrupted"));
+        assert!(!is_balance_insufficient(&format!("{GATEWAY_ERROR_PREFIX}abc")));
+    }
+
+    #[test]
+    fn a_not_logged_in_error_is_recognized_and_is_not_a_balance_problem() {
+        // 未登录是全局 401：必须引导登录，不能引导充值——没有账号就没有交易归属。
+        let error = format!("{GATEWAY_ERROR_PREFIX}401");
+        assert!(is_not_logged_in(&error));
+        assert!(
+            !is_balance_insufficient(&error),
+            "未登录不能被余额判定吞掉：那会让用户看到充值入口"
+        );
+        // 余额不足仍然不是未登录。
+        assert!(!is_not_logged_in(&format!("{GATEWAY_ERROR_PREFIX}1040016003")));
+        // provider 原始错误与流中断都不是后端信封。
+        assert!(!is_not_logged_in("rate limit exceeded"));
+        assert!(!is_not_logged_in("ai_stream_interrupted"));
     }
 }
