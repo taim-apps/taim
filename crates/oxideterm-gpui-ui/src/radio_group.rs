@@ -1,8 +1,10 @@
 use gpui::{Div, ParentElement, Styled, div, px, rgb};
 use oxideterm_theme::ThemeTokens;
 
+use super::stack::vertical_stack;
+
 pub fn radio_group(tokens: &ThemeTokens) -> Div {
-    div().grid().gap(px(tokens.spacing.two))
+    vertical_stack().gap(px(tokens.spacing.two))
 }
 
 pub fn radio_group_item(tokens: &ThemeTokens, checked: bool, disabled: bool) -> Div {

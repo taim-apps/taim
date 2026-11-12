@@ -1042,7 +1042,13 @@ impl WorkspaceApp {
                     selected,
                     control.disabled,
                 ))
-                .child(option.label)
+                // 标签包一层容器并允许收缩，否则长选项标签整行不折行地冲出卡片右边界。
+                .child(
+                    div()
+                        .min_w(px(0.0))
+                        .whitespace_normal()
+                        .child(option.label),
+                )
                 .when(!control.disabled, |row| {
                     row.cursor_pointer().on_mouse_down(
                         MouseButton::Left,

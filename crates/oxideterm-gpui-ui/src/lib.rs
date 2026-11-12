@@ -28,6 +28,7 @@ pub mod segmented_control;
 pub mod select;
 pub mod separator;
 pub mod slider;
+pub mod stack;
 pub mod state;
 pub mod surface;
 pub mod table;
@@ -65,6 +66,7 @@ pub use segmented_control::{
     SegmentedControlLayout, SegmentedControlMotion, SegmentedControlOptions, segmented_control,
     segmented_control_item, segmented_control_item_content, segmented_control_motion,
 };
+pub use stack::vertical_stack;
 pub use state::{
     UiStateTone, empty_state, error_state, inline_empty_state, inline_loading_state,
     loading_state, state_description, state_icon_box, state_notice, state_primary_action,

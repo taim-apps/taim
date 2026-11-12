@@ -1396,12 +1396,11 @@ impl WorkspaceApp {
                     .child(self.connection_import_source_picker(source, cx)),
             )
             .child(
-                div()
+                vertical_stack()
                     .min_w_0()
                     .max_w_full()
                     .flex_1()
                     .flex_basis(px(CONNECTION_IMPORT_PATH_BASIS))
-                    .grid()
                     .gap(px(8.0))
                     .child(
                         div()
@@ -1422,10 +1421,9 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let selected_label = connection_import_source_label(source, &self.i18n);
-        div()
+        vertical_stack()
             .w_full()
             .min_w_0()
-            .grid()
             .gap(px(8.0))
             .child(
                 div()

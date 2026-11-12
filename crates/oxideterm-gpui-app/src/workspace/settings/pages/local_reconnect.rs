@@ -352,11 +352,10 @@ impl WorkspaceApp {
             .justify_between()
             .gap(px(16.0))
             .child(
-                div()
+                vertical_stack()
                     .min_w_0()
                     .flex_1()
                     .flex_basis(px(SETTINGS_RECONNECT_FIELD_BASIS))
-                    .grid()
                     .gap(px(4.0))
                     .child(
                         div()
@@ -401,16 +400,14 @@ impl WorkspaceApp {
     ) -> AnyElement {
         let control = self.settings_select_control(select_id, value, !enabled, None, cx);
 
-        div()
+        vertical_stack()
             .min_w_0()
             .max_w_full()
             .flex_1()
             .flex_basis(px(SETTINGS_RECONNECT_FIELD_BASIS))
-            .grid()
             .gap(px(8.0))
             .child(
-                div()
-                    .grid()
+                vertical_stack()
                     .gap(px(4.0))
                     .child(
                         div()

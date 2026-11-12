@@ -1246,8 +1246,7 @@ impl WorkspaceApp {
                     ),
             )
             .child(
-                div()
-                    .grid()
+                vertical_stack()
                     .gap(px(12.0))
                     .child(
                         self.highlight_input_block(

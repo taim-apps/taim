@@ -3,6 +3,8 @@ use gpui::{
 };
 use oxideterm_theme::ThemeTokens;
 
+use crate::stack::vertical_stack;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToastVariant {
     Default,
@@ -72,8 +74,7 @@ pub fn toast(tokens: &ThemeTokens, view: ToastView) -> AnyElement {
         .text_color(rgb(text))
         .shadow_lg()
         .child(
-            div()
-                .grid()
+            vertical_stack()
                 .w_full()
                 .max_w(px(toast_content_width(tokens)))
                 .min_w_0()

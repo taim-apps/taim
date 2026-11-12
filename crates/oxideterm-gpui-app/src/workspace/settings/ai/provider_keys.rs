@@ -41,12 +41,11 @@ impl WorkspaceApp {
                 .is_none_or(|draft| draft.trim().is_empty());
             (focused, save_disabled)
         };
-        div()
+        vertical_stack()
             .w_full()
             .min_w(px(0.0))
             .px(px(16.0))
             .pb(px(16.0))
-            .grid()
             .gap(px(4.0))
             .child(
                 div()
@@ -107,12 +106,11 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let provider_id = provider.id.clone();
-        div()
+        vertical_stack()
             .w_full()
             .min_w(px(0.0))
             .px(px(16.0))
             .pb(px(16.0))
-            .grid()
             .gap(px(4.0))
             .child(
                 div()

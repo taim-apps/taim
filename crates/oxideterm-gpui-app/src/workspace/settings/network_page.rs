@@ -1604,13 +1604,12 @@ impl WorkspaceApp {
             .items_center()
             .gap(px(16.0))
             .child(
-                div()
+                vertical_stack()
                     .min_w(px(0.0))
                     .flex_1()
                     // Checkbox rows keep the label as the flexible item so the
                     // fixed checkbox can wrap inside narrow settings panes.
                     .flex_basis(px(SETTINGS_NETWORK_FIELD_WIDTH))
-                    .grid()
                     .gap(px(4.0))
                     .child(
                         div()
@@ -1639,11 +1638,10 @@ impl WorkspaceApp {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
+        vertical_stack()
             .w_full()
             .max_w_full()
             .min_w(px(0.0))
-            .grid()
             .gap(px(8.0))
             .child(self.network_field_label(label_key, hint_key))
             .child(self.settings_select_control(select_id, value, !enabled, None, cx))
@@ -1660,11 +1658,10 @@ impl WorkspaceApp {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
+        vertical_stack()
             .w_full()
             .max_w_full()
             .min_w(px(0.0))
-            .grid()
             .gap(px(8.0))
             .child(self.network_field_label(label_key, hint_key))
             .child(
@@ -1685,10 +1682,9 @@ impl WorkspaceApp {
         enabled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
+        vertical_stack()
             .w_full()
             .min_w(px(0.0))
-            .grid()
             .gap(px(8.0))
             .child(self.network_field_label(label_key, hint_key))
             .child(self.network_full_width_text_input_control(input, value, placeholder, cx))
@@ -1751,10 +1747,9 @@ impl WorkspaceApp {
             .network_proxy_password_snapshot();
         let save_disabled = !snapshot.password_present || !enabled;
         let remove_disabled = !has_saved_password && !snapshot.password_present;
-        let mut row = div()
+        let mut row = vertical_stack()
             .w_full()
             .min_w(px(0.0))
-            .grid()
             .gap(px(8.0))
             .child(self.network_field_label(
                 "settings_view.network.password",
@@ -1864,9 +1859,8 @@ impl WorkspaceApp {
         label_key: &str,
         hint_key: &str,
     ) -> AnyElement {
-        div()
+        vertical_stack()
             .min_w(px(0.0))
-            .grid()
             .gap(px(4.0))
             .child(
                 div()

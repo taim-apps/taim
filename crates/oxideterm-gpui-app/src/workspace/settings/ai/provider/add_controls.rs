@@ -23,8 +23,7 @@ impl WorkspaceApp {
             .items_end()
             .gap(px(12.0))
             .child(
-                div()
-                    .grid()
+                vertical_stack()
                     .gap(px(4.0))
                     .child(
                         div()

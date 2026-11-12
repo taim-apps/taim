@@ -19,6 +19,7 @@ use oxideterm_gpui_ui::{
     modal::{dismissible_dialog_backdrop, overlay_content_boundary, rounded_shell_child_radius},
     scroll::ScrollableElement,
     select::SelectAnchorId,
+    stack::vertical_stack,
     status_pill,
     text_input::{TextInputView, text_input_with_viewport},
 };
@@ -2871,8 +2872,7 @@ impl WorkspaceApp {
                 )
             })
             .child(
-                div()
-                    .grid()
+                vertical_stack()
                     .gap(px(8.0))
                     .child(
                         self.render_quick_command_text_input(
@@ -3040,8 +3040,7 @@ impl WorkspaceApp {
                 )
             })
             .child(
-                div()
-                    .grid()
+                vertical_stack()
                     .gap(px(8.0))
                     .child(self.render_quick_command_text_input(
                         QuickCommandInput::CommandName,

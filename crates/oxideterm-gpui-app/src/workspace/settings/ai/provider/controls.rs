@@ -377,9 +377,8 @@ impl WorkspaceApp {
         label_key: &str,
         control: AnyElement,
     ) -> AnyElement {
-        div()
+        vertical_stack()
             .min_w(px(0.0))
-            .grid()
             .gap(px(4.0))
             .child(
                 div()
