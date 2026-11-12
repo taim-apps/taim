@@ -19,6 +19,10 @@ use taim_member::BalanceAccountPayload;
 /// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
 const ACCOUNT_VALUE_PLACEHOLDER: &str = "—";
 
+/// 余额卡右侧金额列的最小宽度。表头与各币种行共用同一宽度,
+/// 右对齐后金额纵向对齐;窄窗口下金额列按内容收缩,不会挤出卡片。
+const BALANCE_AMOUNT_COLUMN_MIN_WIDTH: f32 = 96.0;
+
 /// "已复制"提示的停留时长。超过后 UI 自动回到 id 本身。
 const ACCOUNT_COPY_HINT_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -55,25 +59,38 @@ impl WorkspaceApp {
             // 避免用户点下去发现根本没有 Apple sheet 可谈。
             self.account_unavailable_placeholder()
         } else if signed_in {
-            self.account_signed_in_actions(cx)
+            self.account_signed_in_label()
         } else {
             self.account_signed_out_action(sign_in_busy, cx)
         };
 
-        let status_badge = self.account_status_badge(signed_in);
+        // 行尾控件组:状态徽标 + 登出按钮。两者都是自然宽,整组不参与伸缩,
+        // 空间不足时整组换到下一行,不与左侧内容重叠。
+        //
+        // 登出按钮归入行尾组(spec §3.1 图示里徽标与 Log out 同在行尾),
+        // 也避免左侧标签与按钮互相挤占宽度导致"Sign in with Apple"被截断。
+        let mut trailing = vec![self.account_status_badge(signed_in)];
+        if signed_in {
+            trailing.push(self.account_logout_button(cx));
+        }
+
         let hint = self
             .i18n
             .t("settings_view.account.session_restore_hint")
             .to_string();
 
-        self.settings_card(
-            "settings_view.account.section_title",
-            "",
-            vec![
-                self.account_action_row(action, status_badge),
-                self.account_hint_row(hint),
-            ],
-        )
+        // Email / Member ID 独立成行,排在"登录方式 + 登出"下方。
+        // 它们不能作为 `account_action_row` 里徽标的同行兄弟:那行的横向布局
+        // 会把 `w_full` 的纵向容器按父容器 100% 计算宽度,叠加左侧控件
+        // 后撑破卡片。
+        let mut rows = vec![self.account_action_row(action, trailing)];
+        if signed_in {
+            let member = self.account.as_ref().and_then(AccountState::member_info);
+            rows.push(self.account_member_rows(member, cx));
+        }
+        rows.push(self.account_hint_row(hint));
+
+        self.settings_card("settings_view.account.section_title", "", rows)
     }
 
     /// 余额卡片。各币种一行(可用余额 + 欠费提示),下面挂"充值"与
@@ -130,12 +147,17 @@ impl WorkspaceApp {
             .gap(px(self.tokens.metrics.settings_row_gap))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .text_size(px(self.tokens.metrics.ui_text_xs))
                     .text_color(rgb(self.tokens.ui.text_muted))
                     .child(String::new()),
             )
             .child(
                 div()
+                    .flex_none()
+                    .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+                    .text_align(gpui::TextAlign::Right)
                     .text_size(px(self.tokens.metrics.ui_text_xs))
                     .text_color(rgb(self.tokens.ui.text_muted))
                     .child(
@@ -163,12 +185,18 @@ impl WorkspaceApp {
             .gap(px(self.tokens.metrics.settings_row_gap))
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .truncate()
                     .text_size(px(self.tokens.metrics.ui_text_sm))
                     .text_color(rgb(self.tokens.ui.text))
                     .child(account.currency.clone()),
             )
             .child(
                 div()
+                    .flex_none()
+                    .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+                    .text_align(gpui::TextAlign::Right)
                     .text_size(px(self.tokens.metrics.ui_text_sm))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(self.tokens.ui.text))
@@ -223,27 +251,27 @@ impl WorkspaceApp {
             .min_w(px(0.0))
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(top_up)
-            .child(restore)
+            .child(div().flex_none().child(top_up))
+            .child(div().flex_none().child(restore))
             .into_any_element()
     }
 
-    /// 左操作 + 右状态徽标 一行。复用 `setting_row` 的左 flex / 右控件布局,
-    /// 把徽标当成"右侧控件"传入,避免再写一条 `account_info_row`。
-    fn account_action_row(&self, action: AnyElement, badge: AnyElement) -> AnyElement {
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(action)
-            .child(badge)
-            .into_any_element()
+    /// 左操作 + 右侧控件组 一行。沿用 `setting_row` 的「左列 + 右控件」布局:
+    /// 左列 `flex_1` + `min_w(SETTINGS_ROW_LABEL_MIN_WIDTH)` + 同值
+    /// `flex_basis`,右侧控件组保持自然宽,靠 `flex_wrap` 在窄窗口整组换行。
+    ///
+    /// 左列的 `flex_basis` 必须是最小宽度而不是 0 —— basis 为 0 时 flex 换行
+    /// 判定为"一行放得下",左列会被压到 0 宽,里面的固定宽控件(Log out 按钮)
+    /// 随即溢出并压到右侧控件上。
+    fn account_action_row(&self, action: AnyElement, trailing: Vec<AnyElement>) -> AnyElement {
+        account_action_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            action,
+            trailing,
+        )
     }
 
     /// spec §3.1 副文案独立成行,在卡内与主行隔开。这一段不属于标题区,
@@ -258,35 +286,40 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 已登录态:左侧"Sign in with Apple"标签(spec §3.1 表示这是登录方式的告知),
-    /// 右侧登出按钮(spec §3.1 行尾 `Log out`)。
-    fn account_signed_in_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let member = self.account.as_ref().and_then(AccountState::member_info);
+    /// 已登录态的登录方式标签(spec §3.1 表示这是登录方式的告知)。
+    ///
+    /// 只是一段文字,不随左列拉伸:宽度足够时它贴着内容宽度显示,不会因为
+    /// 弹性增长把中间的登出按钮推到很远。
+    ///
+    /// Email / Member ID 不在这里:它们各自占一整行,排在本行下方
+    /// (见 `account_card`)。塞进同一横向行会让这几段宽度叠加后溢出卡片。
+    fn account_signed_in_label(&self) -> AnyElement {
         div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(self.tokens.metrics.settings_row_gap))
+            .flex_none()
+            .max_w_full()
+            .truncate()
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(self.tokens.ui.text))
             .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(
-                        self.i18n
-                            .t("settings_view.account.sign_in_with_apple")
-                            .to_string(),
-                    ),
+                self.i18n
+                    .t("settings_view.account.sign_in_with_apple")
+                    .to_string(),
             )
-            .child(self.help_outline_button_with_disabled(
-                self.i18n.t("settings_view.account.logout").to_string(),
-                LucideIcon::Power,
-                false,
-                |this, _, _, cx| this.account_sign_out(cx),
-                cx,
-            ))
-            .child(self.account_member_rows(member, cx))
             .into_any_element()
+    }
+
+    /// 已登录态的登出按钮(spec §3.1 行尾 `Log out`)。
+    ///
+    /// 属于右侧控件组,保持自然宽,不参与左侧空间的伸缩。
+    fn account_logout_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        account_control_slot(self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.logout").to_string(),
+            LucideIcon::Power,
+            false,
+            |this, _, _, cx| this.account_sign_out(cx),
+            cx,
+        ))
     }
 
     /// Email 与 Member ID 两行。两行都排在"登录方式 + 登出"下方;
@@ -349,12 +382,14 @@ impl WorkspaceApp {
             .min_w(px(0.0))
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .gap(px(self.tokens.metrics.settings_row_gap))
             .child(
                 div()
-                    .flex_none()
+                    .flex_1()
                     .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                    .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
                     .text_size(px(self.tokens.metrics.ui_text_sm))
                     .text_color(rgb(self.tokens.ui.text))
                     .child(self.i18n.t(label_key).to_string()),
@@ -405,19 +440,15 @@ impl WorkspaceApp {
                 LucideIcon::KeyRound,
             )
         };
-        // 单独包一层 div 把按钮左对齐 —— `help_outline_button_with_disabled` 返回的是
-        // 自带 wrapper 的 button,这里仍要受到外层 flex row 的控制。
-        div()
-            .child(self.help_outline_button_with_disabled(
-                self.i18n.t(label_key).to_string(),
-                icon,
-                sign_in_busy,
-                |this, _, _, cx| {
-                    let _ = this.begin_taim_member_sign_in(cx);
-                },
-                cx,
-            ))
-            .into_any_element()
+        account_control_slot(self.help_outline_button_with_disabled(
+            self.i18n.t(label_key).to_string(),
+            icon,
+            sign_in_busy,
+            |this, _, _, cx| {
+                let _ = this.begin_taim_member_sign_in(cx);
+            },
+            cx,
+        ))
     }
 
     /// 状态徽标。`signed_in` 走 `signed_in` 键,否则走 `signed_out`;两者都复用
@@ -428,7 +459,11 @@ impl WorkspaceApp {
         } else {
             ("settings_view.account.signed_out", self.tokens.ui.text_muted)
         };
-        self.text_badge(self.i18n.t(key).to_string(), color)
+        // 徽标是行尾固定控件,不参与左侧空间的伸缩。
+        div()
+            .flex_none()
+            .child(self.text_badge(self.i18n.t(key).to_string(), color))
+            .into_any_element()
     }
 
     /// 配置缺失(spec §3.3 取舍)的占位。这里不渲染按钮,
@@ -436,15 +471,17 @@ impl WorkspaceApp {
     fn account_unavailable_placeholder(&self) -> AnyElement {
         // spec 没有为这种状态定 i18n key;用现有的 `signed_out` 文案复用,
         // 语义接近"现在不展示可用会话"。避免另开键位的 11 包同步工作。
-        div()
-            .text_size(px(self.tokens.metrics.ui_text_sm))
-            .text_color(rgb(self.tokens.ui.text_muted))
-            .child(
-                self.i18n
-                    .t("settings_view.account.signed_out")
-                    .to_string(),
-            )
-            .into_any_element()
+        account_control_slot(
+            div()
+                .text_size(px(self.tokens.metrics.ui_text_sm))
+                .text_color(rgb(self.tokens.ui.text_muted))
+                .child(
+                    self.i18n
+                        .t("settings_view.account.signed_out")
+                        .to_string(),
+                )
+                .into_any_element(),
+        )
     }
 
     /// 退出登录:清 session、清 token-store、关闭登录面板在途任务。MVP 不做
@@ -459,6 +496,63 @@ impl WorkspaceApp {
         self.signin_task = None;
         cx.notify();
     }
+}
+
+/// 左侧操作槽里的控件槽。
+///
+/// 槽本身是 `flex_none`:按钮是块级元素,放进可伸缩的左列会被拉成整列宽,
+/// 空间足够时"Sign in with Apple"显得异常长。固定成内容宽后,槽在窄窗口
+/// 下由左列的换行兜底。
+fn account_control_slot(control: AnyElement) -> AnyElement {
+    div().flex_none().child(control).into_any_element()
+}
+
+/// 账号卡片顶行:左侧操作槽 + 右侧控件组。
+///
+/// 沿用其它设置页 `setting_row` 的「左列 + 右控件」结构:
+/// 左列 `flex_1` + `min_w(SETTINGS_ROW_LABEL_MIN_WIDTH)` + 同值 `flex_basis`,
+/// 右侧控件组保持自然宽,靠 `flex_wrap` 在窄窗口整组换到下一行。
+///
+/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做布局回归测试。
+///
+/// 左列的 `flex_basis` 必须是最小宽度而不是 0:basis 为 0 时 flex 换行判定为
+/// "一行放得下",左列被压到 0 宽,里面的固定宽控件(Log out 按钮)随即溢出并
+/// 压到右侧控件上。
+fn account_action_row_layout(
+    row_gap: f32,
+    action: AnyElement,
+    trailing: Vec<AnyElement>,
+) -> AnyElement {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(px(row_gap))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(row_gap))
+                .child(action),
+        )
+        .child(
+            div()
+                .flex_none()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(row_gap))
+                .children(trailing),
+        )
+        .into_any_element()
 }
 
 /// 把拉到的身份映射成两行要显示的文案。
@@ -516,5 +610,98 @@ mod tests {
         let (email, id) = account_member_display_values(Some(&member));
         assert_eq!(email, ACCOUNT_VALUE_PLACEHOLDER, "空 email 必须回落占位符");
         assert_eq!(id, "7", "同一次取数里 id 仍应正常显示");
+    }
+
+    /// 顶行布局夹具:模拟已登录态 —— 左侧是固定宽的登出按钮(按钮不收缩),
+    /// 右侧是固定宽的徽标。两者宽度之和超过窄窗口可用宽度时,右侧必须换行。
+    struct AccountRowFixture;
+
+    impl Render for AccountRowFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // `AnyElement` 不可克隆,每次渲染重新构造。
+            let action = div()
+                .flex_none()
+                .w(px(160.0))
+                .child("logout")
+                .debug_selector(|| "account-row-action".to_string())
+                .into_any_element();
+            let trailing = vec![div()
+                .flex_none()
+                .w(px(80.0))
+                .child("badge")
+                .debug_selector(|| "account-row-trailing".to_string())
+                .into_any_element()];
+            account_action_row_layout(8.0, action, trailing)
+        }
+    }
+
+    /// 模拟未登录态的夹具:左侧是登录按钮 —— 生产里 `account_signed_out_action`
+    /// 用 `account_control_slot` 包住按钮,槽固定为内容宽。
+    struct AccountBlockActionFixture;
+
+    impl Render for AccountBlockActionFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let action = account_control_slot(
+                div()
+                    .child("Sign in with Apple")
+                    .debug_selector(|| "account-row-action".to_string())
+                    .into_any_element(),
+            );
+            account_action_row_layout(8.0, action, Vec::new())
+        }
+    }
+
+    /// 窄窗口下右侧控件组必须整体换到下一行,不能与左侧操作槽重叠。
+    ///
+    /// 回归测试:左列曾用 `flex_1` + `min_w(0)`,basis 为 0 时 flex 判定
+    /// "一行放得下",左列被压到只剩徽标宽度,固定宽的登出按钮随即溢出并
+    /// 压在徽标上。
+    #[gpui::test]
+    fn account_row_wraps_trailing_controls_instead_of_overlapping(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_, cx) = cx.add_window_view(|_, _| AccountRowFixture);
+        cx.simulate_resize(gpui::size(px(200.0), px(120.0)));
+        cx.update(|window, app| {
+            window.draw(app).clear(app);
+        });
+
+        let action = cx.debug_bounds("account-row-action").expect("action bounds");
+        let trailing = cx
+            .debug_bounds("account-row-trailing")
+            .expect("trailing bounds");
+
+        // 换行后两者上下分行,横向投影允许相交;只有矩形整体相交才算重叠。
+        let rectangles_intersect = action.right() > trailing.left()
+            && trailing.right() > action.left()
+            && action.bottom() > trailing.top()
+            && trailing.bottom() > action.top();
+        assert!(
+            !rectangles_intersect,
+            "右侧控件组不得与左侧操作重叠: action={action:?} trailing={trailing:?}"
+        );
+        assert!(
+            trailing.right() <= px(200.0),
+            "右侧控件组不得溢出卡片右边界: trailing={trailing:?}"
+        );
+    }
+
+    /// 宽度充足时左侧控件保持内容宽度,不被左列弹性拉长。
+    ///
+    /// 回归测试:未登录态的登录按钮曾直接放在左列里,块级元素在可伸缩的
+    /// 父容器中会撑满整列,空间足够时"Sign in with Apple"显得异常长。
+    #[gpui::test]
+    fn account_row_keeps_the_left_slot_at_content_width(cx: &mut gpui::TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| AccountBlockActionFixture);
+        cx.simulate_resize(gpui::size(px(900.0), px(120.0)));
+        cx.update(|window, app| {
+            window.draw(app).clear(app);
+        });
+
+        let action = cx.debug_bounds("account-row-action").expect("action bounds");
+        assert!(
+            action.size.width < px(400.0),
+            "左侧控件应保持内容宽度,不得随左列拉伸: action={action:?}"
+        );
     }
 }
