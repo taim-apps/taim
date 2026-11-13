@@ -12,7 +12,7 @@
 //! 无 `arbitrary_precision` 的 `f64` 同样会丢精度。因此这里只把金额当**字符串**
 //! 搬运，客户端也只做展示：余额的比较与格式化口径全在服务端。
 //!
-//! 可用余额由服务端算好（`balance - debtAmount`）后下发，客户端不自己减：
+//! 可用余额由服务端算好（未到期批次的剩余 - 欠费）后下发，客户端不自己减：
 //! 两处各自算一遍必然出现「显示有余额、实际扣不动」。
 
 use handle_api_client::ApiClient;
@@ -33,7 +33,10 @@ pub struct BalanceAccountPayload {
     pub balance: String,
     /// 欠费金额。
     pub debt_amount: String,
-    /// 可用余额 = `balance - debtAmount`，由服务端算。
+    /// 可用余额 = 未到期批次的剩余 - 欠费，由服务端算。
+    ///
+    /// 不是 `balance - debtAmount`：账户余额里可能含已到期但尚未被作废的订阅批次，
+    /// 那部分钱扣不动，展示时必须排除。
     pub available_balance: String,
     /// 累计发放。
     pub total_granted: String,
