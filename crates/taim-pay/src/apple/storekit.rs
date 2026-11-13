@@ -101,15 +101,36 @@ impl PendingTransaction for StoreKitTransaction {
         &self.jws
     }
 
+    fn transaction_id(&self) -> &str {
+        &self.transaction_id
+    }
+
     async fn finish(&self) -> Result<(), PayError> {
         // `finish()` 走 StoreKit 的主 actor，是阻塞式调用：
         // 在 GUI 主线程上调用会拿到 `NotSupported`（主 actor 无法在等待期间运行），
         // 因此挪到阻塞线程池执行。
         let transaction = self.transaction.clone();
-        tokio::task::spawn_blocking(move || transaction.finish())
+        let transaction_id = self.transaction_id.clone();
+        let verified = self.verified;
+        eprintln!("[taim-pay] 开始结束 Apple 交易: transaction_id={transaction_id} verified={verified}");
+        let outcome = tokio::task::spawn_blocking(move || transaction.finish())
             .await
-            .map_err(|e| PayError::Platform(format!("finish task failed: {e}")))?
-            .map_err(map_storekit_error)
+            .map_err(|e| PayError::Platform(format!("finish task failed: {e}")))?;
+        match outcome {
+            Ok(()) => {
+                eprintln!("[taim-pay] Apple 交易已结束: transaction_id={transaction_id}");
+                Ok(())
+            }
+            Err(error) => {
+                let error = map_storekit_error(error);
+                // 结束失败的后果是 StoreKit 继续投递同一笔交易：
+                // 交易编号必须落在日志里，否则无法把它和服务端收到的重复上报对上。
+                eprintln!(
+                    "[taim-pay] 结束 Apple 交易失败，StoreKit 可能继续投递同一笔交易: transaction_id={transaction_id} verified={verified} error={error}"
+                );
+                Err(error)
+            }
+        }
     }
 }
 
@@ -138,9 +159,15 @@ pub async fn buy(
     }];
     let future = AsyncPurchase::buy(product_id, &options).map_err(map_storekit_error)?;
     match future.await.map_err(map_storekit_error)? {
-        PurchaseResult::Success(verification) => Ok(StoreKitPurchase::Paid(
-            StoreKitTransaction::from_verification(verification),
-        )),
+        PurchaseResult::Success(verification) => {
+            let transaction = StoreKitTransaction::from_verification(verification);
+            eprintln!(
+                "[taim-pay] Apple 购买成功，等待上报: transaction_id={} verified={}",
+                transaction.transaction_id(),
+                transaction.is_verified()
+            );
+            Ok(StoreKitPurchase::Paid(transaction))
+        }
         PurchaseResult::UserCancelled => Ok(StoreKitPurchase::Cancelled),
         PurchaseResult::Pending => Ok(StoreKitPurchase::Pending),
     }
@@ -157,7 +184,15 @@ pub async fn collect_current_entitlements() -> Result<Vec<StoreKitTransaction>, 
         loop {
             match stream.next() {
                 Ok(Some(verification)) => {
-                    transactions.push(StoreKitTransaction::from_verification(verification));
+                    let transaction = StoreKitTransaction::from_verification(verification);
+                    // 恢复购买会把当前权益里的每笔交易都上报一遍，
+                    // 其中包含监听器已经上报过的：日志要能区分这两条路径。
+                    eprintln!(
+                        "[taim-pay] 恢复购买收集到一笔交易: transaction_id={} verified={}",
+                        transaction.transaction_id(),
+                        transaction.is_verified()
+                    );
+                    transactions.push(transaction);
                 }
                 Ok(None) => break,
                 // 单笔交易出错不能终止整轮收集：其余交易仍然可以恢复。
@@ -165,6 +200,7 @@ pub async fn collect_current_entitlements() -> Result<Vec<StoreKitTransaction>, 
                 Err(error) => return Err(map_storekit_error(error)),
             }
         }
+        eprintln!("[taim-pay] 恢复购买收集完成: count={}", transactions.len());
         Ok(transactions)
     })
     .await
@@ -251,6 +287,13 @@ pub fn spawn_update_listener() -> TransactionListener {
                 match stream.next_timeout(STREAM_POLL_INTERVAL) {
                     Ok(Some(verification)) => {
                         let transaction = StoreKitTransaction::from_verification(verification);
+                        // 投递即记录：StoreKit 的重投表现为同一笔交易反复出现在这里，
+                        // 交易编号是唯一能把它与「恢复购买」那条路径区分开的标识。
+                        eprintln!(
+                            "[taim-pay] StoreKit 投递了一笔交易: transaction_id={} verified={}",
+                            transaction.transaction_id(),
+                            transaction.is_verified()
+                        );
                         if thread_sender.send(StreamEvent::Transaction(transaction)).is_err() {
                             break;
                         }

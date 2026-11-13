@@ -153,10 +153,30 @@ impl AppleProvider {
                     // 会话失效不能计入失败笔数：调用方据此走统一清理与登录引导，
                     // 吞掉会让恢复静默失败而余额停在旧值。
                     Err(PayError::SessionExpired) => return Err(PayError::SessionExpired),
+                    // 上报已成功、只是没结束交易：账记上了，要算作已恢复，
+                    // 否则用户会看到「恢复失败」而余额其实已经到账。
+                    Err(PayError::FinishFailed(error)) => {
+                        eprintln!(
+                            "[taim-pay] 恢复购买中一笔交易已上报但结束失败，StoreKit 可能重复投递: transaction_id={} error={error}",
+                            transaction.transaction_id()
+                        );
+                        summary.reported.push(transaction.transaction_id().to_owned());
+                    }
                     // 单笔失败不能让整轮恢复失败：其余交易仍然可以恢复。
-                    Err(_) => summary.failed += 1,
+                    Err(error) => {
+                        eprintln!(
+                            "[taim-pay] 恢复购买中有一笔交易上报失败: transaction_id={} error={error}",
+                            transaction.transaction_id()
+                        );
+                        summary.failed += 1;
+                    }
                 }
             }
+            eprintln!(
+                "[taim-pay] 恢复购买上报完成: reported={} failed={}",
+                summary.reported.len(),
+                summary.failed
+            );
             Ok(summary)
         }
         #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
@@ -201,10 +221,24 @@ impl PaymentProvider for AppleProvider {
                 storekit::StoreKitPurchase::Cancelled => Ok(PurchaseOutcome::Cancelled),
                 storekit::StoreKitPurchase::Pending => Ok(PurchaseOutcome::Pending),
                 storekit::StoreKitPurchase::Paid(transaction) => {
-                    let result = self.report_transaction(&transaction).await?;
-                    Ok(PurchaseOutcome::PlatformPaid {
-                        transaction_id: transaction_id_of(&result, &transaction),
-                    })
+                    match self.report_transaction(&transaction).await {
+                        Ok(result) => Ok(PurchaseOutcome::PlatformPaid {
+                            transaction_id: transaction_id_of(&result, &transaction),
+                        }),
+                        // 上报已成功、只是没结束交易：付款确实完成了，
+                        // 不能报失败——用户会看到「支付失败」而余额其实已经到账。
+                        // StoreKit 会重复投递这笔交易，由监听器那条路径兜住。
+                        Err(PayError::FinishFailed(error)) => {
+                            eprintln!(
+                                "[taim-pay] Apple 购买已上报但结束交易失败，StoreKit 可能重复投递: transaction_id={} error={error}",
+                                transaction.transaction_id()
+                            );
+                            Ok(PurchaseOutcome::PlatformPaid {
+                                transaction_id: transaction.transaction_id().to_owned(),
+                            })
+                        }
+                        Err(error) => Err(error),
+                    }
                 }
             }
         }

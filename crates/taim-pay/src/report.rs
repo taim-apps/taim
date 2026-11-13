@@ -27,6 +27,12 @@ pub trait PendingTransaction: Send + Sync {
     /// 交易的 JWS 串；上报给后端的唯一凭据。
     fn jws(&self) -> &str;
 
+    /// 交易的平台编号。
+    ///
+    /// 只用于日志与诊断：JWS 每次签发都不同（Apple 带随机 nonce），
+    /// 靠它比对无法判断「是不是同一笔交易被重投」。
+    fn transaction_id(&self) -> &str;
+
     /// 结束交易，让 StoreKit 不再重复投递。
     ///
     /// 必须是**异步**的：StoreKit 的 `finish()` 是阻塞式 FFI，
@@ -47,8 +53,24 @@ where
     F: FnOnce(String) -> Fut,
     Fut: Future<Output = Result<R, PayError>>,
 {
-    let result = report(transaction.jws().to_owned()).await?;
-    transaction.finish().await?;
+    let transaction_id = transaction.transaction_id().to_owned();
+    let result = report(transaction.jws().to_owned()).await.map_err(|error| {
+        // 上报失败与 finish 失败的后果完全不同：前者是「没记上账」，
+        // 后者是「记上了但 StoreKit 还会再投」。日志要能区分，否则无从定位重投来源。
+        eprintln!(
+            "[taim-pay] Apple 交易上报失败，本次不结束交易，StoreKit 会重新投递: transaction_id={transaction_id} error={error}"
+        );
+        error
+    })?;
+    transaction.finish().await.map_err(|error| {
+        // 结束失败不是上报失败：账已经记上了，缺的是「告诉 StoreKit 这笔已处理」。
+        // 归到同一个变体里，上层就会把它当成「上报没成功」而漏掉余额刷新。
+        eprintln!(
+            "[taim-pay] Apple 交易上报成功但结束交易失败，StoreKit 可能继续投递同一笔交易: transaction_id={transaction_id} error={error}"
+        );
+        PayError::FinishFailed(error.to_string())
+    })?;
+    eprintln!("[taim-pay] Apple 交易上报成功且已结束交易: transaction_id={transaction_id}");
     Ok(result)
 }
 
@@ -164,6 +186,10 @@ mod tests {
             &self.jws
         }
 
+        fn transaction_id(&self) -> &str {
+            &self.jws
+        }
+
         async fn finish(&self) -> Result<(), PayError> {
             self.finished.store(true, Ordering::SeqCst);
             let error = self
@@ -213,6 +239,27 @@ mod tests {
             !transaction.finished.load(Ordering::SeqCst),
             "上报失败时不能结束交易，否则这笔交易再也不会被重新投递"
         );
+    }
+
+    #[tokio::test]
+    async fn finish_failure_is_reported_as_finish_failed_not_report_failed() {
+        // 结束失败与上报失败的后果相反：账已经记上了，余额该变；
+        // 把它归到上报失败会让上层漏掉余额刷新。
+        let transaction = FakeTransaction::new("jws-finish");
+        *transaction.finish_error.lock().unwrap() = Some("storekit refused".to_owned());
+
+        let result = report_then_finish(&transaction, |_jws| async { Ok(()) }).await;
+
+        match result {
+            Err(PayError::FinishFailed(message)) => {
+                assert!(
+                    message.contains("storekit refused"),
+                    "结束失败的原始原因必须保留，否则无法定位: {message}"
+                );
+            }
+            Err(other) => panic!("结束失败必须归到 FinishFailed，实际是 {other:?}"),
+            Ok(_) => panic!("结束失败必须上抛错误"),
+        }
     }
 
     #[tokio::test]

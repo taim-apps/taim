@@ -344,8 +344,19 @@ impl WorkspaceApp {
                             }
                             // 上报失败时不 finish：StoreKit 会重新投递这笔交易，
                             // 下次监听时再报一次。此时余额还没变，不刷新。
-                            if result.ok().and_then(|inner| inner.ok()).is_some() {
-                                workspace.refresh_account_balance(cx);
+                            // 上报成功但 finish 失败时余额**已经变了**（账记上了），
+                            // 必须刷新：把它当成上报失败会漏掉余额更新。
+                            match result {
+                                Ok(Ok(_)) => {
+                                    workspace.refresh_account_balance(cx);
+                                }
+                                Ok(Err(taim_pay::error::PayError::FinishFailed(error))) => {
+                                    eprintln!(
+                                        "[taim-app] Apple 交易已上报但结束失败，余额仍需刷新，StoreKit 可能重复投递: {error}"
+                                    );
+                                    workspace.refresh_account_balance(cx);
+                                }
+                                Ok(Err(_)) | Err(_) => {}
                             }
                             cx.notify();
                             false

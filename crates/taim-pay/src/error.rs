@@ -36,6 +36,15 @@ pub enum PayError {
     #[error("report failed: {0}")]
     ReportFailed(String),
 
+    /// 上报已成功，但结束交易失败。
+    ///
+    /// 与 [`PayError::ReportFailed`] 的后果相反：账已经记上了，
+    /// 但 StoreKit 不知道交易已处理，会继续投递同一笔交易。
+    /// 上层据此仍然要刷新余额（余额确实变了），
+    /// 并且不能把它当成「上报没成功」而放任重复投递。
+    #[error("finish failed: {0}")]
+    FinishFailed(String),
+
     /// 平台错误：桥接超时、JWS 验签失败等。
     #[error("platform error: {0}")]
     Platform(String),
