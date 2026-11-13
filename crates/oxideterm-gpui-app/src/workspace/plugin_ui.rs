@@ -1092,7 +1092,7 @@ impl WorkspaceApp {
         let mut items = Vec::with_capacity(options.len());
         for (index, option) in options.into_iter().enumerate() {
             let option_value = option.value.clone();
-            let item = oxideterm_gpui_ui::segmented_control_item(
+            let item = oxideterm_gpui_ui::segmented_control_item_auto_sized(
                 &self.tokens,
                 option.label,
                 index == active_index,

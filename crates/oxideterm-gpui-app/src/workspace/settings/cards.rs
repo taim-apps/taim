@@ -451,7 +451,7 @@ impl WorkspaceApp {
         for (page_index, page) in pages.iter().enumerate() {
             let page_id = *page;
             let active = route.terminal_page == page_id;
-            let item = oxideterm_gpui_ui::segmented_control_item(
+            let item = oxideterm_gpui_ui::segmented_control_item_auto_sized(
                 &self.tokens,
                 self.i18n.t(page_id.label_key()),
                 active,
@@ -507,7 +507,7 @@ impl WorkspaceApp {
         for (page_index, page) in pages.iter().enumerate() {
             let page_id = *page;
             let active = route.ai_page == page_id;
-            let item = oxideterm_gpui_ui::segmented_control_item(
+            let item = oxideterm_gpui_ui::segmented_control_item_auto_sized(
                 &self.tokens,
                 self.i18n.t(page_id.label_key()),
                 active,

@@ -64,7 +64,8 @@ pub use scroll::{Scrollable, ScrollableElement, Scrollbar, ScrollbarAxis};
 pub use section::{SectionHeaderOptions, section_header};
 pub use segmented_control::{
     SegmentedControlLayout, SegmentedControlMotion, SegmentedControlOptions, segmented_control,
-    segmented_control_item, segmented_control_item_content, segmented_control_motion,
+    segmented_control_item, segmented_control_item_auto_sized, segmented_control_item_content,
+    segmented_control_motion,
 };
 pub use stack::vertical_stack;
 pub use state::{

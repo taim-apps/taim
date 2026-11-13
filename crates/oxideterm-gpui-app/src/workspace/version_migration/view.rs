@@ -16,7 +16,8 @@ use oxideterm_gpui_ui::modal::rounded_shell_child_radius;
 use oxideterm_gpui_ui::scroll::ScrollableElement;
 use oxideterm_gpui_ui::{
     SegmentedControlOptions, StatusPillOptions, StatusTone, SurfaceKind, SurfaceOptions,
-    SurfacePadding, segmented_control, segmented_control_item, semantic_surface, status_pill,
+    SurfacePadding, segmented_control, segmented_control_item_auto_sized, semantic_surface,
+    status_pill,
 };
 use oxideterm_settings::AnimationSpeed;
 
@@ -487,7 +488,7 @@ impl WorkspaceApp {
         let mut items = Vec::with_capacity(animation_options().len());
 
         for (index, &speed) in animation_options().iter().enumerate() {
-            let item = segmented_control_item(
+            let item = segmented_control_item_auto_sized(
                 &self.tokens,
                 animation_label(speed, &self.i18n),
                 speed == current_speed,
