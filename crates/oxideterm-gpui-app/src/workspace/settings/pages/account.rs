@@ -1,14 +1,15 @@
-// Settings → Account 页面(MVP)。形态严格对齐 `帐号页/Account-MVP.md` §3:
+// Settings → Account 页面。形态严格对齐 `taim-doc/帐号页/Account-MVP.md` §3:
 //
-// - 唯一一张卡片;不展示 email / Member ID / 显示名 / 手机号
-// - 已登录态:`sign_in_with_apple` 标签 + `signed_in` 徽标 + `logout` 按钮 + `session_restore_hint` 副文案
+// - 两张卡片:账号卡 + 余额卡;余额卡形态见该文档引用的支付文档
+// - 已登录态:`sign_in_with_apple` 标签 + `signed_in` 徽标(顶行)+ email / Member ID 行
+//   + `session_restore_hint` 副文案 + `logout` 按钮(独占末行)
 // - 未登录态:`sign_in_with_apple` 按钮(触发 `begin_taim_member_sign_in`)+ `signed_out` 徽标
 // - 登录中:按钮置灰 + 文本切换到 `signing_in`(URL 状态由 `signin_task` 单源决定)
 // - 错误回退:不弹本卡内模态,复用既有的 `SignInOutcome` 通知中心(§5 硬约束 S-3 / §8)
 //
 // 状态读取:登录态来自 `AccountState::is_signed_in()`,单一真相源;
-// 这里不再发起任何 `fetch_account_info` 类的网络请求 —— v1.1 扩展
-// (email / Member ID) 见文档 §10.3,落地时再加。
+// 这里不再发起任何 `fetch_account_info` 类的网络请求 —— 取数由
+// `workspace/member.rs` 的 `refresh_account_member` 在进入页签与登录成功后触发。
 
 use super::*;
 use crate::workspace::member::AccountState;
@@ -64,31 +65,38 @@ impl WorkspaceApp {
             self.account_signed_out_action(sign_in_busy, cx)
         };
 
-        // 行尾控件组:状态徽标 + 登出按钮。两者都是自然宽,整组不参与伸缩,
-        // 空间不足时整组换到下一行,不与左侧内容重叠。
-        //
-        // 登出按钮归入行尾组(spec §3.1 图示里徽标与 Log out 同在行尾),
-        // 也避免左侧标签与按钮互相挤占宽度导致"Sign in with Apple"被截断。
-        let mut trailing = vec![self.account_status_badge(signed_in)];
-        if signed_in {
-            trailing.push(self.account_logout_button(cx));
-        }
-
+        // 副文案:承载"会话在退出 App 后自动恢复"的承诺,排在身份行之下。
         let hint = self
             .i18n
             .t("settings_view.account.session_restore_hint")
             .to_string();
 
-        // Email / Member ID 独立成行,排在"登录方式 + 登出"下方。
+        // Email / Member ID 独立成行,排在"登录方式 + 徽标"下方。
         // 它们不能作为 `account_action_row` 里徽标的同行兄弟:那行的横向布局
         // 会把 `w_full` 的纵向容器按父容器 100% 计算宽度,叠加左侧控件
         // 后撑破卡片。
-        let mut rows = vec![self.account_action_row(action, trailing)];
-        if signed_in {
+        let member_rows = if signed_in {
             let member = self.account.as_ref().and_then(AccountState::member_info);
-            rows.push(self.account_member_rows(member, cx));
-        }
-        rows.push(self.account_hint_row(hint));
+            Some(self.account_member_rows(member, cx))
+        } else {
+            None
+        };
+
+        // 登出按钮只在已登录态存在;它在哪一行由 `account_card_rows` 决定。
+        let logout_button = if signed_in {
+            Some(self.account_logout_button(cx))
+        } else {
+            None
+        };
+
+        let rows = account_card_rows(
+            self.tokens.metrics.settings_row_gap,
+            action,
+            self.account_status_badge(signed_in),
+            member_rows,
+            self.account_hint_row(hint),
+            logout_button,
+        );
 
         self.settings_card("settings_view.account.section_title", "", rows)
     }
@@ -175,33 +183,13 @@ impl WorkspaceApp {
     /// 把欠费混进去会让用户对不上账。
     fn balance_currency_row(&self, account: &BalanceAccountPayload) -> AnyElement {
         let available = PaymentState::available_display(account);
-        let row = div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(account.currency.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
-                    .text_align(gpui::TextAlign::Right)
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(available),
-            );
+        let row = balance_value_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            self.tokens.metrics.ui_text_sm,
+            account.currency.clone(),
+            available,
+            self.tokens.ui.text,
+        );
         if !PaymentState::has_debt(account) {
             return row.into_any_element();
         }
@@ -259,21 +247,6 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 左操作 + 右侧控件组 一行。沿用 `setting_row` 的「左列 + 右控件」布局:
-    /// 左列 `flex_1` + `min_w(SETTINGS_ROW_LABEL_MIN_WIDTH)` + 同值
-    /// `flex_basis`,右侧控件组保持自然宽,靠 `flex_wrap` 在窄窗口整组换行。
-    ///
-    /// 左列的 `flex_basis` 必须是最小宽度而不是 0 —— basis 为 0 时 flex 换行
-    /// 判定为"一行放得下",左列会被压到 0 宽,里面的固定宽控件(Log out 按钮)
-    /// 随即溢出并压到右侧控件上。
-    fn account_action_row(&self, action: AnyElement, trailing: Vec<AnyElement>) -> AnyElement {
-        account_action_row_layout(
-            self.tokens.metrics.settings_row_gap,
-            action,
-            trailing,
-        )
-    }
-
     /// spec §3.1 副文案独立成行,在卡内与主行隔开。这一段不属于标题区,
     /// 而是承载"会话在退出 App 后自动恢复"的承诺。
     fn account_hint_row(&self, hint: String) -> AnyElement {
@@ -289,7 +262,7 @@ impl WorkspaceApp {
     /// 已登录态的登录方式标签(spec §3.1 表示这是登录方式的告知)。
     ///
     /// 只是一段文字,不随左列拉伸:宽度足够时它贴着内容宽度显示,不会因为
-    /// 弹性增长把中间的登出按钮推到很远。
+    /// 弹性增长把右侧的状态徽标推到很远。
     ///
     /// Email / Member ID 不在这里:它们各自占一整行,排在本行下方
     /// (见 `account_card`)。塞进同一横向行会让这几段宽度叠加后溢出卡片。
@@ -309,20 +282,20 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 已登录态的登出按钮(spec §3.1 行尾 `Log out`)。
+    /// 已登录态的登出按钮。
     ///
-    /// 属于右侧控件组,保持自然宽,不参与左侧空间的伸缩。
+    /// 独占卡片末行,不进入 `account_action_row` 的行尾控件组。
     fn account_logout_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        account_control_slot(self.help_outline_button_with_disabled(
+        self.help_outline_button_with_disabled(
             self.i18n.t("settings_view.account.logout").to_string(),
             LucideIcon::Power,
             false,
             |this, _, _, cx| this.account_sign_out(cx),
             cx,
-        ))
+        )
     }
 
-    /// Email 与 Member ID 两行。两行都排在"登录方式 + 登出"下方;
+    /// Email 与 Member ID 两行。两行都排在"登录方式 + 徽标"下方;
     /// 未取到数据、或取数失败时渲染 `—` 占位,不弹错误通知。
     ///
     /// Member ID 整行可点击复制,复制的目标是纯数字 id,不涉及 token。
@@ -354,7 +327,10 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 单条 `标签: 值` 行。`copyable` 为真时整行响应点击并切换到"已复制"文案;
+    /// 单条 `标签: 值` 行。值列右对齐,与余额卡的金额列、其它设置页的
+    /// 「左标签 + 右值」行保持同一形态。
+    ///
+    /// `copyable` 为真时整行响应点击并切换到"已复制"文案;
     /// 占位值不可复制,避免把 `—` 写进剪贴板。
     fn account_member_row(
         &self,
@@ -377,32 +353,14 @@ impl WorkspaceApp {
         } else {
             self.tokens.ui.text
         };
-        let row = div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
-                    .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t(label_key).to_string()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .truncate()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .text_color(rgb(color))
-                    .child(value_text),
-            );
+        let row = account_member_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            self.tokens.metrics.ui_text_sm,
+            self.i18n.t(label_key).to_string(),
+            value_text,
+            color,
+            self.tokens.ui.text,
+        );
         if copyable && !is_placeholder {
             // 整行即复制热区:指针光标加上短暂"已复制"提示,构成唯一入口,
             // 不再叠加常驻按钮,避免同一个动作有两个可点区域。
@@ -555,6 +513,151 @@ fn account_action_row_layout(
         .into_any_element()
 }
 
+/// 账号卡片的行序装配。
+///
+/// 顶行(登录方式 + 状态徽标)→ 身份行 → 副文案 → 登出末行。
+///
+/// 登出独立成行是产品决定,不是排版巧合:它会清掉内存会话并删除钥匙串条目,
+/// MVP 又不做二次确认(见 `taim-doc/帐号页/Account-MVP.md` §3.3),与状态徽标挤在一排
+/// 会让破坏性操作紧贴状态指示、误触距离过近;窄窗口下两者折行后上下堆叠,
+/// 也失去"徽标在行尾"的语义。形态对齐余额卡的 `Top up`:破坏性入口靠左独占一行。
+///
+/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做行序回归测试。
+fn account_card_rows(
+    row_gap: f32,
+    action: AnyElement,
+    badge: AnyElement,
+    member_rows: Option<AnyElement>,
+    hint_row: AnyElement,
+    logout_button: Option<AnyElement>,
+) -> Vec<AnyElement> {
+    let action_row = account_action_row_layout(row_gap, action, vec![badge]);
+    let mut rows = vec![action_row];
+    if let Some(member_rows) = member_rows {
+        rows.push(member_rows);
+    }
+    rows.push(hint_row);
+    if let Some(logout_button) = logout_button {
+        rows.push(account_logout_row_layout(row_gap, logout_button));
+    }
+    rows
+}
+
+/// 余额卡的金额列。
+///
+/// 定宽、右对齐,与账号卡的值列共用同一宽度和同一对齐方式。
+fn balance_value_column(text_size: f32, amount: String, color: u32) -> Div {
+    div()
+        .flex_none()
+        .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+        .text_align(gpui::TextAlign::Right)
+        .text_size(px(text_size))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(rgb(color))
+        .child(amount)
+}
+
+/// 余额卡的「币种: 金额」行。
+///
+/// 右侧金额列定宽并右对齐,与账号卡的值列共用同一宽度,两张卡的右侧值
+/// 因此落在同一条竖线上。
+///
+/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做对齐回归测试。
+fn balance_value_row_layout(
+    row_gap: f32,
+    text_size: f32,
+    currency: String,
+    amount: String,
+    color: u32,
+) -> AnyElement {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(row_gap))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .truncate()
+                .text_size(px(text_size))
+                .text_color(rgb(color))
+                .child(currency),
+        )
+        .child(balance_value_column(text_size, amount, color))
+        .into_any_element()
+}
+
+/// 账号卡的值列。
+///
+/// 定宽、右对齐,与余额卡的金额列共用同一宽度和同一对齐方式。
+fn account_value_column(text_size: f32, value: String, color: u32) -> Div {
+    div()
+        .flex_none()
+        .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+        .max_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+        .truncate()
+        .text_align(gpui::TextAlign::Right)
+        .text_size(px(text_size))
+        .text_color(rgb(color))
+        .child(value)
+}
+
+/// 账号卡的「标签: 值」行。
+///
+/// 左侧标签列吃掉剩余空间,右侧值列定宽并右对齐,值列右缘与余额卡的金额列
+/// 落在同一条竖线上。窄窗口下整行换行,值列仍保持自身宽度。
+///
+/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做对齐回归测试。
+fn account_member_row_layout(
+    row_gap: f32,
+    text_size: f32,
+    label: String,
+    value: String,
+    value_color: u32,
+    label_color: u32,
+) -> Div {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(row_gap))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .text_size(px(text_size))
+                .text_color(rgb(label_color))
+                .child(label),
+        )
+        .child(account_value_column(text_size, value, value_color))
+}
+
+/// 登出按钮所在的末行。
+///
+/// 破坏性操作独占一行并靠左,与状态徽标所在的顶行分离。
+///
+/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做布局回归测试。
+fn account_logout_row_layout(row_gap: f32, logout: AnyElement) -> AnyElement {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(row_gap))
+        .child(div().flex_none().child(logout))
+        .into_any_element()
+}
+
 /// 把拉到的身份映射成两行要显示的文案。
 ///
 /// 三种"没有值"的情况都归一到占位符,调用方无需区分:取数尚未落地、
@@ -612,7 +715,7 @@ mod tests {
         assert_eq!(id, "7", "同一次取数里 id 仍应正常显示");
     }
 
-    /// 顶行布局夹具:模拟已登录态 —— 左侧是固定宽的登出按钮(按钮不收缩),
+    /// 顶行布局夹具:模拟已登录态 —— 左侧是登录方式标签(固定宽),
     /// 右侧是固定宽的徽标。两者宽度之和超过窄窗口可用宽度时,右侧必须换行。
     struct AccountRowFixture;
 
@@ -622,7 +725,7 @@ mod tests {
             let action = div()
                 .flex_none()
                 .w(px(160.0))
-                .child("logout")
+                .child("Sign in with Apple")
                 .debug_selector(|| "account-row-action".to_string())
                 .into_any_element();
             let trailing = vec![div()
@@ -632,6 +735,71 @@ mod tests {
                 .debug_selector(|| "account-row-trailing".to_string())
                 .into_any_element()];
             account_action_row_layout(8.0, action, trailing)
+        }
+    }
+
+    /// 登出末行夹具:生产里 `account_logout_row` 把按钮放进 `flex_none` 槽里。
+    /// 按钮本身是块级元素,若槽缺 `flex_none`,它会撑满整行。
+    struct AccountLogoutRowFixture;
+
+    impl Render for AccountLogoutRowFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let logout = div()
+                .child("Log out")
+                .debug_selector(|| "account-logout-button".to_string())
+                .into_any_element();
+            account_logout_row_layout(8.0, logout)
+        }
+    }
+
+    /// 整卡夹具:走生产装配函数 `account_card_rows`,堆叠已登录态的四行,
+    /// 用于验证登出按钮与状态徽标落在不同的行上。
+    struct AccountCardFixture;
+
+    impl Render for AccountCardFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let action = div()
+                .flex_none()
+                .w(px(160.0))
+                .child("Sign in with Apple")
+                .debug_selector(|| "account-row-action".to_string())
+                .into_any_element();
+            let badge = div()
+                .flex_none()
+                .w(px(80.0))
+                .child("badge")
+                .debug_selector(|| "account-row-trailing".to_string())
+                .into_any_element();
+            let member_rows = div()
+                .w_full()
+                .child("Email / Member ID")
+                .debug_selector(|| "account-member-rows".to_string())
+                .into_any_element();
+            let hint_row = div()
+                .w_full()
+                .child("hint")
+                .debug_selector(|| "account-hint-row".to_string())
+                .into_any_element();
+            let logout_button = div()
+                .child("Log out")
+                .debug_selector(|| "account-logout-button".to_string())
+                .into_any_element();
+
+            let rows = account_card_rows(
+                8.0,
+                action,
+                badge,
+                Some(member_rows),
+                hint_row,
+                Some(logout_button),
+            );
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(8.0))
+                .children(rows)
+                .into_any_element()
         }
     }
 
@@ -654,8 +822,7 @@ mod tests {
     /// 窄窗口下右侧控件组必须整体换到下一行,不能与左侧操作槽重叠。
     ///
     /// 回归测试:左列曾用 `flex_1` + `min_w(0)`,basis 为 0 时 flex 判定
-    /// "一行放得下",左列被压到只剩徽标宽度,固定宽的登出按钮随即溢出并
-    /// 压在徽标上。
+    /// "一行放得下",左列被压到只剩徽标宽度,固定宽控件随即溢出并压在徽标上。
     #[gpui::test]
     fn account_row_wraps_trailing_controls_instead_of_overlapping(
         cx: &mut gpui::TestAppContext,
@@ -702,6 +869,85 @@ mod tests {
         assert!(
             action.size.width < px(400.0),
             "左侧控件应保持内容宽度,不得随左列拉伸: action={action:?}"
+        );
+    }
+
+    /// 登出按钮独占卡片末行,与状态徽标分行。
+    ///
+    /// 回归测试:登出按钮曾与状态徽标同处行尾控件组。徽标是状态指示,
+    /// 登出会清掉内存会话并删除钥匙串条目且不做二次确认,两者挤在一排
+    /// 会让破坏性操作紧贴状态指示;窄窗口下两控件折行后上下堆叠,
+    /// 也失去"徽标在行尾"的语义。
+    #[gpui::test]
+    fn account_logout_sits_on_its_own_row_below_the_status_badge(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (_, cx) = cx.add_window_view(|_, _| AccountCardFixture);
+        cx.simulate_resize(gpui::size(px(900.0), px(400.0)));
+        cx.update(|window, app| {
+            window.draw(app).clear(app);
+        });
+
+        let badge = cx
+            .debug_bounds("account-row-trailing")
+            .expect("badge bounds");
+        let logout = cx
+            .debug_bounds("account-logout-button")
+            .expect("logout bounds");
+
+        assert!(
+            logout.top() >= badge.bottom(),
+            "登出按钮不得与状态徽标同处一行: badge={badge:?} logout={logout:?}"
+        );
+    }
+
+    /// 登出按钮保持内容宽度并靠左,不随末行拉伸成整行宽。
+    ///
+    /// 形态对齐余额卡的 `Top up`:破坏性/成组入口靠左、内容宽。
+    #[gpui::test]
+    fn account_logout_row_keeps_the_button_at_content_width(cx: &mut gpui::TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| AccountLogoutRowFixture);
+        cx.simulate_resize(gpui::size(px(900.0), px(120.0)));
+        cx.update(|window, app| {
+            window.draw(app).clear(app);
+        });
+
+        let button = cx
+            .debug_bounds("account-logout-button")
+            .expect("logout button bounds");
+        assert!(
+            button.size.width < px(400.0),
+            "登出按钮应保持内容宽度,不得随末行拉伸: button={button:?}"
+        );
+        assert!(
+            button.left() < px(100.0),
+            "登出按钮应靠左对齐,与余额卡的充值入口同一形态: button={button:?}"
+        );
+    }
+
+    /// 账号卡的值列与余额卡的金额列必须同为右对齐。
+    ///
+    /// 回归测试:账号卡的 Email / Member ID 值列曾用 `flex_1` 左对齐,落在
+    /// 标签与卡片右缘之间的中间位置;余额卡的金额列却贴住卡片右缘。
+    /// 同一页两张卡的值分处两条不同的竖线,读起来像两套对齐规则。
+    ///
+    /// 这里断言的是值列自身声明的对齐方式,而不是盒子右缘:值列改成
+    /// `flex_1` 后盒子右缘不变(仍贴卡片右缘),只有文字的对齐方式变了,
+    /// 因此盒子几何断言拦不住这个回退。
+    #[test]
+    fn account_and_balance_value_columns_are_both_right_aligned() {
+        let mut account_value = account_value_column(12.0, "demo@example.com".to_string(), 0x111111);
+        let mut balance_value = balance_value_column(12.0, "10.00".to_string(), 0x111111);
+
+        assert_eq!(
+            account_value.style().text.text_align,
+            Some(gpui::TextAlign::Right),
+            "账号卡的 Email / Member ID 值列必须右对齐"
+        );
+        assert_eq!(
+            balance_value.style().text.text_align,
+            Some(gpui::TextAlign::Right),
+            "余额卡的金额列必须右对齐"
         );
     }
 }
