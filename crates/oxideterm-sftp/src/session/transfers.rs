@@ -261,7 +261,7 @@ impl SftpSession {
             .map(|manager| manager.register(&transfer_id));
         let _guard = SftpTransferGuard::new(transfer_manager.as_ref(), transfer_id.clone());
         let canonical_remote = self.resolve_new_file_path(remote_path).await?;
-        let temp_remote = format!("{canonical_remote}.oxide-part");
+        let temp_remote = format!("{canonical_remote}.taim-part");
         let metadata = tokio::fs::metadata(local_path)
             .await
             .map_err(SftpError::IoError)?;
@@ -1495,7 +1495,7 @@ mod transfer_safety_tests {
 
     #[test]
     fn retries_direct_upload_when_empty_temporary_file_is_denied() {
-        let temporary_path = "/virtual/host/file.txt.oxide-part";
+        let temporary_path = "/virtual/host/file.txt.taim-part";
         let error = SftpError::PermissionDenied(temporary_path.to_string());
 
         assert!(should_retry_upload_without_temporary_file(
@@ -1507,7 +1507,7 @@ mod transfer_safety_tests {
 
     #[test]
     fn does_not_retry_direct_upload_after_partial_transfer() {
-        let temporary_path = "/virtual/host/file.txt.oxide-part";
+        let temporary_path = "/virtual/host/file.txt.taim-part";
         let error = SftpError::PermissionDenied(temporary_path.to_string());
 
         assert!(!should_retry_upload_without_temporary_file(
@@ -1523,7 +1523,7 @@ mod transfer_safety_tests {
 
         assert!(!should_retry_upload_without_temporary_file(
             &error,
-            "/virtual/host/file.txt.oxide-part",
+            "/virtual/host/file.txt.taim-part",
             0
         ));
     }

@@ -2,7 +2,7 @@
 workspace = true
 
 [package]
-name = "oxideterm-vnc-helper"
+name = "taim-vnc-helper"
 edition.workspace = true
 license.workspace = true
 version.workspace = true

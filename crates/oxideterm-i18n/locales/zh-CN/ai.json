@@ -63,10 +63,10 @@
     },
     "chat": {
 "back_to_question": "回到提问",
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "header": "聊天",
-      "get_started": "开始使用 Taim Sens",
-      "disabled_message": "在设置中启用 AI 功能，开始与 Taim Sens 对话。",
+      "get_started": "开始使用 Taim Copilot",
+      "disabled_message": "在设置中启用 AI 功能，开始与 Taim Copilot 对话。",
       "open_settings": "打开设置",
       "new_chat": "新对话",
       "new_chat_tooltip": "新建对话",
@@ -75,7 +75,7 @@
       "clear_all": "清空全部",
       "clear_all_confirm": "确定要删除所有对话吗？",
       "load_failed_title": "无法加载聊天记录",
-      "load_failed_generic": "Taim Sens 无法从本地数据库加载聊天记录。",
+      "load_failed_generic": "Taim Copilot 无法从本地数据库加载聊天记录。",
       "database_locked": "另一个 Taim 实例正在使用聊天数据库。请关闭另一个实例后重试。",
       "database_upgrade_required": "此聊天数据库需要更新版本的迁移路径，无法安全打开。",
       "conversations": "对话",
@@ -132,7 +132,7 @@
       "send_btn": "发送",
       "send_key": "发送",
       "newline_key": "换行",
-      "thinking": "Taim Sens 正在思考..."
+      "thinking": "Taim Copilot 正在思考..."
     },
     "message": {
       "you": "你",
@@ -441,7 +441,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "此聊天已禁用工具使用，但模型输出了伪工具记录。Taim Sens 已请求改用自然语言重试。",
+      "tool_disabled_hard_deny_retry": "此聊天已禁用工具使用，但模型输出了伪工具记录。Taim Copilot 已请求改用自然语言重试。",
       "tool_disabled_hard_deny_final": "此聊天已禁用工具使用，但模型再次输出了伪工具记录。原始输出默认隐藏。",
       "synthetic_tool_denial_reason": "工具执行已被用户设置禁用。",
       "synthetic_tool_denial_detail": "请用自然语言说明这一限制，而不要输出工具 JSON 或工具结果记录。"
@@ -525,7 +525,7 @@
       "cwd_desc": "当前工作目录"
     },
     "sidebar": {
-      "not_enabled_hint": "Taim Sens 尚未启用。请前往 设置 → Taim Sens 开启后使用。"
+      "not_enabled_hint": "Taim Copilot 尚未启用。请前往 设置 → Taim Copilot 开启后使用。"
     },
     "reasoning": {
       "title": "思考强度",

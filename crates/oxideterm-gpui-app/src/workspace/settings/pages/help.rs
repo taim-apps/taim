@@ -8,15 +8,15 @@
 
 use super::*;
 
-pub(in crate::workspace) const HELP_WEBSITE_URL: &str = "https://oxideterm.app";
-pub(in crate::workspace) const HELP_DOCUMENTATION_URL: &str = "https://oxideterm.app/docs";
+pub(in crate::workspace) const HELP_WEBSITE_URL: &str = "https://taim.app";
+pub(in crate::workspace) const HELP_DOCUMENTATION_URL: &str = "https://taim.app/docs";
 pub(in crate::workspace) const HELP_GITHUB_URL: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm";
+    "https://github.com/AnalyseDeCircuit/taim";
 pub(in crate::workspace) const HELP_ISSUES_URL: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm/issues";
+    "https://github.com/AnalyseDeCircuit/taim/issues";
 // Keep the in-app legal link aligned with the repository-level multilingual notice.
 pub(in crate::workspace) const HELP_LEGAL_URL: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm/blob/main/LEGAL.md";
+    "https://github.com/AnalyseDeCircuit/taim/blob/main/LEGAL.md";
 pub(in crate::workspace) const HELP_LEGAL_MARKDOWN: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../LEGAL.md"));
 
@@ -69,7 +69,7 @@ impl WorkspaceApp {
             .gap(px(12.0))
             .child(self.help_key_value_row(
                 "settings_view.help.app_name",
-                "OxideTerm".to_string(),
+                "Taim".to_string(),
                 false,
                 cx,
             ))

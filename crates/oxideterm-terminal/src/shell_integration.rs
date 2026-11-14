@@ -14,7 +14,7 @@ const MAX_MARKS: usize = 2000;
 // Private editor clipboard responses can contain 64 KiB of percent-encoded
 // UTF-8 text, so the scanner must retain the same bounded protocol envelope.
 const OSC_LIMIT: usize = crate::editor_integration::EDITOR_PROTOCOL_PAYLOAD_LIMIT;
-const OXIDETERM_REMOTE_METADATA_OSC: &str = "7719";
+const TAIM_REMOTE_METADATA_OSC: &str = "7719";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellIntegrationSource {
@@ -206,7 +206,7 @@ impl OscCapture {
         }
         if self.payload.len() < OSC_LIMIT {
             self.payload.push(byte);
-            self.private = is_private_oxideterm_osc(&self.payload);
+            self.private = is_private_taim_osc(&self.payload);
         }
     }
 
@@ -220,9 +220,9 @@ impl OscCapture {
     }
 }
 
-fn is_private_oxideterm_osc(payload: &[u8]) -> bool {
+fn is_private_taim_osc(payload: &[u8]) -> bool {
     payload
-        .strip_prefix(OXIDETERM_REMOTE_METADATA_OSC.as_bytes())
+        .strip_prefix(TAIM_REMOTE_METADATA_OSC.as_bytes())
         .is_some_and(|remaining| remaining.first() == Some(&b';'))
 }
 
@@ -630,12 +630,12 @@ impl TerminalShellIntegration {
         let Ok(text) = std::str::from_utf8(payload) else {
             // Invalid private payloads remain consumed without allocating a
             // lossy copy that could duplicate clipboard-derived bytes.
-            return is_private_oxideterm_osc(payload);
+            return is_private_taim_osc(payload);
         };
         let Some((code, data)) = text.split_once(';') else {
             return false;
         };
-        if code == OXIDETERM_REMOTE_METADATA_OSC {
+        if code == TAIM_REMOTE_METADATA_OSC {
             match crate::editor_integration::parse_editor_protocol_message(data) {
                 Some(crate::editor_integration::TerminalEditorProtocolMessage::State(event)) => {
                     emit(crate::TerminalEvent::EditorIntegration(event));
@@ -646,12 +646,12 @@ impl TerminalShellIntegration {
                     emit(crate::TerminalEvent::EditorClipboard(event));
                 }
                 None => {
-                    if let Some((cwd, host)) = self.parse_oxideterm_remote_metadata(data) {
+                    if let Some((cwd, host)) = self.parse_taim_remote_metadata(data) {
                         emit(crate::TerminalEvent::CwdChanged { cwd, host });
                     }
                 }
             }
-            // OxideTerm private OSC payloads are control metadata and should
+            // Taim private OSC payloads are control metadata and should
             // never be rendered, even when a malformed payload is ignored.
             return true;
         }
@@ -817,7 +817,7 @@ impl TerminalShellIntegration {
         command_events
     }
 
-    fn parse_oxideterm_remote_metadata(&self, data: &str) -> Option<(String, Option<String>)> {
+    fn parse_taim_remote_metadata(&self, data: &str) -> Option<(String, Option<String>)> {
         let fields = parse_key_value_fields(data);
         let version = fields
             .iter()

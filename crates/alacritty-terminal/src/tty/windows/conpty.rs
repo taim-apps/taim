@@ -359,9 +359,9 @@ mod tests {
     #[test]
     fn custom_environment_block_is_sorted_and_overrides_parent_path() {
         let custom_env = HashMap::from([
-            ("ZZ_OXIDETERM_SORT_PROBE".to_string(), "last".to_string()),
-            ("AA_OXIDETERM_SORT_PROBE".to_string(), "first".to_string()),
-            ("PaTh".to_string(), "oxideterm-path-probe".to_string()),
+            ("ZZ_TAIM_SORT_PROBE".to_string(), "last".to_string()),
+            ("AA_TAIM_SORT_PROBE".to_string(), "first".to_string()),
+            ("PaTh".to_string(), "taim-path-probe".to_string()),
         ]);
         let block = convert_custom_env(&custom_env).expect("custom environment block");
         let entries = block

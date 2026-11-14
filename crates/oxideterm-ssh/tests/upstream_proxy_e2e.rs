@@ -51,12 +51,12 @@ async fn local_sshd_upstream_proxy_e2e_matrix() {
             .with_upstream_proxy(http.config()),
     )
     .await;
-    let _socks_env = EnvVarGuard::set("OXIDETERM_SOCKS5_PROXY", String::new());
+    let _socks_env = EnvVarGuard::set("TAIM_SOCKS5_PROXY", String::new());
     let _http_env = EnvVarGuard::set(
-        "OXIDETERM_HTTP_PROXY",
+        "TAIM_HTTP_PROXY",
         format!("http://{}:{}", http.addr.ip(), http.addr.port()),
     );
-    let _no_proxy_env = EnvVarGuard::set("OXIDETERM_NO_PROXY", String::new());
+    let _no_proxy_env = EnvVarGuard::set("TAIM_NO_PROXY", String::new());
     connect_shell(
         target_config(&sshd).with_upstream_proxy(
             upstream_proxy_from_env()
@@ -110,7 +110,7 @@ async fn local_sshd_legacy_scp_file_and_directory_round_trip() {
     let upload_source = sshd.dir.join("upload-source.txt");
     let uploaded_file = sshd.dir.join("uploaded-file.txt");
     let downloaded_file = sshd.dir.join("downloaded-file.txt");
-    fs::write(&upload_source, b"OxideTerm SCP file round trip\n").expect("write upload source");
+    fs::write(&upload_source, b"Taim SCP file round trip\n").expect("write upload source");
     fs::write(&uploaded_file, b"stale").expect("seed existing remote file");
     scp_upload_file(
         &connection,
@@ -730,7 +730,7 @@ fn unique_temp_dir() -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("system clock")
         .as_nanos();
-    env::temp_dir().join(format!("oxideterm-ssh-e2e-{nanos}"))
+    env::temp_dir().join(format!("taim-ssh-e2e-{nanos}"))
 }
 
 fn free_port() -> u16 {

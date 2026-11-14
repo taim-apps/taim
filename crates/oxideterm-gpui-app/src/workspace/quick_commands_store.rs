@@ -337,7 +337,7 @@ mod quick_command_tests {
 
     fn temp_settings_path(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("oxideterm-quick-commands-{name}-{}", now_ms()));
+            std::env::temp_dir().join(format!("taim-quick-commands-{name}-{}", now_ms()));
         fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
     }

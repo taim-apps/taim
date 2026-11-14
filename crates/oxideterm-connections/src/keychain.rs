@@ -7,7 +7,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
-const SERVICE_NAME: &str = "com.oxideterm.ssh";
+const SERVICE_NAME: &str = "com.taim.ssh";
 const PORTABLE_ACCOUNT_PREFIX: &str = "portable:v1:";
 const LEGACY_ACCOUNT_SEPARATOR: &str = "@";
 
@@ -270,7 +270,7 @@ fn legacy_portable_account_suffix(id: &str) -> String {
 
 fn portable_keychain_enabled() -> Result<bool> {
     oxideterm_portable_runtime::is_portable_mode()
-        .context("failed to determine OxideTerm portable mode")
+        .context("failed to determine Taim portable mode")
 }
 
 #[cfg(test)]
@@ -291,7 +291,7 @@ mod tests {
 
     #[test]
     fn batch_access_reuses_one_guard_for_multiple_secret_reads() {
-        let keychain = ConnectionKeychain::with_service("com.oxideterm.test.batch");
+        let keychain = ConnectionKeychain::with_service("com.taim.test.batch");
         keychain.store("first", &SecretString::from("one")).unwrap();
         keychain
             .store("second", &SecretString::from("two"))

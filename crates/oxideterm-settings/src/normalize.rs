@@ -317,7 +317,7 @@ fn acp_agent_preset_migration(
         // Copilot already exposes native ACP over stdio; undo older Taim
         // migrations that wrapped it as a text CLI adapter.
         ("taim-native", ["--acp-adapter", "github-copilot"])
-        | ("oxideterm", ["--acp-adapter", "github-copilot"]) => {
+        | ("taim", ["--acp-adapter", "github-copilot"]) => {
             Some(("copilot", vec!["--acp", "--stdio"]))
         }
         _ => None,

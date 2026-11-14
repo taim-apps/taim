@@ -34,7 +34,7 @@ const DOC_RAW_CONTENT_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new
 
 /// Compression threshold: compress chunks larger than 4 KB.
 const COMPRESSION_THRESHOLD: usize = 4096;
-const LOCK_PROFILE_ENV: &str = "OXIDETERM_PROFILE_LOCKS";
+const LOCK_PROFILE_ENV: &str = "TAIM_PROFILE_LOCKS";
 
 fn rag_lock_profiling_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
@@ -1162,7 +1162,7 @@ impl RagStore {
         let store = self.clone();
         let runtime = self.bm25_index.clone();
         std::thread::Builder::new()
-            .name("oxideterm-bm25-rebuild".to_string())
+            .name("taim-bm25-rebuild".to_string())
             .spawn(move || store.run_bm25_rebuild_worker())
             .map_err(|error| {
                 if let Ok(mut state) = runtime.state.lock() {
@@ -1600,7 +1600,7 @@ mod tests {
 
     fn temp_store(test_name: &str) -> RagStore {
         let dir = std::env::temp_dir().join(format!(
-            "oxideterm_rag_store_{}_{}_{}",
+            "taim_rag_store_{}_{}_{}",
             test_name,
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()

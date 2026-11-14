@@ -200,8 +200,6 @@ pub(in crate::workspace) enum CliCompanionOperation {
     Refresh,
     Install,
     Uninstall,
-    UninstallLegacy,
-    Migrate,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -1844,7 +1842,7 @@ impl SettingsWorkspaceEntity {
             };
             let result = runtime
                 .spawn_blocking(move || {
-                    let path = directory.join("oxideterm-keybindings.json");
+                    let path = directory.join("taim-keybindings.json");
                     serde_json::to_string_pretty(&overrides)
                         .map_err(|_| ())
                         .and_then(|json| std::fs::write(path, json).map_err(|_| ()))

@@ -4,7 +4,7 @@ use crate::AiChatStreamConfig;
 
 /// 托管路径把后端自身错误编码成此前缀 + `code`，由应用侧的 `cloud-ai` 翻译成文案键。
 ///
-/// 编码只能在这里产出：`oxideterm-ai` 拥有响应体形态（`CommonResult` 信封），而
+/// 编码只能在这里产出：`taim-ai` 拥有响应体形态（`CommonResult` 信封），而
 /// `cloud-ai` 拥有错误码含义；两者不能互相依赖，因此约定一个纯文本 token 交接。
 pub const MANAGED_ERROR_PREFIX: &str = "cloud_gateway:";
 

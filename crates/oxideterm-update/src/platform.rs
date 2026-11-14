@@ -136,7 +136,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("windows", "x86_64"),
-                Path::new("C:/Users/me/OxideTerm/taim-native.exe"),
+                Path::new("C:/Users/me/Taim/taim-native.exe"),
                 false,
             ),
             InstallFlavor::WindowsNsis
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("linux", "x86_64"),
-                Path::new("/tmp/OxideTerm.AppImage"),
+                Path::new("/tmp/Taim.AppImage"),
                 false,
             ),
             InstallFlavor::LinuxAppImage
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("linux", "x86_64"),
-                Path::new("/opt/oxideterm/taim-native"),
+                Path::new("/opt/taim/taim-native"),
                 false,
             ),
             InstallFlavor::LinuxDeb
@@ -160,7 +160,7 @@ mod tests {
         assert_eq!(
             InstallFlavor::infer(
                 &PlatformTarget::new("macos", "aarch64"),
-                Path::new("/Applications/OxideTerm.app/Contents/MacOS/taim-native"),
+                Path::new("/Applications/Taim.app/Contents/MacOS/taim-native"),
                 true,
             ),
             InstallFlavor::Portable

@@ -307,7 +307,7 @@ fn resolve_template(
                 errors.push(QuickCommandTemplateError::UnterminatedToken);
             } else {
                 // Double braces belong to many command syntaxes; preserve them unless they
-                // explicitly opt into an OxideTerm parameter or context namespace.
+                // explicitly opt into an Taim parameter or context namespace.
                 push_expanded(&mut resolved, "{{", target)?;
                 push_expanded(&mut resolved, unfinished, target)?;
             }
@@ -490,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn non_oxideterm_double_braces_remain_literal_command_text() {
+    fn non_taim_double_braces_remain_literal_command_text() {
         let command = QuickCommand {
             id: "docker-log".to_string(),
             name: "Docker log".to_string(),

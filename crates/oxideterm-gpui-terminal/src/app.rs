@@ -135,7 +135,7 @@ pub type SharedTerminalSession = Arc<Mutex<TerminalSession>>;
 pub type TerminalInputInterceptor =
     Arc<dyn Fn(&[u8]) -> TerminalInputInterceptorResult + Send + Sync>;
 pub type TerminalInputBroadcaster = Rc<dyn Fn(TerminalBroadcastInputKind, &[u8], &mut App)>;
-const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "OXIDETERM_PRIVILEGE_DEBUG";
+const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "TAIM_PRIVILEGE_DEBUG";
 const TERMINAL_ANIMATION_INTERVAL: Duration = Duration::from_millis(16);
 const SMOOTH_SCROLL_ANIMATION_DURATION: Duration = Duration::from_millis(125);
 const DRAIN_BOOST_POLL_INTERVAL: Duration = Duration::from_millis(8);
@@ -256,7 +256,7 @@ fn initial_cwd_shell_integration_status(
 
 fn log_privilege_prompt_terminal_pane(args: std::fmt::Arguments<'_>) {
     if env::var_os(PRIVILEGE_PROMPT_DEBUG_ENV).is_some() {
-        eprintln!("[oxideterm:privilege] {args}");
+        eprintln!("[taim:privilege] {args}");
     }
 }
 
@@ -1207,7 +1207,7 @@ impl TerminalPane {
             selecting: false,
             free_type_drag: None,
             last_mouse_report_point: None,
-            title: SharedString::from("OxideTerm"),
+            title: SharedString::from("Taim"),
             cwd: None,
             cwd_source: None,
             pending_cwd: None,
@@ -3249,7 +3249,7 @@ impl TerminalPane {
                 TerminalEventEffect::notify()
             }
             TerminalEvent::TitleReset => {
-                self.title = SharedString::from("OxideTerm");
+                self.title = SharedString::from("Taim");
                 TerminalEventEffect::notify()
             }
             TerminalEvent::Bell => {
@@ -4289,7 +4289,7 @@ mod tests {
 
     #[test]
     fn missing_serial_port_is_reported_before_pane_construction() {
-        const MISSING_SERIAL_PORT_PATH: &str = "oxideterm-test-missing-serial-port";
+        const MISSING_SERIAL_PORT_PATH: &str = "taim-test-missing-serial-port";
         let config = SerialSessionConfig {
             port_path: MISSING_SERIAL_PORT_PATH.to_string(),
             baud_rate: 115_200,

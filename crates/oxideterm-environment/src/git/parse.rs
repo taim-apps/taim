@@ -1,4 +1,4 @@
-// Copyright (C) 2026 OxideTerm contributors.
+// Copyright (C) 2026 Taim contributors.
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::{HashMap, HashSet};
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn shell_probe_output_parses_nul_records() {
-        let output = "noise\nOXIDETERM_GIT_PROBE_V1\0state\0repo\0root\0/tmp/Oxide Term\0branch\0feat/git\0status\0# branch.upstream origin/feat\n# branch.ab +1 -0\n? scratch.txt\n\0operation\0merge\0";
+        let output = "noise\nTAIM_GIT_PROBE_V1\0state\0repo\0root\0/tmp/Oxide Term\0branch\0feat/git\0status\0# branch.upstream origin/feat\n# branch.ab +1 -0\n? scratch.txt\n\0operation\0merge\0";
         let outcome = parse_shell_probe_output(output);
 
         let GitProbeOutcome::Ready(snapshot) = outcome else {
@@ -715,7 +715,7 @@ mod tests {
     #[test]
     fn shell_probe_output_accepts_identity_without_status() {
         let output =
-            "OXIDETERM_GIT_PROBE_V1\0state\0repo\0root\0/repo\0branch\0main\0operation\0rebase\0";
+            "TAIM_GIT_PROBE_V1\0state\0repo\0root\0/repo\0branch\0main\0operation\0rebase\0";
         let outcome = parse_shell_probe_output(output);
 
         let GitProbeOutcome::Ready(snapshot) = outcome else {
@@ -729,7 +729,7 @@ mod tests {
 
     #[test]
     fn shell_probe_output_handles_not_repo() {
-        let output = "OXIDETERM_GIT_PROBE_V1\0state\0not_repo\0";
+        let output = "TAIM_GIT_PROBE_V1\0state\0not_repo\0";
         assert_eq!(
             parse_shell_probe_output(output),
             GitProbeOutcome::NotRepository
@@ -756,11 +756,11 @@ mod tests {
         let outcome = interpret_git_branch_list_outputs(
             GitCommandOutput::success("*\texperiment/rust-native-v2\n \tmain\n"),
             GitCommandOutput::success(
-                "worktree /Users/dominical/Documents/OxideTerm\n\
+                "worktree /Users/dominical/Documents/Taim\n\
                  HEAD 1111111\n\
                  branch refs/heads/experiment/rust-native-v2\n\
                  \n\
-                 worktree /Users/dominical/Documents/OxideTerm-main\n\
+                 worktree /Users/dominical/Documents/Taim-main\n\
                  HEAD 2222222\n\
                  branch refs/heads/main\n",
             ),
@@ -775,20 +775,20 @@ mod tests {
                 GitBranchReference::with_worktree_path(
                     "experiment/rust-native-v2",
                     true,
-                    Some("/Users/dominical/Documents/OxideTerm"),
+                    Some("/Users/dominical/Documents/Taim"),
                 )
                 .unwrap(),
                 GitBranchReference::with_worktree_path(
                     "main",
                     false,
-                    Some("/Users/dominical/Documents/OxideTerm-main"),
+                    Some("/Users/dominical/Documents/Taim-main"),
                 )
                 .unwrap(),
             ]
         );
         assert_eq!(
             branches[1].worktree_path(),
-            Some("/Users/dominical/Documents/OxideTerm-main")
+            Some("/Users/dominical/Documents/Taim-main")
         );
     }
 
@@ -842,7 +842,7 @@ mod tests {
 
     #[test]
     fn shell_branch_list_output_parses_branches() {
-        let output = "noise\nOXIDETERM_GIT_BRANCH_LIST_V1\0state\0ok\0branch\0main\0current\x001\0branch\0feature/x\0current\x000\0worktree\0feature/x\0path\0/tmp/feature-x\0";
+        let output = "noise\nTAIM_GIT_BRANCH_LIST_V1\0state\0ok\0branch\0main\0current\x001\0branch\0feature/x\0current\x000\0worktree\0feature/x\0path\0/tmp/feature-x\0";
 
         assert_eq!(
             parse_shell_branch_list_output(output),
@@ -856,7 +856,7 @@ mod tests {
 
     #[test]
     fn shell_branch_list_output_ignores_submodule_git_admin_paths() {
-        let output = "OXIDETERM_GIT_BRANCH_LIST_V1\0state\0ok\0branch\0master\0current\x001\0worktree\0master\0path\0/repo/.git/modules/vendor/child\0";
+        let output = "TAIM_GIT_BRANCH_LIST_V1\0state\0ok\0branch\0master\0current\x001\0worktree\0master\0path\0/repo/.git/modules/vendor/child\0";
 
         assert_eq!(
             parse_shell_branch_list_output(output),
@@ -866,7 +866,7 @@ mod tests {
 
     #[test]
     fn shell_probe_output_parses_git_file_worktree_operation() {
-        let output = "OXIDETERM_GIT_PROBE_V1\0state\0repo\0root\0/repo-linked\0branch\0feature/worktree\0operation\0merge\0";
+        let output = "TAIM_GIT_PROBE_V1\0state\0repo\0root\0/repo-linked\0branch\0feature/worktree\0operation\0merge\0";
 
         let GitProbeOutcome::Ready(snapshot) = parse_shell_probe_output(output) else {
             panic!("expected ready git worktree snapshot");
@@ -908,7 +908,7 @@ mod tests {
 
     #[test]
     fn shell_staged_diff_output_parses_nul_records() {
-        let output = "noise\nOXIDETERM_GIT_STAGED_DIFF_V1\0state\0ok\0stat\0 src/lib.rs | 1 +\0patch\0diff --git a/src/lib.rs b/src/lib.rs\n+added\n\0";
+        let output = "noise\nTAIM_GIT_STAGED_DIFF_V1\0state\0ok\0stat\0 src/lib.rs | 1 +\0patch\0diff --git a/src/lib.rs b/src/lib.rs\n+added\n\0";
 
         let GitStagedDiffOutcome::Ready(context) = parse_shell_staged_diff_output(output) else {
             panic!("expected staged diff context");
@@ -920,7 +920,7 @@ mod tests {
     #[test]
     fn shell_staged_diff_output_handles_empty_state() {
         assert_eq!(
-            parse_shell_staged_diff_output("OXIDETERM_GIT_STAGED_DIFF_V1\0state\0empty\0"),
+            parse_shell_staged_diff_output("TAIM_GIT_STAGED_DIFF_V1\0state\0empty\0"),
             GitStagedDiffOutcome::Empty
         );
     }

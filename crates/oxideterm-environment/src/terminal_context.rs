@@ -1,4 +1,4 @@
-// Copyright (C) 2026 OxideTerm contributors.
+// Copyright (C) 2026 Taim contributors.
 // SPDX-License-Identifier: GPL-3.0-only
 
 const TERMINAL_CWD_SCAN_LINES: usize = 16;
@@ -47,12 +47,12 @@ mod tests {
         // Prompt, command-output, rejection, and punctuation cases share one inference contract.
         let cases = [
             (
-                "❯ cd oxideterm.cloud-sync-server\n󰊢    ~/oxideterm.cloud-sync-server   main !1\n",
-                Some("~/oxideterm.cloud-sync-server"),
+                "❯ cd taim.cloud-sync-server\n󰊢    ~/taim.cloud-sync-server   main !1\n",
+                Some("~/taim.cloud-sync-server"),
             ),
             (
-                "❯ pwd\n/home/lipsc/oxideterm.cloud-sync-server\n❯",
-                Some("/home/lipsc/oxideterm.cloud-sync-server"),
+                "❯ pwd\n/home/lipsc/taim.cloud-sync-server\n❯",
+                Some("/home/lipsc/taim.cloud-sync-server"),
             ),
             (
                 "Documentation: https://help.ubuntu.com\n❯ cd project\n",

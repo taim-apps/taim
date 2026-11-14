@@ -1699,7 +1699,7 @@ fn hash_selection_for_row(
 }
 
 fn resolve_terminal_foreground(color: TerminalColor, theme: &TerminalUiTheme) -> TerminalColor {
-    if color == terminal_color_from_hex(OXIDETERM_TERMINAL_FOREGROUND) {
+    if color == terminal_color_from_hex(TAIM_TERMINAL_FOREGROUND) {
         terminal_color_from_hex(theme.foreground)
     } else {
         color
@@ -1707,7 +1707,7 @@ fn resolve_terminal_foreground(color: TerminalColor, theme: &TerminalUiTheme) ->
 }
 
 fn resolve_terminal_background(color: TerminalColor, theme: &TerminalUiTheme) -> TerminalColor {
-    if color == terminal_color_from_hex(OXIDETERM_TERMINAL_BACKGROUND) {
+    if color == terminal_color_from_hex(TAIM_TERMINAL_BACKGROUND) {
         terminal_color_from_hex(theme.background)
     } else {
         color

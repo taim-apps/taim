@@ -427,7 +427,6 @@ fn public_addon_state(state: plugin_host::NativePluginState) -> &'static str {
     match state {
         plugin_host::NativePluginState::Discovered => "discovered",
         plugin_host::NativePluginState::Disabled => "disabled",
-        plugin_host::NativePluginState::UnsupportedLegacyJs => "unsupported_legacy_js",
         plugin_host::NativePluginState::ReadyManifestOnly => "ready_manifest_only",
         plugin_host::NativePluginState::ReadyWasm => "ready_wasm",
         plugin_host::NativePluginState::ReadyProcess => "ready_process",

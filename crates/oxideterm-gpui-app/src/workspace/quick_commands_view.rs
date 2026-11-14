@@ -1641,7 +1641,7 @@ impl WorkspaceApp {
         let snapshot_json = Zeroizing::new(snapshot_json);
         let receiver = cx.prompt_for_new_path(
             &quick_commands_export_directory(),
-            Some("oxideterm-quick-commands.json"),
+            Some("taim-quick-commands.json"),
         );
         cx.spawn(async move |weak, cx| {
             let result = match receiver.await {

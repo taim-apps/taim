@@ -166,7 +166,7 @@ impl CloudSyncBackend {
             let Some(name) = file.name.as_deref() else {
                 continue;
             };
-            if !name.ends_with(".oxide") || keep.contains(name) {
+            if !name.ends_with(".taim") || keep.contains(name) {
                 continue;
             }
             let response = execute_cloud_request(
@@ -249,7 +249,7 @@ impl CloudSyncBackend {
         bytes: Vec<u8>,
         content_type: &str,
     ) -> Result<GoogleDriveFile> {
-        let boundary = format!("oxideterm-{}", digest_hex(name.as_bytes()));
+        let boundary = format!("taim-{}", digest_hex(name.as_bytes()));
         let body = google_drive_multipart_body(name, content_type, &boundary, &bytes)?;
         let response = execute_cloud_request(
             self.client
@@ -403,7 +403,7 @@ struct GoogleDrivePaths {
 fn google_drive_paths() -> GoogleDrivePaths {
     GoogleDrivePaths {
         metadata_path: "metadata.json".to_string(),
-        blob_path: "objects__latest.oxide".to_string(),
+        blob_path: "objects__latest.taim".to_string(),
     }
 }
 
@@ -414,7 +414,7 @@ fn google_drive_blob_path(payload: &RemoteSnapshotUpload) -> String {
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(&payload.revision);
     format!(
-        "objects__{}.oxide",
+        "objects__{}.taim",
         sanitize_remote_object_name(stable_name)
     )
 }
@@ -455,7 +455,7 @@ fn google_drive_headers(secrets: &CloudSyncSecrets) -> Result<HeaderMap> {
         .context("missing_backend_token: Google Drive access token is not configured")?;
     let mut headers = HeaderMap::new();
     insert_header(&mut headers, ACCEPT.as_str(), "application/json")?;
-    headers.insert(USER_AGENT, HeaderValue::from_static("OxideTerm"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("Taim"));
     insert_bearer_auth_header(&mut headers, token)?;
     Ok(headers)
 }
@@ -582,14 +582,14 @@ mod tests {
         };
 
         assert_eq!(google_drive_paths().metadata_path, "metadata.json");
-        assert_eq!(google_drive_paths().blob_path, "objects__latest.oxide");
+        assert_eq!(google_drive_paths().blob_path, "objects__latest.taim");
         assert_eq!(
             google_drive_blob_path(&upload),
-            "objects__hash-abc-def.oxide"
+            "objects__hash-abc-def.taim"
         );
         assert_eq!(
-            google_drive_object_name("objects/hash:abc.oxide"),
-            "objects__hash-abc.oxide"
+            google_drive_object_name("objects/hash:abc.taim"),
+            "objects__hash-abc.taim"
         );
         assert_eq!(google_drive_object_name("metadata.json"), "metadata.json");
     }

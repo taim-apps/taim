@@ -194,7 +194,7 @@ impl VncConnection {
         let height = self.height;
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
         let handle = thread::Builder::new()
-            .name(format!("oxideterm-vnc-io-{generation}"))
+            .name(format!("taim-vnc-io-{generation}"))
             .spawn(move || {
                 run_vnc_io_owner(
                     transport,

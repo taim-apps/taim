@@ -647,8 +647,8 @@ impl WorkspaceApp {
             ))
             .child(self.onboarding_info_card(
                 Some((LucideIcon::Bot, self.tokens.ui.accent_secondary)),
-                "onboarding.ai_tools_oxidesens",
-                Some("onboarding.ai_tools_oxidesens_desc"),
+                "onboarding.ai_tools_taim_copilot",
+                Some("onboarding.ai_tools_taim_copilot_desc"),
                 false,
                 cx,
             ))

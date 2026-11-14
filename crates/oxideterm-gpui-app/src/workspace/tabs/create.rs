@@ -2198,7 +2198,7 @@ mod create_tests {
             NodeReadiness::Ready,
         );
         let store_path = std::env::temp_dir().join(format!(
-            "oxideterm-saved-reuse-{}.json",
+            "taim-saved-reuse-{}.json",
             uuid::Uuid::new_v4()
         ));
         let store = oxideterm_connections::ConnectionStore::load_read_only(store_path)

@@ -118,7 +118,7 @@ pub static HOST_API_CATALOG: &[HostApiDescriptor] = &[
         "getVersion",
         BaselineRead,
         None,
-        "Returns the OxideTerm version."
+        "Returns the Taim version."
     ),
     api!(
         "app",
@@ -867,35 +867,35 @@ pub static HOST_API_CATALOG: &[HostApiDescriptor] = &[
         "preflightExport",
         SensitiveRead,
         Some(NATIVE_PLUGIN_CAPABILITY_SYNC_READ),
-        "Preflights an Oxide export."
+        "Preflights a Taim export."
     ),
     api!(
         "sync",
         "exportOxide",
         SensitiveRead,
         Some(NATIVE_PLUGIN_CAPABILITY_SYNC_READ),
-        "Exports an Oxide configuration package."
+        "Exports a Taim configuration package."
     ),
     api!(
         "sync",
         "validateOxide",
         SensitiveRead,
         Some(NATIVE_PLUGIN_CAPABILITY_SYNC_READ),
-        "Validates an Oxide configuration package."
+        "Validates a Taim configuration package."
     ),
     api!(
         "sync",
         "previewImport",
         SensitiveRead,
         Some(NATIVE_PLUGIN_CAPABILITY_SYNC_READ),
-        "Previews an Oxide configuration import."
+        "Previews a Taim configuration import."
     ),
     api!(
         "sync",
         "importOxide",
         Destructive,
         Some(NATIVE_PLUGIN_CAPABILITY_SYNC_WRITE),
-        "Imports an Oxide configuration package."
+        "Imports a Taim configuration package."
     ),
     api!(
         "transfers",

@@ -492,7 +492,7 @@ mod tests {
     fn docker_parser_reads_json_container_rows_without_truncating_names() {
         let output = concat!(
             "===DOCKER===\n",
-            "PS\t{\"ID\":\"abc123def4567890\",\"Names\":\"oxideterm-cloud-sync\",\"Image\":\"ghcr.io/analyse-decircuit/oxideterm-cloud-sync:latest\",\"State\":\"running\",\"Status\":\"Up 7 weeks\",\"Ports\":\"0.0.0.0:8730->8730/tcp\"}\n",
+            "PS\t{\"ID\":\"abc123def4567890\",\"Names\":\"taim-cloud-sync\",\"Image\":\"ghcr.io/analyse-decircuit/taim-cloud-sync:latest\",\"State\":\"running\",\"Status\":\"Up 7 weeks\",\"Ports\":\"0.0.0.0:8730->8730/tcp\"}\n",
             "PS\t{\"ID\":\"fff111eee2223334\",\"Names\":\"postgres-data\",\"Image\":\"postgres:16\",\"State\":\"exited\",\"Status\":\"Exited (0) 3 months ago\",\"Ports\":\"\"}\n",
             "===DOCKER_END===",
         );
@@ -501,10 +501,10 @@ mod tests {
 
         assert_eq!(snapshot.status, ResourceDockerStatus::Available);
         assert_eq!(snapshot.containers.len(), 2);
-        assert_eq!(snapshot.containers[0].name, "oxideterm-cloud-sync");
+        assert_eq!(snapshot.containers[0].name, "taim-cloud-sync");
         assert_eq!(
             snapshot.containers[0].image,
-            "ghcr.io/analyse-decircuit/oxideterm-cloud-sync:latest"
+            "ghcr.io/analyse-decircuit/taim-cloud-sync:latest"
         );
         assert_eq!(
             snapshot.containers[0].ports.as_deref(),
@@ -519,17 +519,17 @@ mod tests {
         let output = concat!(
             "===DOCKER===\n",
             "PS\t{\"ID\":\"abc123def4567890\",\"Names\":\"...\",\"Image\":\"...\",\"State\":\"running\",\"Status\":\"Up 7 weeks\",\"Ports\":\"127.0.0.1:2375->2375/tcp\"}\n",
-            "INSPECT\t{\"Id\":\"abc123def4567890\",\"Name\":\"/oxideterm-cloud-sync\",\"Config\":{\"Image\":\"ghcr.io/analyse-decircuit/oxideterm-cloud-sync:latest\"}}\n",
+            "INSPECT\t{\"Id\":\"abc123def4567890\",\"Name\":\"/taim-cloud-sync\",\"Config\":{\"Image\":\"ghcr.io/analyse-decircuit/taim-cloud-sync:latest\"}}\n",
             "===DOCKER_END===",
         );
 
         let snapshot = parse_docker_snapshot(output);
 
         assert_eq!(snapshot.containers.len(), 1);
-        assert_eq!(snapshot.containers[0].name, "oxideterm-cloud-sync");
+        assert_eq!(snapshot.containers[0].name, "taim-cloud-sync");
         assert_eq!(
             snapshot.containers[0].image,
-            "ghcr.io/analyse-decircuit/oxideterm-cloud-sync:latest"
+            "ghcr.io/analyse-decircuit/taim-cloud-sync:latest"
         );
         assert_eq!(
             snapshot.containers[0].ports.as_deref(),

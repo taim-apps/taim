@@ -1,4 +1,4 @@
-// Copyright (C) 2026 OxideTerm contributors.
+// Copyright (C) 2026 Taim contributors.
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Local filesystem behavior for terminal current-directory awareness.
@@ -106,7 +106,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "oxideterm-environment-{name}-{}-{nonce}",
+            "taim-environment-{name}-{}-{nonce}",
             std::process::id()
         ))
     }

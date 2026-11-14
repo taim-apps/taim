@@ -350,7 +350,7 @@ impl WorkspaceApp {
                 request_id,
                 plugin_runtime::PluginError::runtime(
                     "plugin_sync_oxide_error",
-                    "Native plugin .oxide import failed",
+                    "Native plugin .taim import failed",
                 ),
             );
         };
@@ -1300,7 +1300,7 @@ impl WorkspaceApp {
                             &plugin_id,
                             &registration_id,
                             native_plugin_sync_progress_value(
-                                "Importing .oxide",
+                                "Importing .taim",
                                 "complete",
                                 1,
                                 1,

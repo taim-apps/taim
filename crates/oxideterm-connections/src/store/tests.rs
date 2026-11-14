@@ -9,7 +9,7 @@ mod tests {
 
     fn temp_store_path(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
-            "oxideterm-connection-store-{name}-{}.json",
+            "taim-connection-store-{name}-{}.json",
             Uuid::new_v4()
         ))
     }
@@ -3030,7 +3030,7 @@ mod tests {
     #[test]
     fn managed_key_secret_file_round_trips_large_private_key_material() {
         let data_dir =
-            std::env::temp_dir().join(format!("oxideterm-managed-key-secret-{}", Uuid::new_v4()));
+            std::env::temp_dir().join(format!("taim-managed-key-secret-{}", Uuid::new_v4()));
         let config_key = [42u8; CONFIG_ENCRYPTION_KEY_LEN];
         let secret_id = "managed-key-large-rsa";
         let private_key = SecretString::from(format!(
@@ -3055,7 +3055,7 @@ mod tests {
         let _config_key = with_config_encryption_key_for_tests([43u8; CONFIG_ENCRYPTION_KEY_LEN]);
         let mut store = load_empty_store("managed-key-large-rsa-fallback");
         store.managed_keychain =
-            ConnectionKeychain::with_max_secret_bytes_for_tests("com.oxideterm.managed-test", 256);
+            ConnectionKeychain::with_max_secret_bytes_for_tests("com.taim.managed-test", 256);
         let private_key = generated_large_rsa_private_key_text();
 
         let info = store

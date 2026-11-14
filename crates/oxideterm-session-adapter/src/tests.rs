@@ -28,7 +28,7 @@ use crate::{
 
 fn temp_connection_store(name: &str) -> (ConnectionStore, std::path::PathBuf) {
     let path = std::env::temp_dir().join(format!(
-        "oxideterm-session-adapter-{name}-{}-connections.json",
+        "taim-session-adapter-{name}-{}-connections.json",
         std::process::id()
     ));
     let _ = std::fs::remove_file(&path);
@@ -355,8 +355,8 @@ fn direct_upstream_proxy_policy_ignores_global_proxy() {
 
 #[test]
 fn use_global_upstream_proxy_prefers_global_settings_over_env_fallback() {
-    let _socks_env = EnvVarGuard::set("OXIDETERM_SOCKS5_PROXY", "env-proxy.local:1080");
-    let _http_env = EnvVarGuard::set("OXIDETERM_HTTP_PROXY", "http://env-http.local:8080");
+    let _socks_env = EnvVarGuard::set("TAIM_SOCKS5_PROXY", "env-proxy.local:1080");
+    let _http_env = EnvVarGuard::set("TAIM_HTTP_PROXY", "http://env-http.local:8080");
     let (store, path) = temp_connection_store("global-proxy-priority");
     let mut settings = PersistedSettings::default();
     settings.network.upstream_proxy = Some(SettingsUpstreamProxyConfig {

@@ -83,7 +83,7 @@ fn queue_hnsw_rebuild(store: RagStore, space_id: String) {
     }
 
     if let Err(error) = std::thread::Builder::new()
-        .name("oxideterm-rag-hnsw-rebuild".to_string())
+        .name("taim-rag-hnsw-rebuild".to_string())
         .spawn(move || {
             // 取不到待重建的空间说明没有排队请求：运行权已随之释放，退出即可。
             while let Some(space_id) = HNSW_REBUILD_COORDINATOR.take_space() {
@@ -767,7 +767,7 @@ mod tests {
 
     fn temp_store(test_name: &str) -> RagStore {
         let directory = std::env::temp_dir().join(format!(
-            "oxideterm_rag_facade_{}_{}_{}",
+            "taim_rag_facade_{}_{}_{}",
             test_name,
             std::process::id(),
             chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()

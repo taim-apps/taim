@@ -115,7 +115,7 @@ fn apply_oxide_import_with_options_inner(
         .map(|snapshot_json| {
             serde_json::from_str::<SerialProfilesSyncSnapshot>(snapshot_json).map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Invalid serial profiles snapshot in .oxide payload: {error}"
+                    "Invalid serial profiles snapshot in .taim payload: {error}"
                 ))
             })
         })
@@ -128,7 +128,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate serial profiles from .oxide payload: {error}"
+                    "Failed to validate serial profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -138,7 +138,7 @@ fn apply_oxide_import_with_options_inner(
         .map(|snapshot_json| {
             serde_json::from_str::<TelnetProfilesSyncSnapshot>(snapshot_json).map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Invalid Telnet profiles snapshot in .oxide payload: {error}"
+                    "Invalid Telnet profiles snapshot in .taim payload: {error}"
                 ))
             })
         })
@@ -151,7 +151,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate Telnet profiles from .oxide payload: {error}"
+                    "Failed to validate Telnet profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -161,7 +161,7 @@ fn apply_oxide_import_with_options_inner(
         .map(|snapshot_json| {
             serde_json::from_str::<MoshProfilesSyncSnapshot>(snapshot_json).map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Invalid Mosh profiles snapshot in .oxide payload: {error}"
+                    "Invalid Mosh profiles snapshot in .taim payload: {error}"
                 ))
             })
         })
@@ -174,7 +174,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate Mosh profiles from .oxide payload: {error}"
+                    "Failed to validate Mosh profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -185,7 +185,7 @@ fn apply_oxide_import_with_options_inner(
             serde_json::from_str::<StandaloneSftpProfilesSyncSnapshot>(snapshot_json).map_err(
                 |error| {
                     OxideFileError::InvalidFormat(format!(
-                        "Invalid standalone SFTP profiles snapshot in .oxide payload: {error}"
+                        "Invalid standalone SFTP profiles snapshot in .taim payload: {error}"
                     ))
                 },
             )
@@ -209,7 +209,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate standalone SFTP profiles from .oxide payload: {error}"
+                    "Failed to validate standalone SFTP profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -220,7 +220,7 @@ fn apply_oxide_import_with_options_inner(
             serde_json::from_str::<RemoteDesktopProfilesSyncSnapshot>(snapshot_json).map_err(
                 |error| {
                     OxideFileError::InvalidFormat(format!(
-                        "Invalid remote desktop profiles snapshot in .oxide payload: {error}"
+                        "Invalid remote desktop profiles snapshot in .taim payload: {error}"
                     ))
                 },
             )
@@ -234,7 +234,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate remote desktop profiles from .oxide payload: {error}"
+                    "Failed to validate remote desktop profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -277,7 +277,7 @@ fn apply_oxide_import_with_options_inner(
         forward_selection
             .missing
             .into_iter()
-            .map(|id| format!("Forward id not found in .oxide payload: {id}")),
+            .map(|id| format!("Forward id not found in .taim payload: {id}")),
     );
     let credential_counts =
         count_sensitive_credentials_for_import(&selected_connections, &plans, &options);
@@ -296,7 +296,7 @@ fn apply_oxide_import_with_options_inner(
         // can use them to resolve a remote desktop gateway.
         if !seen_source_connection_ids.insert(source_connection_id) {
             return Err(OxideFileError::InvalidFormat(format!(
-                "Duplicate source connection id in .oxide payload: {source_connection_id}"
+                "Duplicate source connection id in .taim payload: {source_connection_id}"
             )));
         }
     }
@@ -448,7 +448,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_serial_profiles_snapshot(serial_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import serial profiles from .oxide payload: {error}"
+                            "Failed to import serial profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_serial_profiles =
@@ -464,7 +464,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_telnet_profiles_snapshot(telnet_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import Telnet profiles from .oxide payload: {error}"
+                            "Failed to import Telnet profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_telnet_profiles =
@@ -480,7 +480,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_mosh_profiles_snapshot(mosh_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import Mosh profiles from .oxide payload: {error}"
+                            "Failed to import Mosh profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_mosh_profiles =
@@ -496,7 +496,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_standalone_sftp_profiles_snapshot(standalone_sftp_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import standalone SFTP profiles from .oxide payload: {error}"
+                            "Failed to import standalone SFTP profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_standalone_sftp_profiles = profile_count
@@ -512,7 +512,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_remote_desktop_profiles_snapshot(remote_desktop_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import remote desktop profiles from .oxide payload: {error}"
+                            "Failed to import remote desktop profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_remote_desktop_profiles =
@@ -854,7 +854,7 @@ fn import_upstream_proxy_auth(auth: EncryptedUpstreamProxyAuth) -> SavedUpstream
     match auth {
         EncryptedUpstreamProxyAuth::None => SavedUpstreamProxyAuth::None,
         EncryptedUpstreamProxyAuth::Password { username } => {
-            // Passwords and local keychain ids are never portable in .oxide files.
+            // Passwords and local keychain ids are never portable in .taim files.
             SavedUpstreamProxyAuth::Password {
                 username,
                 keychain_id: None,

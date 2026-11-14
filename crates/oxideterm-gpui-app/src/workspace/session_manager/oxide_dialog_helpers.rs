@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) fn oxide_settings_section_label(section: &str, i18n: &oxideterm_i18n::I18n) -> String {
-    // Keep .oxide section names on the same translation keys as the Tauri
+    // Keep .taim section names on the same translation keys as the Tauri
     // import/export modals so sectioned settings previews do not leak Chinese.
     match section {
         "general" => i18n.t("settings_view.general.title"),

@@ -267,7 +267,7 @@ fn dropbox_paths(config: &CloudSyncSettings) -> DropboxPaths {
             "/{}",
             [parts.clone(), vec!["latest.json"]].concat().join("/")
         ),
-        blob_path: format!("/{}", [parts, vec!["latest.oxide"]].concat().join("/")),
+        blob_path: format!("/{}", [parts, vec!["latest.taim"]].concat().join("/")),
     }
 }
 
@@ -306,6 +306,6 @@ mod tests {
 
         assert_eq!(paths.namespace_path, "/team/default");
         assert_eq!(paths.metadata_path, "/team/default/latest.json");
-        assert_eq!(paths.blob_path, "/team/default/latest.oxide");
+        assert_eq!(paths.blob_path, "/team/default/latest.taim");
     }
 }

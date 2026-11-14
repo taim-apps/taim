@@ -5,7 +5,7 @@
 //!
 //! This ports Tauri's `agentService`/`node_agent_*` boundary into the native
 //! file-system layer: the IDE asks for files and directories, this adapter uses
-//! a remote OxideTerm agent when one is ready, and falls back to SFTP for the
+//! a remote Taim agent when one is ready, and falls back to SFTP for the
 //! operations that Tauri also treats as SFTP-compatible.
 
 use std::{

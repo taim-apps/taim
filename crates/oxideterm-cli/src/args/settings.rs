@@ -7,10 +7,10 @@ use super::{JsonArgs, OutputArgs, WriteArgs};
 
 #[derive(Debug, Args)]
 #[command(
-    long_about = "Read, validate, import, export, and edit OxideTerm settings without launching the GPUI app. Write commands default to dry-run unless confirmed with --yes."
+    long_about = "Read, validate, import, export, and edit Taim settings without launching the GPUI app. Write commands default to dry-run unless confirmed with --yes."
 )]
 #[command(
-    after_help = "Examples:\n  oxideterm settings validate --strict\n  oxideterm settings get ai.providers --json\n  oxideterm settings set terminal.fontSize 14 --dry-run\n  oxideterm settings import ./settings-snapshot.json --section appearance --yes\n  oxideterm settings export --section general --json"
+    after_help = "Examples:\n  taim settings validate --strict\n  taim settings get ai.providers --json\n  taim settings set terminal.fontSize 14 --dry-run\n  taim settings import ./settings-snapshot.json --section appearance --yes\n  taim settings export --section general --json"
 )]
 pub struct SettingsCommand {
     #[command(subcommand)]
@@ -37,7 +37,7 @@ pub enum SettingsAction {
     Apply(SettingsApplyArgs),
     #[command(about = "Import selected sections from a settings snapshot")]
     Import(SettingsImportArgs),
-    #[command(about = "Export settings as an .oxide-compatible snapshot")]
+    #[command(about = "Export settings as an .taim-compatible snapshot")]
     Export(SettingsExportArgs),
     #[command(about = "Diff current settings against a settings snapshot")]
     Diff(SettingsDiffArgs),

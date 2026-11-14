@@ -32,18 +32,18 @@ const TERMINAL_SELECTION_AUTOSCROLL_INTERVAL_MS: u64 = 16;
 const TERMINAL_SELECTION_AUTOSCROLL_MAX_ROWS: i32 = 4;
 const TERMINAL_FREE_TYPE_MAX_CURSOR_STEPS: usize = 4096;
 const TERMINAL_FREE_TYPE_DRAG_THRESHOLD_PX: f32 = 5.0;
-const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "OXIDETERM_PRIVILEGE_DEBUG";
-const FREE_TYPE_DEBUG_ENV: &str = "OXIDETERM_FREE_TYPE_DEBUG";
+const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "TAIM_PRIVILEGE_DEBUG";
+const FREE_TYPE_DEBUG_ENV: &str = "TAIM_FREE_TYPE_DEBUG";
 
 fn log_privilege_prompt_terminal(args: std::fmt::Arguments<'_>) {
     if env::var_os(PRIVILEGE_PROMPT_DEBUG_ENV).is_some() {
-        eprintln!("[oxideterm:privilege] {args}");
+        eprintln!("[taim:privilege] {args}");
     }
 }
 
 fn log_free_type_terminal(args: std::fmt::Arguments<'_>) {
     if env::var_os(FREE_TYPE_DEBUG_ENV).is_some() {
-        eprintln!("[oxideterm:free-type] {args}");
+        eprintln!("[taim:free-type] {args}");
     }
 }
 
@@ -281,7 +281,7 @@ impl TerminalPane {
             Some(TerminalShortcut::LineDown) => Some(TerminalScrollAction::LineDown),
             Some(TerminalShortcut::Top) => Some(TerminalScrollAction::Top),
             Some(TerminalShortcut::Bottom) => Some(TerminalScrollAction::Bottom),
-            _ if legacy => oxideterm_terminal_scroll_action(&event.keystroke),
+            _ if legacy => taim_terminal_scroll_action(&event.keystroke),
             _ => None,
         };
         if let Some(action) = scroll {
@@ -4180,11 +4180,11 @@ mod tests {
             .expect("system clock after Unix epoch")
             .as_nanos();
         let fixture_dir = std::env::temp_dir().join(format!(
-            "oxideterm-free-type-vim-{}-{unique}",
+            "taim-free-type-vim-{}-{unique}",
             std::process::id()
         ));
         std::fs::create_dir_all(&fixture_dir).expect("create Vim fixture directory");
-        let integration_path = fixture_dir.join("oxideterm-free-type.vim");
+        let integration_path = fixture_dir.join("taim-free-type.vim");
         let document_path = fixture_dir.join("document.txt");
         std::fs::write(&integration_path, VIM_FREE_TYPE_INTEGRATION_SOURCE)
             .expect("write bundled Vim integration");

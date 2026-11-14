@@ -1,11 +1,11 @@
-# OxideTerm Native 架构设计
+# Taim Native 架构设计
 
 > **版本**: Native 桌面架构
 > **上次更新**: 2026-08-01
 > **工作区版本**: Cargo workspace `2.0.15`
 > **参考写法**: 参考 Tauri 架构文档的组织方式并保留其迁移语境；Rust/GPUI Native 应用源码是实现的事实来源。
 
-本文档描述 OxideTerm Native 的系统架构、设计决策和核心组件。写法遵循 Tauri 参考文档的结构：先说明设计理念，再给出整体架构图，随后按通信平面、分层、核心组件和生命周期展开。
+本文档描述 Taim Native 的系统架构、设计决策和核心组件。写法遵循 Tauri 参考文档的结构：先说明设计理念，再给出整体架构图，随后按通信平面、分层、核心组件和生命周期展开。
 
 ## 目录
 
@@ -24,7 +24,7 @@
 13. [重连与恢复](#重连与恢复)
 14. [设置与持久化](#设置与持久化)
 15. [云同步、备份与便携包](#云同步备份与便携包)
-16. [OxideSens AI 架构](#oxidesens-ai-架构)
+16. [Taim Copilot AI 架构](#oxidesens-ai-架构)
 17. [插件架构](#插件架构)
 18. [CLI 伴侣工具边界](#cli-伴侣工具边界)
 19. [安全设计](#安全设计)
@@ -49,7 +49,7 @@
 3. **节点优先的远端工作区** - 远端工作流以稳定 SSH 节点为锚点，不以临时终端面板为锚点。
 4. **默认共享连接** - 终端、SFTP、转发和 IDE 可以共享节点注册表连接；AI 与插件通过经过校验的能力句柄、快照或钩子使用节点能力，不成为物理连接消费者。
 5. **生命周期归属明确** - 保存配置、在线节点、终端会话、SFTP 会话、转发、编辑器缓冲区和标签页分别有不同所有者。
-6. **本地优先状态** - SSH、SFTP、本地终端、设置、插件和 AI 供应商配置不依赖 OxideTerm 云账号。
+6. **本地优先状态** - SSH、SFTP、本地终端、设置、插件和 AI 供应商配置不依赖 Taim 云账号。
 7. **凭据边界清晰** - 导航元数据、设置、AI 提示词、日志、支持包和插件标签不是凭据存储。
 8. **减少用户可见耦合** - 用户界面不应要求用户理解内部传输句柄。
 
@@ -79,7 +79,7 @@ flowchart TB
         IdeUI["IDE 工作区"]
         ForwardUI["端口转发"]
         GraphicsUI["图形 / VNC 查看器"]
-        AiUI["OxideSens AI 侧边栏"]
+        AiUI["Taim Copilot AI 侧边栏"]
         PluginUI["插件管理器"]
         SyncUI["云同步 / 备份"]
         SettingsUI["设置"]
@@ -156,8 +156,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    User["用户"] --> App["OxideTerm 桌面应用"]
-    User --> Cli["oxideterm CLI 伴侣工具"]
+    User["用户"] --> App["Taim 桌面应用"]
+    User --> Cli["taim CLI 伴侣工具"]
 
     subgraph Local["本机"]
         App
@@ -477,7 +477,7 @@ flowchart TB
     Sftp --> SftpTabs["SFTP / 文件管理器标签页"]
     Ide --> IdeTabs["IDE 标签页"]
     Forward --> ForwardSurface["转发页面"]
-    AiTarget --> AiSidebar["OxideSens 侧边栏"]
+    AiTarget --> AiSidebar["Taim Copilot 侧边栏"]
     PluginConsumers --> PluginSurfaces["插件页面"]
 ```
 
@@ -882,7 +882,7 @@ CLI 伴侣工具是共享持久化模型的脚本和维护入口，覆盖设置�
 
 ## 云同步、备份与便携包
 
-云同步、备份和 `.oxide` 包作用于持久化状态，不作用于在线终端字节。
+云同步、备份和 `.taim` 包作用于持久化状态，不作用于在线终端字节。
 
 ### 云同步
 
@@ -905,7 +905,7 @@ Dropbox、OneDrive、Google Drive、GitHub Gist、S3 和 Git，并支持按分�
 
 ### 便携包
 
-`.oxide` 包是加密便携导出，可以包含连接、转发、设置、插件设置、快捷命令和可选便携凭据。
+`.taim` 包是加密便携导出，可以包含连接、转发、设置、插件设置、快捷命令和可选便携凭据。
 
 ### 审查规则
 
@@ -913,16 +913,16 @@ Dropbox、OneDrive、Google Drive、GitHub Gist、S3 和 Git，并支持按分�
 
 ---
 
-## OxideSens AI 架构
+## Taim Copilot AI 架构
 
-OxideSens 是理解工作区上下文的助手。它使用已配置供应商和本地应用上下文，不需要 OxideTerm 账号。
+Taim Copilot 是理解工作区上下文的助手。它使用已配置供应商和本地应用上下文，不需要 Taim 账号。
 
 Agent Skills 是用于可重复工作流的受限说明层。AI 运行时会发现 `SKILL.md` 目录，只在需要时加载完整说明和资源，并把已加载技能的内容哈希记录到对话元数据中。加载技能不会授予运行时权限；终端、文件、凭据、网络等动作仍必须经过现有能力和批准检查。
 
 聊天界面还会根据当前模型解析服务商适配的推理级别。已知模型会依据能力数据规范化；
 已知供应商的未知模型使用该供应商的请求格式，未知供应商才会被视为不支持。
 
-OxideSens 有两条执行后端。原生供应商后端直接流式调用配置的模型协议；ACP 后端通过
+Taim Copilot 有两条执行后端。原生供应商后端直接流式调用配置的模型协议；ACP 后端通过
 独立的 agent 进程、ACP session、模型选择和 session 配置运行。两者共享应用上下文、
 策略和界面，但传输、工具注入、推理配置和生命周期不同。ACP 不使用原生供应商的
 `reasoning_effort` 字段；相关选项属于 ACP session 配置。
@@ -997,7 +997,7 @@ AI 动作按风险分类：
 
 ## CLI 伴侣工具边界
 
-`oxideterm` CLI 伴侣工具与桌面应用共享配置和数据路径，但不是主要交互界面。
+`taim` CLI 伴侣工具与桌面应用共享配置和数据路径，但不是主要交互界面。
 
 CLI 适合：
 
@@ -1137,7 +1137,7 @@ flowchart TB
 | `workspace/settings/*` | 渲染终端、外观、AI、SFTP、IDE、提权凭据、便携运行时、更新和快捷键设置页 | 配置以应用为主入口，并通过共享设置模型持久化 |
 | `workspace/cloud_sync/*` | 渲染同步状态、确认流程和备份动作 | 云同步与备份操作显式展示，尽量可预演和可恢复 |
 | `workspace/plugin_entity.rs`、`plugin_manager.rs`、`plugin_lifecycle/*`、`plugin_ui.rs` | 协调插件发现、生命周期、宿主 API 快照、设置、凭据和界面调用 | 插件可以扩展应用页面，但不拥有核心运行时状态 |
-| `workspace/sidebar/ai/*` | 渲染 AI 对话、模型选择、流式输出、上下文、Agent Skills、工具事件和对话记录状态 | OxideSens 是集成在工作区内的助手，并有明确工具边界 |
+| `workspace/sidebar/ai/*` | 渲染 AI 对话、模型选择、流式输出、上下文、Agent Skills、工具事件和对话记录状态 | Taim Copilot 是集成在工作区内的助手，并有明确工具边界 |
 | `workspace/acp_workspace.rs` 与 `oxideterm-acp-*` 集成 | 协调 ACP agent 配置、session、模型选项和 ACP 主机工具桥接，并与原生供应商路径并列 | ACP session 有独立的 agent/session 生命周期，不应被当作普通供应商流 |
 | `workspace/terminal_context_actions.rs` | 构建选择、搜索、传输和命令路由等终端右键动作 | 终端动作使用统一应用菜单风格，同时仍通过明确 session API 分发 |
 | `workspace/quick_commands*` 与 `terminal_command_bar/*` | 存储快捷命令、命令行补全来源和发送器控件 | 重复终端动作可以变成可复用的桌面控件 |
@@ -1876,9 +1876,9 @@ flowchart LR
 | 终端协议辅助 | 终端提权辅助和 X/Y/ZMODEM modem 传输引擎 |
 | 远端视觉会话 | 图形 / VNC 会话架构 |
 | ReconnectOrchestratorStore | Native 重连编排模型 |
-| AI 侧边栏与工具 | OxideSens AI 架构 |
+| AI 侧边栏与工具 | Taim Copilot AI 架构 |
 | 插件运行时 | 插件注册表、宿主 API、生命周期、设置和凭据 |
 | SettingsStore | 设置领域 crate 和设置页面 |
-| `.oxide` 格式和备份 | 便携包、备份、云同步 |
+| `.taim` 格式和备份 | 便携包、备份、云同步 |
 
 实现细节已经从 Tauri/React 替换为 Native GPUI/Rust，但架构意图一致：保持终端热路径响应，远端能力通过稳定节点身份路由，区分用户视图和运行时所有者，并把凭据排除在普通应用文本之外。

@@ -4,9 +4,9 @@ use std::io;
 use std::path::PathBuf;
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
-const APP_NAME: &str = "OxideTerm";
+const APP_NAME: &str = "Taim";
 #[cfg(target_os = "linux")]
-const LINUX_DESKTOP_ID: &str = "com.oxideterm.app";
+const LINUX_DESKTOP_ID: &str = "com.taim.app";
 
 /// Returns whether the current user's startup registration points at this executable.
 pub fn is_enabled() -> io::Result<bool> {
@@ -150,7 +150,7 @@ mod platform {
     use super::*;
 
     pub(super) fn open_login_items_settings() -> io::Result<()> {
-        // OxideTerm's macOS artifacts are ad-hoc signed, so the system Login
+        // Taim's macOS artifacts are ad-hoc signed, so the system Login
         // Items panel remains the authoritative management surface.
         unsafe { SMAppService::openSystemSettingsLoginItems() };
         Ok(())

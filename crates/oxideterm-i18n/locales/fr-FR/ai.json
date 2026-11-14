@@ -64,9 +64,9 @@
     "chat": {
       "back_to_question": "Revenir à la question",
       "header": "Chat",
-      "get_started": "Commencer avec Taim Sens",
-      "title": "Taim Sens",
-      "disabled_message": "Activez l'IA dans les paramètres pour commencer à discuter avec Taim Sens.",
+      "get_started": "Commencer avec Taim Copilot",
+      "title": "Taim Copilot",
+      "disabled_message": "Activez l'IA dans les paramètres pour commencer à discuter avec Taim Copilot.",
       "open_settings": "Ouvrir les paramètres",
       "new_chat": "Nouvelle discussion",
       "new_chat_tooltip": "Nouvelle discussion",
@@ -75,7 +75,7 @@
       "clear_all": "Tout effacer",
       "clear_all_confirm": "Êtes-vous sûr de vouloir supprimer toutes les conversations ?",
       "load_failed_title": "Impossible de charger l'historique du chat",
-      "load_failed_generic": "Taim Sens n'a pas pu charger l'historique du chat depuis la base de données locale.",
+      "load_failed_generic": "Taim Copilot n'a pas pu charger l'historique du chat depuis la base de données locale.",
       "database_locked": "Une autre instance d'Taim utilise la base de données du chat. Fermez l'autre instance, puis réessayez.",
       "database_upgrade_required": "Cette base de données de chat nécessite un chemin de migration plus récent et n'a pas pu être ouverte en toute sécurité.",
       "conversations": "Conversations",
@@ -132,7 +132,7 @@
       "send_btn": "Envoyer",
       "send_key": "Envoyer",
       "newline_key": "Nouvelle ligne",
-      "thinking": "Taim Sens réfléchit..."
+      "thinking": "Taim Copilot réfléchit..."
     },
     "message": {
       "you": "Vous",
@@ -441,7 +441,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "L'utilisation d'outils est désactivée pour ce chat et le modèle a émis une fausse transcription d'outil. Taim Sens a demandé une nouvelle tentative en langage naturel.",
+      "tool_disabled_hard_deny_retry": "L'utilisation d'outils est désactivée pour ce chat et le modèle a émis une fausse transcription d'outil. Taim Copilot a demandé une nouvelle tentative en langage naturel.",
       "tool_disabled_hard_deny_final": "L'utilisation d'outils est désactivée pour ce chat et le modèle a répété une fausse transcription d'outil. La sortie brute est masquée par défaut.",
       "synthetic_tool_denial_reason": "L'exécution des outils est désactivée par les paramètres utilisateur.",
       "synthetic_tool_denial_detail": "Explique la limitation en langage naturel au lieu d'émettre du JSON d'outil ou des transcriptions de résultats d'outil."
@@ -525,7 +525,7 @@
       "cwd_desc": "Répertoire de travail actuel"
     },
     "sidebar": {
-      "not_enabled_hint": "Taim Sens n'est pas activé. Veuillez l'activer dans Paramètres → Taim Sens pour commencer."
+      "not_enabled_hint": "Taim Copilot n'est pas activé. Veuillez l'activer dans Paramètres → Taim Copilot pour commencer."
     },
     "reasoning": {
       "title": "Effort de raisonnement",

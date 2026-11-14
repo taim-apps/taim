@@ -38,7 +38,7 @@ async fn loopback_endpoint_rejects_missing_credentials_and_accepts_registered_cl
     let authorized =
         send_request(server.port(), Some(&authorization), initialize_body(), None).await;
     assert!(authorized.starts_with("HTTP/1.1 200"), "{authorized}");
-    assert!(authorized.contains("oxideterm-public-mcp"));
+    assert!(authorized.contains("taim-public-mcp"));
 
     let tools = send_request(
         server.port(),

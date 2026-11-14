@@ -1,4 +1,4 @@
-// Copyright (C) 2026 OxideTerm contributors.
+// Copyright (C) 2026 Taim contributors.
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::hash::{Hash, Hasher};
@@ -265,7 +265,7 @@ mod tests {
             Some("~")
         );
         assert_eq!(
-            current_directory_parent("~/Documents/OxideTerm").as_deref(),
+            current_directory_parent("~/Documents/Taim").as_deref(),
             Some("~/Documents")
         );
         assert_eq!(current_directory_parent("/Users").as_deref(), Some("/"));

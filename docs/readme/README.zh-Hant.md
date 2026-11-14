@@ -40,9 +40,9 @@ Taim 是面向 SSH 與遠端維運的開源工作區。終端、檔案、連接�
 
 - 在同一個工作區中管理 SSH、Mosh、Telnet、序列埠、RDP/VNC、SFTP、連接埠轉發、本機 Shell 與輕量編輯
 - 透過 Grace Period 重連機制，應對短暫網路中斷並維持遠端工作
-- 使用你自己的 AI 服務商，讓 Taim Sens 檢查作用中的工作階段並執行經過核准的工作區操作
+- 使用你自己的 AI 服務商，讓 Taim Copilot 檢查作用中的工作階段並執行經過核准的工作區操作
 
-連線資訊與維運資料始終由你掌控。Taim Sens 使用你自己的 AI 服務商，無需註冊帳號。
+連線資訊與維運資料始終由你掌控。Taim Copilot 使用你自己的 AI 服務商，無需註冊帳號。
 
 ---
 
@@ -50,12 +50,12 @@ Taim 是面向 SSH 與遠端維運的開源工作區。終端、檔案、連接�
 
 | 如果你在意…… | Taim 提供…… |
 |---|---|
-| 一個遠端節點，多種工具 | 終端、SFTP、連接埠轉發、RDP/VNC、trzsz、原生 IDE、監控和 Taim Sens AI 都附屬於同一工作區 |
+| 一個遠端節點，多種工具 | 終端、SFTP、連接埠轉發、RDP/VNC、trzsz、原生 IDE、監控和 Taim Copilot AI 都附屬於同一工作區 |
 | 沒有 Electron 或捆綁 WebView 的桌面應用程式 | GPUI 直接在 GPU 表面繪製介面，無需附帶瀏覽器執行環境 |
 | 本機優先的維運流程 | SSH、Telnet、SFTP、轉發、RDP/VNC、本機 Shell、序列埠終端和設定無需註冊即可使用 |
-| 自帶金鑰的 Taim Sens AI，而非平台額度 | Taim Sens 使用你的 OpenAI、Anthropic、Gemini、Ollama 或 OpenAI 相容端點，並支援 MCP、本機 RAG、依服務商適配的推理控制和經核准的工作區操作 |
+| 自帶金鑰的 Taim Copilot AI，而非平台額度 | Taim Copilot 使用你的 OpenAI、Anthropic、Gemini、Ollama 或 OpenAI 相容端點，並支援 MCP、本機 RAG、依服務商適配的推理控制和經核准的工作區操作 |
 | 重連穩定性 | Grace Period 會在替換連線前探測舊連線 30 秒，讓 TUI 應用程式能穿越短暫的網路中斷 |
-| 純 Rust SSH 與憑證安全 | SSH 堆疊透過 `russh` + `ring` 提供，不依賴 OpenSSL/libssh2；已儲存憑證使用系統鑰匙圈，`.oxide` 套件使用 ChaCha20-Poly1305 + Argon2id |
+| 純 Rust SSH 與憑證安全 | SSH 堆疊透過 `russh` + `ring` 提供，不依賴 OpenSSL/libssh2；已儲存憑證使用系統鑰匙圈，`.taim` 套件使用 ChaCha20-Poly1305 + Argon2id |
 
 ---
 
@@ -65,7 +65,7 @@ Taim 是面向 SSH 與遠端維運的開源工作區。終端、檔案、連接�
 
 <table>
 <tr>
-<td align="center"><strong>SSH 終端 + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="帶有 Taim Sens AI 的 SSH 終端" /></td>
+<td align="center"><strong>SSH 終端 + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="帶有 Taim Copilot AI 的 SSH 終端" /></td>
 <td align="center"><strong>SFTP 檔案管理員</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="SFTP 雙窗格檔案管理員與傳輸佇列" /></td>
 </tr>
 <tr>
@@ -100,7 +100,7 @@ Taim 將連線、檔案、轉發、主機工具、自動化與 AI 上下文放�
 | **檔案與遠端編輯** | SFTP、傳輸佇列、收藏夾、安全寫入、專案樹與多分頁編輯 |
 | **轉發與網路** | 本機、遠端與動態 SOCKS5 轉發、已儲存規則與 Socket 除錯 |
 | **主機維運與遠端桌面** | 監控、行程、服務、日誌、連接埠、工作、磁碟、套件、容器、tmux、RDP 與 VNC |
-| **Taim Sens 與自動化** | 自有 AI 服務商、MCP、本機 RAG、Agent Skills、已核准操作、加密雲端同步與 CLI |
+| **Taim Copilot 與自動化** | 自有 AI 服務商、MCP、本機 RAG、Agent Skills、已核准操作、加密雲端同步與 CLI |
 | **擴充與個人化** | manifest-only、WASM 與程序外掛、自訂分頁、快速命令、主題、背景圖片、快捷鍵與 11 種介面語言 |
 
 ---
@@ -108,10 +108,10 @@ Taim 將連線、檔案、轉發、主機工具、自動化與 AI 上下文放�
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens 在 Taim 中開啟終端" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Copilot 在 Taim 中開啟終端" width="920">
 </a>
 
-*觀看 Taim Sens 依照使用者請求，在 Taim 中開啟一個終端。*
+*觀看 Taim Copilot 依照使用者請求，在 Taim 中開啟一個終端。*
 
 </div>
 
@@ -178,9 +178,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` 保存程序內節點執行狀態並匯出拓撲快照；由工作區 helper 將快照寫入 `session_tree.json`，啟動時重新建立執行中的 handle
 - 跳板機失效會級聯標記下游節點為 `link_down`
 
-### Taim Sens AI
+### Taim Copilot AI
 
-Taim Sens 採用 BYOK 模式，並在行程內建立上下文：
+Taim Copilot 採用 BYOK 模式，並在行程內建立上下文：
 
 - 提供商：OpenAI、Anthropic、Gemini、Ollama 或任何 OpenAI 相容端點
 - MCP：stdio 與 SSE 傳輸，支援工具探索與呼叫
@@ -239,7 +239,7 @@ trzsz 繼續走 terminal stream，不需要額外 port 或 remote agent：
 - Native file picker 不受 browser memory 限制
 - 支援 bidirectional、directory transfer 與 configurable limits
 
-### `.oxide` 加密匯出
+### `.taim` 加密匯出
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**：256 MB memory cost、4 iterations，提高 GPU brute-force 成本
@@ -255,14 +255,14 @@ trzsz 繼續走 terminal stream，不需要額外 port 或 remote agent：
 
 ```sh
 cargo run
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-cli.sh
 ./scripts/build/build-agent.sh
 ```
 
 ## CLI
 
-無介面的 `oxideterm` CLI 無需啟動桌面應用程式，適合自動化、CI 與診斷。
+無介面的 `taim` CLI 無需啟動桌面應用程式，適合自動化、CI 與診斷。
 
 ```sh
 cargo run -p oxideterm-cli -- doctor --strict
@@ -270,8 +270,8 @@ cargo run -p oxideterm-cli -- settings validate --strict --json
 cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
-cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --password-stdin
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
 
@@ -297,7 +297,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | 記憶體中的秘密 | 持有秘密的型別和暫存緩衝區在支援的所有權邊界使用 `zeroize` / `Zeroizing` |
 | 診斷 | 支援報告優先輸出結構化中繼資料和脫敏提示，避免攜帶秘密的原始內容 |
 | AI 上下文 | 傳送至提供商的訊息會過濾憑證模式；工作區上下文與操作仍由使用者控制 |
-| `.oxide` | ChaCha20-Poly1305 + Argon2id |
+| `.taim` | ChaCha20-Poly1305 + Argon2id |
 | CLI 寫入 | dry-run 計畫、`--yes` 保護和回滾備份 |
 | 主機金鑰 | 使用 `~/.ssh/known_hosts` 的 TOFU，拒絕未預期變更 |
 | 外掛 | manifest-only、受控 WASM 宿主 API 或需要明確授權的本機程序 |
@@ -311,7 +311,7 @@ Taim 依 GPL-3.0-only 授權發布，不附加額外的授權限制。使用時�
 歡迎貢獻程式碼、文件、翻譯、插件、測試與問題重現。較大的改動或範圍明確的修正請先透過 Issue 討論。
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

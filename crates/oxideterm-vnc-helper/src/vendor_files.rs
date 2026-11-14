@@ -183,7 +183,7 @@ impl DownloadBatch {
             .parent()
             .ok_or_else(|| "VNC download target has no parent directory.".to_string())?;
         let temporary_file = tempfile::Builder::new()
-            .prefix(".oxideterm-vnc-")
+            .prefix(".taim-vnc-")
             .suffix(".part")
             .tempfile_in(parent)
             .map_err(|error| format!("VNC download temporary file creation failed: {error}"))?;

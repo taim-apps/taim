@@ -50,11 +50,11 @@
       "add_node": "Knoten hinzufügen"
     },
     "import": {
-      "title": "Konfiguration aus .oxide-Datei importieren",
+      "title": "Konfiguration aus .taim-Datei importieren",
       "close": "Schließen",
-      "select_file": ".oxide-Datei auswählen",
+      "select_file": ".taim-Datei auswählen",
       "instructions_title": "Importanleitung",
-      "instructions_1": "Von Taim exportierte .oxide-Datei auswählen",
+      "instructions_1": "Von Taim exportierte .taim-Datei auswählen",
       "instructions_2": "Das beim Export festgelegte Verschlüsselungspasswort eingeben",
       "instructions_3": "Nach der Entschlüsselung und Vorschau können Sie auswählen, welche Verbindungen, Gruppen von Anwendungseinstellungen, Plugin-Einstellungen und Portweiterleitungen importiert werden sollen",
       "instructions_4": "Enthaltene Schlüssel-Passphrasen werden sicher im System-Schlüsselbund gespeichert; gespeicherte Server-Passwörter sind nicht Teil der Datei",
@@ -152,7 +152,7 @@
       "merged": "Zusammengeführt: {{count}}",
       "errors": "Fehler:",
       "auto_close": "Fenster schließt automatisch in 2 Sekunden...",
-      "passwords_not_included": "Gespeicherte Server-Passwörter sind niemals in .oxide-Dateien enthalten. Bei passwortbasierten Verbindungen müssen Sie das Passwort später möglicherweise erneut eingeben.",
+      "passwords_not_included": "Gespeicherte Server-Passwörter sind niemals in .taim-Dateien enthalten. Bei passwortbasierten Verbindungen müssen Sie das Passwort später möglicherweise erneut eingeben.",
       "error_password": "Falsches Passwort, Datei kann nicht entschlüsselt werden",
       "error_tampered": "Dateiüberprüfung fehlgeschlagen, Daten könnten manipuliert worden sein",
       "error_enter_password": "Bitte Entschlüsselungspasswort eingeben",
@@ -534,7 +534,7 @@
         "appearance": "Erscheinungsbild",
         "connections": "Verbindungen",
         "ssh": "SSH-Schlüssel",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "Terminal-Einstellungen",
@@ -597,8 +597,8 @@
         "no_keys": "Keine Schlüssel am Standardort gefunden."
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "Inline-Taim Sens mit Ihrer eigenen API konfigurieren.",
+        "title": "Taim Copilot",
+        "description": "Inline-Taim Copilot mit Ihrer eigenen API konfigurieren.",
         "enable": {
           "title": "KI-Funktionen aktivieren",
           "shortcut_windows": "Drücken Sie Strg+Umschalt+I im Terminal, um das KI-Panel zu öffnen",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": "Konfiguration in .oxide-Datei exportieren",
+    "title": "Konfiguration in .taim-Datei exportieren",
     "close": "Schließen",
     "select_connections": "Verbindungen zum Export auswählen ({{selected}}/{{total}})",
     "select_all": "Alle auswählen",
@@ -727,7 +727,7 @@
     "include_app_settings": "Globale Einstellungen einschließen",
     "include_app_settings_description": "Terminaldarstellung, Verhaltenseinstellungen und andere Taim-App-Einstellungen exportieren.",
     "app_settings_sections_title": "Bereiche der Anwendungseinstellungen",
-    "app_settings_sections_hint": "Wählen Sie aus, welche Gruppen von Anwendungseinstellungen in die .oxide-Datei aufgenommen werden sollen.",
+    "app_settings_sections_hint": "Wählen Sie aus, welche Gruppen von Anwendungseinstellungen in die .taim-Datei aufgenommen werden sollen.",
     "app_settings_include_env_vars": "Lokale Terminal-Umgebungsvariablen einschließen",
     "app_settings_include_env_vars_description": "Kann maschinenspezifische oder sensible Werte enthalten.",
     "app_settings_section_terminal_appearance": "Terminal-Darstellung",
@@ -750,7 +750,7 @@
     "security_contains": "Datei enthält ausgewählte Verbindungen, Weiterleitungen und Schlüssel-Passphrasen",
     "security_settings": "Globale Einstellungen einschließen: {{app}}; Plugin-Einstellungen einschließen: {{plugin}}",
     "security_portable_secrets": "Portable Geheimnisse einschließen: {{portable}}",
-    "security_passwords_excluded": "Gespeicherte Server-Passwörter sind niemals in der .oxide-Datei enthalten",
+    "security_passwords_excluded": "Gespeicherte Server-Passwörter sind niemals in der .taim-Datei enthalten",
     "security_no_session": "Sitzungsdaten sind NICHT enthalten — nur Verbindungskonfigurationen",
     "security_keep_safe": "Bitte bewahren Sie das Verschlüsselungspasswort sicher auf, da es bei Verlust nicht wiederhergestellt werden kann",
     "cancel": "Abbrechen",
@@ -792,7 +792,7 @@
     "include_passwords": "Gespeicherte Serverpasswörter einschließen",
     "include_passwords_description": "Standardmäßig deaktiviert. Passwortbasierte Verbindungen können nach dem Import eine erneute Eingabe erfordern.",
     "include_key_passphrases": "Passphrasen externer Schlüssel einschließen",
-    "include_key_passphrases_description": "Speichert gesicherte Schlüssel-/Zertifikat-Passphrasen in der verschlüsselten .oxide-Datei.",
+    "include_key_passphrases_description": "Speichert gesicherte Schlüssel-/Zertifikat-Passphrasen in der verschlüsselten .taim-Datei.",
     "include_managed_keys": "Verwaltete Schlüssel einschließen",
     "include_managed_keys_description": "Erforderlich für Verbindungen, die von Taim verwaltete SSH-Schlüssel verwenden.",
     "include_managed_key_passphrases": "Passphrasen verwalteter Schlüssel einschließen",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} verwaltete(r) Schlüssel",
     "summary_managed_key_passphrases": "{{count}} Passphrase(n) verwalteter Schlüssel",
     "warning_passwords_included": "{{count}} gespeicherte Serverpasswörter werden in die verschlüsselte Datei aufgenommen.",
-    "security_passwords_included": "Gespeicherte Serverpasswörter sind in dieser verschlüsselten .oxide-Datei enthalten",
+    "security_passwords_included": "Gespeicherte Serverpasswörter sind in dieser verschlüsselten .taim-Datei enthalten",
     "include_serial_profiles": "Serielle Profile einschließen",
     "include_telnet_profiles": "Telnet-Profile einschließen",
     "include_mosh_profiles": "Mosh-Profile einschließen",

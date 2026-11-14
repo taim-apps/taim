@@ -108,19 +108,19 @@ use event_writer::{SharedEventWriter, send_event};
 use frame::*;
 use input::*;
 
-const RDP_CLIENT_NAME: &str = "OxideTerm";
+const RDP_CLIENT_NAME: &str = "Taim";
 const RDP_CLIENT_LOOP_POLL_INTERVAL: Duration = Duration::from_millis(8);
 const RDP_CLIENT_REQUEST_DRAIN_LIMIT: usize = 128;
 const RDP_CLIENT_OUTPUT_DRAIN_LIMIT: usize = 32;
 const RDP_CLIENT_OUTPUT_QUEUE_CAPACITY: usize = 64;
-const RDP_GRAPHICS_DIAGNOSTICS_ENV: &str = "OXIDETERM_REMOTE_DESKTOP_DIAGNOSTICS";
+const RDP_GRAPHICS_DIAGNOSTICS_ENV: &str = "TAIM_REMOTE_DESKTOP_DIAGNOSTICS";
 const RDP_GRAPHICS_DIAGNOSTICS_REPORT_INTERVAL: Duration = Duration::from_secs(2);
 // Keep the default bitmap codec configuration delegated to IronRDP. In the
 // pinned version this advertises RemoteFX while still allowing raw/RDP6 bitmap
 // fallback when the server does not select that codec.
 const RDP_CLIENT_BITMAP_CODECS: &[&str] = &[];
 // IronRDP writes BgrA32 as BGRA bytes. Using it as the decoded desktop format
-// lets OxideTerm pass RDP frames to GPUI without an RGBA-to-BGRA channel swap.
+// lets Taim pass RDP frames to GPUI without an RGBA-to-BGRA channel swap.
 const RDP_DECODED_FRAME_PIXEL_FORMAT: PixelFormat = PixelFormat::BgrA32;
 const RDP_CONNECT_DEFAULT_SCALE_FACTOR_PERCENT: u32 = 0;
 const RDP_DISPLAYCONTROL_DEFAULT_SCALE_FACTOR_PERCENT: u32 = 100;
@@ -153,7 +153,7 @@ enum RdpClipboardDataEncoding {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("oxideterm-rdp-helper: {error}");
+        eprintln!("taim-rdp-helper: {error}");
         std::process::exit(1);
     }
 }

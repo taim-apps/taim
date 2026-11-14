@@ -2,8 +2,8 @@ use crate::catalog::{CloudAiError, backend_error_label};
 
 /// 托管路径把后端自身错误编码成 `cloud_gateway:<code>` 形式的错误串。
 ///
-/// 编码由 `oxideterm-ai` 的托管传输层产出（它才知道响应体形态），本 crate 只负责把码
-/// 翻译成固定文案键——两者分工的原因是 `oxideterm-ai` 不能依赖本 crate。
+/// 编码由 `taim-ai` 的托管传输层产出（它才知道响应体形态），本 crate 只负责把码
+/// 翻译成固定文案键——两者分工的原因是 `taim-ai` 不能依赖本 crate。
 pub use oxideterm_ai::MANAGED_ERROR_PREFIX as GATEWAY_ERROR_PREFIX;
 
 /// 后端自身错误的兜底文案键：错误码可解析但不在已知映射表内。

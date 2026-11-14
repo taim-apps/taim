@@ -3,7 +3,7 @@
 
 //! Render a [`MarkdownDocument`] into a GPUI element tree.
 //!
-//! This module converts OxideTerm-owned markdown model nodes into composed
+//! This module converts Taim-owned markdown model nodes into composed
 //! GPUI `Div` / `AnyElement` trees using only semantic theme tokens.
 
 use std::{ops::Range, path::PathBuf, rc::Rc, sync::Arc};

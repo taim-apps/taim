@@ -235,7 +235,7 @@ mod tests {
     #[test]
     fn missing_explicit_socket_does_not_fall_back_to_default_agent() {
         let missing =
-            std::env::temp_dir().join(format!("oxideterm-missing-agent-{}", std::process::id()));
+            std::env::temp_dir().join(format!("taim-missing-agent-{}", std::process::id()));
 
         let error =
             resolve_ssh_agent_endpoint(missing.to_str()).expect_err("missing socket must fail");

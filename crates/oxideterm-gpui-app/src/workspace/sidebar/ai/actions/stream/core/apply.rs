@@ -459,8 +459,8 @@ impl WorkspaceApp {
             _ => false,
         };
         let safe_error = match &event {
-            // 托管路径的错误由 `oxideterm-ai` 编码成 `cloud_gateway:<code>` 交给
-            // `cloud-ai` 翻译；自管路径仍走 `oxideterm-ai` 自己的错误表。
+            // 托管路径的错误由 `taim-ai` 编码成 `cloud_gateway:<code>` 交给
+            // `cloud-ai` 翻译；自管路径仍走 `taim-ai` 自己的错误表。
             AiStreamEvent::Error(error) => Some(self.i18n.t(
                 cloud_ai::gateway_error_label(error)
                     .or_else(|| oxideterm_ai::stream_error_label(error))

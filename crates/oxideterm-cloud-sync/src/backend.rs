@@ -1396,7 +1396,7 @@ mod tests {
             .write_remote_object(
                 &onedrive_test_config(),
                 &onedrive_test_secrets(),
-                "sections/connections/item.oxide",
+                "sections/connections/item.taim",
                 b"encrypted-object".to_vec(),
                 Some(OXIDE_CONTENT_TYPE),
             )
@@ -1439,7 +1439,7 @@ mod tests {
         assert_eq!(requests[5].method, Method::PUT);
         assert_eq!(
             requests[5].url.path(),
-            "/v1.0/me/drive/special/approot:/sections/connections/item.oxide:/content"
+            "/v1.0/me/drive/special/approot:/sections/connections/item.taim:/content"
         );
         for request in &requests {
             assert!(request.headers.get(AUTHORIZATION).unwrap().is_sensitive());
@@ -1472,7 +1472,7 @@ mod tests {
             .write_remote_object(
                 &onedrive_test_config(),
                 &onedrive_test_secrets(),
-                "objects/item.oxide",
+                "objects/item.taim",
                 b"encrypted-object".to_vec(),
                 Some(OXIDE_CONTENT_TYPE),
             )
@@ -1521,7 +1521,7 @@ mod tests {
             .write_remote_object(
                 &onedrive_test_config(),
                 &onedrive_test_secrets(),
-                "objects/item.oxide",
+                "objects/item.taim",
                 b"encrypted-object".to_vec(),
                 Some(OXIDE_CONTENT_TYPE),
             )
@@ -1551,7 +1551,7 @@ mod tests {
             .write_remote_object(
                 &onedrive_test_config(),
                 &onedrive_test_secrets(),
-                "objects/item.oxide",
+                "objects/item.taim",
                 b"encrypted-object".to_vec(),
                 Some(OXIDE_CONTENT_TYPE),
             )

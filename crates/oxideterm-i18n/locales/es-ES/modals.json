@@ -50,11 +50,11 @@
       "add_node": "Añadir nodo"
     },
     "import": {
-      "title": "Importar configuración desde archivo .oxide",
+      "title": "Importar configuración desde archivo .taim",
       "close": "Cerrar",
-      "select_file": "Seleccionar archivo .oxide",
+      "select_file": "Seleccionar archivo .taim",
       "instructions_title": "Instrucciones de importación",
-      "instructions_1": "Selecciona un archivo .oxide exportado desde Taim",
+      "instructions_1": "Selecciona un archivo .taim exportado desde Taim",
       "instructions_2": "Introduce la contraseña de cifrado establecida durante la exportación",
       "instructions_3": "Después del descifrado y la vista previa, puede elegir qué conexiones, grupos de ajustes de la aplicación, preferencias de plugins y reenvíos de puertos importar",
       "instructions_4": "Las frases de paso de clave incluidas se almacenarán de forma segura en el llavero del sistema; las contraseñas guardadas de los servidores no forman parte del archivo",
@@ -152,7 +152,7 @@
       "merged": "Fusionadas: {{count}}",
       "errors": "Errores:",
       "auto_close": "La ventana se cerrará automáticamente en 2 segundos...",
-      "passwords_not_included": "Las contraseñas guardadas de los servidores nunca se incluyen en los archivos .oxide. Es posible que las conexiones con autenticación por contraseña requieran volver a introducir la contraseña más adelante.",
+      "passwords_not_included": "Las contraseñas guardadas de los servidores nunca se incluyen en los archivos .taim. Es posible que las conexiones con autenticación por contraseña requieran volver a introducir la contraseña más adelante.",
       "error_password": "Contraseña incorrecta, no se puede descifrar el archivo",
       "error_tampered": "Error de verificación del archivo, los datos pueden haber sido manipulados",
       "error_enter_password": "Por favor introduce la contraseña de descifrado",
@@ -534,7 +534,7 @@
         "appearance": "Apariencia",
         "connections": "Conexiones",
         "ssh": "Claves SSH",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "Configuración de terminal",
@@ -597,8 +597,8 @@
         "no_keys": "No se encontraron claves en la ubicación predeterminada."
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "Configura Taim Sens en línea con tu propia API.",
+        "title": "Taim Copilot",
+        "description": "Configura Taim Copilot en línea con tu propia API.",
         "enable": {
           "title": "Habilitar funciones de IA",
           "shortcut_windows": "Presiona Ctrl+Shift+I en terminal para abrir panel de IA",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": "Exportar configuración a archivo .oxide",
+    "title": "Exportar configuración a archivo .taim",
     "close": "Cerrar",
     "select_connections": "Seleccionar conexiones a exportar ({{selected}}/{{total}})",
     "select_all": "Seleccionar todo",
@@ -727,7 +727,7 @@
     "include_app_settings": "Incluir ajustes globales",
     "include_app_settings_description": "Exporta la apariencia del terminal, las preferencias de comportamiento y otros ajustes de la aplicación Taim.",
     "app_settings_sections_title": "Secciones de configuración de la aplicación",
-    "app_settings_sections_hint": "Elige qué grupos de configuración de la aplicación incluir en el archivo .oxide.",
+    "app_settings_sections_hint": "Elige qué grupos de configuración de la aplicación incluir en el archivo .taim.",
     "app_settings_include_env_vars": "Incluir variables de entorno del terminal local",
     "app_settings_include_env_vars_description": "Puede contener valores específicos del equipo o sensibles.",
     "app_settings_section_terminal_appearance": "Apariencia del terminal",
@@ -750,7 +750,7 @@
     "security_contains": "El archivo contiene las conexiones, redirecciones y frases de paso de claves seleccionadas",
     "security_settings": "Incluir ajustes globales: {{app}}; incluir preferencias de plugins: {{plugin}}",
     "security_portable_secrets": "Incluir secretos portátiles: {{portable}}",
-    "security_passwords_excluded": "Las contraseñas guardadas de los servidores nunca se incluyen en el archivo .oxide",
+    "security_passwords_excluded": "Las contraseñas guardadas de los servidores nunca se incluyen en el archivo .taim",
     "security_no_session": "No se incluyen datos de sesión — solo configuración de conexiones",
     "security_keep_safe": "Guarda tu contraseña de cifrado en lugar seguro, no se puede recuperar si se pierde",
     "cancel": "Cancelar",
@@ -792,7 +792,7 @@
     "include_passwords": "Incluir contraseñas de servidor guardadas",
     "include_passwords_description": "Desactivado por defecto. Las conexiones con contraseña pueden requerir reingreso después de importar.",
     "include_key_passphrases": "Incluir frases de contraseña de claves externas",
-    "include_key_passphrases_description": "Mantiene las frases de contraseña de claves/certificados guardadas dentro del archivo .oxide cifrado.",
+    "include_key_passphrases_description": "Mantiene las frases de contraseña de claves/certificados guardadas dentro del archivo .taim cifrado.",
     "include_managed_keys": "Incluir claves gestionadas",
     "include_managed_keys_description": "Necesario para conexiones que usan claves SSH gestionadas por Taim.",
     "include_managed_key_passphrases": "Incluir frases de contraseña de claves gestionadas",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} clave(s) gestionadas",
     "summary_managed_key_passphrases": "{{count}} frase(s) de contraseña de claves gestionadas",
     "warning_passwords_included": "Se incluirán {{count}} contraseña(s) de servidor guardadas en el archivo cifrado.",
-    "security_passwords_included": "Las contraseñas de servidor guardadas se incluyen dentro de este archivo .oxide cifrado",
+    "security_passwords_included": "Las contraseñas de servidor guardadas se incluyen dentro de este archivo .taim cifrado",
     "include_serial_profiles": "Incluir perfiles serie",
     "include_telnet_profiles": "Incluir perfiles Telnet",
     "include_mosh_profiles": "Incluir perfiles Mosh",

@@ -482,9 +482,9 @@ The GPUI-CE WGPU path carries OxideTerm-specific VM and recovery behavior:
 
 - `crates/gpui-ce/gpui_wgpu/src/wgpu_context.rs`
   - recognizes the case-insensitive
-    `OXIDETERM_GPU_BACKEND=auto|vulkan|opengl` contract and safely falls back
+    `TAIM_GPU_BACKEND=auto|vulkan|opengl` contract and safely falls back
     to auto after warning about an invalid value;
-  - recognizes `OXIDETERM_GPU_DEVICE_ID` as an optional four-digit hexadecimal
+  - recognizes `TAIM_GPU_DEVICE_ID` as an optional four-digit hexadecimal
     PCI device override and ignores an invalid value after reporting it;
   - keeps auto mode ordered across Vulkan and GL and permits CPU adapters as
     the final fallback;
@@ -520,12 +520,12 @@ contract. The product-facing names are intentionally scoped to OxideTerm.
 
 Other inherited diagnostic controls are also product-scoped:
 
-- `crates/gpui-ce/gpui/src/platform.rs` uses `OXIDETERM_GPUI_HEADLESS`;
+- `crates/gpui-ce/gpui/src/platform.rs` uses `ZED_HEADLESS`;
 - `crates/gpui-ce/gpui_wgpu/src/wgpu_renderer.rs` uses the
-  `OXIDETERM_FONTS_GAMMA`, `OXIDETERM_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, and
-  `OXIDETERM_FONTS_SUBPIXEL_ENHANCED_CONTRAST` support overrides;
-- `crates/gpui-ce/gpui_ce_util/src/lib.rs` uses `OXIDETERM_MEASUREMENTS`;
-- `crates/gpui-ce/gpui_zed_util/src/util.rs` uses `OXIDETERM_ALLOW_ROOT`.
+  `TAIM_FONTS_GAMMA`, `TAIM_FONTS_GRAYSCALE_ENHANCED_CONTRAST`, and
+  `TAIM_FONTS_SUBPIXEL_ENHANCED_CONTRAST` support overrides;
+- `crates/gpui-ce/gpui_ce_util/src/lib.rs` uses `ZED_MEASUREMENTS`;
+- `crates/gpui-ce/gpui_zed_util/src/util.rs` uses `ZED_ALLOW_ROOT`.
 
 Do not reintroduce inherited public `ZED_*` aliases. A refresh must audit the
 complete vendor closure, not only the renderer crates.

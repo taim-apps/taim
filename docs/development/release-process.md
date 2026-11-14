@@ -17,7 +17,7 @@ This page is for maintainers preparing native releases. Contributors should not 
 4. Establish the changelog range with the repository helper rather than commit subjects alone:
 
    ```sh
-   python3 .agents/skills/oxideterm-release/scripts/release_context.py \
+   python3 .agents/skills/taim-release/scripts/release_context.py \
      --repo . --channel <channel> --version <version>
    ```
 

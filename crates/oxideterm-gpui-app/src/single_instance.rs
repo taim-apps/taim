@@ -162,13 +162,6 @@ fn current_instance_scope() -> &'static str {
     instance_scope_for_build(env!("CARGO_PKG_VERSION"), cfg!(debug_assertions))
 }
 
-pub(crate) fn single_instance_runtime_paths_for_data_dir(data_dir: &Path) -> [PathBuf; 2] {
-    // Startup creates these files before the pre-2.0 snapshot check. Exposing
-    // their exact paths prevents current runtime state from looking like 1.x data.
-    let paths = InstancePaths::for_data_dir(data_dir, current_instance_scope());
-    [paths.lock_path, paths.state_path]
-}
-
 pub(crate) fn acquire_or_forward(
     connection_launch_path: Option<PathBuf>,
     connection_launch: Option<NativeConnectionLaunch>,
@@ -267,7 +260,7 @@ fn start_primary(
     let notification = Arc::new(Notify::new());
     let listener_notification = notification.clone();
     thread::Builder::new()
-        .name("oxideterm-single-instance".to_string())
+        .name("taim-single-instance".to_string())
         .spawn(move || {
             accept_forwarded_requests(listener, token, listener_tx, listener_notification);
         })
@@ -329,7 +322,7 @@ fn send_instance_request(
     connection_launch: Option<&NativeConnectionLaunch>,
 ) -> Result<()> {
     let mut stream = TcpStream::connect(("127.0.0.1", state.port))
-        .context("failed to connect to existing OxideTerm instance")?;
+        .context("failed to connect to existing Taim instance")?;
     let request = InstanceRequestWire {
         token: state.token.expose_secret(),
         connection_launch_file: connection_launch_path,
@@ -427,7 +420,7 @@ mod tests {
     #[test]
     fn forwards_second_launch_to_primary_instance() {
         let data_dir =
-            std::env::temp_dir().join(format!("oxideterm-single-instance-test-{}", Uuid::new_v4()));
+            std::env::temp_dir().join(format!("taim-single-instance-test-{}", Uuid::new_v4()));
         let paths = InstancePaths::for_data_dir(&data_dir, "test");
 
         let SingleInstanceOutcome::Primary {
@@ -457,7 +450,7 @@ mod tests {
     #[test]
     fn forwards_connection_uri_credentials_to_the_existing_instance() {
         let data_dir = std::env::temp_dir().join(format!(
-            "oxideterm-single-instance-uri-test-{}",
+            "taim-single-instance-uri-test-{}",
             Uuid::new_v4()
         ));
         let paths = InstancePaths::for_data_dir(&data_dir, "test");
@@ -499,7 +492,7 @@ mod tests {
     fn cli_handoff_delivers_the_connection_and_removes_the_file() {
         for already_running in [false, true] {
             let data_dir =
-                std::env::temp_dir().join(format!("oxideterm-cli-handoff-{}", Uuid::new_v4()));
+                std::env::temp_dir().join(format!("taim-cli-handoff-{}", Uuid::new_v4()));
             fs::create_dir_all(&data_dir).unwrap();
             let paths = InstancePaths::for_data_dir(&data_dir, "test");
             let request_path = data_dir.join("launch.json");
@@ -560,7 +553,7 @@ mod tests {
 
     #[test]
     fn installed_channels_and_development_use_distinct_instance_paths() {
-        let data_dir = Path::new("/tmp/oxideterm-instance-scopes");
+        let data_dir = Path::new("/tmp/taim-instance-scopes");
         let development = InstancePaths::for_data_dir(data_dir, "development");
         let beta = InstancePaths::for_data_dir(data_dir, "beta");
         let stable = InstancePaths::for_data_dir(data_dir, "stable");

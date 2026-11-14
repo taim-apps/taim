@@ -108,7 +108,7 @@ fn exists_in_either_store(service: &str, account: &str) -> Result<bool> {
 #[test]
 #[ignore = "touches the current user's macOS keychain"]
 fn real_keychain_item_is_not_synchronized_to_icloud() {
-    let service = format!("com.oxideterm.test.sync.{}", std::process::id());
+    let service = format!("com.taim.test.sync.{}", std::process::id());
     let store = NativeSecretStore::new(service.clone());
     let account = "native-secret-store-sync-attribute";
     let secret = "deadbeef0123";

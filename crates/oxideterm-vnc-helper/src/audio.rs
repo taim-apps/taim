@@ -79,7 +79,7 @@ impl QemuAudioSession {
                 self.server_streaming = match self.playback.start() {
                     Ok(()) => true,
                     Err(error) => {
-                        eprintln!("[oxideterm:vnc-audio] playback unavailable: {error}");
+                        eprintln!("[taim:vnc-audio] playback unavailable: {error}");
                         false
                     }
                 };

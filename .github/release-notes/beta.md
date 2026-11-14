@@ -52,6 +52,6 @@ sudo dpkg -i Taim_*_linux_*.deb && sudo apt-get install -f
 
 ## Links
 
-- Documentation: https://oxideterm.app
-- GitHub Issues: https://github.com/AnalyseDeCircuit/oxideterm/issues
-- Changelog: https://github.com/AnalyseDeCircuit/oxideterm/tree/main/docs/changelog
+- Documentation: https://taim.app
+- GitHub Issues: https://gitee.com/lyttonlee/taim-app/issues
+- Changelog: https://gitee.com/lyttonlee/taim-app/tree/main/docs/changelog

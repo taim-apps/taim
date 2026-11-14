@@ -1872,14 +1872,14 @@ mod remote_load_state_tests {
     fn sftp_ready_event_preserves_pending_terminal_cwd() {
         let mut sftp = SftpWorkspaceEntity::default();
         // The shared session may become ready after the terminal cwd has queued a newer load.
-        sftp.remote_path = "/root/.oxideterm".to_string();
+        sftp.remote_path = "/root/.taim".to_string();
         sftp.remote_path_input = sftp.remote_path.clone();
         sftp.remote_load_pending = true;
 
         sftp.apply_router_sftp_ready(true, Some("/root".to_string()));
 
-        assert_eq!(sftp.remote_path, "/root/.oxideterm");
-        assert_eq!(sftp.remote_path_input, "/root/.oxideterm");
+        assert_eq!(sftp.remote_path, "/root/.taim");
+        assert_eq!(sftp.remote_path_input, "/root/.taim");
         assert!(sftp.remote_loading);
     }
 

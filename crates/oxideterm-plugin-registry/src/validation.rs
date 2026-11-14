@@ -29,9 +29,6 @@ pub(crate) fn validate_native_plugin_manifest(
     validate_native_plugin_id(&manifest.id)?;
     validate_manifest_text_field("name", &manifest.name)?;
     validate_manifest_text_field("version", &manifest.version)?;
-    if let Some(main) = &manifest.main {
-        validate_plugin_relative_path(main)?;
-    }
     if let Some(runtime) = &manifest.runtime {
         validate_plugin_relative_path(&runtime.entry)?;
     }
@@ -347,8 +344,8 @@ pub(crate) fn validate_runtime_entry_exists(
         NativePluginRuntimePlan::Wasm { entry } | NativePluginRuntimePlan::Process { entry } => {
             entry
         }
-        NativePluginRuntimePlan::ManifestOnly
-        | NativePluginRuntimePlan::UnsupportedLegacyJs { .. } => return Ok(()),
+        // 纯清单插件没有入口文件可校验。
+        NativePluginRuntimePlan::ManifestOnly => return Ok(()),
     };
     let entry_path = plugin_dir.join(entry);
     if !entry_path.is_file() {
@@ -1020,15 +1017,6 @@ pub fn native_runtime_plan_for_manifest(
         });
     }
 
-    // Tauri plugins use ESM activate(ctx). Native keeps these visible for
-    // migration, but never evaluates JavaScript or creates a WebView.
-    if let Some(main) = &manifest.main {
-        validate_plugin_relative_path(main)?;
-        return Ok(NativePluginRuntimePlan::UnsupportedLegacyJs {
-            entry: main.clone(),
-        });
-    }
-
     Ok(NativePluginRuntimePlan::ManifestOnly)
 }
 
@@ -1050,9 +1038,6 @@ pub fn native_plugin_state_for(
         NativePluginRuntimePlan::ManifestOnly => NativePluginState::ReadyManifestOnly,
         NativePluginRuntimePlan::Wasm { .. } => NativePluginState::ReadyWasm,
         NativePluginRuntimePlan::Process { .. } => NativePluginState::ReadyProcess,
-        NativePluginRuntimePlan::UnsupportedLegacyJs { .. } => {
-            NativePluginState::UnsupportedLegacyJs
-        }
     }
 }
 
@@ -1081,6 +1066,5 @@ pub fn native_runtime_kind_label(runtime_plan: &NativePluginRuntimePlan) -> &'st
         NativePluginRuntimePlan::ManifestOnly => "manifest-only",
         NativePluginRuntimePlan::Wasm { .. } => "wasm",
         NativePluginRuntimePlan::Process { .. } => "process",
-        NativePluginRuntimePlan::UnsupportedLegacyJs { .. } => "legacy-js",
     }
 }

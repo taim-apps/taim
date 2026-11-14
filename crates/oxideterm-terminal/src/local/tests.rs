@@ -11,7 +11,7 @@ mod tests {
 
     use crate::{
         color::{
-            DEFAULT_MINIMUM_CONTRAST_SCORE, OXIDETERM_DARK_THEME,
+            DEFAULT_MINIMUM_CONTRAST_SCORE, TAIM_DARK_THEME,
             color_for_alacritty_request_with_override, indexed_color_to_rgb,
             perceptual_contrast_score, style_colors_for_cell,
         },
@@ -158,10 +158,10 @@ mod tests {
 
     #[test]
     fn lsof_cwd_parser_reads_name_record() {
-        let lsof_output = "p12345\nn/Users/dominical/Documents/OxideTerm\n";
+        let lsof_output = "p12345\nn/Users/dominical/Documents/Taim\n";
         assert_eq!(
             parse_lsof_cwd(lsof_output),
-            Some(PathBuf::from("/Users/dominical/Documents/OxideTerm"))
+            Some(PathBuf::from("/Users/dominical/Documents/Taim"))
         );
     }
 
@@ -579,7 +579,7 @@ mod tests {
         );
         parser.advance(
             &mut term,
-            b"\x1b[?1049h\x1b[>4;2m\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[1;24r\x1b[m\x1b[H\x1b[2J\x1b[?25l\x1b[24;1H\"oxideterm-vim-test.txt\" [New]\x1b[1;1H\x1b[?25h",
+            b"\x1b[?1049h\x1b[>4;2m\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[1;24r\x1b[m\x1b[H\x1b[2J\x1b[?25l\x1b[24;1H\"taim-vim-test.txt\" [New]\x1b[1;1H\x1b[?25h",
         );
 
         let snapshot = snapshot_from_term(&term, size, &graphics);
@@ -591,7 +591,7 @@ mod tests {
             snapshot.lines[0]
                 .cells
                 .iter()
-                .all(|cell| cell.bg == OXIDETERM_DARK_THEME.ansi_background),
+                .all(|cell| cell.bg == TAIM_DARK_THEME.ansi_background),
             "Vim's alternate-screen clear retained shell backgrounds in the first row"
         );
         assert_eq!(snapshot.cursor_row, 0);
@@ -630,7 +630,7 @@ mod tests {
             snapshot.lines[0]
                 .cells
                 .iter()
-                .all(|cell| cell.ch == ' ' && cell.bg == OXIDETERM_DARK_THEME.ansi_background),
+                .all(|cell| cell.ch == ' ' && cell.bg == TAIM_DARK_THEME.ansi_background),
             "alternate-screen resize restored primary-screen prompt cells"
         );
     }
@@ -1571,11 +1571,11 @@ mod tests {
     }
 
     #[test]
-    fn color_request_uses_oxideterm_terminal_palette_indices() {
+    fn color_request_uses_taim_terminal_palette_indices() {
         let dim_background = color_for_alacritty_request_with_override(268, None);
-        assert_eq!(dim_background.r, OXIDETERM_DARK_THEME.ansi[0].r);
-        assert_eq!(dim_background.g, OXIDETERM_DARK_THEME.ansi[0].g);
-        assert_eq!(dim_background.b, OXIDETERM_DARK_THEME.ansi[0].b);
+        assert_eq!(dim_background.r, TAIM_DARK_THEME.ansi[0].r);
+        assert_eq!(dim_background.g, TAIM_DARK_THEME.ansi[0].g);
+        assert_eq!(dim_background.b, TAIM_DARK_THEME.ansi[0].b);
 
         let out_of_range = color_for_alacritty_request_with_override(999, None);
         assert_eq!((out_of_range.r, out_of_range.g, out_of_range.b), (0, 0, 0));
@@ -1602,8 +1602,8 @@ mod tests {
             TerminalAttrs::default(),
         );
 
-        assert_ne!(fg, OXIDETERM_DARK_THEME.ansi[7]);
-        assert_eq!(bg, OXIDETERM_DARK_THEME.ansi[15]);
+        assert_ne!(fg, TAIM_DARK_THEME.ansi[7]);
+        assert_eq!(bg, TAIM_DARK_THEME.ansi[15]);
         assert!(perceptual_contrast_score(fg, bg).abs() >= DEFAULT_MINIMUM_CONTRAST_SCORE);
     }
 
@@ -1636,7 +1636,7 @@ mod tests {
             TerminalAttrs::default(),
         );
 
-        assert_eq!(fg, OXIDETERM_DARK_THEME.ansi[7]);
-        assert_eq!(bg, OXIDETERM_DARK_THEME.ansi[15]);
+        assert_eq!(fg, TAIM_DARK_THEME.ansi[7]);
+        assert_eq!(bg, TAIM_DARK_THEME.ansi[15]);
     }
 }

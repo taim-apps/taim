@@ -286,7 +286,7 @@ Portable exports use:
 cargo run
 
 # If the renderer fails on your machine, try the compatibility profile
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ```
 
 ```sh
@@ -297,13 +297,13 @@ OXIDETERM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-agent.sh
 ```
 
-CLI artifacts land in `crates/oxideterm-gpui-app/resources/cli-bin/<target-triple>/oxideterm`.
+CLI artifacts land in `crates/oxideterm-gpui-app/resources/cli-bin/<target-triple>/taim`.
 
 ---
 
 ## CLI
 
-The headless `oxideterm` CLI works without launching the app — useful for automation, CI, and diagnostics.
+The headless `taim` CLI works without launching the app — useful for automation, CI, and diagnostics.
 
 ```sh
 cargo run -p oxideterm-cli -- doctor --strict
@@ -312,7 +312,7 @@ cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
 cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 
 # Path/profile isolation for CI or fixture testing
@@ -367,7 +367,7 @@ Contributions are welcome across Rust code, documentation, translations, plugins
 Bug reports are most useful with a redacted CLI bundle:
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

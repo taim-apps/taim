@@ -11,7 +11,7 @@ use openh264::{
 
 use super::*;
 
-pub(super) const OPENH264_LIBRARY_PATH_ENV: &str = "OXIDETERM_OPENH264_LIBRARY";
+pub(super) const OPENH264_LIBRARY_PATH_ENV: &str = "TAIM_OPENH264_LIBRARY";
 const OPEN_H264_RESET_CONTEXT: u32 = 1 << 0;
 const OPEN_H264_RESET_ALL_CONTEXTS: u32 = 1 << 1;
 const MAX_OPEN_H264_CONTEXTS: usize = 64;

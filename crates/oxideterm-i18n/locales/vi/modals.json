@@ -50,11 +50,11 @@
       "add_node": "Thêm nút"
     },
     "import": {
-      "title": "Nhập cấu hình từ file .oxide",
+      "title": "Nhập cấu hình từ file .taim",
       "close": "Đóng",
-      "select_file": "Chọn file .oxide",
+      "select_file": "Chọn file .taim",
       "instructions_title": "Hướng dẫn nhập",
-      "instructions_1": "Chọn file .oxide được xuất bởi Taim",
+      "instructions_1": "Chọn file .taim được xuất bởi Taim",
       "instructions_2": "Nhập mật khẩu mã hóa đã đặt khi xuất",
       "instructions_3": "Sau khi giải mã và xem trước, bạn có thể chọn những kết nối, nhóm cài đặt ứng dụng, tùy chọn plugin và chuyển tiếp cổng sẽ được nhập",
       "instructions_4": "Các passphrase khóa được bao gồm sẽ được lưu an toàn trong keychain hệ thống; mật khẩu máy chủ đã lưu không nằm trong file",
@@ -152,7 +152,7 @@
       "merged": "Đã gộp: {{count}}",
       "errors": "Lỗi:",
       "auto_close": "Cửa sổ sẽ tự động đóng sau 2 giây...",
-      "passwords_not_included": "Mật khẩu máy chủ đã lưu không bao giờ được bao gồm trong file .oxide. Các kết nối dùng xác thực bằng mật khẩu có thể yêu cầu bạn nhập lại mật khẩu sau đó.",
+      "passwords_not_included": "Mật khẩu máy chủ đã lưu không bao giờ được bao gồm trong file .taim. Các kết nối dùng xác thực bằng mật khẩu có thể yêu cầu bạn nhập lại mật khẩu sau đó.",
       "error_password": "Mật khẩu không đúng, không thể giải mã file",
       "error_tampered": "Xác minh file thất bại, dữ liệu có thể đã bị thay đổi",
       "error_enter_password": "Vui lòng nhập mật khẩu giải mã",
@@ -534,7 +534,7 @@
         "appearance": "Giao diện",
         "connections": "Kết nối",
         "ssh": "SSH Keys",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "Cài đặt Terminal",
@@ -597,8 +597,8 @@
         "no_keys": "Không tìm thấy key ở vị trí mặc định."
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "Cấu hình Taim Sens inline với API của riêng bạn.",
+        "title": "Taim Copilot",
+        "description": "Cấu hình Taim Copilot inline với API của riêng bạn.",
         "enable": {
           "title": "Bật tính năng AI",
           "shortcut_windows": "Nhấn Ctrl+Shift+I trong terminal để mở panel AI",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": "Xuất cấu hình sang file .oxide",
+    "title": "Xuất cấu hình sang file .taim",
     "close": "Đóng",
     "select_connections": "Chọn kết nối để xuất ({{selected}}/{{total}})",
     "select_all": "Chọn tất cả",
@@ -727,7 +727,7 @@
     "include_app_settings": "Bao gồm cài đặt toàn cục",
     "include_app_settings_description": "Xuất giao diện terminal, tùy chọn hành vi và các cài đặt ứng dụng Taim khác.",
     "app_settings_sections_title": "Các phần cài đặt ứng dụng",
-    "app_settings_sections_hint": "Chọn những nhóm cài đặt ứng dụng sẽ được đưa vào tệp .oxide.",
+    "app_settings_sections_hint": "Chọn những nhóm cài đặt ứng dụng sẽ được đưa vào tệp .taim.",
     "app_settings_include_env_vars": "Bao gồm biến môi trường của terminal cục bộ",
     "app_settings_include_env_vars_description": "Có thể chứa giá trị đặc thù của máy hoặc nhạy cảm.",
     "app_settings_section_terminal_appearance": "Giao diện terminal",
@@ -750,7 +750,7 @@
     "security_contains": "File chứa các kết nối, chuyển tiếp cổng và passphrase khóa đã chọn",
     "security_settings": "Bao gồm cài đặt toàn cục: {{app}}; bao gồm tùy chọn plugin: {{plugin}}",
     "security_portable_secrets": "Bao gồm bí mật di động: {{portable}}",
-    "security_passwords_excluded": "Mật khẩu máy chủ đã lưu không bao giờ được bao gồm trong file .oxide",
+    "security_passwords_excluded": "Mật khẩu máy chủ đã lưu không bao giờ được bao gồm trong file .taim",
     "security_no_session": "Dữ liệu phiên KHÔNG được bao gồm — chỉ cấu hình kết nối",
     "security_keep_safe": "Vui lòng giữ mật khẩu mã hóa an toàn, vì không thể khôi phục nếu mất",
     "cancel": "Hủy",
@@ -792,7 +792,7 @@
     "include_passwords": "Bao gồm mật khẩu máy chủ đã lưu",
     "include_passwords_description": "Tắt theo mặc định. Kết nối xác thực bằng mật khẩu có thể cần nhập lại sau khi nhập.",
     "include_key_passphrases": "Bao gồm passphrase của khóa bên ngoài",
-    "include_key_passphrases_description": "Giữ passphrase khóa/chứng chỉ đã lưu trong tệp .oxide được mã hóa.",
+    "include_key_passphrases_description": "Giữ passphrase khóa/chứng chỉ đã lưu trong tệp .taim được mã hóa.",
     "include_managed_keys": "Bao gồm khóa được quản lý",
     "include_managed_keys_description": "Bắt buộc với kết nối dùng khóa SSH do Taim quản lý.",
     "include_managed_key_passphrases": "Bao gồm passphrase khóa được quản lý",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} khóa được quản lý",
     "summary_managed_key_passphrases": "{{count}} passphrase khóa được quản lý",
     "warning_passwords_included": "{{count}} mật khẩu máy chủ đã lưu sẽ được bao gồm trong tệp mã hóa.",
-    "security_passwords_included": "Mật khẩu máy chủ đã lưu được bao gồm trong tệp .oxide đã mã hóa này",
+    "security_passwords_included": "Mật khẩu máy chủ đã lưu được bao gồm trong tệp .taim đã mã hóa này",
     "include_serial_profiles": "Bao gồm hồ sơ serial",
     "include_telnet_profiles": "Bao gồm hồ sơ Telnet",
     "include_mosh_profiles": "Bao gồm hồ sơ Mosh",

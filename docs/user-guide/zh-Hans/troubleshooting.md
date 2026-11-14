@@ -43,7 +43,7 @@ X/Y/ZMODEM 传输问题：意外弹出的提示先取消。用明确的传输命
 
 - 未列出串口：手动输入 `/dev/cu.*`、`/dev/ttyUSB*`、`/dev/ttyACM*` 或 `COMx`，并确认系统能看到该设备。
 - 权限被拒绝：Linux 检查 `dialout`、`uucp` 或发行版对应串口组，修改组后退出登录再进入。macOS 检查系统权限和 USB 串口驱动。
-- 设备忙：关闭可能占用该端口的其他终端程序、调试器、烧录工具或 OxideTerm 标签页。
+- 设备忙：关闭可能占用该端口的其他终端程序、调试器、烧录工具或 Taim 标签页。
 - 设备拔出：关闭当前串口终端，重新插入设备后再打开。如果系统分配了新路径，更新串口配置。
 
 ## 先备份
@@ -55,10 +55,10 @@ X/Y/ZMODEM 传输问题：意外弹出的提示先取消。用明确的传输命
 需要只读诊断、CI 检查或支持包时使用 CLI 伴侣工具：
 
 ```sh
-oxideterm paths --json
-oxideterm diagnose --json
-oxideterm doctor --strict
-oxideterm report --json
+taim paths --json
+taim diagnose --json
+taim doctor --strict
+taim report --json
 ```
 
 `doctor --strict` 会把警告当作失败，适合 CI 或迁移脚本。
@@ -66,9 +66,9 @@ oxideterm report --json
 针对性检查：
 
 ```sh
-oxideterm settings validate --strict
-oxideterm connections validate --strict
-oxideterm cloud-sync status --json
+taim settings validate --strict
+taim connections validate --strict
+taim cloud-sync status --json
 ```
 
 ## 问题报告
@@ -76,7 +76,7 @@ oxideterm cloud-sync status --json
 提交问题报告时优先附加脱敏支持包，而不是原始配置文件：
 
 ```sh
-oxideterm report --bundle ./oxideterm-report.json --json
+taim report --bundle ./oxideterm-report.json --json
 ```
 
 分享前先检查支持包。必要时移除私人主机名、用户名、路径或项目名。

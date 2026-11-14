@@ -24,7 +24,7 @@ The active data directory is shown in Settings. Its exact location may differ fo
 
 Unreleased development fields are not compatibility contracts. Adjust or remove them directly instead of accumulating migration branches. Released fields and documented external formats require an explicit migration or compatibility decision.
 
-## Cloud Sync, Backups, And `.oxide`
+## Cloud Sync, Backups, And `.taim`
 
 Cloud sync and backup recovery can apply data created on another machine or another product version. Before changing these paths, identify:
 

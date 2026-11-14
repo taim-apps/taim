@@ -68,7 +68,7 @@ impl KittyFileTransmissionControl {
         // persisted or logged, and TempDir removes the owned root on drop.
         let session_token = Zeroizing::new(Uuid::new_v4().simple().to_string());
         let directory_prefix =
-            Zeroizing::new(format!("oxideterm-kitty-{}-", session_token.as_str()));
+            Zeroizing::new(format!("taim-kitty-{}-", session_token.as_str()));
         let directory = tempfile::Builder::new()
             .prefix(directory_prefix.as_str())
             .tempdir()?;

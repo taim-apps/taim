@@ -143,7 +143,7 @@ impl RdpGraphicsDiagnostics {
         }
         let dirty_ratio = ratio_per_mille(self.dirty_pixels, self.dirty_frame_pixels);
         eprintln!(
-            "[oxideterm:rdp-helper-graphics] trace={} graphics_updates={} skipped={} base_frames={} dirty_updates={} copied_bytes={} base_bytes={} dirty_bytes={} dirty_ratio_per_mille={}",
+            "[taim:rdp-helper-graphics] trace={} graphics_updates={} skipped={} base_frames={} dirty_updates={} copied_bytes={} base_bytes={} dirty_bytes={} dirty_ratio_per_mille={}",
             self.last_trace_id,
             self.graphics_updates,
             self.skipped_updates,
@@ -368,7 +368,7 @@ fn rdp_server_certificate(
         sha256_fingerprint: fingerprint,
         // native-tls exposes the authenticated certificate bytes but no
         // portable subject/validity parser. The fingerprint remains the
-        // authoritative identity shown and pinned by OxideTerm.
+        // authoritative identity shown and pinned by Taim.
         subject: None,
         issuer: None,
         valid_from: None,
@@ -422,7 +422,7 @@ pub(super) fn attach_client_virtual_channels(
     connector.attach_static_channel(dynamic_channels);
 
     // CLIPRDR is attached as a normal static channel while the backend itself
-    // bridges callbacks into OxideTerm's helper protocol.
+    // bridges callbacks into Taim's helper protocol.
     if session_options.clipboard.text
         || session_options.clipboard.images
         || session_options.clipboard.files
@@ -882,7 +882,7 @@ pub(super) async fn run_native_rdp_active_session(
                 | ActiveStageOutput::AutoDetect(_)
                 | ActiveStageOutput::SaveSessionInfo { .. } => {}
                 ActiveStageOutput::AutoReconnectCookie(mut cookie) => {
-                    // OxideTerm currently performs credential-backed retries. Erase the unused
+                    // Taim currently performs credential-backed retries. Erase the unused
                     // reconnect credential immediately instead of retaining it without an owner.
                     cookie.random_bits.zeroize();
                 }
@@ -1084,7 +1084,7 @@ pub(super) fn send_client_rdp_graphics_update(
         frame_state.graphics_accumulator.clear();
         if remote_rdp_helper_graphics_diagnostics_enabled() {
             eprintln!(
-                "[oxideterm:rdp-helper-graphics] pending_regions={pending_regions} promoted_to_base=true"
+                "[taim:rdp-helper-graphics] pending_regions={pending_regions} promoted_to_base=true"
             );
         }
         return send_client_rdp_base_frame(output_tx, image, frame_state, true);

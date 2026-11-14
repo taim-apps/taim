@@ -26,13 +26,13 @@ Supported sources and inputs:
 | Electerm | Bookmarks JSON containing `bookmarkGroups` and `bookmarks`, or a legacy bookmark array |
 | FinalShell | The `conn` folder, or the FinalShell data folder that contains `conn` |
 
-OxideTerm imports safe connection metadata such as names, groups, hosts, ports, usernames, and supported key-file paths. Passwords, passphrases, embedded private keys, certificates, proxy credentials, and other secret values are not imported. Unsupported proxy, jump-host, and forwarding settings are shown as preview warnings. Configure authentication and review those advanced settings in OxideTerm after the metadata import.
+Taim imports safe connection metadata such as names, groups, hosts, ports, usernames, and supported key-file paths. Passwords, passphrases, embedded private keys, certificates, proxy credentials, and other secret values are not imported. Unsupported proxy, jump-host, and forwarding settings are shown as preview warnings. Configure authentication and review those advanced settings in Taim after the metadata import.
 
 ## Connection Runtime
 
 Saved profiles and live runtime nodes are different things:
 
-- Saved profile: the host and connection settings OxideTerm should use.
+- Saved profile: the host and connection settings Taim should use.
 - SSH node: the live or reconnecting runtime state for a host.
 - Terminal session: a visible shell attached to an SSH node.
 - SFTP session: a file browsing or transfer surface attached to an SSH node.
@@ -100,9 +100,9 @@ Attach forwards to the owning connection so their lifecycle is clear. Enable aut
 Use the app to inspect visible connection and forward state. Use the CLI companion for CI, reviewable exports, or support workflows:
 
 ```sh
-oxideterm connections validate --strict
-oxideterm connections export --format raw-safe --json
-oxideterm forwards validate --json
+taim connections validate --strict
+taim connections export --format raw-safe --json
+taim forwards validate --json
 ```
 
 `raw-safe` output is intended for review and automation without credential values.

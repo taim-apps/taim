@@ -3,7 +3,7 @@
 
 //! Workspace sampling for read-only native plugin host API snapshots.
 //!
-//! `oxideterm-plugin-host-api` owns the DTO and dispatcher. The GPUI app only
+//! `taim-plugin-host-api` owns the DTO and dispatcher. The GPUI app only
 //! reads live workspace state that requires `WorkspaceApp` or `Context`.
 
 use std::collections::{BTreeMap, HashMap};

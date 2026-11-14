@@ -415,7 +415,7 @@ pub fn cloud_sync_legacy_apply_plan(
     }
 }
 
-/// Converts Cloud Sync's conflict setting into the legacy `.oxide` importer mode.
+/// Converts Cloud Sync's conflict setting into the legacy `.taim` importer mode.
 pub fn import_strategy_from_cloud_settings(strategy: ConflictStrategy) -> ImportConflictStrategy {
     match strategy {
         ConflictStrategy::Merge => ImportConflictStrategy::Merge,

@@ -56,7 +56,7 @@ mod tests {
         // fallback rather than attempt a sandbox-forbidden read.
         //
         // We do not gate this test on the `app-store-distribution`
-        // feature because `oxideterm-ssh` re-exports the function
+        // feature because `taim-ssh` re-exports the function
         // in every build; the contract we are pinning is the
         // `Some(...)` / `None` shape. The non-app-store branch is
         // covered by the host-home join, which is asserted below

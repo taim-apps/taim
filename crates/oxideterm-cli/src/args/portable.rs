@@ -4,9 +4,9 @@
 use clap::{Args, Subcommand};
 
 #[derive(Debug, Args)]
-#[command(long_about = "Inspect and manage OxideTerm's portable runtime keystore.")]
+#[command(long_about = "Inspect and manage Taim's portable runtime keystore.")]
 #[command(
-    after_help = "Examples:\n  oxideterm portable status --json\n  printf '%s' \"$PORTABLE_PASSWORD\" | oxideterm portable setup --password-stdin\n  oxideterm portable unlock --password-env OXIDETERM_PORTABLE_PASSWORD\n  oxideterm portable change-password --current-password-env OLD --new-password-env NEW"
+    after_help = "Examples:\n  taim portable status --json\n  printf '%s' \"$PORTABLE_PASSWORD\" | taim portable setup --password-stdin\n  taim portable unlock --password-env TAIM_PORTABLE_PASSWORD\n  taim portable change-password --current-password-env OLD --new-password-env NEW"
 )]
 pub struct PortableCommand {
     #[command(subcommand)]

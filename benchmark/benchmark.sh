@@ -4,10 +4,10 @@
 set -eu
 
 benchmark_root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-fixture_size_mib=${OXIDETERM_BENCHMARK_SIZE_MIB:-16}
-warmup_runs=${OXIDETERM_BENCHMARK_WARMUPS:-1}
-measured_runs=${OXIDETERM_BENCHMARK_RUNS:-3}
-results_root=${OXIDETERM_BENCHMARK_RESULTS_DIR:-"$benchmark_root/results"}
+fixture_size_mib=${TAIM_BENCHMARK_SIZE_MIB:-16}
+warmup_runs=${TAIM_BENCHMARK_WARMUPS:-1}
+measured_runs=${TAIM_BENCHMARK_RUNS:-3}
+results_root=${TAIM_BENCHMARK_RESULTS_DIR:-"$benchmark_root/results"}
 workloads='plain ansi unicode long-csi'
 
 require_nonnegative_integer() {
@@ -21,9 +21,9 @@ require_nonnegative_integer() {
     esac
 }
 
-require_nonnegative_integer OXIDETERM_BENCHMARK_SIZE_MIB "$fixture_size_mib"
-require_nonnegative_integer OXIDETERM_BENCHMARK_WARMUPS "$warmup_runs"
-require_nonnegative_integer OXIDETERM_BENCHMARK_RUNS "$measured_runs"
+require_nonnegative_integer TAIM_BENCHMARK_SIZE_MIB "$fixture_size_mib"
+require_nonnegative_integer TAIM_BENCHMARK_WARMUPS "$warmup_runs"
+require_nonnegative_integer TAIM_BENCHMARK_RUNS "$measured_runs"
 
 if [ "$fixture_size_mib" -eq 0 ] || [ "$measured_runs" -eq 0 ]; then
     printf '%s\n' 'Fixture size and measured run count must be greater than zero.' >&2
@@ -48,7 +48,7 @@ raw_result_path="$result_directory/runs.jsonl"
 json_summary_path="$result_directory/summary.json"
 markdown_summary_path="$result_directory/summary.md"
 # Record the running terminal build because it may differ from the repository checkout.
-oxideterm_version=${TERM_PROGRAM_VERSION:-unknown}
+taim_version=${TERM_PROGRAM_VERSION:-unknown}
 mkdir -p "$result_directory"
 : > "$raw_result_path"
 
@@ -68,7 +68,7 @@ while [ "$measured_iteration" -le "$measured_runs" ]; do
     for workload in $workloads; do
         printf 'Measured run %s/%s: %s\n' "$measured_iteration" "$measured_runs" "$workload" >&2
         if result_line=$("$benchmark_root/measure.sh" "$workload" 2>&1 1>&3); then
-            result_prefix='OXIDETERM_BENCHMARK_RESULT '
+            result_prefix='TAIM_BENCHMARK_RESULT '
             case "$result_line" in
                 "$result_prefix"*)
                     printf '%s\n' "${result_line#"$result_prefix"}" >> "$raw_result_path"
@@ -93,7 +93,7 @@ python3 - \
     "$markdown_summary_path" \
     "$benchmark_run_id" \
     "$benchmark_started_at_utc" \
-    "$oxideterm_version" \
+    "$taim_version" \
     "$fixture_size_mib" \
     "$warmup_runs" \
     "$measured_runs" <<'PYTHON'
@@ -110,12 +110,12 @@ from pathlib import Path
     markdown_summary_path,
     benchmark_run_id,
     started_at_utc,
-    oxideterm_version,
+    taim_version,
     fixture_size_mib,
     warmup_runs,
     measured_runs,
 ) = sys.argv[1:]
-oxideterm_version = " ".join(oxideterm_version.split()) or "unknown"
+taim_version = " ".join(taim_version.split()) or "unknown"
 started_at = datetime.strptime(started_at_utc, "%Y-%m-%dT%H:%M:%SZ")
 started_at_display = started_at.strftime("%Y-%m-%d %H:%M:%S UTC")
 samples_by_workload = defaultdict(list)
@@ -137,7 +137,7 @@ for workload in ("plain", "ansi", "unicode", "long-csi"):
 summary = {
     "fixture_size_mib": int(fixture_size_mib),
     "measured_runs": int(measured_runs),
-    "oxideterm_version": oxideterm_version,
+    "taim_version": taim_version,
     "results": summary_results,
     "run_id": benchmark_run_id,
     "schema_version": 2,
@@ -150,9 +150,9 @@ Path(json_summary_path).write_text(
 )
 
 markdown_lines = [
-    "# OxideTerm terminal benchmark summary",
+    "# Taim terminal benchmark summary",
     "",
-    f"- **OxideTerm version:** `{oxideterm_version}`",
+    f"- **Taim version:** `{taim_version}`",
     f"- **Run time:** {started_at_display}",
     f"- **Run ID:** `{benchmark_run_id}`",
     f"- **Fixture:** {fixture_size_mib} MiB",
@@ -181,8 +181,8 @@ markdown_lines.extend(
 )
 Path(markdown_summary_path).write_text("\n".join(markdown_lines), encoding="utf-8")
 
-print("\nOxideTerm terminal benchmark summary")
-print(f"Version: {oxideterm_version} | Run time: {started_at_display}")
+print("\nTaim terminal benchmark summary")
+print(f"Version: {taim_version} | Run time: {started_at_display}")
 print(f"Fixture: {fixture_size_mib} MiB | warm-ups: {warmup_runs} | measured runs: {measured_runs}")
 print(f"{'workload':<12} {'median ms':>12} {'median MiB/s':>16}")
 for workload, result in summary_results.items():

@@ -60,7 +60,7 @@ impl PcmRdpsndBackend {
     /// Starts the session-owned device worker when the first wave arrives.
     fn ensure_worker(&mut self) {
         if let Err(error) = self.playback.start() {
-            eprintln!("[oxideterm:rdp-audio] failed to start playback worker: {error}");
+            eprintln!("[taim:rdp-audio] failed to start playback worker: {error}");
         }
     }
 }

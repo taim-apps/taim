@@ -20,7 +20,7 @@ fn unique_temp_dir(name: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis();
-    std::env::temp_dir().join(format!("oxideterm-wasm-runtime-{name}-{millis}"))
+    std::env::temp_dir().join(format!("taim-wasm-runtime-{name}-{millis}"))
 }
 
 fn sample_manifest() -> oxideterm_plugin_manifest::NativePluginManifest {
@@ -30,7 +30,6 @@ fn sample_manifest() -> oxideterm_plugin_manifest::NativePluginManifest {
         version: "1.0.0".to_string(),
         description: None,
         author: None,
-        main: None,
         engines: None,
         manifest_version: None,
         format: None,
@@ -184,7 +183,7 @@ fn wasm_noop_start_module() -> Vec<u8> {
               (memory (export "memory") 1)
               (global $heap (mut i32) (i32.const 2048))
               (func (export "_start"))
-              (func (export "oxideterm_plugin_alloc") (param $len i32) (result i32)
+              (func (export "taim_plugin_alloc") (param $len i32) (result i32)
                 (local $ptr i32)
                 global.get $heap
                 local.set $ptr
@@ -211,7 +210,7 @@ fn wasm_dispatch_module() -> Vec<u8> {
               (memory (export "memory") 1)
               (global $heap (mut i32) (i32.const 4096))
               (func (export "_start"))
-              (func (export "oxideterm_plugin_alloc") (param $len i32) (result i32)
+              (func (export "taim_plugin_alloc") (param $len i32) (result i32)
                 (local $ptr i32)
                 global.get $heap
                 local.set $ptr
@@ -223,19 +222,19 @@ fn wasm_dispatch_module() -> Vec<u8> {
               (data (i32.const 1024) "{command_data}")
               (data (i32.const 2048) "{event_data}")
               (data (i32.const 3072) "{drain_data}")
-              (func (export "oxideterm_plugin_command") (param i32 i32) (result i64)
+              (func (export "taim_plugin_command") (param i32 i32) (result i64)
                 i64.const 1024
                 i64.const 32
                 i64.shl
                 i64.const {command_len}
                 i64.or)
-              (func (export "oxideterm_plugin_event") (param i32 i32) (result i64)
+              (func (export "taim_plugin_event") (param i32 i32) (result i64)
                 i64.const 2048
                 i64.const 32
                 i64.shl
                 i64.const {event_len}
                 i64.or)
-              (func (export "oxideterm_plugin_drain_outbound") (result i64)
+              (func (export "taim_plugin_drain_outbound") (result i64)
                 i64.const 3072
                 i64.const 32
                 i64.shl

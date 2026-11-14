@@ -1,9 +1,9 @@
 ---
-name: oxideterm-node-session-ownership
-description: Apply OxideTerm's runtime ownership rules when implementing or reviewing SSH nodes, terminal panes, SFTP, port forwarding, reconnect, jump hosts, health checks, NodeRouter, or long-lived backend tasks.
+name: taim-node-session-ownership
+description: Apply Taim's runtime ownership rules when implementing or reviewing SSH nodes, terminal panes, SFTP, port forwarding, reconnect, jump hosts, health checks, NodeRouter, or long-lived backend tasks.
 ---
 
-# OxideTerm Node Session Ownership
+# Taim Node Session Ownership
 
 Use this skill whenever a change can alter which component creates, shares, closes, reconnects, or observes a remote session or background job.
 

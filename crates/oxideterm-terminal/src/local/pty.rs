@@ -83,7 +83,7 @@ impl LocalPtySession {
 
         let shell = local_config.shell.clone().unwrap_or_else(default_shell);
         let shell_program = shell.path.display().to_string();
-        let terminal_env = oxideterm_terminal_env(&local_config, &shell);
+        let terminal_env = taim_terminal_env(&local_config, &shell);
         #[cfg(target_os = "windows")]
         let base_shell_args = powershell_init_args(&local_config, &shell)
             .unwrap_or_else(|| shell_args_for_profile(&shell, local_config.load_profile));
@@ -1176,8 +1176,8 @@ fn blank_terminal_cell() -> TerminalCell {
     TerminalCell {
         ch: ' ',
         wide: false,
-        fg: OXIDETERM_DARK_THEME.foreground,
-        bg: OXIDETERM_DARK_THEME.ansi_background,
+        fg: TAIM_DARK_THEME.foreground,
+        bg: TAIM_DARK_THEME.ansi_background,
         style_origin: TerminalStyleOrigin::default(),
         attrs: TerminalAttrs::default(),
         extra: None,

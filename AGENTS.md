@@ -1,4 +1,4 @@
-# OxideTerm Agent Guidelines
+# Taim Agent Guidelines
 
 本文件适用于整个仓库。若子目录以后增加更具体的 `AGENTS.md`，则子目录规则优先。
 

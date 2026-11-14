@@ -157,7 +157,7 @@
       "open_failed": "Remotedesktop-Verbindung konnte nicht geöffnet werden",
       "delete_failed": "Remotedesktop-Verbindung konnte nicht gelöscht werden",
       "confirm_delete": "Remotedesktop-Verbindung „{{name}}“ löschen?",
-      "legacy_security_message": "Der Server unterstützt nur die alte RDP-Sicherheit, aber diese Version von OxideTerm enthält keine Legacy-RDP-Engine mehr."
+      "legacy_security_message": "Der Server unterstützt nur die alte RDP-Sicherheit, aber diese Version von Taim enthält keine Legacy-RDP-Engine mehr."
     },
     "privilege_credentials": {
       "title": "Privileg-Anmeldedaten",

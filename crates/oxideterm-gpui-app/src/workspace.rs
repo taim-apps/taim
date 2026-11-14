@@ -74,7 +74,6 @@ mod terminal_entity;
 mod terminal_git;
 mod terminal_project;
 mod terminal_triggers_runtime;
-mod version_migration;
 mod virtual_list;
 mod window_intent;
 mod window_registry;
@@ -104,7 +103,6 @@ use self::{
         local_path_completion_request, remote_path_completion_request,
     },
     sidebar::{ContextSidebarPanel, ContextSidebarTool},
-    version_migration::VersionMigrationState,
 };
 use anyhow::Result;
 use gpui::{
@@ -802,7 +800,6 @@ pub(crate) struct WorkspaceApp {
     ssh_dir_active_scope: Option<objc2::rc::Retained<objc2_foundation::NSURL>>,
     command_palette: Entity<command_palette::CommandPaletteEntity>,
     _command_palette_observation: Subscription,
-    version_migration: VersionMigrationState,
     onboarding: OnboardingState,
     shortcuts_modal: ShortcutsModalState,
     settings_workspace: Entity<settings::SettingsWorkspaceEntity>,

@@ -276,7 +276,7 @@ fn swap_path(path: &Path) -> Result<PathBuf, IdeFileError> {
         .ok_or_else(|| {
             IdeFileError::new(IdeFileErrorKind::Other, "Cannot build atomic swap path")
         })?;
-    Ok(path.with_file_name(format!(".{file_name}.oxide-ide-swap")))
+    Ok(path.with_file_name(format!(".{file_name}.taim-ide-swap")))
 }
 
 fn local_versions_conflict(expected: &SavedFileVersion, current: &SavedFileVersion) -> bool {
@@ -449,6 +449,6 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("oxideterm-ide-fs-{unique}"))
+        std::env::temp_dir().join(format!("taim-ide-fs-{unique}"))
     }
 }

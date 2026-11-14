@@ -187,12 +187,12 @@ fn builtin_provider_manifest_with_mode(
         RemoteDesktopProtocol::Rdp => (
             BUILTIN_RDP_PROVIDER_ID,
             "Built-in RDP Helper",
-            "oxideterm-rdp-helper",
+            "taim-rdp-helper",
         ),
         RemoteDesktopProtocol::Vnc => (
             BUILTIN_VNC_PROVIDER_ID,
             "Built-in VNC Helper",
-            "oxideterm-vnc-helper",
+            "taim-vnc-helper",
         ),
     };
     let mut args = vec!["--stdio".to_string()];
@@ -203,7 +203,7 @@ fn builtin_provider_manifest_with_mode(
     RemoteDesktopProviderManifest {
         id: id.to_string(),
         name: name.to_string(),
-        description: "Bundled OxideTerm remote desktop helper.".to_string(),
+        description: "Bundled Taim remote desktop helper.".to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         protocol,
         entry: RemoteDesktopProviderEntry {

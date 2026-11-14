@@ -126,7 +126,7 @@ pub(super) fn log_rdp_client_graphics_config(config: &connector::Config) {
     });
 
     eprintln!(
-        "[oxideterm:rdp-helper-capabilities] requested_size={}x{} scale={} compression={:?} egfx={} bitmap={} codecs={}",
+        "[taim:rdp-helper-capabilities] requested_size={}x{} scale={} compression={:?} egfx={} bitmap={} codecs={}",
         config.desktop_size.width,
         config.desktop_size.height,
         config.desktop_scale_factor,
@@ -148,7 +148,7 @@ pub(super) fn log_rdp_negotiated_graphics(config: &connector::Config, result: &C
         .map(|bitmap| rdp_bitmap_codec_labels(&bitmap.codecs))
         .unwrap_or_else(|| "bitmap-capabilities-disabled".to_string());
     eprintln!(
-        "[oxideterm:rdp-helper-capabilities] negotiated_size={}x{} compression={:?} server_pointer={} pointer_software={} advertised_codecs={}",
+        "[taim:rdp-helper-capabilities] negotiated_size={}x{} compression={:?} server_pointer={} pointer_software={} advertised_codecs={}",
         result.desktop_size.width,
         result.desktop_size.height,
         result.compression_type,

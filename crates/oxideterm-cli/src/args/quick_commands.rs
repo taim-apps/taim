@@ -8,10 +8,10 @@ use super::{JsonArgs, WriteArgs};
 #[derive(Debug, Args)]
 #[command(
     name = "quick-commands",
-    long_about = "Manage terminal Quick Commands independently from portable .oxide bundles."
+    long_about = "Manage terminal Quick Commands independently from portable .taim bundles."
 )]
 #[command(
-    after_help = "Examples:\n  oxideterm quick-commands list\n  oxideterm quick-commands create --name Uptime --command uptime --category system --yes\n  oxideterm quick-commands export --json"
+    after_help = "Examples:\n  taim quick-commands list\n  taim quick-commands create --name Uptime --command uptime --category system --yes\n  taim quick-commands export --json"
 )]
 pub struct QuickCommandsCommand {
     #[command(subcommand)]

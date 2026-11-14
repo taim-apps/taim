@@ -63,7 +63,7 @@
       "copy": "복사",
       "copy_title": "명령 출력 복사",
       "copy_command": "명령 복사",
-      "send_to_ai": "Taim Sens로 보내기",
+      "send_to_ai": "Taim Copilot로 보내기",
       "fill_command_bar": "명령 표시줄 채우기",
       "insert_selection_into_command": "선택 항목을 여기에 삽입",
       "replace_command_with_selection": "선택 항목으로 명령 바꾸기",
@@ -443,7 +443,7 @@
       "path_state_conflict": "충"
     },
     "ai": {
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "api_key_required": "API 키 필요",
       "api_key_hint": "이 기능을 사용하려면 설정 → AI에서 API 키를 구성하세요.",
       "context": "컨텍스트:",

@@ -341,7 +341,7 @@ fn build_temp_path(final_path: &PathBuf, local_name: &str) -> Result<PathBuf, Tr
             final_path.display()
         ))
     })?;
-    let stem = format!(".{local_name}.oxide-trzsz-{}.part", uuid::Uuid::new_v4());
+    let stem = format!(".{local_name}.taim-trzsz-{}.part", uuid::Uuid::new_v4());
     Ok(parent.join(stem))
 }
 

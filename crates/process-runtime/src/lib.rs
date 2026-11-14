@@ -10,7 +10,7 @@
 //!
 //! This crate never owns the `Runtime`; the binary leaks it and hands us a
 //! refcounted handle. It must not grow into a home for process-scoped *state*
-//! such as the proxy policy in `oxideterm-network-proxy` — that belongs to
+//! such as the proxy policy in `taim-network-proxy` — that belongs to
 //! the crate owning that domain.
 
 mod api_client;

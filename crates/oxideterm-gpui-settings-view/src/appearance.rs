@@ -5,7 +5,7 @@
 //!
 //! This module deliberately accepts already-resolved labels, icons, and callback
 //! targets from the app crate. It owns reusable GPUI structure and sizing, while
-//! workspace state transitions stay in `oxideterm-gpui-app`.
+//! workspace state transitions stay in `taim-gpui-app`.
 
 use gpui::{
     AnyElement, Div, IntoElement, ObjectFit, ParentElement, SharedString, Styled, div, img,

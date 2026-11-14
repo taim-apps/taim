@@ -4,7 +4,7 @@
 
 ## Decide The Layer First
 
-Change application code when the behavior belongs to OxideTerm navigation, modal ownership, settings, terminal UX, or a product-specific view. Change shared UI code when the primitive is owned by `oxideterm-gpui-ui`.
+Change application code when the behavior belongs to Taim navigation, modal ownership, settings, terminal UX, or a product-specific view. Change shared UI code when the primitive is owned by `oxideterm-gpui-ui`.
 
 Consider GPUI CE only when all of the following are true:
 
@@ -13,7 +13,7 @@ Consider GPUI CE only when all of the following are true:
 3. The affected platform path is known: Windows Direct3D/Win32, macOS Metal/AppKit, or Linux WGPU/X11/Wayland.
 4. The local delta can be recorded in the vendor ledger and verified on the affected platform.
 
-Do not copy implementation code from Zed. External projects and upstream sources are behavioral references; OxideTerm changes must be independently designed.
+Do not copy implementation code from Zed. External projects and upstream sources are behavioral references; Taim changes must be independently designed.
 
 ## Platform Ownership Map
 
@@ -29,10 +29,10 @@ Do not copy implementation code from Zed. External projects and upstream sources
 ## Vendor Rules
 
 - Preserve the vendor closure recorded by the baseline file.
-- Record every intentional OxideTerm framework delta in `OXIDETERM_PATCHES.md`.
+- Record every intentional Taim framework delta in `OXIDETERM_PATCHES.md`.
 - Refresh from audited upstream inputs as a coherent closure. Do not replay an old monolithic diff or update one renderer path in isolation.
 - Keep renderer changes platform-specific: Windows uses Direct3D 11, macOS uses Metal, and Linux uses WGPU with separate Wayland and X11 windowing paths.
-- Prefer an upstream equivalent when one exists, but do not silently drop an OxideTerm delta during an upstream refresh.
+- Prefer an upstream equivalent when one exists, but do not silently drop a Taim delta during an upstream refresh.
 
 Every intentional local framework change needs an English modification notice near the affected source and a semantic entry in `OXIDETERM_PATCHES.md`. The ledger records behavior rather than fragile line numbers so the change survives audited upstream refreshes.
 

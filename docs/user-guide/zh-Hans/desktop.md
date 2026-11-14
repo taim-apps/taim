@@ -2,7 +2,7 @@
 
 ## 首次启动
 
-打开 OxideTerm 后，先看左侧活动栏。主要区域包括会话、连接池、连接监控、主机工具、图形/VNC、插件、云同步、文件管理器、通知和设置。
+打开 Taim 后，先看左侧活动栏。主要区域包括会话、连接池、连接监控、主机工具、图形/VNC、插件、云同步、文件管理器、通知和设置。
 
 如果当前没有会话，建议先创建一个本地 shell 标签页。这可以先确认终端渲染、shell 集成、输入处理和主题设置都正常，再去添加远端主机。
 
@@ -51,20 +51,20 @@ macOS 可按 Command+Shift+F，Windows 和 Linux 可按 Ctrl+Alt+F 切换此模�
 
 当自由输入模式确认当前处于普通命令输入区时，macOS 的 Command+C/X/V 与 Windows、Linux 的 Ctrl+C/X/V 会执行编辑器式的复制、剪切和粘贴。可配置的终端动作在 Windows、Linux 上还默认使用 Ctrl+Shift+C/X/V。目标不属于可确认的命令输入或选区时，原有终端按键语义保持不变。
 
-OxideTerm 只发送终端按键和文本序列，远端 Shell 或编辑器始终是状态的唯一来源。全屏和鼠标追踪程序继续自行处理鼠标输入。Vim、Neovim 和 Emacs 可以通过 OxideTerm 的显式适配器上报当前模式和选区；通过验证后，复制、剪切和粘贴快捷键才能作用于编辑器选区，同时不会放宽备用屏幕和鼠标追踪保护。
+Taim 只发送终端按键和文本序列，远端 Shell 或编辑器始终是状态的唯一来源。全屏和鼠标追踪程序继续自行处理鼠标输入。Vim、Neovim 和 Emacs 可以通过 Taim 的显式适配器上报当前模式和选区；通过验证后，复制、剪切和粘贴快捷键才能作用于编辑器选区，同时不会放宽备用屏幕和鼠标追踪保护。
 
-OxideTerm 不会修改编辑器启动文件。Vim 或使用 `init.vim` 的 Neovim 可在配置中加入：
+Taim 不会修改编辑器启动文件。Vim 或使用 `init.vim` 的 Neovim 可在配置中加入：
 
 ```vim
-if exists('$OXIDETERM_VIM_INTEGRATION') && filereadable($OXIDETERM_VIM_INTEGRATION)
-  execute 'source ' . fnameescape($OXIDETERM_VIM_INTEGRATION)
+if exists('$TAIM_VIM_INTEGRATION') && filereadable($TAIM_VIM_INTEGRATION)
+  execute 'source ' . fnameescape($TAIM_VIM_INTEGRATION)
 endif
 ```
 
 使用 `init.lua` 的 Neovim 可加入：
 
 ```lua
-local adapter = vim.env.OXIDETERM_VIM_INTEGRATION
+local adapter = vim.env.TAIM_VIM_INTEGRATION
 if adapter and vim.fn.filereadable(adapter) == 1 then
   vim.cmd("source " .. vim.fn.fnameescape(adapter))
 end
@@ -73,13 +73,13 @@ end
 Emacs 可在启动文件中加入：
 
 ```elisp
-(when-let ((adapter (getenv "OXIDETERM_EMACS_INTEGRATION")))
+(when-let ((adapter (getenv "TAIM_EMACS_INTEGRATION")))
   (when (file-readable-p adapter)
     (load adapter nil t)
     (oxideterm-free-type-mode 1)))
 ```
 
-本地终端会自动提供这些适配器路径。SSH 会话需要先在“设置 → 终端 → 感知与集成”中安装或修复远程 Shell 集成；适配器会安装到 `~/.taim/shell-integration`。只有 SSH 服务器接受 OxideTerm 针对当前通道发送的能力标记时，Shell 才会导出这些路径。限制严格的服务器仍可通过标准 OSC 7 获得目录感知，但会停用私有编辑器增强。已加载的适配器会在 tmux、GNU screen 和 Zellij 中抑制私有消息，因为共享窗格无法按附加客户端隔离这些消息。启用后的适配器只上报编辑器身份、模式、选区形态和能力，以及用户明确请求复制或剪切的选区内容。剪贴板响应有长度限制，而且只有与最近一次用户快捷键请求匹配时才会被接受。
+本地终端会自动提供这些适配器路径。SSH 会话需要先在“设置 → 终端 → 感知与集成”中安装或修复远程 Shell 集成；适配器会安装到 `~/.taim/shell-integration`。只有 SSH 服务器接受 Taim 针对当前通道发送的能力标记时，Shell 才会导出这些路径。限制严格的服务器仍可通过标准 OSC 7 获得目录感知，但会停用私有编辑器增强。已加载的适配器会在 tmux、GNU screen 和 Zellij 中抑制私有消息，因为共享窗格无法按附加客户端隔离这些消息。启用后的适配器只上报编辑器身份、模式、选区形态和能力，以及用户明确请求复制或剪切的选区内容。剪贴板响应有长度限制，而且只有与最近一次用户快捷键请求匹配时才会被接受。
 
 ### 退格键与删除键兼容性
 
@@ -99,7 +99,7 @@ Emacs 可在启动文件中加入：
 
 运行时状态和保存配置回答的是不同问题：
 
-- 保存配置：OxideTerm 应该连接哪个主机？
+- 保存配置：Taim 应该连接哪个主机？
 - 运行时节点：这个主机当前是否连接或正在重连？
 - 终端会话：哪个可见 shell 附着在运行时上？
 - SFTP 会话：文件浏览是否正在使用在线传输？

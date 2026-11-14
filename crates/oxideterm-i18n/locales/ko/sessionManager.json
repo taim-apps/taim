@@ -157,7 +157,7 @@
       "open_failed": "원격 데스크톱 연결을 열지 못했습니다",
       "delete_failed": "원격 데스크톱 연결을 삭제하지 못했습니다",
       "confirm_delete": "원격 데스크톱 연결 \"{{name}}\"을(를) 삭제할까요?",
-      "legacy_security_message": "서버가 레거시 RDP 보안만 지원하지만, 이 버전의 OxideTerm에는 레거시 RDP 엔진이 더 이상 포함되어 있지 않습니다."
+      "legacy_security_message": "서버가 레거시 RDP 보안만 지원하지만, 이 버전의 Taim에는 레거시 RDP 엔진이 더 이상 포함되어 있지 않습니다."
     },
     "privilege_credentials": {
       "title": "권한 자격 증명",

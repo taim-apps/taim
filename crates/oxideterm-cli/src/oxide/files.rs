@@ -18,7 +18,7 @@ pub(super) fn read_oxide_file(path: &str, json: bool) -> CliResult<Vec<u8>> {
     fs::read(path).map_err(|error| {
         CliError::new(
             "oxide_read_failed",
-            format!("failed to read .oxide file {path}: {error}"),
+            format!("failed to read .taim file {path}: {error}"),
             json,
         )
     })
@@ -82,7 +82,7 @@ pub(super) fn write_output_file(path: &str, bytes: &[u8], json: bool) -> CliResu
     fs::write(path, bytes).map_err(|error| {
         CliError::new(
             "oxide_export_failed",
-            format!("failed to write .oxide file {}: {error}", path.display()),
+            format!("failed to write .taim file {}: {error}", path.display()),
             json,
         )
     })

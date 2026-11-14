@@ -50,11 +50,11 @@
       "add_node": "Ajouter le nœud"
     },
     "import": {
-      "title": "Importer la configuration depuis un fichier .oxide",
+      "title": "Importer la configuration depuis un fichier .taim",
       "close": "Fermer",
-      "select_file": "Sélectionner le fichier .oxide",
+      "select_file": "Sélectionner le fichier .taim",
       "instructions_title": "Instructions d'importation",
-      "instructions_1": "Sélectionnez le fichier .oxide exporté par Taim",
+      "instructions_1": "Sélectionnez le fichier .taim exporté par Taim",
       "instructions_2": "Entrez le mot de passe de chiffrement défini lors de l'exportation",
       "instructions_3": "Après le déchiffrement et l’aperçu, vous pouvez choisir quelles connexions, quels groupes de paramètres de l'application, quelles préférences des plugins et quelles redirections de port importer",
       "instructions_4": "Les phrases secrètes de clés incluses seront stockées de manière sécurisée dans le trousseau système ; les mots de passe serveur enregistrés ne font pas partie du fichier",
@@ -152,7 +152,7 @@
       "merged": "Fusionnées : {{count}}",
       "errors": "Erreurs :",
       "auto_close": "La fenêtre se fermera automatiquement dans 2 secondes...",
-      "passwords_not_included": "Les mots de passe serveur enregistrés ne sont jamais inclus dans les fichiers .oxide. Les connexions avec authentification par mot de passe peuvent vous demander de ressaisir le mot de passe plus tard.",
+      "passwords_not_included": "Les mots de passe serveur enregistrés ne sont jamais inclus dans les fichiers .taim. Les connexions avec authentification par mot de passe peuvent vous demander de ressaisir le mot de passe plus tard.",
       "error_password": "Mot de passe incorrect, impossible de déchiffrer le fichier",
       "error_tampered": "La vérification du fichier a échoué, les données peuvent avoir été altérées",
       "error_enter_password": "Veuillez entrer le mot de passe de déchiffrement",
@@ -534,7 +534,7 @@
         "appearance": "Apparence",
         "connections": "Connexions",
         "ssh": "Clés SSH",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "Paramètres du terminal",
@@ -597,8 +597,8 @@
         "no_keys": "Aucune clé trouvée à l'emplacement par défaut."
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "Configurer Taim Sens en ligne avec votre propre API.",
+        "title": "Taim Copilot",
+        "description": "Configurer Taim Copilot en ligne avec votre propre API.",
         "enable": {
           "title": "Activer les fonctionnalités IA",
           "shortcut_windows": "Appuyez sur Ctrl+Shift+I dans le terminal pour ouvrir le panneau IA",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": "Exporter la configuration vers un fichier .oxide",
+    "title": "Exporter la configuration vers un fichier .taim",
     "close": "Fermer",
     "select_connections": "Sélectionner les connexions à exporter ({{selected}}/{{total}})",
     "select_all": "Tout sélectionner",
@@ -727,7 +727,7 @@
     "include_app_settings": "Inclure les paramètres globaux",
     "include_app_settings_description": "Exporter l'apparence du terminal, les préférences de comportement et les autres paramètres de l'application Taim.",
     "app_settings_sections_title": "Sections des paramètres de l'application",
-    "app_settings_sections_hint": "Choisissez quels groupes de paramètres de l'application inclure dans le fichier .oxide.",
+    "app_settings_sections_hint": "Choisissez quels groupes de paramètres de l'application inclure dans le fichier .taim.",
     "app_settings_include_env_vars": "Inclure les variables d'environnement du terminal local",
     "app_settings_include_env_vars_description": "Peut contenir des valeurs spécifiques à la machine ou sensibles.",
     "app_settings_section_terminal_appearance": "Apparence du terminal",
@@ -750,7 +750,7 @@
     "security_contains": "Le fichier contient les connexions, redirections et phrases secrètes de clés sélectionnées",
     "security_settings": "Inclure les paramètres globaux : {{app}} ; inclure les préférences des plugins : {{plugin}}",
     "security_portable_secrets": "Inclure les secrets portables : {{portable}}",
-    "security_passwords_excluded": "Les mots de passe serveur enregistrés ne sont jamais inclus dans le fichier .oxide",
+    "security_passwords_excluded": "Les mots de passe serveur enregistrés ne sont jamais inclus dans le fichier .taim",
     "security_no_session": "Les données de session ne sont PAS incluses — uniquement les configurations de connexion",
     "security_keep_safe": "Veuillez conserver le mot de passe de chiffrement en sécurité, car il ne peut pas être récupéré s'il est perdu",
     "cancel": "Annuler",
@@ -792,7 +792,7 @@
     "include_passwords": "Inclure les mots de passe serveur enregistrés",
     "include_passwords_description": "Désactivé par défaut. Les connexions par mot de passe peuvent nécessiter une nouvelle saisie après importation.",
     "include_key_passphrases": "Inclure les phrases secrètes des clés externes",
-    "include_key_passphrases_description": "Conserve les phrases secrètes de clés/certificats enregistrées dans le fichier .oxide chiffré.",
+    "include_key_passphrases_description": "Conserve les phrases secrètes de clés/certificats enregistrées dans le fichier .taim chiffré.",
     "include_managed_keys": "Inclure les clés gérées",
     "include_managed_keys_description": "Nécessaire pour les connexions qui utilisent des clés SSH gérées par Taim.",
     "include_managed_key_passphrases": "Inclure les phrases secrètes des clés gérées",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} clé(s) gérée(s)",
     "summary_managed_key_passphrases": "{{count}} phrase(s) secrète(s) de clé gérée",
     "warning_passwords_included": "{{count}} mot(s) de passe serveur enregistrés seront inclus dans le fichier chiffré.",
-    "security_passwords_included": "Les mots de passe serveur enregistrés sont inclus dans ce fichier .oxide chiffré",
+    "security_passwords_included": "Les mots de passe serveur enregistrés sont inclus dans ce fichier .taim chiffré",
     "include_serial_profiles": "Inclure les profils série",
     "include_telnet_profiles": "Inclure les profils Telnet",
     "include_mosh_profiles": "Inclure les profils Mosh",

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-/// 后端目录的协议族取值；与 `oxideterm-ai` 的 provider 分派表严格对齐。
+/// 后端目录的协议族取值；与 `taim-ai` 的 provider 分派表严格对齐。
 /// 不含 `ollama`：本地服务不进托管目录。
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

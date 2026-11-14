@@ -665,7 +665,7 @@ impl WorkspaceApp {
             };
             let result = runtime
                 .spawn_blocking(move || {
-                    let path = directory.join(format!("{file_stem}.oxideterm-highlights.json"));
+                    let path = directory.join(format!("{file_stem}.taim-highlights.json"));
                     std::fs::write(path, json).map_err(|error| error.to_string())
                 })
                 .await
@@ -854,7 +854,7 @@ impl WorkspaceApp {
             };
             let result = runtime
                 .spawn_blocking(move || {
-                    let path = directory.join(format!("{file_stem}.oxideterm-scheme.json"));
+                    let path = directory.join(format!("{file_stem}.taim-scheme.json"));
                     std::fs::write(path, json).map_err(|error| error.to_string())
                 })
                 .await

@@ -54,7 +54,7 @@ const TERMINAL_COMMAND_CONTEXT_CHIP_MAX_WIDTH: f32 = 260.0; // Keep context chip
 const TERMINAL_COMMAND_PROJECT_CHIP_MAX_WIDTH: f32 = 240.0; // Project labels are shorter than cwd/git labels in Tauri.
 const TERMINAL_COMMAND_TOOLBAR_HEIGHT: f32 = 32.0;
 pub(in crate::workspace) const TERMINAL_SENDER_COMPACT_HEIGHT: f32 = 32.0;
-const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "OXIDETERM_PRIVILEGE_DEBUG";
+const PRIVILEGE_PROMPT_DEBUG_ENV: &str = "TAIM_PRIVILEGE_DEBUG";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct MatchedPrivilegeCredential {
@@ -79,7 +79,7 @@ fn tab_kind_allows_privilege_prompt_helper(tab_kind: &TabKind) -> bool {
 
 fn log_privilege_prompt_helper(args: std::fmt::Arguments<'_>) {
     if std::env::var_os(PRIVILEGE_PROMPT_DEBUG_ENV).is_some() {
-        eprintln!("[oxideterm:privilege] {args}");
+        eprintln!("[taim:privilege] {args}");
     }
 }
 

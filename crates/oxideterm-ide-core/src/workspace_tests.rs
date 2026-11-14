@@ -88,13 +88,13 @@ impl IdeFileSystem for MemoryFs {
 }
 
 fn local_file(name: &str) -> IdeLocation {
-    IdeLocation::local(format!("/tmp/oxideterm/{name}"))
+    IdeLocation::local(format!("/tmp/taim/{name}"))
 }
 
 #[test]
 fn open_file_reuses_existing_tab_for_same_location() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
 
     let first = workspace
         .open_file(
@@ -122,7 +122,7 @@ fn open_file_reuses_existing_tab_for_same_location() {
 #[test]
 fn edits_mark_dirty_and_save_clears_dirty() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("README.md"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -149,7 +149,7 @@ fn edits_mark_dirty_and_save_clears_dirty() {
 #[test]
 fn replacing_buffer_with_identical_text_keeps_dirty_state() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("clean.txt"), "same", SavedFileVersion::unknown())
         .unwrap()
@@ -165,7 +165,7 @@ fn replacing_buffer_with_identical_text_keeps_dirty_state() {
 #[test]
 fn save_tab_with_clears_dirty_only_after_success() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("save.rs"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -191,7 +191,7 @@ fn save_tab_with_clears_dirty_only_after_success() {
 #[test]
 fn stale_save_completion_preserves_newer_dirty_text() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("race.rs"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -237,7 +237,7 @@ fn stale_save_completion_preserves_newer_dirty_text() {
 #[test]
 fn close_after_save_keeps_tab_open_when_newer_edit_arrives() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(
             local_file("close-race.rs"),
@@ -279,7 +279,7 @@ fn close_after_save_keeps_tab_open_when_newer_edit_arrives() {
 #[test]
 fn reload_tab_with_refuses_dirty_buffers() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("reload.rs"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -300,7 +300,7 @@ fn reload_tab_with_refuses_dirty_buffers() {
 #[test]
 fn reload_tab_with_replaces_clean_buffer() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let version = SavedFileVersion {
         size_bytes: Some(6),
         modified_millis: Some(42),
@@ -326,7 +326,7 @@ fn reload_tab_with_replaces_clean_buffer() {
 #[test]
 fn dirty_close_requires_confirmation_and_cancel_keeps_tab() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("dirty.txt"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -349,7 +349,7 @@ fn dirty_close_requires_confirmation_and_cancel_keeps_tab() {
 #[test]
 fn dirty_close_discard_removes_tab() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("dirty.txt"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -369,7 +369,7 @@ fn dirty_close_discard_removes_tab() {
 #[test]
 fn close_all_tabs_stops_on_first_dirty_tab() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = workspace
         .open_file(local_file("dirty.txt"), "old", SavedFileVersion::unknown())
         .unwrap()
@@ -589,14 +589,14 @@ fn restore_skips_after_user_closed_project() {
 #[test]
 fn restore_skips_when_current_project_has_dirty_edits() {
     let mut source = IdeWorkspace::new();
-    source.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    source.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     source
         .open_file(local_file("a.rs"), "a", SavedFileVersion::unknown())
         .unwrap();
     let snapshot = source.snapshot().unwrap();
 
     let mut target = IdeWorkspace::new();
-    target.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    target.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = target
         .open_file(local_file("b.rs"), "b", SavedFileVersion::unknown())
         .unwrap()
@@ -614,7 +614,7 @@ fn restore_skips_when_current_project_has_dirty_edits() {
 #[test]
 fn tab_pin_state_round_trips_through_snapshot() {
     let mut source = IdeWorkspace::new();
-    source.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    source.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(tab_id) = source
         .open_file(
             local_file("pinned.rs"),
@@ -651,7 +651,7 @@ fn tab_pin_state_round_trips_through_snapshot() {
 #[test]
 fn reorders_tabs_before_target() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(first) = workspace
         .open_file(local_file("a.rs"), "a", SavedFileVersion::unknown())
         .unwrap()
@@ -684,7 +684,7 @@ fn reorders_tabs_before_target() {
 #[test]
 fn reorders_tabs_to_dnd_target_index() {
     let mut workspace = IdeWorkspace::new();
-    workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+    workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
     let OpenFileOutcome::Opened(first) = workspace
         .open_file(local_file("a.rs"), "a", SavedFileVersion::unknown())
         .unwrap()
@@ -781,7 +781,7 @@ fn workspace_snapshot_memory() {
     for bytes in [16 * 1024 * 1024, 64 * 1024 * 1024] {
         let baseline = allocated();
         let mut workspace = IdeWorkspace::new();
-        workspace.open_project(IdeLocation::local("/tmp/oxideterm"), "OxideTerm");
+        workspace.open_project(IdeLocation::local("/tmp/taim"), "Taim");
         let OpenFileOutcome::Opened(tab_id) = workspace
             .open_file(
                 local_file("memory.txt"),

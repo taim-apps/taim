@@ -19,8 +19,6 @@ pub struct NativePluginManifest {
     #[serde(default)]
     pub author: Option<String>,
     #[serde(default)]
-    pub main: Option<String>,
-    #[serde(default)]
     pub engines: Option<NativePluginEngines>,
     #[serde(default)]
     pub manifest_version: Option<u8>,
@@ -59,7 +57,7 @@ pub struct NativePluginPermissions {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct NativePluginEngines {
     #[serde(default)]
-    pub oxideterm: Option<String>,
+    pub taim: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

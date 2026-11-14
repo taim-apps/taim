@@ -164,7 +164,7 @@ impl WorkspaceApp {
         let title = self
             .active_tab(cx)
             .map(|tab| self.tab_display_title(tab))
-            .unwrap_or_else(|| "OxideTerm".to_string());
+            .unwrap_or_else(|| "Taim".to_string());
         // Keep Entity borrows out of window rendering callbacks.
         let active_tab_projection = self
             .active_tab(cx)
@@ -1321,7 +1321,7 @@ impl WorkspaceApp {
             .when(
                 self.session_manager.read(cx).oxide_import_dialog.is_some(),
                 |root| {
-                    // .oxide dialogs are application-level import flows. Portal
+                    // .taim dialogs are application-level import flows. Portal
                     // them beside the command palette so their backdrop covers
                     // activity, session, tab, content, and companion sidebars.
                     root.child(self.render_oxide_import_dialog(cx))
@@ -1337,11 +1337,8 @@ impl WorkspaceApp {
             .when(self.command_palette.read(cx).is_open(), |root| {
                 root.child(self.render_command_palette(cx))
             })
-            .when(self.version_migration.open, |root| {
-                root.child(self.render_version_migration_modal(window, cx))
-            })
             .when(
-                self.onboarding.open && !self.version_migration.open,
+                self.onboarding.open,
                 |root| root.child(self.render_onboarding_modal(window, cx)),
             )
             .when(

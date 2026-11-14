@@ -17,7 +17,7 @@ use cpal::{
 use crate::queue::BoundedPcmQueue;
 
 const DEFAULT_BUFFER_DURATION_MILLISECONDS: usize = 500;
-const AUDIO_PLAYBACK_THREAD_NAME: &str = "oxideterm-pcm-audio";
+const AUDIO_PLAYBACK_THREAD_NAME: &str = "taim-pcm-audio";
 
 /// Plays bounded little-endian signed 16-bit PCM without blocking producers.
 #[derive(Debug)]
@@ -96,7 +96,7 @@ impl AudioPlaybackWorker {
             .name(AUDIO_PLAYBACK_THREAD_NAME.to_string())
             .spawn(move || {
                 if let Err(error) = run_pcm_output(queue, shutdown_rx, sample_rate, channels) {
-                    eprintln!("[oxideterm:pcm-audio] playback unavailable: {error}");
+                    eprintln!("[taim:pcm-audio] playback unavailable: {error}");
                 }
             })?;
         Ok(Self {
@@ -113,7 +113,7 @@ impl AudioPlaybackWorker {
         if let Some(handle) = self.handle.take()
             && let Err(error) = handle.join()
         {
-            eprintln!("[oxideterm:pcm-audio] playback worker panicked: {error:?}");
+            eprintln!("[taim:pcm-audio] playback worker panicked: {error:?}");
         }
     }
 }
@@ -226,7 +226,7 @@ where
         .build_output_stream::<T, _, _>(
             config,
             move |output, _| queue.fill(output),
-            |error| eprintln!("[oxideterm:pcm-audio] output stream error: {error}"),
+            |error| eprintln!("[taim:pcm-audio] output stream error: {error}"),
             None,
         )
         .map_err(|error| format!("build output stream: {error}"))

@@ -50,11 +50,11 @@
       "add_node": "添加节点"
     },
     "import": {
-      "title": "从 .oxide 文件导入配置",
+      "title": "从 .taim 文件导入配置",
       "close": "关闭",
-      "select_file": "选择 .oxide 文件",
+      "select_file": "选择 .taim 文件",
       "instructions_title": "导入说明",
-      "instructions_1": "选择 Taim 导出的 .oxide 文件",
+      "instructions_1": "选择 Taim 导出的 .taim 文件",
       "instructions_2": "输入导出时设置的加密密码",
       "instructions_3": "解密并预览后，可以选择要导入的连接、应用设置分组、插件偏好和端口转发",
       "instructions_4": "文件中包含的密钥口令会安全存入系统钥匙串；已保存的服务器密码不会出现在文件中",
@@ -152,7 +152,7 @@
       "renamed": "⚠️ 因冲突被重命名: {{count}}",
       "errors": "错误:",
       "auto_close": "窗口将在 2 秒后自动关闭...",
-      "passwords_not_included": ".oxide 文件从不包含已保存的服务器密码。使用密码认证的连接导入后，后续可能需要你重新输入密码。",
+      "passwords_not_included": ".taim 文件从不包含已保存的服务器密码。使用密码认证的连接导入后，后续可能需要你重新输入密码。",
       "error_password": "密码错误，无法解密文件",
       "error_tampered": "文件验证失败，数据可能已被篡改",
       "error_enter_password": "请输入解密密码",
@@ -534,7 +534,7 @@
         "appearance": "外观",
         "connections": "连接",
         "ssh": "SSH 密钥",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "终端设置",
@@ -597,8 +597,8 @@
         "no_keys": "在默认位置未找到密钥。"
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "使用您自己的 API 配置内联 Taim Sens。",
+        "title": "Taim Copilot",
+        "description": "使用您自己的 API 配置内联 Taim Copilot。",
         "enable": {
           "title": "启用 AI 功能",
           "shortcut_windows": "在终端按 Ctrl+Shift+I 打开 AI 面板",
@@ -696,7 +696,7 @@
     }
   },
   "export": {
-    "title": "导出配置到 .oxide 文件",
+    "title": "导出配置到 .taim 文件",
     "close": "关闭",
     "select_connections": "选择要导出的连接 ({{selected}}/{{total}})",
     "select_all": "全选",
@@ -714,7 +714,7 @@
     "include_app_settings": "包含全局设置",
     "include_app_settings_description": "导出终端外观、操作习惯和其他 Taim 应用设置。",
     "app_settings_sections_title": "应用设置分组",
-    "app_settings_sections_hint": "选择要包含到 .oxide 文件中的应用设置分组。",
+    "app_settings_sections_hint": "选择要包含到 .taim 文件中的应用设置分组。",
     "app_settings_include_env_vars": "包含本地终端环境变量",
     "app_settings_include_env_vars_description": "可能包含机器相关或敏感值。",
     "app_settings_section_terminal_appearance": "终端外观",
@@ -737,7 +737,7 @@
     "security_contains": "文件包含所选连接、转发规则和密钥口令",
     "security_settings": "包含全局设置：{{app}}；包含插件偏好：{{plugin}}",
     "security_portable_secrets": "包含便携秘密项：{{portable}}",
-    "security_passwords_excluded": "保存的服务器密码不会写入 .oxide 文件",
+    "security_passwords_excluded": "保存的服务器密码不会写入 .taim 文件",
     "security_no_session": "会话数据不会包含——仅连接配置",
     "security_keep_safe": "请妥善保管加密密码，丢失无法恢复",
     "cancel": "取消",
@@ -779,7 +779,7 @@
     "include_passwords": "包含已保存的服务器密码",
     "include_passwords_description": "默认关闭。导入后，密码认证连接可能需要重新输入密码。",
     "include_key_passphrases": "包含外部密钥口令",
-    "include_key_passphrases_description": "将已保存的密钥/证书口令保存在加密的 .oxide 文件中。",
+    "include_key_passphrases_description": "将已保存的密钥/证书口令保存在加密的 .taim 文件中。",
     "include_managed_keys": "包含托管密钥",
     "include_managed_keys_description": "使用 Taim 托管 SSH 密钥的连接需要启用此项。",
     "include_managed_key_passphrases": "包含托管密钥口令",
@@ -794,7 +794,7 @@
     "summary_managed_keys": "{{count}} 个托管密钥",
     "summary_managed_key_passphrases": "{{count}} 个托管密钥口令",
     "warning_passwords_included": "将包含 {{count}} 个已保存的服务器密码到加密文件中。",
-    "security_passwords_included": "已保存的服务器密码会包含在这个加密的 .oxide 文件中",
+    "security_passwords_included": "已保存的服务器密码会包含在这个加密的 .taim 文件中",
     "include_serial_profiles": "包含串口配置",
     "include_telnet_profiles": "包含 Telnet 配置",
     "include_mosh_profiles": "包含 Mosh 配置",

@@ -9,7 +9,7 @@ pub(super) fn start_rdp_worker(
     request_rx: mpsc::Receiver<RemoteDesktopHelperRequest>,
 ) -> thread::JoinHandle<()> {
     thread::Builder::new()
-        .name("oxideterm-rdp-session".to_string())
+        .name("taim-rdp-session".to_string())
         .spawn(move || {
             if let Err(error) = run_rdp_worker(config, writer.clone(), request_rx) {
                 let _ = send_event(
@@ -103,7 +103,7 @@ pub(super) fn start_client_rdp_session(
         client_rdp_output_channel(RDP_CLIENT_OUTPUT_QUEUE_CAPACITY);
 
     let join_handle = thread::Builder::new()
-        .name("oxideterm-rdp-client".to_string())
+        .name("taim-rdp-client".to_string())
         .spawn(move || {
             run_client_rdp_thread(client_config, input_rx, client_input_tx, client_output_tx)
         })

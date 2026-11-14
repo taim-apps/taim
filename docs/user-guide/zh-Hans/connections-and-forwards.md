@@ -26,13 +26,13 @@
 | Electerm | 包含 `bookmarkGroups` 和 `bookmarks` 的书签 JSON，或旧式书签数组 |
 | FinalShell | `conn` 文件夹，或包含 `conn` 的 FinalShell 数据文件夹 |
 
-OxideTerm 会导入名称、分组、主机、端口、用户名以及受支持的密钥文件路径等安全连接元数据。密码、口令、内嵌私钥、证书、代理凭据及其他敏感值不会被导入。不受支持的代理、跳板机和端口转发设置会作为预览警告显示。完成元数据导入后，请在 OxideTerm 中配置认证并复核这些高级设置。
+Taim 会导入名称、分组、主机、端口、用户名以及受支持的密钥文件路径等安全连接元数据。密码、口令、内嵌私钥、证书、代理凭据及其他敏感值不会被导入。不受支持的代理、跳板机和端口转发设置会作为预览警告显示。完成元数据导入后，请在 Taim 中配置认证并复核这些高级设置。
 
 ## 连接运行时
 
 保存配置和在线运行时节点不是同一个东西：
 
-- 保存配置：OxideTerm 应该使用的主机和连接设置。
+- 保存配置：Taim 应该使用的主机和连接设置。
 - SSH 节点：某个主机当前在线或正在重连的运行时状态。
 - 终端会话：附着到 SSH 节点的可见 shell。
 - SFTP 会话：附着到 SSH 节点的文件浏览或传输页面。
@@ -100,9 +100,9 @@ OxideTerm 会导入名称、分组、主机、端口、用户名以及受支持�
 使用应用检查可见连接和转发状态。CI、可审查导出或支持流程再使用 CLI 伴侣工具：
 
 ```sh
-oxideterm connections validate --strict
-oxideterm connections export --format raw-safe --json
-oxideterm forwards validate --json
+taim connections validate --strict
+taim connections export --format raw-safe --json
+taim forwards validate --json
 ```
 
 `raw-safe` 输出用于审查和自动化，不包含凭据值。

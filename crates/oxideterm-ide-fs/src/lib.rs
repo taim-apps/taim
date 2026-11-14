@@ -3,7 +3,7 @@
 
 //! File-system adapters for the native IDE owner.
 //!
-//! `oxideterm-ide-core` intentionally stays transport-free. This crate is the
+//! `taim-ide-core` intentionally stays transport-free. This crate is the
 //! bridge layer that binds the core `IdeFileSystem` shape to local disk and to
 //! the Tauri-compatible node-first SFTP/agent path.
 

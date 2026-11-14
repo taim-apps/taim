@@ -115,7 +115,7 @@ pub struct NativePluginBackendAdapters<'a> {
     pub forwarding_registry: &'a ForwardingRegistry,
     pub forwarding_runtime: &'a Arc<tokio::runtime::Runtime>,
     pub transfer_manager: &'a Arc<SftpTransferManager>,
-    // Provided by the embedding application (e.g. oxideterm-gpui-app).
+    // Provided by the embedding application (e.g. taim-gpui-app).
     // The host-api crate must not infer it from its own CARGO_PKG_VERSION
     // because that is the library version, not the application version
     // surfaced to plugins via get_app_version.

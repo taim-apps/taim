@@ -15,7 +15,7 @@ function sampleIssue() {
     title: '面包屑无法横向滚动',
     state: 'open',
     labels: ['bug'],
-    body: `### OxideTerm version / 版本
+    body: `### Taim version / 版本
 
 2.0.11
 

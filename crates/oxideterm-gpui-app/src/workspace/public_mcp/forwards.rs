@@ -175,7 +175,7 @@ impl WorkspaceApp {
             return;
         };
         if mutation.persisted {
-            // Saved forwards are part of both .oxide export and Cloud Sync snapshots.
+            // Saved forwards are part of both .taim export and Cloud Sync snapshots.
             self.queue_cloud_sync_dirty_refresh(cx);
         }
         let projection = {

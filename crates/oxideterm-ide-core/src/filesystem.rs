@@ -249,7 +249,7 @@ pub type IdeFsFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, IdeFileError
 
 /// Async file-system boundary used by node-first adapters.
 ///
-/// `oxideterm-ide-core` owns editor/project state, but it must not own SSH,
+/// `taim-ide-core` owns editor/project state, but it must not own SSH,
 /// SFTP, or GPUI runtimes. The async trait keeps that Tauri-style separation:
 /// upper layers acquire a local or node-backed provider, await file work there,
 /// then feed plain data back into `IdeWorkspace`.

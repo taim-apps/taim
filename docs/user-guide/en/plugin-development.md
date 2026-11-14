@@ -1,6 +1,6 @@
 # Native Plugin Development
 
-This guide describes the OxideTerm Native plugin model. It is intentionally different from the Tauri/Web plugin model: native plugins do not run React components, do not inject CSS, and do not execute `main.js` through a WebView. A native plugin is discovered through `plugin.json`, then either contributes manifest-only metadata or runs through a host-owned process/WASM runtime bridge.
+This guide describes the Taim Native plugin model. Native plugins do not run React components and do not inject CSS. A native plugin is discovered through `plugin.json`, then either contributes manifest-only metadata or runs through a host-owned process/WASM runtime bridge.
 
 ## Contents
 
@@ -271,7 +271,7 @@ The process runtime has one line-oriented conversation.
 
 ```mermaid
 sequenceDiagram
-    participant Host as OxideTerm Host
+    participant Host as Taim Host
     participant Plugin as Plugin Process
     Host->>Plugin: activate request on stdin
     Plugin-->>Host: registerContribution sidebar-panel on stdout
@@ -454,7 +454,7 @@ Read a remote file through SFTP:
 
 That SFTP call also requires the `filesystem.read` capability. Write operations require `filesystem.write`. Legacy SCP transfers use the same capability pair and must target an online node. Port forwarding mutations require `network.forward`.
 
-Import an `.oxide` bundle:
+Import an `.taim` bundle:
 
 ```json
 {
@@ -494,7 +494,7 @@ Register a tab view:
         "controls": [
           {
             "kind": "markdown",
-            "text": "This tab is rendered by OxideTerm, not by plugin HTML."
+            "text": "This tab is rendered by Taim, not by plugin HTML."
           }
         ]
       }
@@ -607,7 +607,6 @@ flowchart TB
     RuntimePlan --> ManifestOnly["manifest-only"]
     RuntimePlan --> Process["process runtime"]
     RuntimePlan --> Wasm["wasm runtime"]
-    RuntimePlan --> Legacy["legacy-js visible but not executable"]
 
     Process --> Protocol["JSON Lines Protocol"]
     Wasm --> Protocol
@@ -632,15 +631,12 @@ The plugin never receives raw GPUI elements, DOM nodes, React instances, SSH tra
 
 | Area | Tauri/Web Plugin | Native Plugin |
 |---|---|---|
-| Runtime | ESM `main.js` loaded through dynamic import | `runtime.kind` is `process`, `wasm`, or `manifest-only` |
+| Runtime | Not supported | `runtime.kind` is `process`, `wasm`, or `manifest-only` |
 | UI | React components and CSS | Declarative native UI schema rendered by GPUI |
 | Shared modules | `window.__OXIDE__` | Not available |
 | Styling | CSS and theme variables | Host-owned native controls only |
 | Host API | Frozen `PluginContext` object | JSON protocol calls with namespace/method/args |
-| Legacy JS | Executable in Tauri | Shown as `legacy-js`, not executed |
 | Security boundary | Browser membrane plus Tauri commands | Runtime bridge, permission gates, scoped storage/secrets |
-
-If a plugin has `main` but no native `runtime` block, Native classifies it as legacy JS. It can appear in Plugin Manager for migration, but it is not executed.
 
 ## Plugin Directory
 
@@ -655,7 +651,7 @@ Plugins live under the app configuration directory:
   locales/
 ```
 
-Use `oxideterm paths --json` to find the active configuration directory. The CLI can enable, disable, and inspect plugin state for headless workflows, but interactive install/update/uninstall work is owned by the desktop Plugin Manager.
+Use `taim paths --json` to find the active configuration directory. The CLI can enable, disable, and inspect plugin state for headless workflows, but interactive install/update/uninstall work is owned by the desktop Plugin Manager.
 
 ## Minimal Manifest-Only Plugin
 
@@ -840,7 +836,7 @@ A registration must use the same plugin id as the plugin that emitted it. Dispos
 
 ## Declarative Native UI
 
-Native plugins select OxideTerm components through a versioned schema. The
+Native plugins select Taim components through a versioned schema. The
 plugin supplies data and receives events; the host supplies the real shared
 components, theme tokens, density, typography, focus, IME behavior,
 accessibility semantics, and responsive layout. Plugin runtimes never receive
@@ -890,7 +886,7 @@ Supported control kinds:
 | `radioGroup`, `radio-group`, `segmentedControl`, `segmented-control`, `slider` | Shared choice/range controls; require stable `id` values |
 | `button`, `iconButton`, `icon-button` | Shared actions; actionable only with `id` and while enabled/not loading; icon buttons also require `icon` and `label` |
 | `alert` | Semantic host notice with `tone`, optional icon, title, and description |
-| `markdown` | Parsed using OxideTerm's Markdown renderer; background images and local-file links are disabled |
+| `markdown` | Parsed using Taim's Markdown renderer; background images and local-file links are disabled |
 | `code`, `codeBlock`, `code-block` | Code block |
 | `statusBadge`, `status-badge`, `badge` | Shared status pill with semantic tone/strength |
 | `progress` | Shared progress display; values may be `0..1` or `0..100` |
@@ -974,7 +970,7 @@ Common namespaces include:
 | `app` | Theme, platform, version, settings snapshots |
 | `settings` | Plugin and syncable settings |
 | `storage` | Plugin-scoped JSON KV |
-| `sync` | `.oxide`, saved connections, plugin settings, sync metadata |
+| `sync` | `.taim`, saved connections, plugin settings, sync metadata |
 | `secrets` | Plugin-scoped secret storage |
 | `ui` | Toasts, confirm dialogs, layout, progress |
 
@@ -1041,7 +1037,7 @@ Current capability names are:
 
 The Plugin Manager presents all requested sensitive capabilities together when a plugin is enabled. Activation waits for approval, then the runtime receives the effective permission set in the `activate` request. Treat that request as the source of truth. A version-only update does not prompt again and does not expand access. Adding a capability or changing the runtime boundary requires a new review; removing capabilities narrows access without another prompt.
 
-Process plugins deserve special care: `runtime.process.trusted` is implicit and cannot be removed from their approval. The process is not confined by an OxideTerm OS sandbox, so its executable can exercise the operating-system access of the current user independently of Host API gates. Install and approve process plugins only from trusted publishers. WASM and process plugins must not be described as having the same security boundary.
+Process plugins deserve special care: `runtime.process.trusted` is implicit and cannot be removed from their approval. The process is not confined by an Taim OS sandbox, so its executable can exercise the operating-system access of the current user independently of Host API gates. Install and approve process plugins only from trusted publishers. WASM and process plugins must not be described as having the same security boundary.
 
 HTTP requests currently use the compatibility adapter. A plugin must request both `legacy.invoke` and `network.http`, and must list `plugin_http_request` in `contributes.apiCommands` before calling `api.invoke` with that command.
 
@@ -1056,7 +1052,7 @@ Use the smallest storage boundary that fits the data:
 | User-visible plugin option | `contributes.settings` and `settings.*` | Typed values; safe for export/import when not secret |
 | Plugin internal cache | `storage.*` | Plugin-scoped JSON KV with size limits |
 | Token/password/key | `secrets.*` | OS keychain-backed plugin-scoped storage; raw reads require `credentials.raw.read`, while set/has/delete require `credentials.manage` |
-| Cross-machine plugin preferences | plugin settings import/export or `.oxide` | Do not include raw secrets unless the encrypted portable flow explicitly supports them |
+| Cross-machine plugin preferences | plugin settings import/export or `.taim` | Do not include raw secrets unless the encrypted portable flow explicitly supports them |
 
 Never put credentials in plugin ids, names, labels, logs, AI prompts, event payloads, or support bundles.
 
@@ -1105,9 +1101,9 @@ During development:
 5. Use CLI only for headless state/settings checks:
 
 ```sh
-oxideterm plugins list --json
-oxideterm plugins enable com.example.native-dashboard --dry-run --json
-oxideterm plugins settings export --json
+taim plugins list --json
+taim plugins enable com.example.native-dashboard --dry-run --json
+taim plugins settings export --json
 ```
 
 ## Interface Reference
@@ -1121,7 +1117,6 @@ interface NativePluginManifest {
   version: string;
   description?: string;
   author?: string;
-  main?: string; // Tauri legacy JS entry; visible but not executed by Native.
   engines?: { oxideterm?: string };
   manifestVersion?: number;
   format?: string;
@@ -1223,12 +1218,11 @@ Validation rules:
 
 - `id`, `name`, `version`, contribution ids, titles, and icons must be non-empty text.
 - Activity-bar item commands must be non-empty, item ids must be unique within the plugin, and `position` accepts only `top` or `bottom`.
-- Tab, sidebar-panel, and activity-bar-item icons resolve against OxideTerm's bundled Lucide icons. Matching ignores ASCII case, hyphens, and underscores; unsupported names fall back to `Puzzle`.
+- Tab, sidebar-panel, and activity-bar-item icons resolve against Taim's bundled Lucide icons. Matching ignores ASCII case, hyphens, and underscores; unsupported names fall back to `Puzzle`.
 - Relative paths must stay inside the plugin directory.
 - `terminalTransports` currently accepts `telnet`.
 - `apiCommands` entries are compatibility-adapter commands such as `get_app_version` or `plugin_http_request`; direct host APIs are not listed there.
 - Omit `runtime` for a manifest-only plugin; an empty runtime entry is invalid.
-- Legacy `main` without `runtime` produces `legacy-js` state and is not executed.
 
 ### Protocol Interfaces
 
@@ -1677,8 +1671,8 @@ SCP is a POSIX compatibility transport, not a browsing API. Use `sftp.listDir`, 
 | `sync.applySavedConnectionsSnapshot` | `{ snapshot: object, conflictStrategy?: 'rename' | 'skip' | 'replace' | 'merge' }` | Apply result |
 | `sync.getLocalSyncMetadata` | `{}` | Revision metadata |
 | `sync.preflightExport` | `{ connectionIds?: string[], embedKeys?: boolean, includeManagedKeys?: boolean }` | Export preflight result. Managed keys are excluded by default for plugin-driven sync. |
-| `sync.exportOxide` | `{ connectionIds?: string[], password: string, embedKeys?: boolean, includeManagedKeys?: boolean, includeManagedKeyPassphrases?: boolean, includeAppSettings?: boolean, selectedAppSettingsSections?: string[], includePluginSettings?: boolean, selectedPluginIds?: string[], progressRegistrationId?: string }` | `.oxide` bytes/metadata result. Managed keys are excluded by default for plugin-driven sync. |
-| `sync.validateOxide` | `{ fileData: number[] }` | `.oxide` metadata |
+| `sync.exportOxide` | `{ connectionIds?: string[], password: string, embedKeys?: boolean, includeManagedKeys?: boolean, includeManagedKeyPassphrases?: boolean, includeAppSettings?: boolean, selectedAppSettingsSections?: string[], includePluginSettings?: boolean, selectedPluginIds?: string[], progressRegistrationId?: string }` | `.taim` bytes/metadata result. Managed keys are excluded by default for plugin-driven sync. |
+| `sync.validateOxide` | `{ fileData: number[] }` | `.taim` metadata |
 | `sync.previewImport` | `{ fileData: number[], password: string, conflictStrategy?: string, progressRegistrationId?: string }` | Import preview |
 | `sync.importOxide` | `{ fileData: number[], password: string, conflictStrategy?: string, progressRegistrationId?: string, selectedNames?: string[], selectedForwardIds?: string[], importForwards?: boolean, importPortableSecrets?: boolean, importAppSettings?: boolean, selectedAppSettingsSections?: string[], importPluginSettings?: boolean, selectedPluginIds?: string[], importQuickCommands?: boolean }` | Import result |
 
@@ -1748,15 +1742,15 @@ Custom plugin events use the `events.on` / `events.emit` path and are scoped by 
 
 Start with the Plugin Manager:
 
-- Check whether the plugin is `ready`, `disabled`, `legacy-js`, `error`, or `auto-disabled`.
+- Check whether the plugin is `ready`, `disabled`, `error`, or `auto-disabled`.
 - Check manifest validation errors before debugging runtime code.
 - Use stderr for process diagnostics.
 - Keep stdout strictly JSON Lines protocol.
 - Register one contribution at a time while developing.
 - Confirm that `registrationId` values are stable and unique per plugin.
 - Confirm that every host call is declared and allowed.
-- Use `oxideterm plugins list --json` for headless state.
-- Use `oxideterm plugins settings export --json` to inspect plugin settings.
+- Use `taim plugins list --json` for headless state.
+- Use `taim plugins settings export --json` to inspect plugin settings.
 
 If a process plugin activates but no UI appears, verify both sides:
 
@@ -1770,11 +1764,11 @@ For a standalone activity-bar action, verify `contributes.activityBarItems`, the
 
 ## Migration Notes
 
-Do not port Tauri plugins by copying `main.js` unchanged.
+Do not port Tauri plugins by copying their WebView entry unchanged.
 
 | Tauri concept | Native replacement |
 |---|---|
-| `main.js` ESM `activate(ctx)` | Process/WASM runtime using JSON protocol |
+| WebView ESM `activate(ctx)` | Process/WASM runtime using JSON protocol |
 | React tab/sidebar components | Declarative native UI schema |
 | CSS files | Host-rendered controls and theme |
 | `window.__OXIDE__` | Host API calls and protocol frames |

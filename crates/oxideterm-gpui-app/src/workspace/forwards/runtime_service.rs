@@ -20,7 +20,7 @@ const FORWARDING_SESSION_SHUTTING_DOWN: &str = "workspace forwarding session is 
 // The reserved marker keeps session-owned desktop tunnels out of every user
 // forward surface while still allowing reconnect restoration to identify them.
 const REMOTE_DESKTOP_TUNNEL_DESCRIPTION_PREFIX: &str =
-    "__oxideterm_internal_remote_desktop_tunnel_v1__:";
+    "__taim_internal_remote_desktop_tunnel_v1__:";
 const WORKSPACE_SESSION_SERVICE_SHUTDOWN_GRACE_PERIOD: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

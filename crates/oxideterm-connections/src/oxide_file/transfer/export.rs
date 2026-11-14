@@ -126,7 +126,7 @@ fn export_connections_to_oxide_inner(
         let snapshot = serde_json::from_str::<RemoteDesktopProfilesSyncSnapshot>(snapshot_json)
             .map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Invalid remote desktop profiles snapshot for .oxide export: {error}"
+                    "Invalid remote desktop profiles snapshot for .taim export: {error}"
                 ))
             })?;
         for profile in snapshot.records {
@@ -230,7 +230,7 @@ fn export_connections_to_oxide_inner(
 
     let metadata = OxideMetadata {
         exported_at: Utc::now(),
-        exported_by: format!("OxideTerm v{}", env!("CARGO_PKG_VERSION")),
+        exported_by: format!("Taim v{}", env!("CARGO_PKG_VERSION")),
         description: options.description,
         num_connections: payload.connections.len(),
         connection_names: payload
@@ -437,7 +437,7 @@ fn export_upstream_proxy_auth(auth: &SavedUpstreamProxyAuth) -> EncryptedUpstrea
     match auth {
         SavedUpstreamProxyAuth::None => EncryptedUpstreamProxyAuth::None,
         SavedUpstreamProxyAuth::Password { username, .. } => {
-            // .oxide archives preserve proxy auth metadata only; the password and
+            // .taim archives preserve proxy auth metadata only; the password and
             // local keychain id are intentionally not portable.
             EncryptedUpstreamProxyAuth::Password {
                 username: username.clone(),
@@ -577,7 +577,7 @@ fn export_auth(
                     None
                 },
                 // The encoded private key is secret material and remains inside
-                // the encrypted .oxide payload with Zeroizing ownership.
+                // the encrypted .taim payload with Zeroizing ownership.
                 embedded_key: Some(Zeroizing::new(BASE64.encode(
                     private_key.expose_secret().as_bytes(),
                 ))),
@@ -641,7 +641,7 @@ fn read_and_embed_key(path: &str) -> Result<Option<Zeroizing<String>>, OxideFile
             "Key file exceeds 1MB limit".to_string(),
         ));
     }
-    // Embedded private keys are serialized into the encrypted .oxide payload;
+    // Embedded private keys are serialized into the encrypted .taim payload;
     // wipe the raw file bytes after producing the encoded in-memory copy.
     let mut key_bytes = fs::read(path)?;
     let encoded = Zeroizing::new(BASE64.encode(&key_bytes));
@@ -687,7 +687,7 @@ fn portable_standalone_sftp_profiles_json(
     let mut snapshot = serde_json::from_str::<StandaloneSftpProfilesSyncSnapshot>(snapshot_json)
         .map_err(|error| {
             OxideFileError::InvalidFormat(format!(
-                "Invalid standalone SFTP profiles snapshot for .oxide export: {error}"
+                "Invalid standalone SFTP profiles snapshot for .taim export: {error}"
             ))
         })?;
     for profile in &mut snapshot.records {
@@ -703,7 +703,7 @@ fn portable_standalone_sftp_profiles_json(
     }
     serde_json::to_string(&snapshot).map_err(|error| {
         OxideFileError::InvalidFormat(format!(
-            "Failed to serialize standalone SFTP profiles for .oxide export: {error}"
+            "Failed to serialize standalone SFTP profiles for .taim export: {error}"
         ))
     })
 }

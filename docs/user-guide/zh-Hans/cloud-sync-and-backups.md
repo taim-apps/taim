@@ -19,7 +19,7 @@
 高影响操作前先创建备份：
 
 - 批量导入连接。
-- 导入 `.oxide` 包。
+- 导入 `.taim` 包。
 - 执行云同步应用或冲突解决。
 - 迁移插件状态。
 - 修改会影响终端、SSH、提权凭据、AI 或同步行为的设置。
@@ -35,18 +35,18 @@
 脚本化同步、恢复计划、CI 检查或支持包使用 CLI 伴侣工具：
 
 ```sh
-oxideterm cloud-sync status --json
-oxideterm cloud-sync preview --json
-oxideterm cloud-sync diff --dirty-only --format table
-oxideterm backup preview --json
-oxideterm backup create --output ./oxideterm-backup.json --json
-oxideterm report --bundle ./oxideterm-report.json --json
+taim cloud-sync status --json
+taim cloud-sync preview --json
+taim cloud-sync diff --dirty-only --format table
+taim backup preview --json
+taim backup create --output ./oxideterm-backup.json --json
+taim report --bundle ./oxideterm-report.json --json
 ```
 
 CLI 写入先执行预演；只有计划符合预期后才确认：
 
 ```sh
-oxideterm cloud-sync push --dry-run --json
-oxideterm cloud-sync apply --from remote --strategy merge --dry-run
-oxideterm backup restore ./oxideterm-backup.json --section settings --dry-run --json
+taim cloud-sync push --dry-run --json
+taim cloud-sync apply --from remote --strategy merge --dry-run
+taim backup restore ./oxideterm-backup.json --section settings --dry-run --json
 ```

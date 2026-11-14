@@ -1,6 +1,6 @@
 # Native 插件开发
 
-本文档介绍 OxideTerm Native 插件模型。它和 Tauri/Web 插件模型不同：Native 插件不运行 React 组件，不注入 CSS，也不会通过 WebView 执行 `main.js`。Native 插件通过 `plugin.json` 被发现，然后要么只提供清单声明的元数据，要么通过宿主拥有的进程/WASM 运行时桥接运行。
+本文档介绍 Taim Native 插件模型。Native 插件不运行 React 组件，也不注入 CSS。Native 插件通过 `plugin.json` 被发现，然后要么只提供清单声明的元数据，要么通过宿主拥有的进程/WASM 运行时桥接运行。
 
 ## 目录
 
@@ -271,7 +271,7 @@ readline.createInterface({
 
 ```mermaid
 sequenceDiagram
-    participant Host as OxideTerm 宿主
+    participant Host as Taim 宿主
     participant Plugin as 插件进程
     Host->>Plugin: stdin 写入 activate 请求
     Plugin-->>Host: stdout 写出 registerContribution sidebar-panel
@@ -454,7 +454,7 @@ sequenceDiagram
 
 这个 SFTP 调用还需要 `filesystem.read` 能力。写入类操作需要 `filesystem.write`。传统 SCP 传输沿用同一组能力，并且必须指定在线节点。端口转发变更需要 `network.forward`。
 
-导入 `.oxide` 包：
+导入 `.taim` 包：
 
 ```json
 {
@@ -494,7 +494,7 @@ sequenceDiagram
         "controls": [
           {
             "kind": "markdown",
-            "text": "This tab is rendered by OxideTerm, not by plugin HTML."
+            "text": "This tab is rendered by Taim, not by plugin HTML."
           }
         ]
       }
@@ -607,7 +607,6 @@ flowchart TB
     RuntimePlan --> ManifestOnly["manifest-only"]
     RuntimePlan --> Process["process 运行时"]
     RuntimePlan --> Wasm["wasm 运行时"]
-    RuntimePlan --> Legacy["legacy-js 可见但不执行"]
 
     Process --> Protocol["JSON Lines 协议"]
     Wasm --> Protocol
@@ -632,12 +631,11 @@ flowchart TB
 
 | 区域 | Tauri/Web 插件 | Native 插件 |
 |---|---|---|
-| 运行时 | 通过动态导入加载 ESM `main.js` | `runtime.kind` 为 `process`、`wasm` 或 `manifest-only` |
+| 运行时 | 不支持 | `runtime.kind` 为 `process`、`wasm` 或 `manifest-only` |
 | 界面 | React 组件和 CSS | GPUI 渲染的声明式 Native UI 结构 |
 | 共享模块 | `window.__OXIDE__` | 不可用 |
 | 样式 | CSS 和主题变量 | 只使用宿主拥有的 Native 控件 |
 | 宿主 API | 冻结的 `PluginContext` 对象 | 带命名空间、方法和参数的 JSON 协议调用 |
-| 旧 JS 插件 | 在 Tauri 中可执行 | 显示为 `legacy-js`，不执行 |
 | 安全边界 | 浏览器膜层加 Tauri 命令 | 运行时桥、权限门、作用域存储和凭据 |
 
 如果插件只有 `main` 而没有 Native `runtime` 块，Native 会把它归类为旧 JS 插件。它可以出现在插件管理器中用于迁移，但不会被执行。
@@ -655,7 +653,7 @@ flowchart TB
   locales/
 ```
 
-使用 `oxideterm paths --json` 查看当前生效配置目录。CLI 可以在无界面流程中启用、禁用和检查插件状态，但交互式安装、更新和卸载由桌面插件管理器负责。
+使用 `taim paths --json` 查看当前生效配置目录。CLI 可以在无界面流程中启用、禁用和检查插件状态，但交互式安装、更新和卸载由桌面插件管理器负责。
 
 ## 最小清单插件
 
@@ -840,7 +838,7 @@ flowchart TB
 
 ## 声明式 Native 界面
 
-Native 插件通过带版本的结构选择 OxideTerm 组件。插件提供数据并接收事件；
+Native 插件通过带版本的结构选择 Taim 组件。插件提供数据并接收事件；
 宿主提供真正的共享组件、主题令牌、密度、字体、焦点、输入法行为、无障碍语义
 和响应式布局。插件运行时不会获得原始 GPUI 对象，也不能注入 HTML、CSS、
 闭包或自绘代码。
@@ -889,7 +887,7 @@ Native 插件通过带版本的结构选择 OxideTerm 组件。插件提供数�
 | `radioGroup`, `radio-group`, `segmentedControl`, `segmented-control`, `slider` | 共享选择/范围组件，需要稳定的 `id` |
 | `button`, `iconButton`, `icon-button` | 共享动作组件；有 `id`、未禁用且未加载时可操作；图标按钮还需要 `icon` 和 `label` |
 | `alert` | 带语义色调、可选图标、标题和说明的宿主提示 |
-| `markdown` | 使用 OxideTerm 的 Markdown 渲染器解析；禁用后台图片和本地文件链接 |
+| `markdown` | 使用 Taim 的 Markdown 渲染器解析；禁用后台图片和本地文件链接 |
 | `code`, `codeBlock`, `code-block` | 代码块 |
 | `statusBadge`, `status-badge`, `badge` | 带语义色调和强度的共享状态徽章 |
 | `progress` | 共享进度组件，数值可使用 `0..1` 或 `0..100` |
@@ -970,7 +968,7 @@ Native 插件通过带版本的结构选择 OxideTerm 组件。插件提供数�
 | `app` | 主题、平台、版本和设置快照 |
 | `settings` | 插件设置和可同步设置 |
 | `storage` | 插件作用域 JSON KV |
-| `sync` | `.oxide`、保存连接、插件设置和同步元数据 |
+| `sync` | `.taim`、保存连接、插件设置和同步元数据 |
 | `secrets` | 插件作用域凭据存储 |
 | `ui` | toast、确认对话框、布局和进度 |
 
@@ -1037,7 +1035,7 @@ Native 插件通过带版本的结构选择 OxideTerm 组件。插件提供数�
 
 插件管理器会在启用插件时集中展示所有申请的敏感能力。批准前不会激活插件；批准后，运行时会在 `activate` 请求里收到最终生效的权限集，插件应把它作为准确信息来源。仅升级版本不会再次提示，也不会扩大权限。新增能力或改变运行时边界需要重新审核；移除能力只会缩小权限，不会再次提示。
 
-进程插件需要特别谨慎：它会隐式申请且不能移除 `runtime.process.trusted`。进程不受 OxideTerm 操作系统沙箱限制，因此其可执行文件可以绕过宿主 API 权限门，直接使用当前用户拥有的系统权限。只应安装并批准可信发布者的进程插件，不能把 WASM 与进程插件描述为具有相同的安全边界。
+进程插件需要特别谨慎：它会隐式申请且不能移除 `runtime.process.trusted`。进程不受 Taim 操作系统沙箱限制，因此其可执行文件可以绕过宿主 API 权限门，直接使用当前用户拥有的系统权限。只应安装并批准可信发布者的进程插件，不能把 WASM 与进程插件描述为具有相同的安全边界。
 
 HTTP 请求当前通过兼容层适配器实现。插件必须同时申请 `legacy.invoke` 和 `network.http`，并在 `contributes.apiCommands` 中列出 `plugin_http_request`，才能通过 `api.invoke` 调用该命令。
 
@@ -1052,7 +1050,7 @@ AI 工具元数据还可以声明 `terminal.observe`、`terminal.send`、`state.
 | 用户可见插件选项 | `contributes.settings` 和 `settings.*` | 类型化值；不是凭据时可安全导入导出 |
 | 插件内部缓存 | `storage.*` | 插件作用域 JSON KV，有大小限制 |
 | token、密码、密钥 | `secrets.*` | 系统钥匙串支持的插件作用域凭据存储；读取原文需要 `credentials.raw.read`，set/has/delete 需要 `credentials.manage` |
-| 跨机器插件偏好 | 插件设置导入导出或 `.oxide` | 不要包含原始凭据，除非加密便携流程明确支持 |
+| 跨机器插件偏好 | 插件设置导入导出或 `.taim` | 不要包含原始凭据，除非加密便携流程明确支持 |
 
 不要把凭据写进插件 id、名称、标签、日志、AI 提示词、事件载荷或支持包。
 
@@ -1101,9 +1099,9 @@ com.example.native-dashboard/
 5. 只在无界面状态/设置检查中使用 CLI：
 
 ```sh
-oxideterm plugins list --json
-oxideterm plugins enable com.example.native-dashboard --dry-run --json
-oxideterm plugins settings export --json
+taim plugins list --json
+taim plugins enable com.example.native-dashboard --dry-run --json
+taim plugins settings export --json
 ```
 
 ## 接口参考
@@ -1117,7 +1115,6 @@ interface NativePluginManifest {
   version: string;
   description?: string;
   author?: string;
-  main?: string; // Tauri 旧 JS 入口；Native 可见但不执行。
   engines?: { oxideterm?: string };
   manifestVersion?: number;
   format?: string;
@@ -1219,12 +1216,11 @@ interface NativePluginAiToolDef {
 
 - `id`、`name`、`version`、贡献 id、标题和图标必须是非空文本。
 - 活动栏动作的命令必须非空，插件内的动作 id 必须唯一，`position` 只接受 `top` 或 `bottom`。
-- 标签页、侧栏面板和活动栏动作的图标从 OxideTerm 内置 Lucide 图标中解析；匹配时忽略 ASCII 大小写、连字符与下划线，不支持的名称回退为 `Puzzle`。
+- 标签页、侧栏面板和活动栏动作的图标从 Taim 内置 Lucide 图标中解析；匹配时忽略 ASCII 大小写、连字符与下划线，不支持的名称回退为 `Puzzle`。
 - 相对路径必须留在插件目录内。
 - `terminalTransports` 当前接受 `telnet`。
 - `apiCommands` 条目是兼容层适配器命令，例如 `get_app_version` 或 `plugin_http_request`；直接宿主 API 不在这里声明。
 - 清单插件应省略 `runtime`；空运行时入口无法通过校验。
-- 只有旧 `main` 且没有 `runtime` 时，插件状态为 `legacy-js`，不会执行。
 
 ### 协议接口
 
@@ -1672,8 +1668,8 @@ SCP 是面向 POSIX 主机的兼容传输，不是浏览接口。SFTP 可用时�
 | `sync.applySavedConnectionsSnapshot` | `{ snapshot: object, conflictStrategy?: 'rename' | 'skip' | 'replace' | 'merge' }` | 应用结果 |
 | `sync.getLocalSyncMetadata` | `{}` | revision 元数据 |
 | `sync.preflightExport` | `{ connectionIds?: string[], embedKeys?: boolean, includeManagedKeys?: boolean }` | 导出预检查结果。插件驱动的同步默认不包含托管密钥。 |
-| `sync.exportOxide` | `{ connectionIds?: string[], password: string, embedKeys?: boolean, includeManagedKeys?: boolean, includeManagedKeyPassphrases?: boolean, includeAppSettings?: boolean, selectedAppSettingsSections?: string[], includePluginSettings?: boolean, selectedPluginIds?: string[], progressRegistrationId?: string }` | `.oxide` 字节/元数据结果。插件驱动的同步默认不包含托管密钥。 |
-| `sync.validateOxide` | `{ fileData: number[] }` | `.oxide` 元数据 |
+| `sync.exportOxide` | `{ connectionIds?: string[], password: string, embedKeys?: boolean, includeManagedKeys?: boolean, includeManagedKeyPassphrases?: boolean, includeAppSettings?: boolean, selectedAppSettingsSections?: string[], includePluginSettings?: boolean, selectedPluginIds?: string[], progressRegistrationId?: string }` | `.taim` 字节/元数据结果。插件驱动的同步默认不包含托管密钥。 |
+| `sync.validateOxide` | `{ fileData: number[] }` | `.taim` 元数据 |
 | `sync.previewImport` | `{ fileData: number[], password: string, conflictStrategy?: string, progressRegistrationId?: string }` | 导入预览 |
 | `sync.importOxide` | `{ fileData: number[], password: string, conflictStrategy?: string, progressRegistrationId?: string, selectedNames?: string[], selectedForwardIds?: string[], importForwards?: boolean, importPortableSecrets?: boolean, importAppSettings?: boolean, selectedAppSettingsSections?: string[], importPluginSettings?: boolean, selectedPluginIds?: string[], importQuickCommands?: boolean }` | 导入结果 |
 
@@ -1743,15 +1739,15 @@ SCP 是面向 POSIX 主机的兼容传输，不是浏览接口。SFTP 可用时�
 
 先从插件管理器开始：
 
-- 检查插件是 `ready`、`disabled`、`legacy-js`、`error` 还是 `auto-disabled`。
+- 检查插件是 `ready`、`disabled`、`error` 还是 `auto-disabled`。
 - 调试运行时代码前，先检查清单校验错误。
 - 进程诊断文本写 stderr。
 - stdout 严格保持 JSON Lines 协议。
 - 开发时一次只注册一个贡献。
 - 确认 `registrationId` 在插件内稳定且唯一。
 - 确认每个宿主调用都已声明并被允许。
-- 使用 `oxideterm plugins list --json` 检查无界面状态。
-- 使用 `oxideterm plugins settings export --json` 检查插件设置。
+- 使用 `taim plugins list --json` 检查无界面状态。
+- 使用 `taim plugins settings export --json` 检查插件设置。
 
 如果进程插件已激活但界面没有出现，检查两侧：
 
@@ -1765,11 +1761,11 @@ SCP 是面向 POSIX 主机的兼容传输，不是浏览接口。SFTP 可用时�
 
 ## 迁移说明
 
-不要直接复制 Tauri 插件的 `main.js`。
+不要直接复制 Tauri 插件的 WebView 入口。
 
 | Tauri 概念 | Native 替代 |
 |---|---|
-| `main.js` ESM `activate(ctx)` | 使用 JSON 协议的进程/WASM 运行时 |
+| WebView ESM `activate(ctx)` | 使用 JSON 协议的进程/WASM 运行时 |
 | React 标签页/侧边栏组件 | 声明式 Native UI 结构 |
 | CSS 文件 | 宿主渲染控件和主题 |
 | `window.__OXIDE__` | 宿主 API 调用和协议帧 |

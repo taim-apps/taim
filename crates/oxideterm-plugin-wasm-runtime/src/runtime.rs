@@ -129,7 +129,7 @@ impl NativeWasmPluginRuntime {
     }
 
     pub async fn call(&mut self, request: PluginRequest) -> Result<PluginResponse, PluginError> {
-        self.call_wasm_guest(request, "oxideterm_plugin_command")
+        self.call_wasm_guest(request, "taim_plugin_command")
     }
 
     pub async fn send_event(&mut self, event: PluginEvent) -> Result<PluginResponse, PluginError> {
@@ -140,7 +140,7 @@ impl NativeWasmPluginRuntime {
                 kind: PluginRequestKind::SendEvent { event },
                 timeout_ms: None,
             },
-            "oxideterm_plugin_event",
+            "taim_plugin_event",
         )
     }
 
@@ -287,7 +287,7 @@ impl NativeWasmPluginInstance {
     fn drain_outbound_messages(&mut self) -> Result<Vec<PluginOutboundMessage>, PluginError> {
         let Some(drain) = self
             .instance
-            .get_typed_func::<(), i64>(&mut self.store, "oxideterm_plugin_drain_outbound")
+            .get_typed_func::<(), i64>(&mut self.store, "taim_plugin_drain_outbound")
             .ok()
         else {
             return Ok(Vec::new());
@@ -295,7 +295,7 @@ impl NativeWasmPluginInstance {
         let packed = drain.call(&mut self.store, ()).map_err(|error| {
             wasm_execution_error(
                 "wasm_outbound_drain_failed",
-                "oxideterm_plugin_drain_outbound",
+                "taim_plugin_drain_outbound",
                 "drain native WASM outbound messages",
                 error,
             )
@@ -359,17 +359,17 @@ impl NativeWasmPluginInstance {
         }
         let alloc = self
             .instance
-            .get_typed_func::<i32, i32>(&mut self.store, "oxideterm_plugin_alloc")
+            .get_typed_func::<i32, i32>(&mut self.store, "taim_plugin_alloc")
             .map_err(|error| {
                 PluginError::protocol(
                     "wasm_alloc_missing",
-                    format!("Native WASM plugin must export oxideterm_plugin_alloc: {error}"),
+                    format!("Native WASM plugin must export taim_plugin_alloc: {error}"),
                 )
             })?;
         let ptr = alloc.call(&mut self.store, len as i32).map_err(|error| {
             wasm_execution_error(
                 "wasm_alloc_failed",
-                "oxideterm_plugin_alloc",
+                "taim_plugin_alloc",
                 "allocate native WASM guest memory",
                 error,
             )

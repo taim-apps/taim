@@ -3620,7 +3620,7 @@ mod saved_connection_open_tests {
     #[test]
     fn stale_saved_connection_id_is_detected_before_opening() {
         let path = std::env::temp_dir().join(format!(
-            "oxideterm-stale-saved-connection-{}.json",
+            "taim-stale-saved-connection-{}.json",
             uuid::Uuid::new_v4()
         ));
         let store = ConnectionStore::load(path).expect("empty connection store");

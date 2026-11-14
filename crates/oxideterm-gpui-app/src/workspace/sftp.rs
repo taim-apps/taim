@@ -1791,7 +1791,7 @@ mod entity_delivery_tests {
             sftp.current_surface_id = Some(SftpSurfaceId::Tab(TabId(1)));
             sftp.current_remote_id = Some(SftpRemoteId::Node(NodeId::new("current-node")));
             sftp.view_generation = 1;
-            sftp.remote_path = "/root/.oxideterm".to_string();
+            sftp.remote_path = "/root/.taim".to_string();
             sftp.remote_path_input = sftp.remote_path.clone();
             sftp.remote_loading = true;
             sftp.remote_load_inflight = true;
@@ -1816,8 +1816,8 @@ mod entity_delivery_tests {
 
         cx.read(|cx| {
             let sftp = entity.read(cx);
-            assert_eq!(sftp.remote_path, "/root/.oxideterm");
-            assert_eq!(sftp.remote_path_input, "/root/.oxideterm");
+            assert_eq!(sftp.remote_path, "/root/.taim");
+            assert_eq!(sftp.remote_path_input, "/root/.taim");
             assert!(sftp.remote_load_pending);
             assert!(!sftp.remote_load_inflight);
         });

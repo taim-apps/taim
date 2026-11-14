@@ -292,7 +292,7 @@ fn parse_ssh_config_file_into(
             // Match supports runtime predicates such as exec and canonical host.
             // Do not leak its conditional options into the preceding Host block.
             blocks.push(SshHostBlock {
-                patterns: vec!["!__oxideterm_unsupported_match__".to_string()],
+                patterns: vec!["!__taim_unsupported_match__".to_string()],
                 options: SshHostOptions::default(),
             });
             *current_block = blocks.len() - 1;
@@ -1256,7 +1256,7 @@ mod tests {
     #[test]
     fn parser_accepts_equals_separated_options() {
         let directory = std::env::temp_dir().join(format!(
-            "oxideterm-ssh-config-equals-{}",
+            "taim-ssh-config-equals-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
@@ -1281,7 +1281,7 @@ mod tests {
     #[test]
     fn parser_preserves_explicit_gssapi_policy() {
         let directory = std::env::temp_dir().join(format!(
-            "oxideterm-ssh-config-gssapi-{}",
+            "taim-ssh-config-gssapi-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
@@ -1315,7 +1315,7 @@ mod tests {
     #[test]
     fn remote_command_preserves_shell_text_and_expands_connection_tokens() {
         let directory = std::env::temp_dir().join(format!(
-            "oxideterm-ssh-config-remote-command-{}",
+            "taim-ssh-config-remote-command-{}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&directory);
@@ -1502,7 +1502,7 @@ mod tests {
     #[test]
     fn resolved_alias_import_skips_duplicates_and_writes_once() {
         let path = std::env::temp_dir().join(format!(
-            "oxideterm-ssh-alias-import-{}-connections.json",
+            "taim-ssh-alias-import-{}-connections.json",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&path);
@@ -1732,7 +1732,7 @@ mod tests {
     #[test]
     fn include_is_parsed_in_the_active_host_context() {
         let directory = std::env::temp_dir().join(format!(
-            "oxideterm-ssh-config-include-{}-{}",
+            "taim-ssh-config-include-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

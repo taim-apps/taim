@@ -63,7 +63,7 @@
       "copy": "複製",
       "copy_title": "複製命令輸出",
       "copy_command": "複製命令",
-      "send_to_ai": "傳送到 Taim Sens",
+      "send_to_ai": "傳送到 Taim Copilot",
       "fill_command_bar": "填入命令欄",
       "insert_selection_into_command": "在此插入選取內容",
       "replace_command_with_selection": "用選取內容取代目前命令",
@@ -443,7 +443,7 @@
       "path_state_conflict": "衝"
     },
     "ai": {
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "api_key_required": "需要 API 金鑰",
       "api_key_hint": "請在設定 → AI 中設定您的 API 金鑰以使用此功能。",
       "context": "上下文：",

@@ -8390,33 +8390,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxideterm-rdp-helper"
-version = "2.0.30"
-dependencies = [
- "cpal",
- "ironrdp",
- "ironrdp-cliprdr-format",
- "ironrdp-core",
- "ironrdp-displaycontrol",
- "ironrdp-egfx",
- "ironrdp-graphics",
- "ironrdp-tls",
- "ironrdp-tokio",
- "native-tls",
- "oxideterm-network-proxy",
- "oxideterm-pcm-audio",
- "oxideterm-remote-desktop",
- "semver",
- "sha2 0.10.9",
- "smallvec",
- "tempfile",
- "tokio",
- "uuid",
- "x509-cert",
- "zeroize",
-]
-
-[[package]]
 name = "oxideterm-remote-desktop"
 version = "2.0.30"
 dependencies = [
@@ -8754,26 +8727,6 @@ dependencies = [
  "uuid",
  "windows 0.61.3",
  "zip",
-]
-
-[[package]]
-name = "oxideterm-vnc-helper"
-version = "2.0.30"
-dependencies = [
- "des",
- "flate2",
- "image",
- "ironrdp-cliprdr-format",
- "native-tls",
- "openh264",
- "oxideterm-atomic-file",
- "oxideterm-pcm-audio",
- "oxideterm-remote-desktop",
- "rsasl",
- "sha2 0.10.9",
- "tempfile",
- "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -12592,6 +12545,53 @@ dependencies = [
  "storekit-rs",
  "thiserror 2.0.20",
  "tokio",
+]
+
+[[package]]
+name = "taim-rdp-helper"
+version = "2.0.30"
+dependencies = [
+ "cpal",
+ "ironrdp",
+ "ironrdp-cliprdr-format",
+ "ironrdp-core",
+ "ironrdp-displaycontrol",
+ "ironrdp-egfx",
+ "ironrdp-graphics",
+ "ironrdp-tls",
+ "ironrdp-tokio",
+ "native-tls",
+ "oxideterm-network-proxy",
+ "oxideterm-pcm-audio",
+ "oxideterm-remote-desktop",
+ "semver",
+ "sha2 0.10.9",
+ "smallvec",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "x509-cert",
+ "zeroize",
+]
+
+[[package]]
+name = "taim-vnc-helper"
+version = "2.0.30"
+dependencies = [
+ "des",
+ "flate2",
+ "image",
+ "ironrdp-cliprdr-format",
+ "native-tls",
+ "openh264",
+ "oxideterm-atomic-file",
+ "oxideterm-pcm-audio",
+ "oxideterm-remote-desktop",
+ "rsasl",
+ "sha2 0.10.9",
+ "tempfile",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]

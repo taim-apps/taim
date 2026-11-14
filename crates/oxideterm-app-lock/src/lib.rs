@@ -19,7 +19,7 @@ pub use biometric::{
     BiometricAvailability, BiometricOutcome, authenticate_biometric, biometric_availability,
 };
 
-const APP_LOCK_SERVICE: &str = "com.oxideterm.app-lock";
+const APP_LOCK_SERVICE: &str = "com.taim.app-lock";
 const APP_LOCK_ACCOUNT_SUFFIX: &str = "workspace-lock-verifier";
 const VERIFIER_VERSION: u32 = 1;
 const SALT_LENGTH: usize = 16;

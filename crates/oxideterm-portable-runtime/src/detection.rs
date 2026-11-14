@@ -217,7 +217,7 @@ fn is_portable_marker_file(marker_path: &Path) -> bool {
         return false;
     };
     // Regression guard for GitHub #143: Linux packages may install an unrelated
-    // executable named `portable` beside `oxideterm` under a shared bin dir.
+    // executable named `portable` beside `taim` under a shared bin dir.
     // Only an intentionally-created empty marker enables portable mode.
     metadata.is_file() && metadata.len() == 0
 }
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn marker_enables_portable_mode_for_executable_dir() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("OxideTerm.exe");
+        let exe_path = temp.path().join("Taim.exe");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(temp.path().join(PORTABLE_MARKER_FILENAME), b"").unwrap();
 
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn non_empty_portable_file_does_not_enable_portable_mode() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("oxideterm");
+        let exe_path = temp.path().join("taim");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(
             temp.path().join(PORTABLE_MARKER_FILENAME),
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn issue_143_portable_binary_name_does_not_enable_portable_mode() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("oxideterm");
+        let exe_path = temp.path().join("taim");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(temp.path().join(PORTABLE_MARKER_FILENAME), b"\x7fELF...").unwrap();
 
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn portable_json_enables_portable_and_custom_data_dir() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("OxideTerm");
+        let exe_path = temp.path().join("Taim");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(
             temp.path().join(PORTABLE_CONFIG_FILENAME),
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn portable_json_rejects_parent_relative_data_dir() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("OxideTerm");
+        let exe_path = temp.path().join("Taim");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(
             temp.path().join(PORTABLE_CONFIG_FILENAME),
@@ -405,7 +405,7 @@ mod tests {
     #[test]
     fn disabled_portable_json_takes_precedence_over_marker() {
         let temp = tempdir().unwrap();
-        let exe_path = temp.path().join("OxideTerm");
+        let exe_path = temp.path().join("Taim");
         std::fs::write(&exe_path, b"").unwrap();
         std::fs::write(temp.path().join(PORTABLE_MARKER_FILENAME), b"").unwrap();
         std::fs::write(

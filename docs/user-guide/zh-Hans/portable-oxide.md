@@ -1,15 +1,15 @@
-# 便携 `.oxide` 包
+# 便携 `.taim` 包
 
-`.oxide` 是加密的便携导入导出包，用于在机器或配置档之间迁移 OxideTerm 数据。它可以包含连接、转发、应用设置、快捷命令、插件设置、托管 SSH 密钥，以及可选的便携凭据。
+`.taim` 是加密的便携导入导出包，用于在机器或配置档之间迁移 Taim 数据。它可以包含连接、转发、应用设置、快捷命令、插件设置、托管 SSH 密钥，以及可选的便携凭据。
 
 普通导入导出优先使用桌面应用，这样可以在应用里预览变更后再执行。
 
 ## 导入前预览
 
-打开便携导入页面，选择 `.oxide` 文件，先预览内容再导入。重点检查：
+打开便携导入页面，选择 `.taim` 文件，先预览内容再导入。重点检查：
 
 - 包里包含哪些连接、转发、设置、快捷命令和插件设置。
-- 是否包含托管 SSH 密钥，以及是否会恢复到 OxideTerm。
+- 是否包含托管 SSH 密钥，以及是否会恢复到 Taim。
 - 是否包含便携凭据。
 - 哪些记录会和当前配置档冲突。
 - 将使用哪种冲突策略。
@@ -36,7 +36,7 @@
 - 保存的服务器密码默认不包含。
 - 外部私钥文件只有启用嵌入时才会复制进包。
 - 已保存的密钥或证书 passphrase 有单独的可见选项。
-- OxideTerm 托管 SSH 密钥可以包含进包，使托管密钥连接在导入后恢复到托管密钥库。
+- Taim 托管 SSH 密钥可以包含进包，使托管密钥连接在导入后恢复到托管密钥库。
 - 托管密钥 passphrase 默认不包含，除非导出时显式开启。
 - 便携凭据用于便携迁移等自包含配置档迁移场景。
 
@@ -44,15 +44,15 @@
 
 ## 托管 SSH 密钥
 
-托管密钥是 OxideTerm 自己管理的凭据。连接配置只保存托管密钥引用，私钥材料保存在本地钥匙串或便携密钥库中。
+托管密钥是 Taim 自己管理的凭据。连接配置只保存托管密钥引用，私钥材料保存在本地钥匙串或便携密钥库中。
 
-当包里包含托管密钥时，导入预览会允许恢复到 OxideTerm。若关闭恢复，OxideTerm 可以在可用时使用内嵌 fallback 密钥文件；否则受影响连接导入后需要修复认证配置。
+当包里包含托管密钥时，导入预览会允许恢复到 Taim。若关闭恢复，Taim 可以在可用时使用内嵌 fallback 密钥文件；否则受影响连接导入后需要修复认证配置。
 
 重复托管密钥按 fingerprint 匹配，应复用已有密钥，而不是再创建一份副本。
 
 ## Cloud Sync 边界
 
-Cloud Sync 可以上传加密 `.oxide` 快照，但后台同步或插件驱动同步不会静默包含托管 SSH 密钥。需要在机器之间迁移完整凭据材料时，使用手动导出或便携迁移流程。
+Cloud Sync 可以上传加密 `.taim` 快照，但后台同步或插件驱动同步不会静默包含托管 SSH 密钥。需要在机器之间迁移完整凭据材料时，使用手动导出或便携迁移流程。
 
 ## 便携运行时
 
@@ -65,10 +65,10 @@ Cloud Sync 可以上传加密 `.oxide` 快照，但后台同步或插件驱动�
 自动化、CI 校验或脚本化迁移使用 CLI 伴侣工具：
 
 ```sh
-oxideterm oxide validate ./profile.oxide
-oxideterm oxide preview-import ./profile.oxide --password-stdin --json
-oxideterm oxide diff ./profile.oxide --strategy merge --password-env OXIDE_PASSWORD
-oxideterm portable status --json
+taim oxide validate ./profile.taim
+taim oxide preview-import ./profile.taim --password-stdin --json
+taim oxide diff ./profile.taim --strategy merge --password-env OXIDE_PASSWORD
+taim portable status --json
 ```
 
 便携包密码优先通过标准输入或环境变量提供。不要把密码直接写进 shell 历史。

@@ -1373,7 +1373,7 @@ fn electerm_bookmark_to_draft(
     {
         ImportedConnectionAuthType::Agent
     } else {
-        // Secret-backed Electerm auth falls back to OxideTerm's normal credential prompt.
+        // Secret-backed Electerm auth falls back to Taim's normal credential prompt.
         ImportedConnectionAuthType::Password
     };
     let source_suffix = if bookmark.id.is_empty() {
@@ -2151,7 +2151,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("oxideterm-import-{id}.{extension}"));
+        let path = std::env::temp_dir().join(format!("taim-import-{id}.{extension}"));
         std::fs::write(&path, content).unwrap();
         path
     }
@@ -2422,7 +2422,7 @@ mod tests {
     #[test]
     fn applies_selected_imports_with_rename_strategy() {
         let store_path = std::env::temp_dir().join(format!(
-            "oxideterm-connection-import-test-{}.json",
+            "taim-connection-import-test-{}.json",
             Uuid::new_v4()
         ));
         let mut store = ConnectionStore::load(store_path).unwrap();

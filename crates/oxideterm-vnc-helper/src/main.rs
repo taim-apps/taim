@@ -62,7 +62,7 @@ const VNC_WHEEL_DOWN: u8 = 16;
 const VNC_WHEEL_LEFT: u8 = 32;
 const VNC_WHEEL_RIGHT: u8 = 64;
 const VNC_SCROLL_STEP: f32 = 120.0;
-const REMOTE_DESKTOP_DIAGNOSTICS_ENV: &str = "OXIDETERM_REMOTE_DESKTOP_DIAGNOSTICS";
+const REMOTE_DESKTOP_DIAGNOSTICS_ENV: &str = "TAIM_REMOTE_DESKTOP_DIAGNOSTICS";
 const MAX_VNC_FRAME_BYTES: usize = 128 * 1024 * 1024;
 const VNC_MAX_FRAME_UPDATE_REGIONS: usize = 16;
 
@@ -166,7 +166,7 @@ impl VncDiagnostics {
 
     fn log(&self, message: impl AsRef<str>) {
         if self.enabled {
-            eprintln!("[oxideterm:vnc-helper] {}", message.as_ref());
+            eprintln!("[taim:vnc-helper] {}", message.as_ref());
         }
     }
 }
@@ -228,7 +228,7 @@ impl VncSecuritySelection {
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("oxideterm-vnc-helper: {error}");
+        eprintln!("taim-vnc-helper: {error}");
         std::process::exit(1);
     }
 }
@@ -314,7 +314,7 @@ fn run_real_vnc_stdio(reader: &mut impl BufRead) -> Result<(), String> {
     let worker_writer = writer;
     let worker_control = control.clone();
     let worker = thread::Builder::new()
-        .name("oxideterm-vnc-session".to_string())
+        .name("taim-vnc-session".to_string())
         .spawn(move || {
             run_vnc_session(
                 session_config,

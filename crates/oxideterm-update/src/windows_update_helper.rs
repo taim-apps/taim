@@ -10,7 +10,7 @@ use std::{
 
 pub const WINDOWS_UPDATE_STAGING_DIR: &str = "install";
 pub const WINDOWS_UPDATE_OLD_DIR: &str = "old";
-pub const WINDOWS_UPDATE_HELPER_RELATIVE: &str = "tools/oxideterm-update-helper.exe";
+pub const WINDOWS_UPDATE_HELPER_RELATIVE: &str = "tools/taim-update-helper.exe";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WindowsUpdateHelperOptions {
@@ -411,13 +411,7 @@ fn release_windows_restart_manager_handles(app_exe: &Path) {
 
 #[cfg(windows)]
 fn windows_restart_manager_app_paths(app_exe: &Path) -> Vec<PathBuf> {
-    let mut app_paths = vec![app_exe.to_path_buf()];
-    if let Some(install_dir) = app_exe.parent() {
-        // OxideTerm 1.x used the Tauri binary name. Register both names so the
-        // 2.0 bridge installer can release the old process before replacement.
-        app_paths.push(install_dir.join("oxideterm.exe"));
-    }
-    app_paths
+    vec![app_exe.to_path_buf()]
 }
 
 #[cfg(test)]

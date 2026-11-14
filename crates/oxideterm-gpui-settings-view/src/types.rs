@@ -3,7 +3,7 @@
 
 //! GPUI adapters for pure settings model types.
 //!
-//! The page model enums live in `oxideterm-settings-model`; this module keeps
+//! The page model enums live in `taim-settings-model`; this module keeps
 //! only view-layer mapping to GPUI anchors.
 
 use oxideterm_gpui_ui::select::SelectAnchorId;

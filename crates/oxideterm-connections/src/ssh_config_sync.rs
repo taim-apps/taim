@@ -35,7 +35,7 @@ impl SshConfigSyncService {
         let (stop_tx, stop_rx) = mpsc::channel();
         let interval = interval.max(Duration::from_secs(1));
         let worker = thread::Builder::new()
-            .name("oxideterm-ssh-config-sync".to_string())
+            .name("taim-ssh-config-sync".to_string())
             .spawn(move || {
                 let mut previous_hosts = None;
                 loop {
@@ -255,7 +255,7 @@ mod tests {
     use uuid::Uuid;
 
     fn temp_path(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("oxideterm-ssh-sync-{name}-{}", Uuid::new_v4()))
+        std::env::temp_dir().join(format!("taim-ssh-sync-{name}-{}", Uuid::new_v4()))
     }
 
     fn write_config(path: &Path, hostname: &str) {

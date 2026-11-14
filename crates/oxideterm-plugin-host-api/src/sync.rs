@@ -3,8 +3,8 @@
 
 //! Sync host API DTO parsing and plugin-facing response shaping.
 //!
-//! Workspace mutation stays in `oxideterm-gpui-app`; this module owns the pure
-//! `.oxide` argument adapters, revision calculations, and import result payloads.
+//! Workspace mutation stays in `taim-gpui-app`; this module owns the pure
+//! `.taim` argument adapters, revision calculations, and import result payloads.
 
 use std::collections::{HashMap, HashSet};
 

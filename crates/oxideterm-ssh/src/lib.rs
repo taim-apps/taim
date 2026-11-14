@@ -1,7 +1,7 @@
 // Copyright (C) 2026 AnalyseDeCircuit
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SSH domain model for native OxideTerm.
+//! SSH domain model for native Taim.
 //!
 //! This crate mirrors the Tauri SSH architecture at the model boundary:
 //! connection configs, a reference-counted connection registry, node routing,

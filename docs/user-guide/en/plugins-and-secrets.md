@@ -41,17 +41,17 @@ Secret rules:
 For headless plugin checks or scripted setup, use the CLI companion:
 
 ```sh
-oxideterm plugins list --json
-oxideterm plugins enable demo.plugin --dry-run
-oxideterm plugins disable demo.plugin --dry-run
-oxideterm plugins settings export --json
+taim plugins list --json
+taim plugins enable demo.plugin --dry-run
+taim plugins disable demo.plugin --dry-run
+taim plugins settings export --json
 ```
 
 For CLI secret writes, prefer stdin or environment variables:
 
 ```sh
-oxideterm secrets status --scope ai --json
-printf '%s' "$OPENAI_API_KEY" | oxideterm secrets set --scope ai --id builtin-openai --stdin
-oxideterm secrets set --scope plugin --plugin-id demo.plugin --key token --env PLUGIN_TOKEN
-oxideterm secrets clear --scope cloud-sync --key token
+taim secrets status --scope ai --json
+printf '%s' "$OPENAI_API_KEY" | taim secrets set --scope ai --id builtin-openai --stdin
+taim secrets set --scope plugin --plugin-id demo.plugin --key token --env PLUGIN_TOKEN
+taim secrets clear --scope cloud-sync --key token
 ```

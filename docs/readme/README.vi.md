@@ -40,9 +40,9 @@ Taim là không gian làm việc mã nguồn mở cho SSH và vận hành từ x
 
 - Quản lý SSH, Mosh, Telnet, serial, RDP/VNC, SFTP, chuyển tiếp cổng, shell cục bộ và chỉnh sửa nhẹ trong một không gian làm việc
 - Duy trì công việc từ xa qua gián đoạn mạng ngắn bằng cơ chế kết nối lại Grace Period
-- Yêu cầu Taim Sens kiểm tra phiên đang hoạt động và thực hiện các hành động đã được phê duyệt qua nhà cung cấp AI của bạn
+- Yêu cầu Taim Copilot kiểm tra phiên đang hoạt động và thực hiện các hành động đã được phê duyệt qua nhà cung cấp AI của bạn
 
-Kết nối và dữ liệu vận hành vẫn do bạn kiểm soát. Taim Sens dùng nhà cung cấp AI của bạn và không yêu cầu tài khoản.
+Kết nối và dữ liệu vận hành vẫn do bạn kiểm soát. Taim Copilot dùng nhà cung cấp AI của bạn và không yêu cầu tài khoản.
 
 ---
 
@@ -50,12 +50,12 @@ Kết nối và dữ liệu vận hành vẫn do bạn kiểm soát. Taim Sens d
 
 | Nếu bạn quan tâm đến… | Taim cung cấp… |
 |---|---|
-| Một nút từ xa, nhiều công cụ | Terminal, SFTP, chuyển tiếp cổng, RDP/VNC, trzsz, IDE native, giám sát và Taim Sens AI cùng thuộc một workspace |
+| Một nút từ xa, nhiều công cụ | Terminal, SFTP, chuyển tiếp cổng, RDP/VNC, trzsz, IDE native, giám sát và Taim Copilot AI cùng thuộc một workspace |
 | Ứng dụng desktop không có Electron hoặc WebView đi kèm | GPUI vẽ giao diện trực tiếp trên bề mặt GPU mà không phân phối runtime trình duyệt |
 | Quy trình vận hành local-first | SSH, Telnet, SFTP, chuyển tiếp, RDP/VNC, shell cục bộ, terminal nối tiếp và cấu hình hoạt động không cần đăng ký |
-| Taim Sens AI BYOK thay vì tín dụng nền tảng | Taim Sens dùng endpoint OpenAI, Anthropic, Gemini, Ollama hoặc tương thích OpenAI của bạn, với MCP, RAG, điều khiển suy luận theo nhà cung cấp và các thao tác workspace đã được phê duyệt |
+| Taim Copilot AI BYOK thay vì tín dụng nền tảng | Taim Copilot dùng endpoint OpenAI, Anthropic, Gemini, Ollama hoặc tương thích OpenAI của bạn, với MCP, RAG, điều khiển suy luận theo nhà cung cấp và các thao tác workspace đã được phê duyệt |
 | Độ ổn định khi kết nối lại | Grace Period thăm dò kết nối cũ trong 30 giây trước khi thay thế, để ứng dụng TUI vượt qua các gián đoạn mạng ngắn |
-| SSH Rust thuần và an toàn thông tin xác thực | Ngăn xếp SSH dùng `russh` + `ring` không cần OpenSSL/libssh2; thông tin xác thực đã lưu dùng móc khóa hệ thống và gói `.oxide` dùng ChaCha20-Poly1305 + Argon2id |
+| SSH Rust thuần và an toàn thông tin xác thực | Ngăn xếp SSH dùng `russh` + `ring` không cần OpenSSL/libssh2; thông tin xác thực đã lưu dùng móc khóa hệ thống và gói `.taim` dùng ChaCha20-Poly1305 + Argon2id |
 
 ---
 
@@ -65,7 +65,7 @@ Các ảnh dưới đây thể hiện quy trình terminal, tệp, chỉnh sửa 
 
 <table>
 <tr>
-<td align="center"><strong>Terminal SSH + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Terminal SSH với Taim Sens AI" /></td>
+<td align="center"><strong>Terminal SSH + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Terminal SSH với Taim Copilot AI" /></td>
 <td align="center"><strong>Trình quản lý tệp SFTP</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="Trình quản lý tệp SFTP hai bảng với hàng đợi truyền tải" /></td>
 </tr>
 <tr>
@@ -100,7 +100,7 @@ Taim giữ kết nối, tệp, chuyển tiếp, công cụ máy chủ, tự đ�
 | **Tệp và chỉnh sửa từ xa** | SFTP, hàng đợi truyền, dấu trang, ghi an toàn, cây dự án và chỉnh sửa theo tab |
 | **Chuyển tiếp và mạng** | Chuyển tiếp cục bộ, từ xa và SOCKS5 động, quy tắc đã lưu và gỡ lỗi socket |
 | **Vận hành máy chủ và màn hình từ xa** | Giám sát, tiến trình, dịch vụ, log, cổng, tác vụ, đĩa, gói, container, tmux, RDP và VNC |
-| **Taim Sens và tự động hóa** | Nhà cung cấp AI riêng, MCP, RAG cục bộ, Agent Skills, hành động được duyệt, đồng bộ mã hóa và CLI |
+| **Taim Copilot và tự động hóa** | Nhà cung cấp AI riêng, MCP, RAG cục bộ, Agent Skills, hành động được duyệt, đồng bộ mã hóa và CLI |
 | **Mở rộng và cá nhân hóa** | Plugin manifest-only, WASM và process, tab tùy chỉnh, lệnh nhanh, chủ đề, hình nền, phím tắt và 11 ngôn ngữ |
 
 ---
@@ -108,10 +108,10 @@ Taim giữ kết nối, tệp, chuyển tiếp, công cụ máy chủ, tự đ�
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens mở terminal bên trong Taim" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Copilot mở terminal bên trong Taim" width="920">
 </a>
 
-*Taim Sens làm theo yêu cầu của người dùng và mở một terminal bên trong Taim.*
+*Taim Copilot làm theo yêu cầu của người dùng và mở một terminal bên trong Taim.*
 
 </div>
 
@@ -178,9 +178,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` giữ trạng thái runtime của node và xuất topology snapshot; helper của workspace ghi snapshot vào `session_tree.json`, còn handle đang chạy được dựng lại khi khởi động
 - Lỗi máy chủ trung chuyển sẽ truyền trạng thái `link_down` tới các nút phía sau
 
-### Taim Sens AI
+### Taim Copilot AI
 
-Taim Sens vẫn ưu tiên BYOK, với xây dựng ngữ cảnh chạy trong tiến trình:
+Taim Copilot vẫn ưu tiên BYOK, với xây dựng ngữ cảnh chạy trong tiến trình:
 
 - Nhà cung cấp: OpenAI, Anthropic, Gemini, Ollama hoặc điểm truy cập OpenAI-compatible
 - MCP: truyền qua stdio và SSE, khám phá và gọi công cụ
@@ -239,7 +239,7 @@ trzsz tiếp tục dùng terminal stream, không cần port phụ hoặc remote 
 - Native file pickers tránh giới hạn bộ nhớ của browser
 - Transfer hai chiều, hỗ trợ thư mục, limits có thể cấu hình
 
-### Export `.oxide` mã hóa
+### Export `.taim` mã hóa
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations, tăng chi phí GPU brute-force
@@ -255,7 +255,7 @@ trzsz tiếp tục dùng terminal stream, không cần port phụ hoặc remote 
 
 ```sh
 cargo run
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-cli.sh
 ./scripts/build/build-agent.sh
 ```
@@ -270,8 +270,8 @@ cargo run -p oxideterm-cli -- settings validate --strict --json
 cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
-cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --password-stdin
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
 
@@ -297,7 +297,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | Bí mật trong bộ nhớ | Kiểu dữ liệu chứa bí mật và bộ đệm tạm dùng `zeroize` / `Zeroizing` tại các ranh giới sở hữu được hỗ trợ |
 | Chẩn đoán | Báo cáo hỗ trợ ưu tiên siêu dữ liệu có cấu trúc và gợi ý đã che thay cho dữ liệu chứa bí mật |
 | Ngữ cảnh AI | Thông điệp gửi tới nhà cung cấp được lọc mẫu thông tin xác thực; ngữ cảnh workspace và hành động vẫn do người dùng kiểm soát |
-| `.oxide` | ChaCha20-Poly1305 + Argon2id |
+| `.taim` | ChaCha20-Poly1305 + Argon2id |
 | Ghi bằng CLI | Kế hoạch chạy thử, bảo vệ `--yes`, bản sao lưu khôi phục |
 | Khóa máy chủ | TOFU với `~/.ssh/known_hosts`, từ chối thay đổi không mong đợi |
 | Plugin | manifest-only, API host WASM được kiểm soát và process cục bộ cần được tin cậy rõ ràng |
@@ -311,7 +311,7 @@ Taim được cấp phép theo GPL-3.0-only và không kèm hạn chế giấy p
 Chúng tôi hoan nghênh đóng góp về mã nguồn, tài liệu, bản dịch, plugin, kiểm thử và tái hiện lỗi. Hãy thảo luận thay đổi lớn hoặc bản sửa lỗi có phạm vi rõ ràng trong issue.
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

@@ -1,4 +1,4 @@
-//! Tauri-compatible `.oxide` import/export codec.
+//! Tauri-compatible `.taim` import/export codec.
 //!
 //! This module intentionally preserves the existing binary format instead of
 //! introducing a native-only variant.

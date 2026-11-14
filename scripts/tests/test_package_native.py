@@ -20,15 +20,15 @@ class WindowsInstallerScriptTests(unittest.TestCase):
     def identity(self) -> package_native.ReleaseIdentity:
         return package_native.ReleaseIdentity(
             channel="gpui-preview",
-            app_name="OxideTerm GPUI Preview",
-            app_identifier="com.oxideterm.gpuiPreview",
-            windows_install_dir=r"$LOCALAPPDATA\Programs\OxideTerm GPUI Preview",
-            windows_registry_key="OxideTerm GPUI Preview",
-            windows_uninstall_key="OxideTerm GPUI Preview",
-            linux_package_name="oxideterm-gpui-preview",
-            linux_install_dir="oxideterm-gpui-preview",
-            linux_desktop_id="com.oxideterm.gpuiPreview",
-            linux_icon_name="oxideterm-gpui-preview",
+            app_name="Taim GPUI Preview",
+            app_identifier="com.taim.gpuiPreview",
+            windows_install_dir=r"$LOCALAPPDATA\Programs\Taim GPUI Preview",
+            windows_registry_key="Taim GPUI Preview",
+            windows_uninstall_key="Taim GPUI Preview",
+            linux_package_name="taim-gpui-preview",
+            linux_install_dir="taim-gpui-preview",
+            linux_desktop_id="com.taim.gpuiPreview",
+            linux_icon_name="taim-gpui-preview",
         )
 
     def test_existing_install_is_upgraded_in_place(self) -> None:
@@ -38,7 +38,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             version="1.2.0-gpui-preview.2",
             identity=identity,
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
+            installer_path=Path(r"C:\dist\Taim_setup.exe"),
             icon_path=Path(r"C:\icons\icon.ico"),
         )
 
@@ -48,7 +48,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
         self.assertIn("WriteRegStr HKCU", script)
         self.assertIn('VIProductVersion "1.2.0.0"', script)
         self.assertIn('"FileVersion" "1.2.0-gpui-preview.2"', script)
-        self.assertIn('"FileDescription" "OxideTerm GPUI Preview Installer"', script)
+        self.assertIn('"FileDescription" "Taim GPUI Preview Installer"', script)
         self.assertIn('"LegalCopyright" "Copyright (C) 2026 AnalyseDeCircuit"', script)
         self.assertIn('"ProductVersion" "1.2.0-gpui-preview.2"', script)
         self.assertIn("normal_install:", script)
@@ -67,22 +67,22 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
+            installer_path=Path(r"C:\dist\Taim_setup.exe"),
             icon_path=Path(r"C:\icons\icon.ico"),
         )
 
-        self.assertIn('/OXIDETERM_UPDATE=1', script)
+        self.assertIn('/TAIM_UPDATE=1', script)
         self.assertIn('SetSilent silent', script)
         self.assertIn('RMDir /r "$INSTDIR\\install"', script)
         self.assertIn('SetOutPath "$INSTDIR\\tools"', script)
-        self.assertIn('tools/oxideterm-update-helper.exe"', script)
+        self.assertIn('tools/taim-update-helper.exe"', script)
         self.assertIn('SetOutPath "$INSTDIR\\install"', script)
-        self.assertIn('Exec \'"$INSTDIR\\tools\\oxideterm-update-helper.exe"', script)
+        self.assertIn('Exec \'"$INSTDIR\\tools\\taim-update-helper.exe"', script)
         self.assertIn('--install-dir "$INSTDIR"', script)
         self.assertIn('--app-exe "$INSTDIR\\taim-native.exe" --launch', script)
-        self.assertIn('StrCmp $IsOxideUpdate "1" start_menu_shortcut_done', script)
-        self.assertIn('StrCmp $IsOxideUpdate "1" desktop_shortcut_done', script)
-        self.assertNotIn('$LOCALAPPDATA\\OxideTerm\\oxideterm.exe', script)
+        self.assertIn('StrCmp $IsTaimUpdate "1" start_menu_shortcut_done', script)
+        self.assertIn('StrCmp $IsTaimUpdate "1" desktop_shortcut_done', script)
+        self.assertNotIn('$LOCALAPPDATA\\Taim\\taim-native.exe', script)
 
     def test_all_install_modes_register_the_application_icon(self) -> None:
         script = package_native.windows_installer_script(
@@ -90,7 +90,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
+            installer_path=Path(r"C:\dist\Taim_setup.exe"),
             icon_path=Path(r"C:\icons\icon.ico"),
         )
         display_icon_entry = (
@@ -106,7 +106,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             version="1.2.0-gpui-preview.2",
             identity=self.identity(),
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
+            installer_path=Path(r"C:\dist\Taim_setup.exe"),
             icon_path=icon_path,
         )
         resolved_icon = package_native.nsis_path(icon_path)
@@ -119,29 +119,6 @@ class WindowsInstallerScriptTests(unittest.TestCase):
         self.assertNotIn('\nIcon "', script)
         self.assertNotIn("\nUninstallIcon ", script)
 
-    def test_stable_installer_detects_tauri_current_user_install(self) -> None:
-        identity = package_native.release_identity("v2.0.0", "2.0.0")
-        script = package_native.windows_installer_script(
-            binary=Path("taim-native.exe"),
-            version="2.0.0",
-            identity=identity,
-            installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
-            icon_path=Path(r"C:\icons\icon.ico"),
-        )
-
-        self.assertIn('$LOCALAPPDATA\\OxideTerm\\oxideterm.exe', script)
-        self.assertIn('StrCpy $INSTDIR "$LOCALAPPDATA\\OxideTerm"', script)
-        self.assertIn('StrCpy $IsOxideUpdate "1"', script)
-        self.assertIn('StrCpy $IsLegacyUpgrade "1"', script)
-        self.assertIn('SetSilent silent', script)
-        self.assertIn(
-            'CreateShortcut "$SMPROGRAMS\\OxideTerm\\OxideTerm.lnk" '
-            '"$INSTDIR\\taim-native.exe"',
-            script,
-        )
-        self.assertIn('IfFileExists "$DESKTOP\\OxideTerm.lnk"', script)
-
     def test_installer_registers_connection_uri_capabilities_without_embedding_credentials(self) -> None:
         identity = self.identity()
         script = package_native.windows_installer_script(
@@ -149,7 +126,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             version="2.0.23",
             identity=identity,
             installer_root=Path(r"C:\dist\nsis-windows_x64"),
-            installer_path=Path(r"C:\dist\OxideTerm_setup.exe"),
+            installer_path=Path(r"C:\dist\Taim_setup.exe"),
             icon_path=Path(r"C:\icons\icon.ico"),
         )
 
@@ -170,32 +147,12 @@ class MacosConnectionUriTests(unittest.TestCase):
         )
 
 
-class MacosBridgeArchiveTests(unittest.TestCase):
-    def test_tauri_bridge_archive_keeps_app_bundle_root(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            app = root / "OxideTerm.app"
-            executable = app / "Contents" / "MacOS" / "taim-native"
-            executable.parent.mkdir(parents=True)
-            executable.write_bytes(b"native")
-            executable.chmod(0o755)
-            archive_path = root / "OxideTerm.app.tar.gz"
-
-            package_native.archive_macos_tauri_bundle(app, archive_path)
-
-            with package_native.tarfile.open(archive_path, "r:gz") as archive:
-                member = archive.getmember(
-                    "OxideTerm.app/Contents/MacOS/taim-native"
-                )
-                self.assertEqual(member.mode & 0o111, 0o111)
-
-
 class MacosDmgCreateTests(unittest.TestCase):
     def test_creation_retries_resource_busy_for_both_image_formats(self) -> None:
         for notice, image_format in [(False, "UDZO"), (True, "UDRW")]:
             with self.subTest(image_format=image_format), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                image = root / "OxideTerm.dmg"
+                image = root / "Taim.dmg"
                 attempts = []
 
                 def run_command(command, **kwargs):
@@ -215,8 +172,8 @@ class MacosDmgCreateTests(unittest.TestCase):
                     patch.object(package_native.time, "sleep") as sleep,
                 ):
                     package_native.create_macos_dmg(root, image, package_native.release_identity("v2.0.30", "2.0.30"))
-                expected_image = root / ".OxideTerm.writable.dmg" if notice else image
-                expected = ["hdiutil", "create", "-volname", "OxideTerm", "-srcfolder", str(root), "-ov", "-format", image_format, str(expected_image)]
+                expected_image = root / ".Taim.writable.dmg" if notice else image
+                expected = ["hdiutil", "create", "-volname", "Taim", "-srcfolder", str(root), "-ov", "-format", image_format, str(expected_image)]
                 self.assertEqual(attempts, [expected, expected])
                 sleep.assert_called_once_with(2)
 
@@ -227,14 +184,14 @@ class MacosDmgCreateTests(unittest.TestCase):
             (1, "hdiutil: create failed - No space left on device\n", 1),
         ]:
             with self.subTest(code=code, diagnostic=diagnostic):
-                command = ["hdiutil", "create", "-volname", "OxideTerm", "-srcfolder", "/tmp/source", "-ov", "-format", "UDZO", "/tmp/output.dmg"]
+                command = ["hdiutil", "create", "-volname", "Taim", "-srcfolder", "/tmp/source", "-ov", "-format", "UDZO", "/tmp/output.dmg"]
                 error = subprocess.CalledProcessError(code, command, stderr=diagnostic)
                 with (
                     patch.object(package_native.subprocess, "run", side_effect=error) as run_mock,
                     patch.object(package_native.time, "sleep") as sleep,
                     self.assertRaises(subprocess.CalledProcessError) as raised,
                 ):
-                    package_native.create_macos_disk_image(Path("/tmp/source"), Path("/tmp/output.dmg"), "OxideTerm", "UDZO")
+                    package_native.create_macos_disk_image(Path("/tmp/source"), Path("/tmp/output.dmg"), "Taim", "UDZO")
                 self.assertIs(raised.exception, error)
                 self.assertEqual([args.args[0] for args in run_mock.call_args_list], [command] * expected_attempts)
                 self.assertEqual(sleep.call_args_list, [call(2)] * (expected_attempts - 1))
@@ -255,7 +212,7 @@ class MacosDmgDetachTests(unittest.TestCase):
                     },
                     {
                         "dev-entry": "/dev/disk5s1",
-                        "mount-point": "/tmp/oxideterm-test.mount",
+                        "mount-point": "/tmp/taim-test.mount",
                     },
                 ]
             }
@@ -470,7 +427,7 @@ class ReleaseDocumentTests(unittest.TestCase):
             background_license = (
                 destination / "BACKGROUND-ASSETS-LICENSE.md"
             ).read_text(encoding="utf-8")
-            self.assertIn("oxide-nocturne-v1.webp", background_license)
+            self.assertIn("taim-nocturne-v1.webp", background_license)
             self.assertIn("CC-BY-4.0", background_license)
             self.assertIn("does not grant rights", background_license)
             self.assertGreater(
@@ -482,7 +439,7 @@ class ReleaseDocumentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package_root = Path(directory)
             binary = package_root / "taim-native"
-            update_helper = package_root / "oxideterm-update-helper"
+            update_helper = package_root / "taim-update-helper"
 
             package_native.write_portable_update_manifest(
                 package_root, binary, update_helper
@@ -524,14 +481,14 @@ class LinuxDesktopEntryTests(unittest.TestCase):
     def test_desktop_entry_exposes_matching_startup_window_class(self) -> None:
         identity = package_native.release_identity("v2.0.0", "2.0.0")
         with tempfile.TemporaryDirectory() as directory:
-            desktop_file = Path(directory) / "com.oxideterm.app.desktop"
+            desktop_file = Path(directory) / "com.taim.app.desktop"
 
             package_native.write_linux_desktop_file(
-                desktop_file, identity, "/opt/oxideterm/taim-native"
+                desktop_file, identity, "/opt/taim/taim-native"
             )
 
             desktop_entry = desktop_file.read_text(encoding="utf-8")
-            self.assertIn("StartupWMClass=com.oxideterm.app", desktop_entry)
+            self.assertIn("StartupWMClass=com.taim.app", desktop_entry)
             for scheme in package_native.CONNECTION_URI_SCHEMES:
                 self.assertIn(f"x-scheme-handler/{scheme}", desktop_entry)
 
@@ -540,31 +497,31 @@ class PlatformSigningTests(unittest.TestCase):
     def test_macos_developer_id_enables_hardened_runtime_and_timestamp(self) -> None:
         with patch.dict(
             package_native.os.environ,
-            {"MACOS_CODESIGN_IDENTITY": "Developer ID Application: OxideTerm"},
+            {"MACOS_CODESIGN_IDENTITY": "Developer ID Application: Taim"},
             clear=False,
         ):
             command = package_native.macos_codesign_command(
-                "codesign", Path("OxideTerm.app")
+                "codesign", Path("Taim.app")
             )
 
         self.assertIn("--options", command)
         self.assertIn("runtime", command)
         self.assertIn("--timestamp", command)
-        self.assertIn("Developer ID Application: OxideTerm", command)
+        self.assertIn("Developer ID Application: Taim", command)
 
     def test_macos_development_build_uses_ad_hoc_identity(self) -> None:
         with patch.dict(package_native.os.environ, {}, clear=True):
             command = package_native.macos_codesign_command(
-                "codesign", Path("OxideTerm.app")
+                "codesign", Path("Taim.app")
             )
 
         self.assertNotIn("--timestamp", command)
-        self.assertEqual(command[-2:], ["-", "OxideTerm.app"])
+        self.assertEqual(command[-2:], ["-", "Taim.app"])
 
     def test_macos_notarization_is_optional_for_development_builds(self) -> None:
         with patch.dict(package_native.os.environ, {}, clear=True):
             submitted = package_native.notarize_macos_artifact(
-                Path("OxideTerm.app.zip"), staple=False
+                Path("Taim.app.zip"), staple=False
             )
 
         self.assertFalse(submitted)
@@ -586,7 +543,7 @@ class PlatformSigningTests(unittest.TestCase):
 
         with patch.dict(
             package_native.os.environ,
-            {"MACOS_CODESIGN_IDENTITY": "Developer ID Application: OxideTerm"},
+            {"MACOS_CODESIGN_IDENTITY": "Developer ID Application: Taim"},
             clear=True,
         ):
             self.assertFalse(
@@ -703,9 +660,9 @@ class LinuxPackagingTests(unittest.TestCase):
 
             target = "x86_64-unknown-linux-gnu"
             for relative_path in (
-                Path("cli-bin") / target / "oxideterm",
-                Path("helpers") / target / "oxideterm-rdp-helper",
-                Path("helpers") / target / "oxideterm-vnc-helper",
+                Path("cli-bin") / target / "taim",
+                Path("helpers") / target / "taim-rdp-helper",
+                Path("helpers") / target / "taim-vnc-helper",
             ):
                 destination = resource_dir / relative_path
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -721,7 +678,7 @@ class LinuxPackagingTests(unittest.TestCase):
                     resource_dir
                     / package_native.AGENT_RESOURCE_DIR
                     / agent_target
-                    / "oxideterm-agent"
+                    / "taim-agent"
                 )
                 agent_path.parent.mkdir(parents=True, exist_ok=True)
                 agent_path.write_bytes(b"synthetic agent")
@@ -758,20 +715,20 @@ class LinuxPackagingTests(unittest.TestCase):
                     identity,
                 )
 
-            artifact = dist_dir / "OxideTerm_2.0.0_linux_x64.rpm"
+            artifact = dist_dir / "Taim_2.0.0_linux_x64.rpm"
             self.assertTrue(artifact.is_file())
             package_listing = subprocess.check_output(
                 ["rpm", "-qpl", str(artifact)],
                 text=True,
             )
-            self.assertIn("/opt/oxideterm/PACKAGE_KIND", package_listing)
-            self.assertIn("/opt/oxideterm/taim-native", package_listing)
+            self.assertIn("/opt/taim/PACKAGE_KIND", package_listing)
+            self.assertIn("/opt/taim/taim-native", package_listing)
             self.assertIn(
-                "/opt/oxideterm/resources/agents/x86_64-unknown-linux-musl/oxideterm-agent",
+                "/opt/taim/resources/agents/x86_64-unknown-linux-musl/taim-agent",
                 package_listing,
             )
             self.assertIn(
-                "/opt/oxideterm/resources/agents/aarch64-unknown-linux-musl/oxideterm-agent",
+                "/opt/taim/resources/agents/aarch64-unknown-linux-musl/taim-agent",
                 package_listing,
             )
             recommendations = subprocess.check_output(

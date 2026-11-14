@@ -49,16 +49,16 @@ def release_asset_url(tag: str, filename: str) -> str:
 def stable_download_table(version: str, tag: str) -> str:
     """Render the recommended installer matrix without listing portable variants."""
     filenames = {
-        "windows_x64": f"OxideTerm_{version}_windows_x64-setup.exe",
-        "windows_arm64": f"OxideTerm_{version}_windows_arm64-setup.exe",
-        "macos_x64": f"OxideTerm_{version}_macos_x64.dmg",
-        "macos_arm64": f"OxideTerm_{version}_macos_arm64.dmg",
-        "linux_x64_appimage": f"OxideTerm_{version}_linux_x64.AppImage",
-        "linux_x64_deb": f"OxideTerm_{version}_linux_x64.deb",
-        "linux_x64_rpm": f"OxideTerm_{version}_linux_x64.rpm",
-        "linux_arm64_appimage": f"OxideTerm_{version}_linux_arm64.AppImage",
-        "linux_arm64_deb": f"OxideTerm_{version}_linux_arm64.deb",
-        "linux_arm64_rpm": f"OxideTerm_{version}_linux_arm64.rpm",
+        "windows_x64": f"Taim_{version}_windows_x64-setup.exe",
+        "windows_arm64": f"Taim_{version}_windows_arm64-setup.exe",
+        "macos_x64": f"Taim_{version}_macos_x64.dmg",
+        "macos_arm64": f"Taim_{version}_macos_arm64.dmg",
+        "linux_x64_appimage": f"Taim_{version}_linux_x64.AppImage",
+        "linux_x64_deb": f"Taim_{version}_linux_x64.deb",
+        "linux_x64_rpm": f"Taim_{version}_linux_x64.rpm",
+        "linux_arm64_appimage": f"Taim_{version}_linux_arm64.AppImage",
+        "linux_arm64_deb": f"Taim_{version}_linux_arm64.deb",
+        "linux_arm64_rpm": f"Taim_{version}_linux_arm64.rpm",
     }
 
     def link(label: str, key: str) -> str:

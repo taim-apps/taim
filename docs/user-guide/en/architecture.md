@@ -1,11 +1,11 @@
-# OxideTerm Native Architecture
+# Taim Native Architecture
 
 > **Version**: Native desktop architecture
 > **Last updated**: 2026-08-01
 > **Workspace version**: Cargo workspace `2.0.15`
 > **Reference style**: based on the Tauri architecture documents and retained for migration context; the Rust/GPUI native app is the implementation source of truth.
 
-This document describes the OxideTerm Native system architecture, design decisions, and core components. It follows the same architectural writing style as the Tauri reference: start with principles, show the whole system, separate data and control paths, then describe each subsystem and its lifecycle.
+This document describes the Taim Native system architecture, design decisions, and core components. It follows the same architectural writing style as the Tauri reference: start with principles, show the whole system, separate data and control paths, then describe each subsystem and its lifecycle.
 
 ## Contents
 
@@ -24,7 +24,7 @@ This document describes the OxideTerm Native system architecture, design decisio
 13. [Reconnect And Recovery](#reconnect-and-recovery)
 14. [Settings And Persistence](#settings-and-persistence)
 15. [Cloud Sync, Backups, And Portable Bundles](#cloud-sync-backups-and-portable-bundles)
-16. [OxideSens AI Architecture](#oxidesens-ai-architecture)
+16. [Taim Copilot AI Architecture](#oxidesens-ai-architecture)
 17. [Plugin Architecture](#plugin-architecture)
 18. [CLI Companion Boundary](#cli-companion-boundary)
 19. [Security Design](#security-design)
@@ -49,7 +49,7 @@ This document describes the OxideTerm Native system architecture, design decisio
 3. **Node-first remote workspace** - Remote workflows are anchored by a stable SSH node, not by a transient terminal pane.
 4. **Default shared connection** - Terminal, SFTP, forwarding, and IDE can share a node's registry connection; AI and plugins use validated capability handles, snapshots, or hooks rather than becoming physical connection consumers.
 5. **Explicit lifecycle ownership** - Saved profiles, live nodes, terminal sessions, SFTP sessions, forwards, editor buffers, and tabs have different owners.
-6. **Local-first state** - SSH, SFTP, local terminal, settings, plugins, and AI provider configuration work without an OxideTerm cloud account.
+6. **Local-first state** - SSH, SFTP, local terminal, settings, plugins, and AI provider configuration work without an Taim cloud account.
 7. **Secret separation** - Navigation metadata, settings, AI prompts, logs, support bundles, and plugin labels are not secret storage.
 8. **Minimum visible coupling** - User-facing surfaces should not require users to reason about internal transport handles.
 
@@ -79,7 +79,7 @@ flowchart TB
         IdeUI["IDE Workspace"]
         ForwardUI["Port Forwarding"]
         GraphicsUI["Graphics / VNC Viewer"]
-        AiUI["OxideSens AI Sidebar"]
+        AiUI["Taim Copilot AI Sidebar"]
         PluginUI["Plugin Manager"]
         SyncUI["Cloud Sync / Backups"]
         SettingsUI["Settings"]
@@ -156,8 +156,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    User["User"] --> App["OxideTerm Desktop App"]
-    User --> Cli["oxideterm CLI Companion"]
+    User["User"] --> App["Taim Desktop App"]
+    User --> Cli["taim CLI Companion"]
 
     subgraph Local["Local Machine"]
         App
@@ -480,7 +480,7 @@ flowchart TB
     Sftp --> SftpTabs["SFTP / File Manager Tabs"]
     Ide --> IdeTabs["IDE Tabs"]
     Forward --> ForwardSurface["Forwarding Surface"]
-    AiTarget --> AiSidebar["OxideSens Sidebar"]
+    AiTarget --> AiSidebar["Taim Copilot Sidebar"]
     PluginConsumers --> PluginSurfaces["Plugin Surfaces"]
 ```
 
@@ -892,7 +892,7 @@ configuration, use the desktop Settings surface.
 
 ## Cloud Sync, Backups, And Portable Bundles
 
-Cloud sync, backups, and `.oxide` bundles operate on persisted state, not on live terminal bytes.
+Cloud sync, backups, and `.taim` bundles operate on persisted state, not on live terminal bytes.
 
 ### Cloud Sync
 
@@ -918,7 +918,7 @@ Backups protect users before high-impact changes:
 
 ### Portable Bundles
 
-`.oxide` bundles are encrypted portable exports. They can contain connections, forwards, settings, plugin settings, quick commands, and optional portable secrets.
+`.taim` bundles are encrypted portable exports. They can contain connections, forwards, settings, plugin settings, quick commands, and optional portable secrets.
 
 ### Review Rule
 
@@ -926,15 +926,15 @@ Every import, restore, or sync apply should be previewable. Support bundles shou
 
 ---
 
-## OxideSens AI Architecture
+## Taim Copilot AI Architecture
 
-OxideSens is a workspace-aware assistant. It uses configured providers and local app context; it does not require an OxideTerm account.
+Taim Copilot is a workspace-aware assistant. It uses configured providers and local app context; it does not require an Taim account.
 
 Agent Skills are a bounded instruction layer for repeatable workflows. The AI runtime discovers `SKILL.md` catalogs, loads full instructions and resources only on demand, and records the loaded skill hash in conversation metadata. Loading a skill does not grant runtime authority; terminal, file, credential, network, and other actions still require the existing capability and approval checks.
 
 The chat surface also resolves a provider-aware reasoning level for the selected model. Known models are normalized against capability data; an unknown model with a known provider uses that provider's request format, while an unknown provider is treated as unsupported.
 
-OxideSens has two execution backends. The native provider backend streams the
+Taim Copilot has two execution backends. The native provider backend streams the
 configured model protocol directly; the ACP backend uses an independent agent
 process, ACP session, model selection, and session configuration. They share
 the application context, policy, and UI, but their transport, tool injection,
@@ -1012,7 +1012,7 @@ Plugins extend the app through manifest-declared capabilities and host-provided 
 
 ## CLI Companion Boundary
 
-The `oxideterm` CLI companion shares configuration and data paths with the desktop app, but it is not the primary interactive interface.
+The `taim` CLI companion shares configuration and data paths with the desktop app, but it is not the primary interactive interface.
 
 Use the CLI for:
 
@@ -1152,7 +1152,7 @@ flowchart TB
 | `workspace/settings/*` | Render settings pages for terminal, appearance, AI, SFTP, IDE, privilege credentials, portable runtime, updates, and keybindings | Configuration is app-first and persists through the shared settings model |
 | `workspace/cloud_sync/*` | Render sync status, confirmations, and backup actions | Cloud sync and backup operations are explicit and reversible where possible |
 | `workspace/plugin_entity.rs`, `plugin_manager.rs`, `plugin_lifecycle/*`, `plugin_ui.rs` | Coordinate plugin discovery, lifecycle, host API snapshots, settings, secrets, and UI host calls | Plugins can extend app surfaces without owning core runtime state |
-| `workspace/sidebar/ai/*` | Render AI conversations, model selection, streaming, context, Agent Skills, tool events, and transcript state | OxideSens appears as an integrated workspace assistant with explicit tool boundaries |
+| `workspace/sidebar/ai/*` | Render AI conversations, model selection, streaming, context, Agent Skills, tool events, and transcript state | Taim Copilot appears as an integrated workspace assistant with explicit tool boundaries |
 | `workspace/acp_workspace.rs` and `oxideterm-acp-*` integration | Coordinate ACP agent configuration, sessions, model options, and ACP host-tool bridging beside the native provider path | ACP sessions have an independent agent/session lifecycle and are not ordinary provider streams |
 | `workspace/terminal_context_actions.rs` | Build terminal context-menu actions for selection, search, transfers, and command routing | Terminal actions share app menu style while still dispatching through explicit session APIs |
 | `workspace/quick_commands*` and `terminal_command_bar/*` | Store quick commands, command-line completion providers, and sender controls | Repeated terminal actions become reusable desktop controls |
@@ -1893,9 +1893,9 @@ Staleness means "the app cannot prove this state is current." It does not automa
 | Terminal protocol helpers | Terminal privilege helpers and X/Y/ZMODEM modem transfer engine |
 | Visual remote sessions | Graphics / VNC session architecture |
 | ReconnectOrchestratorStore | Native reconnect orchestration model |
-| AI sidebar and tools | OxideSens AI architecture |
+| AI sidebar and tools | Taim Copilot AI architecture |
 | Plugin runtime | Plugin registry, host API, lifecycle, settings, secrets |
 | SettingsStore | Settings domain crates and Settings surface |
-| `.oxide` format and backups | Portable bundles, backups, cloud sync |
+| `.taim` format and backups | Portable bundles, backups, cloud sync |
 
 The implementation details are native GPUI/Rust rather than Tauri/React, but the architectural intent is the same: keep terminal hot-path work responsive, route remote capabilities through stable node identity, separate user views from runtime owners, and keep secrets out of ordinary app text.

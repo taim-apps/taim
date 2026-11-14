@@ -38,7 +38,7 @@ const EGFX_MAX_DESKTOP_BYTES: usize = 256 * 1024 * 1024;
 const EGFX_MAX_SINGLE_SURFACE_BYTES: usize = 256 * 1024 * 1024;
 const EGFX_MAX_TOTAL_SURFACE_BYTES: usize = 512 * 1024 * 1024;
 const EGFX_MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
-const OPENH264_LIBRARY_PATH_ENV: &str = "OXIDETERM_OPENH264_LIBRARY";
+const OPENH264_LIBRARY_PATH_ENV: &str = "TAIM_OPENH264_LIBRARY";
 
 /// Gives the session loop a safe way to request the latest EGFX base frame.
 #[derive(Clone)]
@@ -109,7 +109,7 @@ pub(super) fn new_egfx_channel(
             .map(|decoder| Box::new(decoder) as Box<dyn ironrdp_egfx::decode::H264Decoder>)
             .map_err(|error| {
                 if remote_rdp_helper_graphics_diagnostics_enabled() {
-                    eprintln!("[oxideterm:rdp-helper-capabilities] OpenH264 unavailable: {error}");
+                    eprintln!("[taim:rdp-helper-capabilities] OpenH264 unavailable: {error}");
                 }
             })
             .ok()
@@ -121,7 +121,7 @@ pub(super) fn new_egfx_channel(
     let bridge = EgfxSessionBridge {
         renderer: Some(renderer.clone()),
     };
-    let handler = OxideTermGraphicsPipelineHandler {
+    let handler = TaimGraphicsPipelineHandler {
         renderer,
         output_tx,
         reported_lock_failure: false,
@@ -134,14 +134,14 @@ pub(super) fn new_egfx_channel(
     )
 }
 
-struct OxideTermGraphicsPipelineHandler {
+struct TaimGraphicsPipelineHandler {
     renderer: Arc<Mutex<EgfxRenderer>>,
     output_tx: ClientRdpOutputSender,
     reported_lock_failure: bool,
     h264_available: bool,
 }
 
-impl OxideTermGraphicsPipelineHandler {
+impl TaimGraphicsPipelineHandler {
     fn update_renderer(&mut self, update: impl FnOnce(&mut EgfxRenderer) -> Result<(), String>) {
         let Ok(mut renderer) = self.renderer.lock() else {
             if !self.reported_lock_failure {
@@ -163,7 +163,7 @@ impl OxideTermGraphicsPipelineHandler {
     }
 }
 
-impl GraphicsPipelineHandler for OxideTermGraphicsPipelineHandler {
+impl GraphicsPipelineHandler for TaimGraphicsPipelineHandler {
     fn capabilities(&self) -> Vec<CapabilitySet> {
         let mut capabilities = Vec::with_capacity(2);
         if self.h264_available {
@@ -317,7 +317,7 @@ impl EgfxRenderer {
                 Ok(())
             }
             _ => Err(
-                "RDP server confirmed an EGFX capability OxideTerm did not advertise.".to_string(),
+                "RDP server confirmed an EGFX capability Taim did not advertise.".to_string(),
             ),
         }
     }
@@ -1064,7 +1064,7 @@ mod tests {
     fn handler_advertises_only_non_avc_v8() {
         let (output_tx, _output_rx) = client_rdp_output_channel(4);
         let renderer = Arc::new(Mutex::new(EgfxRenderer::new(output_tx.clone())));
-        let handler = OxideTermGraphicsPipelineHandler {
+        let handler = TaimGraphicsPipelineHandler {
             renderer,
             output_tx,
             reported_lock_failure: false,
@@ -1083,7 +1083,7 @@ mod tests {
     fn handler_advertises_avc420_only_when_decoder_is_available() {
         let (output_tx, _output_rx) = client_rdp_output_channel(4);
         let renderer = Arc::new(Mutex::new(EgfxRenderer::new(output_tx.clone())));
-        let handler = OxideTermGraphicsPipelineHandler {
+        let handler = TaimGraphicsPipelineHandler {
             renderer,
             output_tx,
             reported_lock_failure: false,

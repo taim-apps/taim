@@ -373,7 +373,7 @@ impl MoshTerminalSession {
             PredictionReconciliation::None => {}
             PredictionReconciliation::Local(bytes) => self.feed_prediction_overlay(&bytes),
             PredictionReconciliation::Redraw => {
-                // Every displayed OxideTerm prediction is anchored with a cursor context.
+                // Every displayed Taim prediction is anchored with a cursor context.
                 debug_assert!(false, "contextual Mosh prediction unexpectedly required redraw");
             }
         }

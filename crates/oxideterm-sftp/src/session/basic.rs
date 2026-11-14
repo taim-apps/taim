@@ -334,8 +334,8 @@ impl SftpSession {
         };
         let metadata = self.sftp.metadata(&canonical_path).await.ok();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let swap_path = format!("{canonical_path}.oxideterm-{suffix}.tmp");
-        let backup_path = format!("{canonical_path}.oxideterm-{suffix}.bak");
+        let swap_path = format!("{canonical_path}.taim-{suffix}.tmp");
+        let backup_path = format!("{canonical_path}.taim-{suffix}.bak");
 
         self.write_direct(&swap_path, content).await?;
         let written = self.read_file_limited(&swap_path, content.len()).await?;

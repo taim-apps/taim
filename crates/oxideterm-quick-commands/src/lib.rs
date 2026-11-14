@@ -4,7 +4,7 @@
 //! Quick Command storage, editing, filtering, and risk classification.
 //!
 //! The GPUI view owns interaction and presentation state; this crate owns the
-//! portable domain behavior shared by `.oxide` import/export, the CLI, and UI.
+//! portable domain behavior shared by `.taim` import/export, the CLI, and UI.
 
 mod editing;
 pub mod model;

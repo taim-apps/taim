@@ -63,7 +63,7 @@
       "copy": "Copia",
       "copy_title": "Copia output del comando",
       "copy_command": "Copia comando",
-      "send_to_ai": "Invia a Taim Sens",
+      "send_to_ai": "Invia a Taim Copilot",
       "fill_command_bar": "Riempi barra comandi",
       "insert_selection_into_command": "Inserisci selezione qui",
       "replace_command_with_selection": "Sostituisci comando con selezione",
@@ -443,7 +443,7 @@
       "path_state_conflict": "C"
     },
     "ai": {
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "api_key_required": "Chiave API Richiesta",
       "api_key_hint": "Configura la tua chiave API in Impostazioni → AI per usare questa funzione.",
       "context": "Contesto:",

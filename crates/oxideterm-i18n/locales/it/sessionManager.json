@@ -157,7 +157,7 @@
       "open_failed": "Impossibile aprire la connessione desktop remoto",
       "delete_failed": "Impossibile eliminare la connessione desktop remoto",
       "confirm_delete": "Eliminare la connessione desktop remoto \"{{name}}\"?",
-      "legacy_security_message": "Il server supporta solo la sicurezza RDP legacy, ma questa versione di OxideTerm non include più un motore RDP legacy."
+      "legacy_security_message": "Il server supporta solo la sicurezza RDP legacy, ma questa versione di Taim non include più un motore RDP legacy."
     },
     "privilege_credentials": {
       "title": "Credenziali privilegiate",

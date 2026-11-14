@@ -17,13 +17,13 @@ use zeroize::Zeroizing;
 
 use crate::{PortableError, portable_keystore_file_path};
 
-const PORTABLE_KEYSTORE_FORMAT: &str = "oxideterm.portable.keystore";
+const PORTABLE_KEYSTORE_FORMAT: &str = "taim.portable.keystore";
 const PORTABLE_KEYSTORE_VERSION: u32 = 1;
 const PORTABLE_KEYSTORE_NONCE_LEN: usize = 12;
 const PORTABLE_KEYSTORE_SALT_LEN: usize = 32;
 const PORTABLE_KEYSTORE_KDF_V1: u32 = 0x0001;
 const PORTABLE_KEYSTORE_CURRENT_KDF: u32 = PORTABLE_KEYSTORE_KDF_V1;
-const PORTABLE_AUTO_UNLOCK_SERVICE: &str = "com.oxideterm.portable-auto-unlock";
+const PORTABLE_AUTO_UNLOCK_SERVICE: &str = "com.taim.portable-auto-unlock";
 
 static PORTABLE_KEYSTORE_SESSION: LazyLock<RwLock<Option<PortableKeystoreSession>>> =
     LazyLock::new(|| RwLock::new(None));
@@ -163,7 +163,7 @@ fn derive_key(
         return Err(PortableKeystoreError::UnsupportedVersion(kdf_version));
     }
 
-    // Match the .oxide/Tauri portable KDF envelope: Argon2id, 256 MiB memory,
+    // Match the .taim/Tauri portable KDF envelope: Argon2id, 256 MiB memory,
     // 4 iterations, 4 lanes. The derived key is zeroized when replaced/dropped.
     let params = Params::new(262_144, 4, 4, Some(32)).map_err(|_| PortableKeystoreError::Crypto)?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);

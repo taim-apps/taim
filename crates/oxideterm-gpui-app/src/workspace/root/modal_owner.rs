@@ -120,7 +120,6 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
         phase: oxideterm_gpui_ui::motion::ExitPhase,
     },
     CommandPalette,
-    VersionMigration,
     Onboarding,
     LegalNotice {
         phase: oxideterm_gpui_ui::motion::ExitPhase,
@@ -180,15 +179,14 @@ impl ActiveWindowModalOwner {
             Self::OxideImport { .. } => 37,
             Self::OxideExport { .. } => 38,
             Self::CommandPalette => 39,
-            Self::VersionMigration => 40,
-            Self::Onboarding => 41,
-            Self::LegalNotice { .. } => 42,
-            Self::NativeUpdateReleaseNotes { .. } => 43,
-            Self::Shortcuts => 44,
-            Self::AppLockDialog => 45,
-            Self::MermaidZoom => 46,
-            Self::SubscriptionPaywall => 47,
-            Self::SignInPrompt => 48,
+            Self::Onboarding => 40,
+            Self::LegalNotice { .. } => 41,
+            Self::NativeUpdateReleaseNotes { .. } => 42,
+            Self::Shortcuts => 43,
+            Self::AppLockDialog => 44,
+            Self::MermaidZoom => 45,
+            Self::SubscriptionPaywall => 46,
+            Self::SignInPrompt => 47,
         }
     }
 
@@ -236,7 +234,6 @@ impl ActiveWindowModalOwner {
             | Self::QuickCommandsManager
             | Self::AiTextEditor
             | Self::CommandPalette
-            | Self::VersionMigration
             | Self::Onboarding
             | Self::Shortcuts
             | Self::AppLockDialog
@@ -341,7 +338,6 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) oxide_import_phase: Option<oxideterm_gpui_ui::motion::ExitPhase>,
     pub(in crate::workspace) oxide_export_phase: Option<oxideterm_gpui_ui::motion::ExitPhase>,
     pub(in crate::workspace) command_palette_open: bool,
-    pub(in crate::workspace) version_migration_open: bool,
     pub(in crate::workspace) onboarding_open: bool,
     pub(in crate::workspace) shortcuts_open: bool,
     pub(in crate::workspace) app_lock_dialog_open: bool,
@@ -498,10 +494,7 @@ impl ActiveWindowModalProjection {
         let oxide_export_owner = self
             .oxide_export_phase
             .map(|phase| ActiveWindowModalOwner::OxideExport { phase });
-        let version_migration_owner = self
-            .version_migration_open
-            .then_some(ActiveWindowModalOwner::VersionMigration);
-        let onboarding_owner = (self.onboarding_open && !self.version_migration_open)
+        let onboarding_owner = self.onboarding_open
             .then_some(ActiveWindowModalOwner::Onboarding);
         let shortcuts_owner = self
             .shortcuts_open
@@ -555,7 +548,6 @@ impl ActiveWindowModalProjection {
             oxide_import_owner,
             oxide_export_owner,
             command_palette_owner,
-            version_migration_owner,
             onboarding_owner,
             shortcuts_owner,
             app_lock_owner,
@@ -711,7 +703,6 @@ impl WorkspaceApp {
             oxide_import_phase,
             oxide_export_phase,
             command_palette_open: self.command_palette.read(cx).is_open(),
-            version_migration_open: self.version_migration.open,
             onboarding_open: self.onboarding.open,
             shortcuts_open: self.shortcuts_modal.open,
             app_lock_dialog_open: self.app_lock.dialog.is_some(),
@@ -1139,9 +1130,6 @@ impl WorkspaceApp {
             }
             ActiveWindowModalOwner::CommandPalette => {
                 self.handle_command_palette_key(event, window, cx);
-            }
-            ActiveWindowModalOwner::VersionMigration => {
-                let _ = self.handle_version_migration_key(event, cx);
             }
             ActiveWindowModalOwner::Onboarding => {
                 let _ = self.handle_onboarding_key(event, cx);

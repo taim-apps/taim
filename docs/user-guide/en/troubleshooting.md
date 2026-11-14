@@ -43,7 +43,7 @@ For serial terminal issues, start from the device and permission boundary:
 
 - No ports listed: enter `/dev/cu.*`, `/dev/ttyUSB*`, `/dev/ttyACM*`, or `COMx` manually and confirm the OS can see the device.
 - Permission denied: on Linux, check `dialout`, `uucp`, or the distribution-specific serial group and log out/in after changing membership. On macOS, check system permissions and USB serial drivers.
-- Device busy: close other terminal programs, debuggers, flashing tools, or OxideTerm tabs that may already hold the port.
+- Device busy: close other terminal programs, debuggers, flashing tools, or Taim tabs that may already hold the port.
 - Device unplugged: close the current serial terminal, reconnect the device, and reopen it. If the OS assigned a new path, update the serial profile.
 
 ## Backups First
@@ -55,10 +55,10 @@ Before applying a restore, import, sync apply, or manual file repair, create or 
 Use the CLI companion when you need read-only diagnostics, CI checks, or support bundles:
 
 ```sh
-oxideterm paths --json
-oxideterm diagnose --json
-oxideterm doctor --strict
-oxideterm report --json
+taim paths --json
+taim diagnose --json
+taim doctor --strict
+taim report --json
 ```
 
 `doctor --strict` treats warnings as failures, which is useful for CI or migration scripts.
@@ -66,9 +66,9 @@ oxideterm report --json
 For focused checks:
 
 ```sh
-oxideterm settings validate --strict
-oxideterm connections validate --strict
-oxideterm cloud-sync status --json
+taim settings validate --strict
+taim connections validate --strict
+taim cloud-sync status --json
 ```
 
 ## Bug Reports
@@ -76,7 +76,7 @@ oxideterm cloud-sync status --json
 For issue reports, attach a redacted bundle rather than raw config files:
 
 ```sh
-oxideterm report --bundle ./oxideterm-report.json --json
+taim report --bundle ./oxideterm-report.json --json
 ```
 
 Review the bundle before sharing. Remove private hostnames, usernames, paths, or project names if needed.

@@ -660,7 +660,7 @@ enum RemoteClipboardDownloadStart {
 }
 
 fn remote_clipboard_session_directory() -> PathBuf {
-    let root = std::env::temp_dir().join("oxideterm-rdp-clipboard");
+    let root = std::env::temp_dir().join("taim-rdp-clipboard");
     cleanup_stale_remote_clipboard_directories(&root);
     let directory = root.join(uuid::Uuid::new_v4().to_string());
     let _ = std::fs::create_dir_all(&directory);
@@ -686,7 +686,7 @@ fn cleanup_stale_remote_clipboard_directories(root: &std::path::Path) {
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|age| age >= RDP_CLIPBOARD_STAGING_MAX_AGE);
         if stale {
-            // Only session UUID directories under OxideTerm's dedicated temp
+            // Only session UUID directories under Taim's dedicated temp
             // root are eligible for retention cleanup.
             let _ = std::fs::remove_dir_all(path);
         }
@@ -1012,7 +1012,7 @@ fn remote_clipboard_part_path(download: &RemoteClipboardDownload) -> PathBuf {
     // The transfer UUID is not disclosed to the peer, so a remote descriptor
     // cannot collide with this sibling staging name deliberately.
     final_path.with_file_name(format!(
-        ".oxideterm-{}-{}.part",
+        ".taim-{}-{}.part",
         download.transfer_id, download.file_cursor
     ))
 }

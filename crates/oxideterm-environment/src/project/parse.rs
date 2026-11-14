@@ -1,4 +1,4 @@
-// Copyright (C) 2026 OxideTerm contributors.
+// Copyright (C) 2026 Taim contributors.
 // SPDX-License-Identifier: GPL-3.0-only
 
 use std::collections::BTreeSet;

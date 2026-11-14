@@ -13,7 +13,7 @@ use oxideterm_terminal::{
 #[test]
 fn local_pty_shutdown_cleans_background_child_processes() {
     let marker_path = std::env::temp_dir().join(format!(
-        "oxideterm-pty-child-{}-{}",
+        "taim-pty-child-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -32,7 +32,7 @@ wait
         ShellInfo::new("test-sh", "Test sh", "/bin/sh").with_args(vec![
             "-c".to_string(),
             script.to_string(),
-            "oxideterm-pty-test".to_string(),
+            "taim-pty-test".to_string(),
             marker_path.display().to_string(),
         ]),
     );
@@ -88,7 +88,7 @@ fn integrated_zsh_loads_history_from_user_config_in_a_real_pty() {
     .expect("write user Zsh config");
     std::fs::write(
         user_config.path().join(".zsh_history"),
-        "oxideterm-history-probe\n",
+        "taim-history-probe\n",
     )
     .expect("write user Zsh history");
     let config = LocalPtyConfig {
@@ -114,13 +114,13 @@ fn integrated_zsh_loads_history_from_user_config_in_a_real_pty() {
     session.drain_output();
     session.take_events();
     session
-        .write_text("print -r -- OXIDETERM_HISTORY_COUNT=${#history[@]}\n")
+        .write_text("print -r -- TAIM_HISTORY_COUNT=${#history[@]}\n")
         .expect("query Zsh history count");
 
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     let mut screen = String::new();
     let parse_history_count = |output: &str| {
-        output.rsplit("OXIDETERM_HISTORY_COUNT=").find_map(|value| {
+        output.rsplit("TAIM_HISTORY_COUNT=").find_map(|value| {
             let digits = value
                 .trim_start()
                 .chars()

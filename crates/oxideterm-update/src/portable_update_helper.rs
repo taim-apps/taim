@@ -21,8 +21,8 @@ use crate::{
 };
 
 pub const PORTABLE_UPDATE_MANIFEST_FILENAME: &str = "portable-update.json";
-pub const PORTABLE_UPDATE_STAGING_DIR: &str = ".oxideterm-update-staging";
-pub const PORTABLE_UPDATE_BACKUP_DIR: &str = ".oxideterm-update-backup";
+pub const PORTABLE_UPDATE_STAGING_DIR: &str = ".taim-update-staging";
+pub const PORTABLE_UPDATE_BACKUP_DIR: &str = ".taim-update-backup";
 pub const PORTABLE_UPDATE_HELPER_SUBCOMMAND: &str = "portable";
 const PORTABLE_UPDATE_MANIFEST_FORMAT: u32 = 1;
 
@@ -242,7 +242,7 @@ fn stage_portable_update(
     let helper_source = payload_dir.join(&manifest.update_helper);
     let helper_suffix = if cfg!(windows) { ".exe" } else { "" };
     let detached_helper = package_path.with_file_name(format!(
-        ".oxideterm-update-helper-{process_id}{helper_suffix}"
+        ".taim-update-helper-{process_id}{helper_suffix}"
     ));
     if detached_helper.exists() {
         fs::remove_file(&detached_helper)
@@ -784,7 +784,7 @@ mod tests {
         PortableUpdateManifest {
             format_version: PORTABLE_UPDATE_MANIFEST_FORMAT,
             app_executable: "taim-native".to_string(),
-            update_helper: "tools/oxideterm-update-helper".to_string(),
+            update_helper: "tools/taim-update-helper".to_string(),
             managed_entries: vec![
                 "resources".to_string(),
                 "tools".to_string(),
@@ -800,7 +800,7 @@ mod tests {
         fs::create_dir_all(staging_dir.join("tools")).unwrap();
         fs::write(staging_dir.join("resources/config.json"), "new resources").unwrap();
         fs::write(
-            staging_dir.join("tools/oxideterm-update-helper"),
+            staging_dir.join("tools/taim-update-helper"),
             "new helper",
         )
         .unwrap();
@@ -848,7 +848,7 @@ mod tests {
         fs::write(root.join("portable.json"), r#"{"dataDir":"custom-data"}"#).unwrap();
         fs::write(root.join("user-note.txt"), "keep me").unwrap();
         fs::write(root.join("resources/config.json"), "old resources").unwrap();
-        fs::write(root.join("tools/oxideterm-update-helper"), "old helper").unwrap();
+        fs::write(root.join("tools/taim-update-helper"), "old helper").unwrap();
         fs::write(root.join("portable"), "").unwrap();
         fs::write(root.join("taim-native"), "old app").unwrap();
 
@@ -920,7 +920,7 @@ mod tests {
         fs::create_dir_all(root.join("resources")).unwrap();
         fs::create_dir_all(root.join("tools")).unwrap();
         fs::write(root.join("resources/config.json"), "old resources").unwrap();
-        fs::write(root.join("tools/oxideterm-update-helper"), "old helper").unwrap();
+        fs::write(root.join("tools/taim-update-helper"), "old helper").unwrap();
         fs::write(root.join("portable"), "").unwrap();
         fs::write(root.join("taim-native"), "old app").unwrap();
 
@@ -999,10 +999,10 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("portable-root");
         fs::create_dir(&root).unwrap();
-        let package_path = temp.path().join("OxideTerm_portable.zip");
+        let package_path = temp.path().join("Taim_portable.zip");
         let file = fs::File::create(&package_path).unwrap();
         let mut archive = zip::ZipWriter::new(file);
-        let package_root = "OxideTerm_portable";
+        let package_root = "Taim_portable";
         let update_manifest = manifest();
         write_zip_entry(
             &mut archive,
@@ -1021,7 +1021,7 @@ mod tests {
         );
         write_zip_entry(
             &mut archive,
-            &format!("{package_root}/tools/oxideterm-update-helper"),
+            &format!("{package_root}/tools/taim-update-helper"),
             b"new helper",
         );
         write_zip_entry(&mut archive, &format!("{package_root}/portable"), b"");

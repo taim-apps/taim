@@ -40,9 +40,9 @@ Taim è uno spazio di lavoro open source per SSH e operazioni remote. Terminali,
 
 - Gestire SSH, Mosh, Telnet, seriale, RDP/VNC, SFTP, port forwarding, shell locali e modifica leggera in un unico spazio di lavoro
 - Mantenere attivo il lavoro remoto durante brevi interruzioni di rete con la riconnessione Grace Period
-- Chiedere a Taim Sens di esaminare le sessioni attive ed eseguire azioni approvate tramite il tuo provider AI
+- Chiedere a Taim Copilot di esaminare le sessioni attive ed eseguire azioni approvate tramite il tuo provider AI
 
-Connessioni e dati operativi rimangono sotto il tuo controllo. Taim Sens usa il tuo provider AI e non richiede un account.
+Connessioni e dati operativi rimangono sotto il tuo controllo. Taim Copilot usa il tuo provider AI e non richiede un account.
 
 ---
 
@@ -50,12 +50,12 @@ Connessioni e dati operativi rimangono sotto il tuo controllo. Taim Sens usa il 
 
 | Se per te conta… | Taim offre… |
 |---|---|
-| Un nodo remoto, molti strumenti | Terminale, SFTP, port forwarding, RDP/VNC, trzsz, IDE nativo, monitoraggio e Taim Sens AI restano nello stesso workspace |
+| Un nodo remoto, molti strumenti | Terminale, SFTP, port forwarding, RDP/VNC, trzsz, IDE nativo, monitoraggio e Taim Copilot AI restano nello stesso workspace |
 | Un’app desktop senza Electron né WebView incluso | GPUI disegna l’interfaccia direttamente su una superficie GPU, senza distribuire un runtime browser |
 | Flussi operativi local-first | SSH, Telnet, SFTP, forwarding, RDP/VNC, shell locale, terminali seriali e configurazione funzionano senza registrazione |
-| Taim Sens AI con le tue chiavi invece di crediti di piattaforma | Taim Sens usa il tuo endpoint OpenAI, Anthropic, Gemini, Ollama o compatibile OpenAI, con MCP, RAG, controlli di ragionamento specifici per provider e azioni approvate del workspace |
+| Taim Copilot AI con le tue chiavi invece di crediti di piattaforma | Taim Copilot usa il tuo endpoint OpenAI, Anthropic, Gemini, Ollama o compatibile OpenAI, con MCP, RAG, controlli di ragionamento specifici per provider e azioni approvate del workspace |
 | Stabilità della riconnessione | Grace Period verifica la vecchia connessione per 30 s prima di sostituirla, così le applicazioni TUI resistono a brevi cadute di rete |
-| SSH Rust puro e sicurezza delle credenziali | Lo stack SSH usa `russh` + `ring` senza OpenSSL/libssh2; le credenziali salvate usano il portachiavi di sistema e i pacchetti `.oxide` usano ChaCha20-Poly1305 + Argon2id |
+| SSH Rust puro e sicurezza delle credenziali | Lo stack SSH usa `russh` + `ring` senza OpenSSL/libssh2; le credenziali salvate usano il portachiavi di sistema e i pacchetti `.taim` usano ChaCha20-Poly1305 + Argon2id |
 
 ---
 
@@ -65,7 +65,7 @@ Le schermate mostrano i flussi di terminale, file, modifica e forwarding di Taim
 
 <table>
 <tr>
-<td align="center"><strong>Terminale SSH + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Terminale SSH con Taim Sens AI" /></td>
+<td align="center"><strong>Terminale SSH + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Terminale SSH con Taim Copilot AI" /></td>
 <td align="center"><strong>Gestore file SFTP</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="Gestore file SFTP a doppio pannello con coda di trasferimento" /></td>
 </tr>
 <tr>
@@ -100,7 +100,7 @@ Taim mantiene connessioni, file, forwarding, strumenti host, automazione e conte
 | **File e modifica remota** | SFTP, code di trasferimento, preferiti, scritture sicure, alberi di progetto e modifica a schede |
 | **Forwarding e rete** | Forwarding locale, remoto e SOCKS5 dinamico, regole salvate e debug dei socket |
 | **Operazioni host e desktop remoto** | Monitoraggio, processi, servizi, log, porte, attività, dischi, pacchetti, container, tmux, RDP e VNC |
-| **Taim Sens e automazione** | Provider AI propri, MCP, RAG locale, Agent Skills, azioni approvate, sincronizzazione cifrata e CLI |
+| **Taim Copilot e automazione** | Provider AI propri, MCP, RAG locale, Agent Skills, azioni approvate, sincronizzazione cifrata e CLI |
 | **Estensioni e personalizzazione** | Plugin manifest-only, WASM e di processo, schede personalizzate, comandi rapidi, temi, sfondi, scorciatoie e 11 lingue |
 
 ---
@@ -108,10 +108,10 @@ Taim mantiene connessioni, file, forwarding, strumenti host, automazione e conte
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens apre un terminale dentro Taim" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Copilot apre un terminale dentro Taim" width="920">
 </a>
 
-*Taim Sens segue una richiesta dell’utente e apre un terminale dentro Taim.*
+*Taim Copilot segue una richiesta dell’utente e apre un terminale dentro Taim.*
 
 </div>
 
@@ -178,9 +178,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` conserva lo stato runtime dei nodi ed esporta snapshot della topologia; gli helper del workspace scrivono gli snapshot in `session_tree.json` e ricostruiscono gli handle attivi all’avvio
 - Il fallimento di un jump host propaga `link_down` ai nodi downstream
 
-### Taim Sens AI
+### Taim Copilot AI
 
-Taim Sens resta BYOK prima di tutto, con costruzione del contesto dentro il processo:
+Taim Copilot resta BYOK prima di tutto, con costruzione del contesto dentro il processo:
 
 - Fornitore: OpenAI, Anthropic, Gemini, Ollama o qualsiasi punto di accesso OpenAI-compatible
 - MCP: transport stdio e SSE, tool discovery e invocation
@@ -239,7 +239,7 @@ trzsz continua a usare lo stream del terminale, senza porta extra o agent remoto
 - File picker nativi evitano i limiti di memoria del browser
 - Trasferimento bidirezionale, supporto directory, limiti configurabili
 
-### Export `.oxide` cifrato
+### Export `.taim` cifrato
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations, aumenta il costo brute-force GPU
@@ -255,7 +255,7 @@ trzsz continua a usare lo stream del terminale, senza porta extra o agent remoto
 
 ```sh
 cargo run
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-cli.sh
 ./scripts/build/build-agent.sh
 ```
@@ -270,8 +270,8 @@ cargo run -p oxideterm-cli -- settings validate --strict --json
 cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
-cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --password-stdin
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
 
@@ -297,7 +297,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | Segreti in memoria | I tipi che contengono segreti e i buffer temporanei usano `zeroize` / `Zeroizing` ai confini di proprietà supportati |
 | Diagnostica | I report di supporto preferiscono metadati strutturati e indizi oscurati rispetto a payload contenenti segreti |
 | Contesto AI | I messaggi inviati ai provider passano attraverso la rimozione dei pattern di credenziali; contesto e azioni del workspace restano sotto il controllo dell’utente |
-| `.oxide` | ChaCha20-Poly1305 + Argon2id |
+| `.taim` | ChaCha20-Poly1305 + Argon2id |
 | Scritture CLI | dry-run plans, guardie `--yes`, rollback backups |
 | Chiavi host | TOFU con `~/.ssh/known_hosts`, rifiuta modifiche inattese |
 | Plugins | manifest-only, API host WASM controllata e processi locali che richiedono fiducia esplicita |
@@ -311,7 +311,7 @@ Taim è distribuito con licenza GPL-3.0-only senza ulteriori restrizioni di lice
 Sono benvenuti contributi a codice, documentazione, traduzioni, plugin, test e segnalazioni. Discuti le modifiche più ampie o le correzioni ben delimitate in una issue.
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

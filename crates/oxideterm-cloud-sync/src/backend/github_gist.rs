@@ -7,7 +7,7 @@ use super::*;
 
 const DEFAULT_GIT_API_ENDPOINT: &str = "https://api.github.com";
 const GITHUB_API_VERSION: &str = "2022-11-28";
-const GIST_OBJECT_PREFIX: &str = "OXIDETERM-GIST-BLOB-V1\n";
+const GIST_OBJECT_PREFIX: &str = "TAIM-GIST-BLOB-V1\n";
 
 impl CloudSyncBackend {
     pub async fn create_github_gist(
@@ -17,7 +17,7 @@ impl CloudSyncBackend {
     ) -> Result<String> {
         let namespace = gist_namespace(config);
         let filename = format!(
-            "oxideterm-{}-readme.txt",
+            "taim-{}-readme.txt",
             gist_safe_filename_component(&namespace)
         );
         let response = execute_cloud_request(
@@ -26,11 +26,11 @@ impl CloudSyncBackend {
                 .headers(gist_headers(secrets)?)
                 .header(CONTENT_TYPE, "application/json")
                 .body(serde_json::to_vec(&json!({
-                    "description": format!("OxideTerm Cloud Sync ({namespace})"),
+                    "description": format!("Taim Cloud Sync ({namespace})"),
                     "public": false,
                     "files": {
                         filename: {
-                            "content": "OxideTerm Cloud Sync storage. Do not edit these files manually.\n",
+                            "content": "Taim Cloud Sync storage. Do not edit these files manually.\n",
                         }
                     }
                 }))?),
@@ -392,12 +392,12 @@ struct GistPaths {
 fn gist_paths(_config: &CloudSyncSettings) -> GistPaths {
     GistPaths {
         metadata_path: "latest.json".to_string(),
-        blob_path: "latest.oxide".to_string(),
+        blob_path: "latest.taim".to_string(),
     }
 }
 
 fn gist_revision_blob_path(revision: &str) -> String {
-    format!("blobs/{revision}.oxide")
+    format!("blobs/{revision}.taim")
 }
 
 fn gist_namespace(config: &CloudSyncSettings) -> String {
@@ -428,7 +428,7 @@ fn gist_object_filename(config: &CloudSyncSettings, relative_path: &str) -> Stri
 
 fn gist_filename_prefix(config: &CloudSyncSettings) -> String {
     let namespace = gist_safe_filename_component(&gist_namespace(config));
-    format!("oxideterm-{namespace}")
+    format!("taim-{namespace}")
 }
 
 fn gist_safe_filename_component(value: &str) -> String {
@@ -460,7 +460,7 @@ fn decode_gist_object_content(content: &str) -> Result<Vec<u8>> {
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         return Ok(content.as_bytes().to_vec());
     }
-    bail!("gist_invalid_encoding: GitHub Gist object is not an OxideTerm encoded file")
+    bail!("gist_invalid_encoding: GitHub Gist object is not a Taim encoded file")
 }
 
 fn parse_gist_id(config: &CloudSyncSettings) -> Result<String> {
@@ -512,7 +512,7 @@ fn gist_headers(secrets: &CloudSyncSecrets) -> Result<HeaderMap> {
     let mut headers = HeaderMap::new();
     insert_header(&mut headers, ACCEPT.as_str(), "application/vnd.github+json")?;
     insert_header(&mut headers, "X-GitHub-Api-Version", GITHUB_API_VERSION)?;
-    headers.insert(USER_AGENT, HeaderValue::from_static("OxideTerm"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("Taim"));
     insert_bearer_auth_header(&mut headers, token)?;
     Ok(headers)
 }
@@ -653,7 +653,7 @@ mod tests {
     fn gist_cleanup_keeps_current_manifest_objects_by_real_filename() {
         let settings = gist_settings("abcdef123456");
         let manifest = json!({
-            "blobPath": "blobs/rev-1.oxide",
+            "blobPath": "blobs/rev-1.taim",
             "sections": {
                 "connections": {
                     "path": "objects/connections/rev-1.json"
@@ -663,12 +663,12 @@ mod tests {
         let keep = gist_keep_filenames_from_metadata(&settings, &manifest);
 
         assert!(keep.contains(&gist_object_filename(&settings, "latest.json")));
-        assert!(keep.contains(&gist_object_filename(&settings, "blobs/rev-1.oxide")));
+        assert!(keep.contains(&gist_object_filename(&settings, "blobs/rev-1.taim")));
         assert!(keep.contains(&gist_object_filename(
             &settings,
             "objects/connections/rev-1.json"
         )));
-        assert!(!keep.contains(&gist_object_filename(&settings, "blobs/rev-old.oxide")));
+        assert!(!keep.contains(&gist_object_filename(&settings, "blobs/rev-old.taim")));
     }
 
     #[test]

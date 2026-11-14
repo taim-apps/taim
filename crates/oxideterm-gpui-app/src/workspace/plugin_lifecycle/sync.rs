@@ -49,7 +49,7 @@ impl Drop for SensitiveSyncHostCallOwner {
     }
 }
 
-// Sync owns the plugin-facing .oxide and saved-connection protocol. Mutating
+// Sync owns the plugin-facing .taim and saved-connection protocol. Mutating
 // operations are routed back through Workspace so cloned snapshots cannot
 // accidentally acknowledge state the application did not apply.
 pub(super) fn native_plugin_sync_response(
@@ -234,7 +234,7 @@ pub(super) fn native_plugin_sync_export_oxide_response(
                 sync_tx,
                 plugin_id,
                 registration_id,
-                native_plugin_sync_progress_value("Exporting .oxide", stage, current, total, false),
+                native_plugin_sync_progress_value("Exporting .taim", stage, current, total, false),
             );
         }
     };
@@ -293,7 +293,7 @@ fn native_plugin_sync_preview_import_response(
                 plugin_id,
                 registration_id,
                 native_plugin_sync_progress_value(
-                    "Previewing .oxide import",
+                    "Previewing .taim import",
                     stage,
                     current,
                     total,

@@ -2,7 +2,7 @@
 workspace = true
 
 [package]
-name = "oxideterm-rdp-helper"
+name = "taim-rdp-helper"
 edition.workspace = true
 license.workspace = true
 version.workspace = true

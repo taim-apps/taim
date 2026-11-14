@@ -50,11 +50,11 @@
       "add_node": "Aggiungi Nodo"
     },
     "import": {
-      "title": "Importa Configurazione da file .oxide",
+      "title": "Importa Configurazione da file .taim",
       "close": "Chiudi",
-      "select_file": "Seleziona File .oxide",
+      "select_file": "Seleziona File .taim",
       "instructions_title": "Istruzioni di Importazione",
-      "instructions_1": "Seleziona il file .oxide esportato da Taim",
+      "instructions_1": "Seleziona il file .taim esportato da Taim",
       "instructions_2": "Inserisci la password di crittografia impostata durante l'esportazione",
       "instructions_3": "Dopo la decrittazione e l'anteprima puoi scegliere quali connessioni, gruppi di impostazioni dell'applicazione, preferenze dei plugin e port forwarding importare",
       "instructions_4": "Le passphrase delle chiavi incluse verranno memorizzate in modo sicuro nel portachiavi di sistema; le password dei server salvate non fanno parte del file",
@@ -152,7 +152,7 @@
       "merged": "Unite: {{count}}",
       "errors": "Errori:",
       "auto_close": "La finestra si chiuderà automaticamente tra 2 secondi...",
-      "passwords_not_included": "Le password dei server salvate non sono mai incluse nei file .oxide. Le connessioni con autenticazione tramite password potrebbero richiedere di reinserire la password in seguito.",
+      "passwords_not_included": "Le password dei server salvate non sono mai incluse nei file .taim. Le connessioni con autenticazione tramite password potrebbero richiedere di reinserire la password in seguito.",
       "error_password": "Password errata, impossibile decrittare il file",
       "error_tampered": "Verifica file fallita, i dati potrebbero essere stati manomessi",
       "error_enter_password": "Inserisci la password di decrittazione",
@@ -534,7 +534,7 @@
         "appearance": "Aspetto",
         "connections": "Connessioni",
         "ssh": "Chiavi SSH",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "Impostazioni Terminale",
@@ -597,8 +597,8 @@
         "no_keys": "Nessuna chiave trovata nella posizione predefinita."
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "Configura Taim Sens inline con la tua API.",
+        "title": "Taim Copilot",
+        "description": "Configura Taim Copilot inline con la tua API.",
         "enable": {
           "title": "Abilita Funzionalità AI",
           "shortcut_windows": "Premi Ctrl+Shift+I nel terminale per aprire il pannello AI",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": "Esporta Configurazione in file .oxide",
+    "title": "Esporta Configurazione in file .taim",
     "close": "Chiudi",
     "select_connections": "Seleziona Connessioni da Esportare ({{selected}}/{{total}})",
     "select_all": "Seleziona Tutto",
@@ -727,7 +727,7 @@
     "include_app_settings": "Includi impostazioni globali",
     "include_app_settings_description": "Esporta l'aspetto del terminale, le preferenze di comportamento e le altre impostazioni dell'app Taim.",
     "app_settings_sections_title": "Sezioni delle impostazioni dell'applicazione",
-    "app_settings_sections_hint": "Scegli quali gruppi di impostazioni dell'applicazione includere nel file .oxide.",
+    "app_settings_sections_hint": "Scegli quali gruppi di impostazioni dell'applicazione includere nel file .taim.",
     "app_settings_include_env_vars": "Includi le variabili d'ambiente del terminale locale",
     "app_settings_include_env_vars_description": "Può contenere valori specifici del computer o sensibili.",
     "app_settings_section_terminal_appearance": "Aspetto del terminale",
@@ -750,7 +750,7 @@
     "security_contains": "Il file contiene connessioni, inoltri e passphrase delle chiavi selezionati",
     "security_settings": "Includi impostazioni globali: {{app}}; includi preferenze dei plugin: {{plugin}}",
     "security_portable_secrets": "Includi segreti portatili: {{portable}}",
-    "security_passwords_excluded": "Le password dei server salvate non sono mai incluse nel file .oxide",
+    "security_passwords_excluded": "Le password dei server salvate non sono mai incluse nel file .taim",
     "security_no_session": "I dati di sessione NON sono inclusi — solo le configurazioni delle connessioni",
     "security_keep_safe": "Conserva la password di crittografia in sicurezza, non può essere recuperata se persa",
     "cancel": "Annulla",
@@ -792,7 +792,7 @@
     "include_passwords": "Includi password server salvate",
     "include_passwords_description": "Disattivato per impostazione predefinita. Le connessioni con password potrebbero richiedere un nuovo inserimento dopo l’importazione.",
     "include_key_passphrases": "Includi passphrase delle chiavi esterne",
-    "include_key_passphrases_description": "Mantiene le passphrase salvate di chiavi/certificati nel file .oxide cifrato.",
+    "include_key_passphrases_description": "Mantiene le passphrase salvate di chiavi/certificati nel file .taim cifrato.",
     "include_managed_keys": "Includi chiavi gestite",
     "include_managed_keys_description": "Necessario per le connessioni che usano chiavi SSH gestite da Taim.",
     "include_managed_key_passphrases": "Includi passphrase delle chiavi gestite",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} chiave/i gestita/e",
     "summary_managed_key_passphrases": "{{count}} passphrase di chiave gestita",
     "warning_passwords_included": "{{count}} password server salvate saranno incluse nel file cifrato.",
-    "security_passwords_included": "Le password server salvate sono incluse in questo file .oxide cifrato",
+    "security_passwords_included": "Le password server salvate sono incluse in questo file .taim cifrato",
     "include_serial_profiles": "Includi profili seriali",
     "include_telnet_profiles": "Includi profili Telnet",
     "include_mosh_profiles": "Includi profili Mosh",

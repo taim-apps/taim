@@ -7,10 +7,10 @@ use super::{JsonArgs, WriteArgs};
 
 #[derive(Debug, Args)]
 #[command(
-    long_about = "Manage saved SSH port forwards independently from portable .oxide bundles. Write commands default to dry-run unless confirmed with --yes."
+    long_about = "Manage saved SSH port forwards independently from portable .taim bundles. Write commands default to dry-run unless confirmed with --yes."
 )]
 #[command(
-    after_help = "Examples:\n  oxideterm forwards list\n  oxideterm forwards create --type local --bind-port 8080 --target-host localhost --target-port 80 --connection prod --yes\n  oxideterm forwards edit web --bind-port 8081 --yes\n  oxideterm forwards export --json"
+    after_help = "Examples:\n  taim forwards list\n  taim forwards create --type local --bind-port 8080 --target-host localhost --target-port 80 --connection prod --yes\n  taim forwards edit web --bind-port 8081 --yes\n  taim forwards export --json"
 )]
 pub struct ForwardsCommand {
     #[command(subcommand)]

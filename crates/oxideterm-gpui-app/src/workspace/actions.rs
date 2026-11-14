@@ -2428,7 +2428,7 @@ impl WorkspaceApp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_millis())
             .unwrap_or_default();
-        let suggested = format!("oxideterm-{session_label}-{timestamp}.cast");
+        let suggested = format!("taim-{session_label}-{timestamp}.cast");
         let receiver = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn(async move |weak, cx| {
             let result = match receiver.await {

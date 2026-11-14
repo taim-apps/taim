@@ -64,9 +64,9 @@
     "chat": {
       "back_to_question": "Zur Frage zurück",
       "header": "Chat",
-      "get_started": "Mit Taim Sens beginnen",
-      "title": "Taim Sens",
-      "disabled_message": "Aktivieren Sie AI in den Einstellungen, um mit Taim Sens zu chatten.",
+      "get_started": "Mit Taim Copilot beginnen",
+      "title": "Taim Copilot",
+      "disabled_message": "Aktivieren Sie AI in den Einstellungen, um mit Taim Copilot zu chatten.",
       "open_settings": "Einstellungen öffnen",
       "new_chat": "Neuer Chat",
       "new_chat_tooltip": "Neuer Chat",
@@ -75,7 +75,7 @@
       "clear_all": "Alle löschen",
       "clear_all_confirm": "Möchten Sie wirklich alle Unterhaltungen löschen?",
       "load_failed_title": "Chatverlauf konnte nicht geladen werden",
-      "load_failed_generic": "Taim Sens konnte den Chatverlauf nicht aus der lokalen Datenbank laden.",
+      "load_failed_generic": "Taim Copilot konnte den Chatverlauf nicht aus der lokalen Datenbank laden.",
       "database_locked": "Eine andere Taim-Instanz verwendet gerade die Chat-Datenbank. Schließen Sie die andere Instanz und versuchen Sie es erneut.",
       "database_upgrade_required": "Für diese Chat-Datenbank ist ein neuerer Migrationspfad erforderlich, daher konnte sie nicht sicher geöffnet werden.",
       "conversations": "Unterhaltungen",
@@ -132,7 +132,7 @@
       "send_btn": "Senden",
       "send_key": "Senden",
       "newline_key": "Neue Zeile",
-      "thinking": "Taim Sens denkt nach..."
+      "thinking": "Taim Copilot denkt nach..."
     },
     "message": {
       "you": "Sie",
@@ -441,7 +441,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "Die Tool-Nutzung ist für diesen Chat deaktiviert, und das Modell hat ein Pseudo-Tool-Protokoll ausgegeben. Taim Sens hat eine Wiederholung in Klartext angefordert.",
+      "tool_disabled_hard_deny_retry": "Die Tool-Nutzung ist für diesen Chat deaktiviert, und das Modell hat ein Pseudo-Tool-Protokoll ausgegeben. Taim Copilot hat eine Wiederholung in Klartext angefordert.",
       "tool_disabled_hard_deny_final": "Die Tool-Nutzung ist für diesen Chat deaktiviert, und das Modell hat erneut ein Pseudo-Tool-Protokoll ausgegeben. Die Rohausgabe ist standardmäßig ausgeblendet.",
       "synthetic_tool_denial_reason": "Die Tool-Ausführung ist durch die Benutzereinstellungen deaktiviert.",
       "synthetic_tool_denial_detail": "Erläutere die Einschränkung in natürlicher Sprache, statt Tool-JSON oder Tool-Ergebnisprotokolle auszugeben."
@@ -525,7 +525,7 @@
       "cwd_desc": "Aktuelles Arbeitsverzeichnis"
     },
     "sidebar": {
-      "not_enabled_hint": "Taim Sens ist nicht aktiviert. Bitte aktivieren Sie es unter Einstellungen → Taim Sens."
+      "not_enabled_hint": "Taim Copilot ist nicht aktiviert. Bitte aktivieren Sie es unter Einstellungen → Taim Copilot."
     },
     "reasoning": {
       "title": "Denkaufwand",

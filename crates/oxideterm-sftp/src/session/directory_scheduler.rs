@@ -1,4 +1,4 @@
-// Keep directory scheduling policy inside oxideterm-sftp. The protocol crate
+// Keep directory scheduling policy inside taim-sftp. The protocol crate
 // only exposes capacity hints; this layer decides how aggressively to use them.
 const DIRECTORY_COMPACT_FILE_MAX_BYTES: u64 = 512 * 1024;
 // Reserve a few remote handles for directory reads, metadata probes, and user

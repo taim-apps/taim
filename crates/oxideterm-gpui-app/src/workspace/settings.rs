@@ -236,9 +236,7 @@ mod update_ui;
 
 use ai_page::AI_PROVIDER_SELECT_W;
 pub(in crate::workspace) use ai_page::AiTextEditorDialog;
-pub(in crate::workspace) use cli_companion::{
-    CLI_COMPANION_COMMAND_NAME, LEGACY_CLI_COMPANION_COMMAND_NAME, cli_install_path,
-};
+pub(in crate::workspace) use cli_companion::{CLI_COMPANION_COMMAND_NAME, cli_install_path};
 use connections_page::{
     connection_idle_timeout_options, connection_import_duplicate_strategy_label,
     connection_import_source_label, connection_import_source_options,

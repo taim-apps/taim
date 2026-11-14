@@ -48,7 +48,7 @@ use claude::stream_claude_code_provider;
 use codex::{discover_codex_models, stream_codex_app_server_provider};
 
 #[derive(Debug, Parser)]
-#[command(name = "oxideterm --acp-adapter")]
+#[command(name = "taim --acp-adapter")]
 #[command(about = "Bridge local coding-agent CLIs to ACP stdio.")]
 struct Cli {
     #[arg(value_enum)]
@@ -149,7 +149,7 @@ struct CodexModelCatalog {
 }
 
 const ACP_MODEL_CONFIG_ID: &str = "model";
-const ACP_MCP_SERVER_ID_PREFIX: &str = "oxideterm";
+const ACP_MCP_SERVER_ID_PREFIX: &str = "taim";
 
 type Sessions = Arc<Mutex<HashMap<SessionId, SessionState>>>;
 type ActiveRuns = Arc<Mutex<HashMap<SessionId, ActiveRun>>>;
@@ -176,7 +176,7 @@ pub fn run_from_env_if_requested() {
 
     // The adapter path must finish before GPUI initializes so stdout stays a
     // clean ACP transport and no singleton UI lock is acquired by child agents.
-    let cli_args = std::iter::once(OsString::from("oxideterm-acp-adapter")).chain(args);
+    let cli_args = std::iter::once(OsString::from("taim-acp-adapter")).chain(args);
     let cli = Cli::try_parse_from(cli_args).unwrap_or_else(|error| error.exit());
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -202,7 +202,7 @@ async fn run_adapter(cli: Cli) -> agent_client_protocol::Result<()> {
 
     Agent
         .builder()
-        .name("oxideterm-acp-adapter")
+        .name("taim-acp-adapter")
         .on_receive_request(
             {
                 let config = Arc::clone(&config);
@@ -226,7 +226,7 @@ async fn run_adapter(cli: Cli) -> agent_client_protocol::Result<()> {
                 let sessions = Arc::clone(&sessions);
                 async move |request: NewSessionRequest, responder, _connection| {
                     let session_id = SessionId::new(format!(
-                        "oxideterm-{}-{}",
+                        "taim-{}-{}",
                         env!("CARGO_PKG_VERSION"),
                         Uuid::new_v4()
                     ));
@@ -334,7 +334,7 @@ async fn run_adapter(cli: Cli) -> agent_client_protocol::Result<()> {
             async move |message: Dispatch, _connection: ConnectionTo<Client>| match message {
                 Dispatch::Request(_, responder) => responder.respond_with_error(
                     agent_client_protocol::Error::method_not_found()
-                        .data("oxideterm-acp-adapter unsupported ACP method"),
+                        .data("taim-acp-adapter unsupported ACP method"),
                 ),
                 Dispatch::Notification(_) | Dispatch::Response(_, _) => Ok(()),
             },
@@ -419,8 +419,8 @@ impl AdapterProvider {
 
     fn agent_name(self) -> &'static str {
         match self {
-            Self::ClaudeCode => "OxideTerm Claude Code ACP Adapter",
-            Self::Codex => "OxideTerm Codex ACP Adapter",
+            Self::ClaudeCode => "Taim Claude Code ACP Adapter",
+            Self::Codex => "Taim Codex ACP Adapter",
         }
     }
 }

@@ -69,7 +69,7 @@ impl SharedEventWriter {
         let queue = self.queue.clone();
         let stdout = self.stdout.clone();
         thread::Builder::new()
-            .name("oxideterm-rdp-event-writer".to_string())
+            .name("taim-rdp-event-writer".to_string())
             .spawn(move || {
                 while let Some(event) = next_frame_for_stdout(&queue) {
                     let Ok(mut stdout) = stdout.lock() else {

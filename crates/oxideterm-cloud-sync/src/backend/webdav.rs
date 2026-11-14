@@ -50,7 +50,7 @@ impl CloudSyncBackend {
         }
         let blob_response = execute_cloud_request(
             self.client
-                .put(join_url(&namespace, "latest.oxide"))
+                .put(join_url(&namespace, "latest.taim"))
                 .headers(blob_headers)
                 .body(payload.bytes.clone()),
         )
@@ -241,7 +241,7 @@ impl CloudSyncBackend {
     ) -> Result<RemoteObject> {
         let response = execute_cloud_request(
             self.client
-                .get(join_url(&webdav_namespace_url(config), "latest.oxide"))
+                .get(join_url(&webdav_namespace_url(config), "latest.taim"))
                 .headers(self.webdav_auth_headers(config, secrets)?),
         )
         .await?;
@@ -419,7 +419,7 @@ mod tests {
     async fn webdav_upload_creates_nested_collections_without_touching_service_root() {
         let executor = Arc::new(ScopedWebdav {
             collections: Mutex::new(
-                ["/dav".into(), "/dav/oxideterm-sync".into()]
+                ["/dav".into(), "/dav/taim-sync".into()]
                     .into_iter()
                     .collect(),
             ),
@@ -430,7 +430,7 @@ mod tests {
             backend_type: BackendType::Webdav,
             auth_mode: crate::AuthMode::None,
             endpoint: "https://example.test/dav".into(),
-            namespace: "oxideterm-sync".into(),
+            namespace: "taim-sync".into(),
             ..Default::default()
         };
         backend
@@ -446,15 +446,15 @@ mod tests {
         assert_eq!(
             *executor.requests.lock().unwrap(),
             [
-                ("MKCOL".into(), "/dav/oxideterm-sync".into()),
-                ("MKCOL".into(), "/dav/oxideterm-sync/structured".into()),
+                ("MKCOL".into(), "/dav/taim-sync".into()),
+                ("MKCOL".into(), "/dav/taim-sync/structured".into()),
                 (
                     "MKCOL".into(),
-                    "/dav/oxideterm-sync/structured/connections".into()
+                    "/dav/taim-sync/structured/connections".into()
                 ),
                 (
                     "PUT".into(),
-                    "/dav/oxideterm-sync/structured/connections/revision.json".into()
+                    "/dav/taim-sync/structured/connections/revision.json".into()
                 ),
             ]
         );

@@ -1,6 +1,6 @@
-# OxideSens Agent Collaboration
+# Taim Copilot Agent Collaboration
 
-OxideSens delegates bounded work from a parent conversation to independent child runs. Open **OxideSens → Tools** and enable **Allow subagents** for the displayed current conversation before starting a task. The model preference also belongs to that conversation; the concurrency limit applies across the application. The switch is off by default. ACP sessions are not child-agent backends.
+Taim Copilot delegates bounded work from a parent conversation to independent child runs. Open **Taim Copilot → Tools** and enable **Allow subagents** for the displayed current conversation before starting a task. The model preference also belongs to that conversation; the concurrency limit applies across the application. The switch is off by default. ACP sessions are not child-agent backends.
 
 ## Execution And Authority
 

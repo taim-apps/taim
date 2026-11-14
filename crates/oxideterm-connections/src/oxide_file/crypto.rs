@@ -20,7 +20,7 @@ struct KdfParams {
 }
 
 /// Owns one password-derived key for a batch of independently authenticated
-/// `.oxide` files. Every file still receives a fresh nonce, while the expensive
+/// `.taim` files. Every file still receives a fresh nonce, while the expensive
 /// Argon2id derivation is paid only once for the batch.
 pub struct OxideBatchEncryptionContext {
     salt: [u8; SALT_LEN],
@@ -34,7 +34,7 @@ struct CachedOxideDecryptionKey {
     kdf_version: u32,
 }
 
-/// Reuses a zeroizing derived key while consecutive `.oxide` files share the
+/// Reuses a zeroizing derived key while consecutive `.taim` files share the
 /// same salt and KDF version. Older batches with per-file salts remain readable
 /// and simply derive a replacement key when the salt changes.
 pub struct OxideBatchDecryptionContext {

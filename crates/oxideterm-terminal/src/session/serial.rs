@@ -1815,8 +1815,8 @@ mod serial_tests {
 
     #[test]
     fn serial_duplicate_reservation_returns_port_busy() {
-        let first = reserve_serial_port("/tmp/oxideterm-test-serial").unwrap();
-        let error = reserve_serial_port("/tmp/oxideterm-test-serial").unwrap_err();
+        let first = reserve_serial_port("/tmp/taim-test-serial").unwrap();
+        let error = reserve_serial_port("/tmp/taim-test-serial").unwrap_err();
 
         assert_eq!(error.code, SerialErrorCode::PortBusy);
         drop(first);
@@ -1824,7 +1824,7 @@ mod serial_tests {
 
     #[test]
     fn failed_worker_releases_port_reservation() {
-        let port_path = "/tmp/oxideterm-test-serial-failed-worker";
+        let port_path = "/tmp/taim-test-serial-failed-worker";
         let reservation = reserve_serial_port(port_path).unwrap();
         let normalized_port_path = reservation.normalized_port_path.clone();
         let mut session = test_serial_session();

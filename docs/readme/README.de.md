@@ -40,9 +40,9 @@ Taim ist ein Open-Source-Arbeitsbereich für SSH und Remote-Betrieb. Terminal, D
 
 - SSH, Mosh, Telnet, serielle Verbindungen, RDP/VNC, SFTP, Portweiterleitungen, lokale Shells und leichtes Editieren in einem Arbeitsbereich verwalten
 - Remote-Arbeit mit Grace-Period-Wiederverbindung über kurze Netzwerkausfälle hinweg aufrechterhalten
-- Taim Sens aktive Sitzungen prüfen und freigegebene Arbeitsbereichsaktionen über Ihren eigenen KI-Anbieter ausführen lassen
+- Taim Copilot aktive Sitzungen prüfen und freigegebene Arbeitsbereichsaktionen über Ihren eigenen KI-Anbieter ausführen lassen
 
-Verbindungen und Betriebsdaten bleiben unter Ihrer Kontrolle. Für Taim Sens verwenden Sie Ihren eigenen KI-Anbieter; ein Konto ist nicht erforderlich.
+Verbindungen und Betriebsdaten bleiben unter Ihrer Kontrolle. Für Taim Copilot verwenden Sie Ihren eigenen KI-Anbieter; ein Konto ist nicht erforderlich.
 
 ---
 
@@ -50,12 +50,12 @@ Verbindungen und Betriebsdaten bleiben unter Ihrer Kontrolle. Für Taim Sens ver
 
 | Wenn Ihnen wichtig ist … | Taim bietet Ihnen … |
 |---|---|
-| Ein Remote-Knoten, viele Werkzeuge | Terminal, SFTP, Portweiterleitung, RDP/VNC, trzsz, native IDE, Monitoring und Taim Sens AI bleiben an denselben Arbeitsbereich gebunden |
+| Ein Remote-Knoten, viele Werkzeuge | Terminal, SFTP, Portweiterleitung, RDP/VNC, trzsz, native IDE, Monitoring und Taim Copilot AI bleiben an denselben Arbeitsbereich gebunden |
 | Eine Desktop-App ohne Electron oder gebündelte WebView | GPUI zeichnet die Oberfläche direkt auf einer GPU-Fläche, ohne Browser-Laufzeit auszuliefern |
 | Local-first-Betriebsabläufe | SSH, Telnet, SFTP, Weiterleitung, RDP/VNC, lokale Shell, serielle Terminals und Konfiguration funktionieren ohne Anmeldung |
-| BYOK-Taim Sens-AI statt Plattformguthaben | Taim Sens verwendet Ihren OpenAI-, Anthropic-, Gemini-, Ollama- oder OpenAI-kompatiblen Endpunkt mit MCP, RAG, anbieterabhängigen Denkstufen und genehmigten Arbeitsbereichsaktionen |
+| BYOK-Taim Copilot-AI statt Plattformguthaben | Taim Copilot verwendet Ihren OpenAI-, Anthropic-, Gemini-, Ollama- oder OpenAI-kompatiblen Endpunkt mit MCP, RAG, anbieterabhängigen Denkstufen und genehmigten Arbeitsbereichsaktionen |
 | Stabiles Wiederverbinden | Grace Period prüft die alte Verbindung 30 Sekunden lang, bevor sie ersetzt wird, damit TUI-Anwendungen kurze Netzunterbrechungen überstehen |
-| Reines Rust-SSH und Schutz von Zugangsdaten | Der SSH-Stack nutzt `russh` + `ring` ohne OpenSSL/libssh2; gespeicherte Zugangsdaten liegen im Betriebssystem-Schlüsselbund und `.oxide`-Pakete verwenden ChaCha20-Poly1305 + Argon2id |
+| Reines Rust-SSH und Schutz von Zugangsdaten | Der SSH-Stack nutzt `russh` + `ring` ohne OpenSSL/libssh2; gespeicherte Zugangsdaten liegen im Betriebssystem-Schlüsselbund und `.taim`-Pakete verwenden ChaCha20-Poly1305 + Argon2id |
 
 ---
 
@@ -65,7 +65,7 @@ Die folgenden Screenshots zeigen Terminal-, Datei-, Editor- und Weiterleitungsab
 
 <table>
 <tr>
-<td align="center"><strong>SSH-Terminal + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="SSH-Terminal mit Taim Sens AI" /></td>
+<td align="center"><strong>SSH-Terminal + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="SSH-Terminal mit Taim Copilot AI" /></td>
 <td align="center"><strong>SFTP-Dateimanager</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="SFTP Dual-Pane-Dateimanager mit Transfer-Warteschlange" /></td>
 </tr>
 <tr>
@@ -100,7 +100,7 @@ Taim hält Verbindungen, Dateien, Weiterleitungen, Host-Werkzeuge, Automatisieru
 | **Dateien und Remote-Bearbeitung** | SFTP, Übertragungswarteschlangen, Lesezeichen, sichere Schreibvorgänge, Projektbäume und Mehrfachbearbeitung |
 | **Weiterleitung und Netzwerk** | Lokale, entfernte und dynamische SOCKS5-Weiterleitung, gespeicherte Regeln und Socket-Debugging |
 | **Host-Betrieb und Remote-Desktop** | Überwachung, Prozesse, Dienste, Logs, Ports, Aufgaben, Datenträger, Pakete, Container, tmux, RDP und VNC |
-| **Taim Sens und Automatisierung** | Eigene KI-Anbieter, MCP, lokales RAG, Agent Skills, freigegebene Aktionen, verschlüsselte Cloud-Synchronisierung und CLI |
+| **Taim Copilot und Automatisierung** | Eigene KI-Anbieter, MCP, lokales RAG, Agent Skills, freigegebene Aktionen, verschlüsselte Cloud-Synchronisierung und CLI |
 | **Erweiterungen und Personalisierung** | Manifest-only-, WASM- und Prozess-Plugins, eigene Tabs, Schnellbefehle, Themes, Hintergrundbilder, Tastenkürzel und 11 Sprachen |
 
 ---
@@ -108,10 +108,10 @@ Taim hält Verbindungen, Dateien, Weiterleitungen, Host-Werkzeuge, Automatisieru
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens öffnet ein Terminal in Taim" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Copilot öffnet ein Terminal in Taim" width="920">
 </a>
 
-*Taim Sens folgt einer Nutzeranfrage und öffnet ein Terminal in Taim.*
+*Taim Copilot folgt einer Nutzeranfrage und öffnet ein Terminal in Taim.*
 
 </div>
 
@@ -178,9 +178,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore` hält den Node-Laufzeitstatus und exportiert Topologie-Snapshots; Workspace-Helfer schreiben diese Snapshots in `session_tree.json`, während Live-Handles beim Start neu aufgebaut werden
 - Jump-Host-Ausfälle propagieren `link_down` auf nachgelagerte Nodes
 
-### Taim Sens KI
+### Taim Copilot KI
 
-Taim Sens bleibt BYOK zuerst, mit Kontextaufbau direkt im Prozess:
+Taim Copilot bleibt BYOK zuerst, mit Kontextaufbau direkt im Prozess:
 
 - Anbieter: OpenAI, Anthropic, Gemini, Ollama oder jeder OpenAI-kompatible Endpunkt
 - MCP: stdio- und SSE-Transports, Tool Discovery und Invocation
@@ -239,7 +239,7 @@ trzsz nutzt weiterhin den Terminal-Stream, ohne zusätzlichen Port oder Remote-A
 - Native Dateiauswahl vermeidet Browser-Speichergrenzen
 - Bidirektional, Verzeichnis-Support, konfigurierbare Limits
 
-### `.oxide` verschlüsselter Export
+### `.taim` verschlüsselter Export
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations, erhöht die Kosten für GPU-Bruteforce
@@ -255,7 +255,7 @@ trzsz nutzt weiterhin den Terminal-Stream, ohne zusätzlichen Port oder Remote-A
 
 ```sh
 cargo run
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-cli.sh
 ./scripts/build/build-agent.sh
 ```
@@ -270,8 +270,8 @@ cargo run -p oxideterm-cli -- settings validate --strict --json
 cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
-cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --password-stdin
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
 
@@ -297,7 +297,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | Geheimnisse im Speicher | Geheimnistragende Typen und temporäre Puffer verwenden an unterstützten Besitzgrenzen `zeroize` / `Zeroizing` |
 | Diagnosen | Support-Ausgaben bevorzugen strukturierte Metadaten und redigierte Hinweise statt geheimnistragender Nutzdaten |
 | KI-Kontext | Nachrichten an Anbieter durchlaufen eine Redigierung für Zugangsdatenmuster; Workspace-Kontext und Aktionen bleiben unter Nutzerkontrolle |
-| `.oxide` | ChaCha20-Poly1305 + Argon2id |
+| `.taim` | ChaCha20-Poly1305 + Argon2id |
 | CLI-Schreibzugriffe | dry-run plans, `--yes` guards, rollback backups |
 | Host-Schlüssel | TOFU mit `~/.ssh/known_hosts`, unerwartete Änderungen werden abgelehnt |
 | Plugins | Manifest-only, kontrollierte WASM-Host-API und vertrauensabhängige lokale Prozesse |
@@ -311,7 +311,7 @@ Taim ist unter GPL-3.0-only ohne zusätzliche Lizenzbeschränkungen lizenziert. 
 Beiträge zu Code, Dokumentation, Übersetzungen, Plugins, Tests und Fehlerberichten sind willkommen. Größere Änderungen oder klar begrenzte Korrekturen sollten zuerst in einem Issue abgestimmt werden.
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

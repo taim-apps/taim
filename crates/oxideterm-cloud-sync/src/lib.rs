@@ -5,7 +5,7 @@
 //!
 //! The native app exposes Cloud Sync as a built-in tab, but the remote
 //! manifest, scope, state, and baseline semantics are specified by the Tauri
-//! `com.oxideterm.cloud-sync` plugin. Keep this crate UI-free so format
+//! `com.taim.cloud-sync` plugin. Keep this crate UI-free so format
 //! compatibility can be tested independently of GPUI.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,13 +22,13 @@ pub mod service;
 pub mod state;
 pub mod state_transitions;
 
-pub const CLOUD_SYNC_PLUGIN_ID: &str = "com.oxideterm.cloud-sync";
+pub const CLOUD_SYNC_PLUGIN_ID: &str = "com.taim.cloud-sync";
 
-pub const OXIDE_CONTENT_TYPE: &str = "application/vnd.oxideterm.oxide";
+pub const OXIDE_CONTENT_TYPE: &str = "application/vnd.taim.taim";
 pub const LEGACY_STRUCTURED_MANIFEST_FORMAT: &str = "structured-v1";
 pub const STRUCTURED_MANIFEST_FORMAT: &str = "structured-v2";
 pub const STRUCTURED_MANIFEST_CONTENT_TYPE: &str =
-    "application/vnd.oxideterm.cloud-sync.manifest+json";
+    "application/vnd.taim.cloud-sync.manifest+json";
 
 /// Accepts the original structured format while new uploads advertise fields
 /// that older clients cannot safely round-trip.
@@ -920,22 +920,22 @@ pub fn remote_desktop_profiles_object_path(revision: &str) -> String {
 }
 
 pub fn sensitive_credentials_object_path(revision: &str) -> String {
-    format!("structured/sensitive-credentials/{revision}.oxide")
+    format!("structured/sensitive-credentials/{revision}.taim")
 }
 
 pub fn app_settings_object_path(section_id: &str, revision: &str) -> String {
-    format!("structured/settings/app/{section_id}/{revision}.oxide")
+    format!("structured/settings/app/{section_id}/{revision}.taim")
 }
 
 pub fn plugin_settings_object_path(plugin_id: &str, revision: &str) -> String {
-    format!("structured/settings/plugins/{plugin_id}/{revision}.oxide")
+    format!("structured/settings/plugins/{plugin_id}/{revision}.taim")
 }
 
 pub fn snapshot_object_paths(namespace: &str) -> SnapshotObjectPaths {
     let prefix = trim_slashes(namespace);
     SnapshotObjectPaths {
         metadata_key: join_key(&[prefix.as_deref(), Some("latest.json")]),
-        blob_key: join_key(&[prefix.as_deref(), Some("latest.oxide")]),
+        blob_key: join_key(&[prefix.as_deref(), Some("latest.taim")]),
     }
 }
 
@@ -944,7 +944,7 @@ pub fn s3_revision_blob_key(namespace: &str, revision: &str) -> String {
     join_key(&[
         prefix.as_deref(),
         Some("blobs"),
-        Some(&format!("{revision}.oxide")),
+        Some(&format!("{revision}.taim")),
     ])
 }
 
@@ -1229,7 +1229,7 @@ mod tests {
         );
         assert_eq!(
             manifest.sections.app_settings["general"].path,
-            "structured/settings/app/general/gen-rev.oxide"
+            "structured/settings/app/general/gen-rev.taim"
         );
         assert_eq!(
             manifest.section_revisions.connections.as_deref(),

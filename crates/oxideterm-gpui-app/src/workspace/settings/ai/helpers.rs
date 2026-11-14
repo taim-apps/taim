@@ -1,6 +1,6 @@
 use super::*;
 
-// Settings page model helpers live in oxideterm-settings-model. This file keeps
+// Settings page model helpers live in taim-settings-model. This file keeps
 // thin app adapters that are shared by multiple settings subpages.
 
 impl WorkspaceApp {

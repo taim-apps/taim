@@ -1,11 +1,11 @@
 ---
-name: oxideterm-release
-description: Prepare, publish, or recover canceled OxideTerm stable, beta, or GPUI preview releases by deriving changelog content from the previous tag, selecting the requested release-note detail level, running the repository version-bump script, validating channel-specific notes and fork ownership, committing, pushing, creating the correct annotated tag, and dispatching the main-scoped native package workflow. Use when the user asks to upgrade the OxideTerm version, prepare a release, write a release changelog, commit and push a release, create a release tag, republish the same version after its release workflow was canceled, or repair release assets from a completed Native Package run.
+name: taim-release
+description: Prepare, publish, or recover canceled Taim stable, beta, or GPUI preview releases by deriving changelog content from the previous tag, selecting the requested release-note detail level, running the repository version-bump script, validating channel-specific notes and fork ownership, committing, pushing, creating the correct annotated tag, and dispatching the main-scoped native package workflow. Use when the user asks to upgrade the Taim version, prepare a release, write a release changelog, commit and push a release, create a release tag, republish the same version after its release workflow was canceled, or repair release assets from a completed Native Package run.
 ---
 
-# OxideTerm Release
+# Taim Release
 
-Publish an OxideTerm release through the repository-owned automation. Treat the user's completed GUI run as the release gate and do not run Cargo tests by default.
+Publish an Taim release through the repository-owned automation. Treat the user's completed GUI run as the release gate and do not run Cargo tests by default.
 
 ## Required release input
 
@@ -32,7 +32,7 @@ Do not invent another tag prefix. The native package workflow receives the exist
 
 ### 1. Inspect repository state
 
-Work from the OxideTerm repository root. Read `AGENTS.md`, then inspect:
+Work from the Taim repository root. Read `AGENTS.md`, then inspect:
 
 ```bash
 git status --short --branch
@@ -61,7 +61,7 @@ Preserve unrelated user changes. Stop if the intended release scope cannot be se
 Run the bundled helper before writing the changelog:
 
 ```bash
-python3 .agents/skills/oxideterm-release/scripts/release_context.py \
+python3 .agents/skills/taim-release/scripts/release_context.py \
   --repo . --channel <channel> --version <version>
 ```
 
@@ -119,7 +119,7 @@ Treat the levels as coverage and grouping guidance, not fixed templates. Determi
 
 Apply channel-specific emphasis:
 
-- **Stable:** Summarize the complete delta since the previous stable tag. In each language block, start with one short release summary, then use only useful sections such as `#### ✨ Highlights` / `#### ✨ 重点更新`, `#### 🛠️ Fixes` / `#### 🛠️ 修复`, `#### 🔒 Security` / `#### 🔒 安全`, or `#### 🧰 Release Maintenance` / `#### 🧰 发布维护`. Emphasize user-visible behavior and compatibility. The composed GitHub Release body must begin with `### English`, place the matching `### 中文` block immediately after the complete English block, omit both a product-major heading such as `# OxideTerm 2.0` and a repeated version heading such as `## 2.0.7`, then place `## 📥 Download for your system`, installation tips, and links after both language blocks.
+- **Stable:** Summarize the complete delta since the previous stable tag. In each language block, start with one short release summary, then use only useful sections such as `#### ✨ Highlights` / `#### ✨ 重点更新`, `#### 🛠️ Fixes` / `#### 🛠️ 修复`, `#### 🔒 Security` / `#### 🔒 安全`, or `#### 🧰 Release Maintenance` / `#### 🧰 发布维护`. Emphasize user-visible behavior and compatibility. The composed GitHub Release body must begin with `### English`, place the matching `### 中文` block immediately after the complete English block, omit both a product-major heading such as `# Taim 2.0` and a repeated version heading such as `## 2.0.7`, then place `## 📥 Download for your system`, installation tips, and links after both language blocks.
 - **Beta:** Summarize the delta since the previous beta tag in complete English and Chinese blocks. State what is approaching stable, what changed, and which workflows need validation. Mention known limitations only when supported by the diff or issue context, and include them in both languages.
 - **GPUI preview:** Summarize the delta since the previous GPUI preview tag in complete English and Chinese blocks. Focus on newly testable native UI/runtime work, parity, rough edges, and concrete testing targets. Apply the selected detail level while keeping the writing test-oriented rather than turning preview notes into stable-release marketing.
 
@@ -154,7 +154,7 @@ python3 .github/scripts/compose_release_notes.py \
   --tag <tag> \
   --base <base-notes> \
   --changelog <channel-changelog> \
-  --output /tmp/oxideterm-release-notes-<version>.md
+  --output /tmp/taim-release-notes-<version>.md
 ```
 
 Read the generated file and verify that the intended section appears once, the channel is correct, both `### English` and `### 中文` appear once in that order, their claims and bullet coverage match, and stable download URLs use the target tag. For stable notes, also verify that `### English` is the first visible content, the Chinese block appears before downloads, the GitHub Release title is not repeated in the body, and the order is bilingual changelog, downloads, installation tips, then links.
@@ -204,14 +204,14 @@ git diff --cached
 Use the established release commit style:
 
 ```bash
-git commit -m "Release OxideTerm <version>"
+git commit -m "Release Taim <version>"
 ```
 
 Push the branch before creating the tag. Then create an annotated tag on the verified release commit and push only that tag:
 
 ```bash
 git push origin <branch>
-git tag -a <tag> -m "OxideTerm <version>"
+git tag -a <tag> -m "Taim <version>"
 git push origin <tag>
 ```
 
@@ -266,7 +266,7 @@ Treat a missing GitHub Release as expected only when the packaging run was cance
 3. Recreate the annotated local tag on the verified release commit, then update the remote tag with a lease against the old annotated tag object, not the peeled commit:
 
 ```bash
-git tag -fa <tag> -m "OxideTerm <version>" <release-commit>
+git tag -fa <tag> -m "Taim <version>" <release-commit>
 git push --force-with-lease=refs/tags/<tag>:<old-tag-object> origin refs/tags/<tag>
 ```
 
@@ -296,7 +296,7 @@ Use this procedure when packaging failed on one or more platforms **after** a pr
 Prerequisites:
 
 - The target release exists (`gh release view <tag>` succeeds).
-- A `Native Package` workflow run produced `OxideTerm-*` artifacts for at least the platforms you want to repair. Main-scoped dispatches are the normal source.
+- A `Native Package` workflow run produced `Taim-*` artifacts for at least the platforms you want to repair. Main-scoped dispatches are the normal source.
 
 1. Find the completed run id for the artifacts to republish:
 
@@ -309,7 +309,7 @@ gh run list --repo <owner/repo> --workflow native-package.yml --limit 10
 - `tag`: the release tag to repair, for example `v2.0.15`.
 - `run_id`: the run id from step 1.
 
-3. The workflow validates the tag format, confirms the release exists, downloads `OxideTerm-*` artifacts from that run, re-signs every asset with the minisign key, regenerates `sha256sums.txt`, and uploads with `update_release: true` (overwrite in place).
+3. The workflow validates the tag format, confirms the release exists, downloads `Taim-*` artifacts from that run, re-signs every asset with the minisign key, regenerates `sha256sums.txt`, and uploads with `update_release: true` (overwrite in place).
 
 4. Verify the repaired assets on the release page or with:
 

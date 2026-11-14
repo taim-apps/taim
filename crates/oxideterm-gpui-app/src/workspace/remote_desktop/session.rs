@@ -404,7 +404,7 @@ impl RemoteDesktopSessionEntity {
         );
         if remote_desktop_diagnostics_enabled() {
             eprintln!(
-                "[oxideterm:remote-desktop-render] tab={:?} protocol={:?} provider={} resize={} clipboard_data={} gen={generation} trace={:?}->{:?} drained={drained_events} budget_hit={budget_hit} apply_us={} full={} updates={} dirty_applied={} dirty_rejected={} dirty_px={} dirty_frame_px={} pending_texture_updates={} pending_texture_bytes={} texture_updates={} textures_created={} retired={} full_update_recoveries={} totals={:?}",
+                "[taim:remote-desktop-render] tab={:?} protocol={:?} provider={} resize={} clipboard_data={} gen={generation} trace={:?}->{:?} drained={drained_events} budget_hit={budget_hit} apply_us={} full={} updates={} dirty_applied={} dirty_rejected={} dirty_px={} dirty_frame_px={} pending_texture_updates={} pending_texture_bytes={} texture_updates={} textures_created={} retired={} full_update_recoveries={} totals={:?}",
                 self.tab_id,
                 self.profile.protocol,
                 self.provider.id,
@@ -2007,7 +2007,7 @@ mod tests {
                     provider,
                     None,
                     std::env::temp_dir().join(format!(
-                        "oxideterm-initial-layout-{}-test-certificates.json",
+                        "taim-initial-layout-{}-test-certificates.json",
                         protocol.provider_id()
                     )),
                     RemoteDesktopFrameDeliverySlot::new(),
@@ -2084,7 +2084,7 @@ mod tests {
                     provider,
                     None,
                     std::env::temp_dir().join(format!(
-                        "oxideterm-hidden-control-{}-test-certificates.json",
+                        "taim-hidden-control-{}-test-certificates.json",
                         protocol.provider_id()
                     )),
                     RemoteDesktopFrameDeliverySlot::new(),
@@ -2247,7 +2247,7 @@ mod tests {
                 profile,
                 provider,
                 None,
-                std::env::temp_dir().join("oxideterm-reconnect-test-certificates.json"),
+                std::env::temp_dir().join("taim-reconnect-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 window.into(),
                 Arc::<str>::from("test placeholder for legacy RDP security message"),
@@ -2338,7 +2338,7 @@ mod tests {
                     provider,
                     None,
                     std::env::temp_dir().join(format!(
-                        "oxideterm-hidden-frame-{}-test-certificates.json",
+                        "taim-hidden-frame-{}-test-certificates.json",
                         protocol.provider_id()
                     )),
                     frame_slot.clone(),
@@ -2433,7 +2433,7 @@ mod tests {
                 profile,
                 provider,
                 Some(RemoteDesktopSecret::from("shutdown-test-secret")),
-                std::env::temp_dir().join("oxideterm-shutdown-test-certificates.json"),
+                std::env::temp_dir().join("taim-shutdown-test-certificates.json"),
                 RemoteDesktopFrameDeliverySlot::new(),
                 window.into(),
                 Arc::<str>::from("test placeholder for legacy RDP security message"),

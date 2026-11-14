@@ -63,10 +63,10 @@
     },
     "chat": {
 "back_to_question": "Back to question",
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "header": "Chat",
-      "get_started": "Get Started with Taim Sens",
-      "disabled_message": "Enable AI in Settings to start chatting with Taim Sens.",
+      "get_started": "Get Started with Taim Copilot",
+      "disabled_message": "Enable AI in Settings to start chatting with Taim Copilot.",
       "open_settings": "Open Settings",
       "new_chat": "New Chat",
       "new_chat_tooltip": "New chat",
@@ -75,7 +75,7 @@
       "clear_all": "Clear all",
       "clear_all_confirm": "Are you sure you want to delete all conversations?",
       "load_failed_title": "Unable to load chat history",
-      "load_failed_generic": "Taim Sens could not load chat history from the local database.",
+      "load_failed_generic": "Taim Copilot could not load chat history from the local database.",
       "database_locked": "Another Taim instance is using the chat database. Close the other instance, then retry.",
       "database_upgrade_required": "This chat database requires a newer migration path and could not be opened safely.",
       "conversations": "Conversations",
@@ -132,7 +132,7 @@
       "send_btn": "Send",
       "send_key": "Send",
       "newline_key": "New Line",
-      "thinking": "Taim Sens is thinking..."
+      "thinking": "Taim Copilot is thinking..."
     },
     "message": {
       "you": "You",
@@ -441,7 +441,7 @@
       }
     },
     "guardrail": {
-      "tool_disabled_hard_deny_retry": "Tool use is disabled for this chat, and the model emitted a pseudo-tool transcript. Taim Sens requested a plain-language retry.",
+      "tool_disabled_hard_deny_retry": "Tool use is disabled for this chat, and the model emitted a pseudo-tool transcript. Taim Copilot requested a plain-language retry.",
       "tool_disabled_hard_deny_final": "Tool use is disabled for this chat, and the model repeated a pseudo-tool transcript. The raw output is hidden by default.",
       "synthetic_tool_denial_reason": "Tool execution is disabled by user settings.",
       "synthetic_tool_denial_detail": "Explain the limitation in natural language instead of emitting tool JSON or tool result transcripts."
@@ -525,7 +525,7 @@
       "cwd_desc": "Current working directory"
     },
     "sidebar": {
-      "not_enabled_hint": "Taim Sens is not enabled. Please enable it in Settings → Taim Sens to get started."
+      "not_enabled_hint": "Taim Copilot is not enabled. Please enable it in Settings → Taim Copilot to get started."
     },
     "reasoning": {
       "title": "Thinking Effort",

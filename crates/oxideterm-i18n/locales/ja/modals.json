@@ -50,11 +50,11 @@
       "add_node": "ノードを追加"
     },
     "import": {
-      "title": ".oxideファイルから構成をインポート",
+      "title": ".taimファイルから構成をインポート",
       "close": "閉じる",
-      "select_file": ".oxideファイルを選択",
+      "select_file": ".taimファイルを選択",
       "instructions_title": "インポート手順",
-      "instructions_1": "Taimでエクスポートした.oxideファイルを選択",
+      "instructions_1": "Taimでエクスポートした.taimファイルを選択",
       "instructions_2": "エクスポート時に設定した暗号化パスワードを入力",
       "instructions_3": "復号してプレビューすると、インポートする接続、アプリケーション設定グループ、プラグイン設定、ポート転送を選択できます",
       "instructions_4": "含まれている鍵のパスフレーズはシステムキーチェーンに安全に保存されます。保存済みのサーバーパスワードはファイルに含まれません",
@@ -152,7 +152,7 @@
       "merged": "マージ済み: {{count}}",
       "errors": "エラー:",
       "auto_close": "2秒後にウィンドウが自動的に閉じます...",
-      "passwords_not_included": "保存済みのサーバーパスワードが .oxide ファイルに含まれることはありません。パスワード認証の接続では、後で再入力が必要になる場合があります。",
+      "passwords_not_included": "保存済みのサーバーパスワードが .taim ファイルに含まれることはありません。パスワード認証の接続では、後で再入力が必要になる場合があります。",
       "error_password": "パスワードが正しくありません。ファイルを復号化できません",
       "error_tampered": "ファイルの検証に失敗しました。データが改ざんされている可能性があります",
       "error_enter_password": "復号化パスワードを入力してください",
@@ -534,7 +534,7 @@
         "appearance": "外観",
         "connections": "接続",
         "ssh": "SSHキー",
-        "ai": "Taim Sens"
+        "ai": "Taim Copilot"
       },
       "terminal": {
         "title": "ターミナル設定",
@@ -597,8 +597,8 @@
         "no_keys": "デフォルトの場所にキーが見つかりません。"
       },
       "ai": {
-        "title": "Taim Sens",
-        "description": "独自のAPIでインライン Taim Sens を設定します。",
+        "title": "Taim Copilot",
+        "description": "独自のAPIでインライン Taim Copilot を設定します。",
         "enable": {
           "title": "AI機能を有効にする",
           "shortcut_windows": "ターミナルでCtrl+Shift+Iを押してAIパネルを開く",
@@ -709,7 +709,7 @@
     }
   },
   "export": {
-    "title": ".oxideファイルに構成をエクスポート",
+    "title": ".taimファイルに構成をエクスポート",
     "close": "閉じる",
     "select_connections": "エクスポートする接続を選択（{{selected}}/{{total}}）",
     "select_all": "すべて選択",
@@ -727,7 +727,7 @@
     "include_app_settings": "グローバル設定を含める",
     "include_app_settings_description": "ターミナルの外観、動作設定、その他の Taim アプリ設定をエクスポートします。",
     "app_settings_sections_title": "アプリ設定のセクション",
-    "app_settings_sections_hint": ".oxide ファイルに含めるアプリ設定グループを選択します。",
+    "app_settings_sections_hint": ".taim ファイルに含めるアプリ設定グループを選択します。",
     "app_settings_include_env_vars": "ローカルターミナルの環境変数を含める",
     "app_settings_include_env_vars_description": "マシン固有または機密性の高い値を含む場合があります。",
     "app_settings_section_terminal_appearance": "ターミナルの外観",
@@ -750,7 +750,7 @@
     "security_contains": "ファイルには選択した接続、転送設定、鍵のパスフレーズが含まれます",
     "security_settings": "グローバル設定を含める: {{app}}; プラグイン設定を含める: {{plugin}}",
     "security_portable_secrets": "ポータブル秘密情報を含める: {{portable}}",
-    "security_passwords_excluded": "保存済みのサーバーパスワードが .oxide ファイルに含まれることはありません",
+    "security_passwords_excluded": "保存済みのサーバーパスワードが .taim ファイルに含まれることはありません",
     "security_no_session": "セッションデータは含まれません — 接続構成のみ",
     "security_keep_safe": "暗号化パスワードは安全に保管してください。紛失した場合は回復できません",
     "cancel": "キャンセル",
@@ -792,7 +792,7 @@
     "include_passwords": "保存済みサーバーパスワードを含める",
     "include_passwords_description": "既定ではオフです。パスワード認証の接続は、インポート後に再入力が必要になる場合があります。",
     "include_key_passphrases": "外部キーのパスフレーズを含める",
-    "include_key_passphrases_description": "保存済みのキー/証明書パスフレーズを暗号化された .oxide ファイル内に保持します。",
+    "include_key_passphrases_description": "保存済みのキー/証明書パスフレーズを暗号化された .taim ファイル内に保持します。",
     "include_managed_keys": "管理キーを含める",
     "include_managed_keys_description": "Taim 管理の SSH キーを使う接続に必要です。",
     "include_managed_key_passphrases": "管理キーのパスフレーズを含める",
@@ -807,7 +807,7 @@
     "summary_managed_keys": "{{count}} 個の管理キー",
     "summary_managed_key_passphrases": "{{count}} 個の管理キーパスフレーズ",
     "warning_passwords_included": "{{count}} 個の保存済みサーバーパスワードが暗号化ファイルに含まれます。",
-    "security_passwords_included": "保存済みサーバーパスワードはこの暗号化された .oxide ファイル内に含まれます",
+    "security_passwords_included": "保存済みサーバーパスワードはこの暗号化された .taim ファイル内に含まれます",
     "include_serial_profiles": "シリアルプロファイルを含める",
     "include_telnet_profiles": "Telnet プロファイルを含める",
     "include_mosh_profiles": "Mosh プロファイルを含める",

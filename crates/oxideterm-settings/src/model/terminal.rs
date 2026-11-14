@@ -340,7 +340,7 @@ pub enum TerminalSessionLogFileMode {
 pub struct TerminalSessionLogSettings {
     // Automatic logging remains opt-in because terminal output may contain sensitive data.
     pub automatic: bool,
-    // None keeps logs under the active OxideTerm data directory.
+    // None keeps logs under the active Taim data directory.
     pub directory: Option<String>,
     // This relative template is resolved safely below the configured log directory.
     pub directory_template: String,

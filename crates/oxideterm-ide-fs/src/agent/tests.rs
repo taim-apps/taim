@@ -91,7 +91,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let agent_bytes = b"\x7fELF bundled remote agent";
         for architecture in ["aarch64", "x86_64"] {
-            let binary_name = format!("oxideterm-agent-{architecture}-linux-musl");
+            let binary_name = format!("taim-agent-{architecture}-linux-musl");
             let encoded_path = directory.as_path().join(format!("{binary_name}.b64"));
             std::fs::write(
                 &encoded_path,
@@ -167,7 +167,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "oxideterm-agent-{label}-{}-{unique}",
+            "taim-agent-{label}-{}-{unique}",
             std::process::id()
         ))
     }

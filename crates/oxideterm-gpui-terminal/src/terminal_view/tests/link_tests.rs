@@ -259,7 +259,7 @@ fn terminal_element_underlines_detected_paths_only_while_hovered() {
 
 #[test]
 fn terminal_element_does_not_recolor_path_like_prompt_segments() {
-    let mut snapshot = selection_snapshot("~/Documents/OxideTerm");
+    let mut snapshot = selection_snapshot("~/Documents/Taim");
     for cell in &mut snapshot.lines[0].cells_mut()[..21] {
         cell.bg = TerminalColor::rgb(0x61, 0xaf, 0xef);
         cell.fg = TerminalColor::rgb(0xff, 0xff, 0xff);
@@ -284,7 +284,7 @@ fn terminal_element_does_not_recolor_path_like_prompt_segments() {
         layout
             .text_runs
             .iter()
-            .filter(|run| run.text.contains("Documents") || run.text.contains("OxideTerm"))
+            .filter(|run| run.text.contains("Documents") || run.text.contains("Taim"))
             .all(|run| {
                 run.style.underline.is_none() && run.style.color == rgb(0xffffff).into_color()
             })

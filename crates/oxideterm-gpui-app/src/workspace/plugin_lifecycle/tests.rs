@@ -339,7 +339,7 @@ fn sync_oxide_host_calls_export_validate_and_preview_without_workspace_mutation(
     );
     let plugin_runtime::PluginResponseResult::Ok { value: exported } = export_response.result
     else {
-        panic!("expected sync.exportOxide to return .oxide bytes");
+        panic!("expected sync.exportOxide to return .taim bytes");
     };
     let progress_messages = progress_rx.try_iter().collect::<Vec<_>>();
     assert!(progress_messages.iter().any(|request| matches!(

@@ -109,7 +109,7 @@ pub use shell_integration::{
 };
 
 use color::{
-    OXIDETERM_DARK_THEME, attrs_from_flags, color_for_alacritty_request_with_override,
+    TAIM_DARK_THEME, attrs_from_flags, color_for_alacritty_request_with_override,
     style_colors_for_cell, style_origin_for_cell,
 };
 use local_graphics_event_loop::{

@@ -103,7 +103,6 @@ enum PaletteAction {
     CursorStyle(SettingsCursorStyle),
     ToggleTerminalPerformance,
     ShowWelcome,
-    ShowVersionMigration,
     RuntimePluginCommand {
         plugin_id: String,
         command: String,
@@ -589,7 +588,6 @@ impl WorkspaceApp {
                 );
             }
             PaletteAction::ShowWelcome => self.open_onboarding_from_palette(cx),
-            PaletteAction::ShowVersionMigration => self.open_version_migration_from_palette(cx),
             PaletteAction::RuntimePluginCommand { plugin_id, command } => {
                 self.dispatch_native_plugin_command(plugin_id, command, cx);
             }
@@ -2684,13 +2682,6 @@ fn help_palette_specs() -> Vec<CommandSpec> {
             icon: LucideIcon::Home,
             shortcut_action: None,
             action: PaletteAction::ShowWelcome,
-        },
-        CommandSpec {
-            id: "cmd:show_version_migration",
-            label_key: "command_palette.cmd_show_version_migration".into(),
-            icon: LucideIcon::Sparkles,
-            shortcut_action: None,
-            action: PaletteAction::ShowVersionMigration,
         },
     ]
 }

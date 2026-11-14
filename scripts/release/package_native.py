@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build native OxideTerm release artifacts without assuming a Unix shell."""
+"""Build native Taim release artifacts without assuming a Unix shell."""
 
 from __future__ import annotations
 
@@ -39,21 +39,21 @@ MACOS_DMG_CREATE_MAX_ATTEMPTS = 3
 MACOS_DMG_CREATE_RETRY_DELAY_SECONDS = 2
 MACOS_RESOURCE_BUSY_EXIT_CODE = 16
 DIST_DIR = ROOT_DIR / "dist"
-BASE_APP_NAME = "OxideTerm"
-STABLE_APP_IDENTIFIER = "com.oxideterm.app"
+BASE_APP_NAME = "Taim"
+STABLE_APP_IDENTIFIER = "com.taim.app"
 APP_BIN = "taim-native"
-CLI_BIN = "oxideterm"
+CLI_BIN = "taim"
 CONNECTION_URI_SCHEMES = ("ssh", "telnet", "mosh", "rdp", "vnc")
-HELPER_BINS = ("oxideterm-rdp-helper", "oxideterm-vnc-helper")
+HELPER_BINS = ("taim-rdp-helper", "taim-vnc-helper")
 UPDATE_HELPER_PACKAGE = "oxideterm-update"
-UPDATE_HELPER_BIN = "oxideterm-update-helper"
+UPDATE_HELPER_BIN = "taim-update-helper"
 AGENT_RESOURCE_DIR = "agents"
-AGENT_BINARY_PREFIX = "oxideterm-agent-"
+AGENT_BINARY_PREFIX = "taim-agent-"
 ENCODED_AGENT_SUFFIX = ".b64"
 HELPER_RESOURCE_DIR = "helpers"
 UPDATE_HELPER_DIR = "tools"
 WINDOWS_UPDATE_STAGING_DIR = "install"
-WINDOWS_UPDATE_FLAG = "OXIDETERM_UPDATE"
+WINDOWS_UPDATE_FLAG = "TAIM_UPDATE"
 PORTABLE_MARKER_FILENAME = "portable"
 PORTABLE_DATA_DIR = "data"
 PORTABLE_PLUGINS_DIR = "plugins"
@@ -255,7 +255,7 @@ def workspace_version() -> str:
 
 
 def raw_release_version() -> str:
-    return os.environ.get("OXIDETERM_VERSION") or workspace_version()
+    return os.environ.get("TAIM_VERSION") or workspace_version()
 
 
 def normalized_version(raw: str) -> str:
@@ -297,10 +297,10 @@ def release_identity(raw: str, version: str) -> ReleaseIdentity:
             windows_install_dir=rf"$LOCALAPPDATA\Programs\{BASE_APP_NAME}",
             windows_registry_key=BASE_APP_NAME,
             windows_uninstall_key=BASE_APP_NAME,
-            linux_package_name="oxideterm",
-            linux_install_dir="oxideterm",
+            linux_package_name="taim",
+            linux_install_dir="taim",
             linux_desktop_id=STABLE_APP_IDENTIFIER,
-            linux_icon_name="oxideterm",
+            linux_icon_name="taim",
         )
 
     if channel == "gpui-preview":
@@ -309,28 +309,28 @@ def release_identity(raw: str, version: str) -> ReleaseIdentity:
         return ReleaseIdentity(
             channel=channel,
             app_name=app_name,
-            app_identifier="com.oxideterm.gpuiPreview",
+            app_identifier="com.taim.gpuiPreview",
             windows_install_dir=rf"$LOCALAPPDATA\Programs\{app_name}",
             windows_registry_key=app_name,
             windows_uninstall_key=app_name,
-            linux_package_name="oxideterm-gpui-preview",
-            linux_install_dir="oxideterm-gpui-preview",
-            linux_desktop_id="com.oxideterm.gpuiPreview",
-            linux_icon_name="oxideterm-gpui-preview",
+            linux_package_name="taim-gpui-preview",
+            linux_install_dir="taim-gpui-preview",
+            linux_desktop_id="com.taim.gpuiPreview",
+            linux_icon_name="taim-gpui-preview",
         )
 
     app_name = f"{BASE_APP_NAME} Preview"
     return ReleaseIdentity(
         channel=channel,
         app_name=app_name,
-        app_identifier="com.oxideterm.preview",
+        app_identifier="com.taim.preview",
         windows_install_dir=rf"$LOCALAPPDATA\Programs\{app_name}",
         windows_registry_key=app_name,
         windows_uninstall_key=app_name,
-        linux_package_name="oxideterm-preview",
-        linux_install_dir="oxideterm-preview",
-        linux_desktop_id="com.oxideterm.preview",
-        linux_icon_name="oxideterm-preview",
+        linux_package_name="taim-preview",
+        linux_install_dir="taim-preview",
+        linux_desktop_id="com.taim.preview",
+        linux_icon_name="taim-preview",
     )
 
 
@@ -947,14 +947,6 @@ def zip_macos_app_bundle(app_dir: Path, dest: Path) -> None:
     run([ditto, "-c", "-k", "--keepParent", app_dir.name, str(dest)], cwd=app_dir.parent)
 
 
-def archive_macos_tauri_bundle(app_dir: Path, dest: Path) -> None:
-    """Create the app.tar.gz shape consumed by the OxideTerm 1.x updater."""
-    if dest.exists():
-        dest.unlink()
-    with tarfile.open(dest, "w:gz", format=tarfile.PAX_FORMAT) as archive:
-        archive.add(app_dir, arcname=app_dir.name)
-
-
 def write_portable_update_manifest(
     package_root: Path, binary: Path, update_helper: Path
 ) -> None:
@@ -987,7 +979,7 @@ def create_portable_package(
     version: str,
     label: str,
 ) -> None:
-    package_root = DIST_DIR / f"OxideTerm_{version}_{label}_portable"
+    package_root = DIST_DIR / f"Taim_{version}_{label}_portable"
     if package_root.exists():
         shutil.rmtree(package_root)
     (package_root / "resources").mkdir(parents=True)
@@ -1017,10 +1009,10 @@ def create_portable_package(
     if "windows" in target:
         archive_windows_portable(
             package_root,
-            DIST_DIR / f"OxideTerm_{version}_{label}_portable.zip",
+            DIST_DIR / f"Taim_{version}_{label}_portable.zip",
         )
     else:
-        archive_path = DIST_DIR / f"OxideTerm_{version}_{label}_portable.tar.gz"
+        archive_path = DIST_DIR / f"Taim_{version}_{label}_portable.tar.gz"
         with tarfile.open(archive_path, "w:gz") as archive:
             archive.add(package_root, arcname=package_root.name)
     shutil.rmtree(package_root)
@@ -1056,8 +1048,8 @@ def create_windows_installer(
         raise RuntimeError("makensis not found; install NSIS before packaging Windows installers")
 
     installer_root = stage_windows_installer_root(binary, target, version, label, update_helper)
-    installer_path = DIST_DIR / f"OxideTerm_{version}_{label}-setup.exe"
-    script_path = DIST_DIR / f"OxideTerm_{version}_{label}.nsi"
+    installer_path = DIST_DIR / f"Taim_{version}_{label}-setup.exe"
+    script_path = DIST_DIR / f"Taim_{version}_{label}.nsi"
     icon_path = RESOURCE_DIR / "icons" / "icon.ico"
 
     script = windows_installer_script(
@@ -1078,7 +1070,7 @@ def create_windows_installer(
 def windows_protocol_registration_script(
     identity: ReleaseIdentity, binary_name: str
 ) -> str:
-    # Capabilities make OxideTerm an available handler without replacing the
+    # Capabilities make Taim an available handler without replacing the
     # user's current default for any registered scheme.
     capabilities_key = f"Software\\{identity.windows_registry_key}\\Capabilities"
     lines = [
@@ -1127,15 +1119,6 @@ def windows_installer_script(
     # Automatic updates stage payloads first; the helper performs the final
     # replacement after the running app has exited.
     legacy_upgrade_init = ""
-    if identity.channel == "stable":
-        legacy_upgrade_init = rf"""
-  ${{If}} $IsOxideUpdate == "0"
-  ${{AndIf}} ${{FileExists}} "$LOCALAPPDATA\OxideTerm\oxideterm.exe"
-    StrCpy $INSTDIR "$LOCALAPPDATA\OxideTerm"
-    StrCpy $IsOxideUpdate "1"
-    StrCpy $IsLegacyUpgrade "1"
-    SetSilent silent
-  ${{EndIf}}"""
 
     # Windows installed-app surfaces read DisplayIcon from the uninstall entry.
     display_icon_registry_entry = (
@@ -1178,25 +1161,23 @@ VIAddVersionKey /LANG=1033 "ProductVersion" "{nsis_string(version)}"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
-Var IsOxideUpdate
-Var IsLegacyUpgrade
+Var IsTaimUpdate
 
 Function .onInit
-  StrCpy $IsLegacyUpgrade "0"
-  ${{GetOptions}} "$CMDLINE" "/{WINDOWS_UPDATE_FLAG}=1" $IsOxideUpdate
+  ${{GetOptions}} "$CMDLINE" "/{WINDOWS_UPDATE_FLAG}=1" $IsTaimUpdate
   IfErrors check_legacy_install oxide_update_mode
 check_legacy_install:
-  StrCpy $IsOxideUpdate "0"
+  StrCpy $IsTaimUpdate "0"
 {legacy_upgrade_init}
   Return
 oxide_update_mode:
-  StrCpy $IsOxideUpdate "1"
+  StrCpy $IsTaimUpdate "1"
   SetSilent silent
 FunctionEnd
 
 Section "Application Files"
   SectionIn RO
-  StrCmp $IsOxideUpdate "1" update_install normal_install
+  StrCmp $IsTaimUpdate "1" update_install normal_install
 
 normal_install:
   SetOutPath "$INSTDIR"
@@ -1225,12 +1206,6 @@ update_install:
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{identity.windows_uninstall_key}" "Publisher" "AnalyseDeCircuit"
   {display_icon_registry_entry}
   WriteRegStr HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{identity.windows_uninstall_key}" "UninstallString" "$\\"$INSTDIR\\Uninstall.exe$\\""
-  StrCmp $IsLegacyUpgrade "1" 0 legacy_shortcuts_done
-  CreateDirectory "$SMPROGRAMS\\{identity.app_name}"
-  CreateShortcut "$SMPROGRAMS\\{identity.app_name}\\{identity.app_name}.lnk" "$INSTDIR\\{binary.name}" "" "$INSTDIR\\resources\\icons\\icon.ico"
-  IfFileExists "$DESKTOP\\{identity.app_name}.lnk" 0 legacy_shortcuts_done
-  CreateShortcut "$DESKTOP\\{identity.app_name}.lnk" "$INSTDIR\\{binary.name}" "" "$INSTDIR\\resources\\icons\\icon.ico"
-legacy_shortcuts_done:
   Exec '"$INSTDIR\\{UPDATE_HELPER_DIR}\\{UPDATE_HELPER_BIN}.exe" --install-dir "$INSTDIR" --app-exe "$INSTDIR\\{binary.name}" --launch'
 
 install_done:
@@ -1238,14 +1213,14 @@ install_done:
 SectionEnd
 
 Section "Start Menu Shortcut"
-  StrCmp $IsOxideUpdate "1" start_menu_shortcut_done
+  StrCmp $IsTaimUpdate "1" start_menu_shortcut_done
   CreateDirectory "$SMPROGRAMS\\{identity.app_name}"
   CreateShortcut "$SMPROGRAMS\\{identity.app_name}\\{identity.app_name}.lnk" "$INSTDIR\\{binary.name}" "" "$INSTDIR\\resources\\icons\\icon.ico"
 start_menu_shortcut_done:
 SectionEnd
 
 Section /o "Desktop Shortcut"
-  StrCmp $IsOxideUpdate "1" desktop_shortcut_done
+  StrCmp $IsTaimUpdate "1" desktop_shortcut_done
   CreateShortcut "$DESKTOP\\{identity.app_name}.lnk" "$INSTDIR\\{binary.name}" "" "$INSTDIR\\resources\\icons\\icon.ico"
 desktop_shortcut_done:
 SectionEnd
@@ -1288,21 +1263,13 @@ def create_macos_app(
         plistlib.dump(plist, file)
 
     sign_macos_path(app_dir)
-    app_zip = DIST_DIR / f"OxideTerm_{version}_{label}.app.zip"
+    app_zip = DIST_DIR / f"Taim_{version}_{label}.app.zip"
     zip_macos_app_bundle(app_dir, app_zip)
     if notarize_macos_artifact(app_zip, staple=False):
         # The ZIP is only the submission container. Staple the accepted ticket
         # to the application itself, then rebuild the distributable archive.
         run(["xcrun", "stapler", "staple", str(app_dir)])
         zip_macos_app_bundle(app_dir, app_zip)
-
-    if identity.channel == "stable":
-        # OxideTerm 1.x uses Tauri's app.tar.gz installer contract. Keep this
-        # bridge asset beside the native ZIP until the 1.x population retires.
-        archive_macos_tauri_bundle(
-            app_dir,
-            DIST_DIR / f"OxideTerm_{version}_{label}.app.tar.gz",
-        )
 
     if shutil.which("hdiutil"):
         dmg_root = DIST_DIR / f"dmg-{label}"
@@ -1312,7 +1279,7 @@ def create_macos_app(
         shutil.copytree(app_dir, dmg_root / f"{identity.app_name}.app")
         (dmg_root / "Applications").symlink_to("/Applications")
         copy_macos_unsigned_install_notice(dmg_root, identity)
-        dmg_path = DIST_DIR / f"OxideTerm_{version}_{label}.dmg"
+        dmg_path = DIST_DIR / f"Taim_{version}_{label}.dmg"
         create_macos_dmg(dmg_root, dmg_path, identity)
         notarize_macos_artifact(dmg_path, staple=True)
         shutil.rmtree(dmg_root)
@@ -1369,7 +1336,7 @@ def linux_deb_dependencies(binary: Path, scratch_dir: Path) -> str:
     debian_dir = scratch_dir / "debian"
     debian_dir.mkdir(parents=True, exist_ok=True)
     (debian_dir / "control").write_text(
-        "Source: oxideterm\nPackage: oxideterm\nArchitecture: any\nDescription: OxideTerm\n",
+        "Source: taim\nPackage: taim\nArchitecture: any\nDescription: Taim\n",
         encoding="utf-8",
     )
     output = subprocess.check_output(
@@ -1495,7 +1462,7 @@ def copy_linux_appimage_kerberos_libraries(binary: Path, appdir: Path) -> None:
         if name.startswith(("libgssapi_krb5.so", "libgssapi.so"))
     ]
     if not pending:
-        raise RuntimeError("OxideTerm binary does not expose its Kerberos runtime dependency")
+        raise RuntimeError("Taim binary does not expose its Kerberos runtime dependency")
 
     libraries: dict[str, Path] = {}
     while pending:
@@ -1562,7 +1529,7 @@ def create_linux_appimage(
     )
     make_executable(apprun)
 
-    output = DIST_DIR / f"OxideTerm_{version}_{label}.AppImage"
+    output = DIST_DIR / f"Taim_{version}_{label}.AppImage"
     env = os.environ.copy()
     env["ARCH"] = linux_appimage_arch(target)
     env.setdefault("APPIMAGE_EXTRACT_AND_RUN", "1")
@@ -1612,15 +1579,15 @@ Version: {linux_deb_version(version)}
 Section: utils
 Priority: optional
 Architecture: {linux_deb_arch(target)}
-Maintainer: AnalyseDeCircuit <noreply@oxideterm.app>
+Maintainer: AnalyseDeCircuit <noreply@taim.app>
 Depends: {dependencies}
 Recommends: {linux_deb_graphics_recommends()}
-Description: OxideTerm native SSH workspace
+Description: Taim native SSH workspace
  Local-first SSH workspace with terminal, SFTP, port forwarding, and AI context.
 """
     (control_dir / "control").write_text(control, encoding="utf-8")
 
-    output = DIST_DIR / f"OxideTerm_{version}_{label}.deb"
+    output = DIST_DIR / f"Taim_{version}_{label}.deb"
     run(["dpkg-deb", "--build", "--root-owner-group", str(deb_root), str(output)])
     shutil.rmtree(deb_root)
 
@@ -1665,9 +1632,9 @@ def create_linux_rpm(
     spec = f"""Name: {identity.linux_package_name}
 Version: {rpm_version}
 Release: {rpm_release}
-Summary: OxideTerm SSH workspace
+Summary: Taim SSH workspace
 License: GPL-3.0-only
-URL: https://oxideterm.app
+URL: https://taim.app
 BuildArch: {linux_rpm_arch(target)}
 {linux_rpm_graphics_recommends()}
 
@@ -1704,7 +1671,7 @@ cp -a \"{payload_path}/.\" %{{buildroot}}/
     built = list((top_dir / "RPMS" / linux_rpm_arch(target)).glob("*.rpm"))
     if len(built) != 1:
         raise RuntimeError(f"expected one RPM artifact, found {len(built)}")
-    shutil.copy2(built[0], DIST_DIR / f"OxideTerm_{version}_{label}.rpm")
+    shutil.copy2(built[0], DIST_DIR / f"Taim_{version}_{label}.rpm")
     shutil.rmtree(rpm_root)
 
 

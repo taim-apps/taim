@@ -48,7 +48,7 @@ pub struct NativePluginRegistryEntry {
     pub author: Option<String>,
     pub version: String,
     #[serde(default)]
-    pub min_oxideterm_version: Option<String>,
+    pub min_taim_version: Option<String>,
     #[serde(default)]
     pub download_url: String,
     #[serde(default)]

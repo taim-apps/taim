@@ -559,7 +559,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> Div {
         // Tauri DialogFooter buttons share the same disabled guard for mouse
-        // activation and keyboard FocusCycle activation. Keep .oxide import
+        // activation and keyboard FocusCycle activation. Keep .taim import
         // and export footers on one action wrapper instead of per-dialog
         // `when(!disabled)` blocks.
         self.workspace_modal_footer_action_button(

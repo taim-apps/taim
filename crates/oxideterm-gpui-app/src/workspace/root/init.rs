@@ -28,11 +28,10 @@ impl WorkspaceApp {
             // A background-gallery failure must not prevent the workspace from opening.
             eprintln!("failed to install built-in workspace backgrounds: {error}");
         }
-        let version_migration = VersionMigrationState::from_settings_path(settings_store.path())?;
         let connection_store = ConnectionStore::load(default_connections_path())?;
         let settings = settings_store.settings().clone();
         let i18n = I18n::new(locale_from_settings(settings.general.language));
-        // Shell history is already the user's persistence boundary; OxideTerm keeps only a
+        // Shell history is already the user's persistence boundary; Taim keeps only a
         // process-owned index and never copies the document into credential storage.
         let local_terminal_command_history =
             SharedTerminalCommandHistory::from_commands(load_local_shell_history_commands());
@@ -139,7 +138,7 @@ impl WorkspaceApp {
         let forwarding_runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
-                .thread_name("oxideterm-forwarding")
+                .thread_name("taim-forwarding")
                 // Most workspace backend jobs are async IO; keep idle thread
                 // stacks bounded. Features that need CPU-heavy parallelism
                 // should use a dedicated pool instead of expanding this
@@ -646,7 +645,6 @@ impl WorkspaceApp {
             ssh_dir_active_scope: None,
             command_palette,
             _command_palette_observation: command_palette_observation,
-            version_migration,
             onboarding: OnboardingState::from_settings(&settings),
             shortcuts_modal: ShortcutsModalState {
                 open: false,
@@ -971,9 +969,6 @@ impl WorkspaceApp {
         if workspace.ai_sidebar_visible() {
             workspace.ensure_ai_chat_initialized(cx);
             workspace.bootstrap_ai_mcp_registry(cx);
-        }
-        if workspace.version_migration.open {
-            workspace.refresh_cli_companion_status(cx);
         }
         workspace.bootstrap_cloud_sync_controller(cx);
         workspace.start_public_mcp_delivery(cx);

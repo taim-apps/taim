@@ -8,7 +8,7 @@ use oxideterm_gpui_ui::{
 use std::process::Command;
 use zeroize::Zeroizing;
 
-const PLUGIN_MANAGER_SECTION_LIST_ITEM_COUNT: usize = 5;
+const PLUGIN_MANAGER_SECTION_LIST_ITEM_COUNT: usize = 4;
 pub(in crate::workspace) const PLUGIN_MANAGER_TABBED_CONTENT_SECTION_INDEX: usize = 3;
 const PLUGIN_MANAGER_SECTION_LIST_ESTIMATED_HEIGHT: f32 = 220.0;
 const PLUGIN_MANAGER_SECTION_LIST_OVERSCAN: usize = 1;
@@ -32,7 +32,7 @@ const PLUGIN_MANAGER_TW_ALPHA_50: u32 = 0x80;
 const PLUGIN_MANAGER_BG_ACTIVE_THEME_ALPHA: u32 = 0x66;
 const PLUGIN_MANAGER_BG_ACTIVE_BORDER_HALF_ALPHA: u32 = 0x60;
 const OFFICIAL_PLUGIN_MARKETPLACE_HOME: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm-plugins";
+    "https://github.com/AnalyseDeCircuit/taim-plugins";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum NativePluginManagerOperationStatus {
@@ -319,45 +319,8 @@ impl WorkspaceApp {
             PLUGIN_MANAGER_TABBED_CONTENT_SECTION_INDEX => {
                 self.render_native_plugin_tabbed_content(has_background, cx)
             }
-            4 => self.render_native_plugin_compatibility_notice(has_background),
             _ => div().into_any_element(),
         }
-    }
-
-    fn render_native_plugin_compatibility_notice(&self, has_background: bool) -> AnyElement {
-        let theme = self.tokens.ui;
-        self.native_plugin_card_surface(has_background)
-            .flex()
-            .items_start()
-            .gap(px(12.0))
-            .child(Self::render_lucide_icon(
-                LucideIcon::Info,
-                18.0,
-                rgb(theme.accent),
-            ))
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(theme.text_heading))
-                            .child(self.i18n.t("plugin.compatibility_title")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_xs))
-                            .line_height(px(18.0))
-                            .text_color(rgb(theme.text_muted))
-                            .child(self.i18n.t("plugin.manager_compatibility_notice")),
-                    ),
-            )
-            .into_any_element()
     }
 
     fn native_plugin_card_surface(&self, has_background: bool) -> Div {
@@ -962,7 +925,7 @@ impl WorkspaceApp {
         } else if !version_supported {
             Some((
                 entry
-                    .min_oxideterm_version
+                    .min_taim_version
                     .as_ref()
                     .map(|version| {
                         self.i18n
@@ -2259,11 +2222,15 @@ impl WorkspaceApp {
             capabilities: permission_capabilities,
             requires_review: permission_requires_review,
         } = native_plugin_permission_details(plugin);
-        let main_entry = manifest.main.clone().unwrap_or_else(|| "-".to_string());
+        let main_entry = match &plugin.runtime_plan {
+            plugin_host::NativePluginRuntimePlan::Wasm { entry }
+            | plugin_host::NativePluginRuntimePlan::Process { entry } => entry.clone(),
+            plugin_host::NativePluginRuntimePlan::ManifestOnly => "-".to_string(),
+        };
         let required_version = manifest
             .engines
             .as_ref()
-            .and_then(|engines| engines.oxideterm.clone());
+            .and_then(|engines| engines.taim.clone());
 
         div()
             .ml(px(28.0))
@@ -2312,7 +2279,7 @@ impl WorkspaceApp {
                     .when_some(required_version, |details, version| {
                         details.child(self.render_native_plugin_detail_row(
                             self.i18n.t("plugin.detail_requires"),
-                            format!("OxideTerm {version}"),
+                            format!("Taim {version}"),
                         ))
                     }),
             )
@@ -2660,9 +2627,6 @@ fn native_plugin_status_badge(
         plugin_host::NativePluginState::Disabled => {
             (i18n.t("plugin.status.disabled"), StatusTone::Warning)
         }
-        plugin_host::NativePluginState::UnsupportedLegacyJs => {
-            (i18n.t("plugin.status.inactive"), StatusTone::Warning)
-        }
         plugin_host::NativePluginState::Discovered => {
             (i18n.t("plugin.status.inactive"), StatusTone::Neutral)
         }
@@ -2831,7 +2795,7 @@ mod tests {
             description: None,
             author: None,
             version: "1.2.0".to_string(),
-            min_oxideterm_version: None,
+            min_taim_version: None,
             download_url: "https://example.invalid/demo.zip".to_string(),
             checksum: None,
             size: None,

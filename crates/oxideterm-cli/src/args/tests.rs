@@ -7,7 +7,7 @@ use super::*;
 
 #[test]
 fn parses_temporary_ssh_launch() {
-    let cli = Cli::parse_from(["oxideterm", "ssh", "alice@example.com", "-p", "2222"]);
+    let cli = Cli::parse_from(["taim", "ssh", "alice@example.com", "-p", "2222"]);
     match cli.command {
         Command::Ssh(args) => {
             assert_eq!(args.target, "alice@example.com");
@@ -20,14 +20,14 @@ fn parses_temporary_ssh_launch() {
 
 #[test]
 fn parses_connection_uri_launch_without_exposing_it_in_debug_output() {
-    let cli = Cli::parse_from(["oxideterm", "open", "ssh://alice:uri-password@example.com"]);
+    let cli = Cli::parse_from(["taim", "open", "ssh://alice:uri-password@example.com"]);
     let rendered = format!("{cli:?}");
 
     assert!(matches!(cli.command, Command::Open(_)));
     assert!(!rendered.contains("uri-password"));
 
     let ssh_cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "ssh",
         "ssh://alice:second-password@example.com",
     ]);
@@ -36,24 +36,24 @@ fn parses_connection_uri_launch_without_exposing_it_in_debug_output() {
 
 #[test]
 fn parses_json_only_commands() {
-    let cloud_sync_status = Cli::parse_from(["oxideterm", "cloud-sync", "status", "--json"]);
+    let cloud_sync_status = Cli::parse_from(["taim", "cloud-sync", "status", "--json"]);
     assert!(matches!(
         cloud_sync_status.command,
         Command::CloudSync(command)
             if matches!(&command.action, CloudSyncAction::Status(args) if args.json)
     ));
 
-    let settings_sections = Cli::parse_from(["oxideterm", "settings", "sections", "--json"]);
+    let settings_sections = Cli::parse_from(["taim", "settings", "sections", "--json"]);
     assert!(matches!(
         settings_sections.command,
         Command::Settings(command)
             if matches!(&command.action, SettingsAction::Sections(args) if args.json)
     ));
 
-    let diagnostics = Cli::parse_from(["oxideterm", "diagnose", "--json"]);
+    let diagnostics = Cli::parse_from(["taim", "diagnose", "--json"]);
     assert!(matches!(diagnostics.command, Command::Diagnose(args) if args.json));
 
-    let backup_preview = Cli::parse_from(["oxideterm", "backup", "preview", "--json"]);
+    let backup_preview = Cli::parse_from(["taim", "backup", "preview", "--json"]);
     assert!(matches!(
         backup_preview.command,
         Command::Backup(command)
@@ -64,7 +64,7 @@ fn parses_json_only_commands() {
 #[test]
 fn parses_cloud_sync_diff() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "diff",
         "--dirty-only",
@@ -91,7 +91,7 @@ fn parses_cloud_sync_diff() {
 #[test]
 fn parses_cloud_sync_state_get() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "state",
         "get",
@@ -116,7 +116,7 @@ fn parses_cloud_sync_state_get() {
 #[test]
 fn parses_settings_export_sections() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "settings",
         "export",
         "--section",
@@ -140,7 +140,7 @@ fn parses_settings_export_sections() {
 #[test]
 fn parses_connections_export_format() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "export",
         "--format",
@@ -162,7 +162,7 @@ fn parses_connections_export_format() {
 #[test]
 fn parses_connections_create_and_edit_specs() {
     let create = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "create",
         "--spec",
@@ -183,7 +183,7 @@ fn parses_connections_create_and_edit_specs() {
     }
 
     let edit = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "edit",
         "prod",
@@ -209,7 +209,7 @@ fn parses_connections_create_and_edit_specs() {
 #[test]
 fn parses_connections_group_rename() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "group",
         "rename",
@@ -238,7 +238,7 @@ fn parses_connections_group_rename() {
 #[test]
 fn parses_connections_apply_snapshot_strategy() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "apply-snapshot",
         "connections.json",
@@ -264,10 +264,10 @@ fn parses_connections_apply_snapshot_strategy() {
 #[test]
 fn parses_oxide_preview_import() {
     let cli = Cli::parse_from([
-        "oxideterm",
-        "oxide",
+        "taim",
+        "taim",
         "preview-import",
-        "bundle.oxide",
+        "bundle.taim",
         "--strategy",
         "replace",
         "--password-stdin",
@@ -276,7 +276,7 @@ fn parses_oxide_preview_import() {
     match cli.command {
         Command::Oxide(command) => match command.action {
             OxideAction::PreviewImport(args) => {
-                assert_eq!(args.path, "bundle.oxide");
+                assert_eq!(args.path, "bundle.taim");
                 assert_eq!(args.strategy, OxideImportStrategy::Replace);
                 assert!(args.password.password_stdin);
                 assert!(args.json);
@@ -290,10 +290,10 @@ fn parses_oxide_preview_import() {
 #[test]
 fn parses_oxide_import_defaults_to_dry_run_until_yes() {
     let cli = Cli::parse_from([
-        "oxideterm",
-        "oxide",
+        "taim",
+        "taim",
         "import",
-        "bundle.oxide",
+        "bundle.taim",
         "--strategy",
         "merge",
         "--password-env",
@@ -328,10 +328,10 @@ fn parses_oxide_import_defaults_to_dry_run_until_yes() {
 #[test]
 fn parses_oxide_export() {
     let cli = Cli::parse_from([
-        "oxideterm",
-        "oxide",
+        "taim",
+        "taim",
         "export",
-        "bundle.oxide",
+        "bundle.taim",
         "--connection",
         "prod",
         "--password-stdin",
@@ -355,7 +355,7 @@ fn parses_oxide_export() {
 #[test]
 fn parses_settings_unset_with_confirmation() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "settings",
         "unset",
         "ai.customSystemPrompt",
@@ -380,7 +380,7 @@ fn parses_settings_unset_with_confirmation() {
 #[test]
 fn parses_settings_import_sections() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "settings",
         "import",
         "snapshot.json",
@@ -406,18 +406,18 @@ fn parses_settings_import_sections() {
 #[test]
 fn parses_strict_validation_commands() {
     let connection_validation =
-        Cli::parse_from(["oxideterm", "connections", "validate", "--strict", "--json"]);
+        Cli::parse_from(["taim", "connections", "validate", "--strict", "--json"]);
     assert!(matches!(
         connection_validation.command,
         Command::Connections(command)
             if matches!(&command.action, ConnectionsAction::Validate(args) if args.strict && args.json)
     ));
 
-    let doctor = Cli::parse_from(["oxideterm", "doctor", "--strict", "--json"]);
+    let doctor = Cli::parse_from(["taim", "doctor", "--strict", "--json"]);
     assert!(matches!(doctor.command, Command::Doctor(args) if args.strict && args.json));
 
     let settings_validation =
-        Cli::parse_from(["oxideterm", "settings", "validate", "--strict", "--json"]);
+        Cli::parse_from(["taim", "settings", "validate", "--strict", "--json"]);
     assert!(matches!(
         settings_validation.command,
         Command::Settings(command)
@@ -430,7 +430,7 @@ fn parses_backup_inspect() {
     // Full and section-scoped inspection share one backup parsing contract.
     for cli in [
         Cli::parse_from([
-            "oxideterm",
+            "taim",
             "backup",
             "inspect",
             "backup.json",
@@ -438,7 +438,7 @@ fn parses_backup_inspect() {
             "--json",
         ]),
         Cli::parse_from([
-            "oxideterm",
+            "taim",
             "backup",
             "inspect",
             "backup.json",
@@ -466,7 +466,7 @@ fn parses_backup_inspect() {
 
 #[test]
 fn parses_backup_verify() {
-    let cli = Cli::parse_from(["oxideterm", "backup", "verify", "backup.json", "--json"]);
+    let cli = Cli::parse_from(["taim", "backup", "verify", "backup.json", "--json"]);
     match cli.command {
         Command::Backup(command) => match command.action {
             BackupAction::Verify(args) => {
@@ -482,7 +482,7 @@ fn parses_backup_verify() {
 #[test]
 fn parses_backup_create_output() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "backup",
         "create",
         "--output",
@@ -504,7 +504,7 @@ fn parses_backup_create_output() {
 #[test]
 fn parses_backup_restore_defaults_to_dry_run_until_yes() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "backup",
         "restore",
         "backup.json",
@@ -529,7 +529,7 @@ fn parses_backup_restore_defaults_to_dry_run_until_yes() {
 #[test]
 fn parses_cloud_sync_history_failed_only() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "history",
         "--failed-only",
@@ -550,7 +550,7 @@ fn parses_cloud_sync_history_failed_only() {
 #[test]
 fn parses_cloud_sync_configure_multi_backend_settings() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "configure",
         "--backend",
@@ -586,7 +586,7 @@ fn parses_cloud_sync_configure_multi_backend_settings() {
 #[test]
 fn parses_cloud_sync_configure_google_drive_settings() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "configure",
         "--backend",
@@ -616,7 +616,7 @@ fn parses_cloud_sync_configure_google_drive_settings() {
 #[test]
 fn parses_cloud_sync_apply_remote() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "apply",
         "--from",
@@ -643,7 +643,7 @@ fn parses_cloud_sync_apply_remote() {
 #[test]
 fn parses_cloud_sync_secrets_set_env() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "secrets",
         "set",
@@ -670,7 +670,7 @@ fn parses_cloud_sync_secrets_set_env() {
 
 #[test]
 fn parses_cloud_sync_secrets_status() {
-    let cli = Cli::parse_from(["oxideterm", "cloud-sync", "secrets", "status", "--json"]);
+    let cli = Cli::parse_from(["taim", "cloud-sync", "secrets", "status", "--json"]);
     match cli.command {
         Command::CloudSync(command) => match command.action {
             CloudSyncAction::Secrets(command) => match command.action {
@@ -686,7 +686,7 @@ fn parses_cloud_sync_secrets_status() {
 #[test]
 fn parses_connections_direct_create() {
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "connections",
         "create",
         "--name",
@@ -719,7 +719,7 @@ fn parses_connections_direct_create() {
 #[test]
 fn parses_forwards_quick_commands_plugins_and_secrets() {
     let forward = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "forwards",
         "create",
         "--type",
@@ -739,7 +739,7 @@ fn parses_forwards_quick_commands_plugins_and_secrets() {
     ));
 
     let quick = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "quick-commands",
         "create",
         "--name",
@@ -755,7 +755,7 @@ fn parses_forwards_quick_commands_plugins_and_secrets() {
     ));
 
     let plugin = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "plugins",
         "settings",
         "set",
@@ -771,7 +771,7 @@ fn parses_forwards_quick_commands_plugins_and_secrets() {
     ));
 
     let secret = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "secrets",
         "set",
         "--scope",
@@ -791,7 +791,7 @@ fn parses_forwards_quick_commands_plugins_and_secrets() {
 
 #[test]
 fn parses_portable_runtime_commands() {
-    let status = Cli::parse_from(["oxideterm", "portable", "status", "--json"]);
+    let status = Cli::parse_from(["taim", "portable", "status", "--json"]);
     assert!(matches!(
         status.command,
         Command::Portable(PortableCommand {
@@ -799,7 +799,7 @@ fn parses_portable_runtime_commands() {
         })
     ));
 
-    let setup = Cli::parse_from(["oxideterm", "portable", "setup", "--password-stdin"]);
+    let setup = Cli::parse_from(["taim", "portable", "setup", "--password-stdin"]);
     assert!(matches!(
         setup.command,
         Command::Portable(PortableCommand {
@@ -811,7 +811,7 @@ fn parses_portable_runtime_commands() {
     ));
 
     let change = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "portable",
         "change-password",
         "--current-password-env",
@@ -835,13 +835,13 @@ fn parses_portable_runtime_commands() {
 fn parses_cloud_sync_backend_configurations() {
     // Each backend must retain its backend-specific credential-free configuration fields.
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "backend",
         "s3",
         "configure",
         "--s3-bucket",
-        "oxideterm",
+        "taim",
         "--s3-region",
         "us-east-1",
         "--dry-run",
@@ -851,7 +851,7 @@ fn parses_cloud_sync_backend_configurations() {
             CloudSyncAction::Backend(command) => match command.action {
                 CloudSyncBackendAction::S3(command) => match command.action {
                     CloudSyncBackendConfigureAction::Configure(args) => {
-                        assert_eq!(args.s3_bucket.as_deref(), Some("oxideterm"));
+                        assert_eq!(args.s3_bucket.as_deref(), Some("taim"));
                         assert_eq!(args.s3_region.as_deref(), Some("us-east-1"));
                         assert!(args.write.dry_run);
                     }
@@ -864,7 +864,7 @@ fn parses_cloud_sync_backend_configurations() {
     }
 
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "backend",
         "onedrive",
@@ -890,7 +890,7 @@ fn parses_cloud_sync_backend_configurations() {
     }
 
     let cli = Cli::parse_from([
-        "oxideterm",
+        "taim",
         "cloud-sync",
         "backend",
         "google-drive",

@@ -1,4 +1,4 @@
-# OxideTerm User Guide
+# Taim User Guide
 
 Choose a language:
 

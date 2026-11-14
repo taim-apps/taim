@@ -6,13 +6,13 @@ use minisign_verify::{PublicKey, Signature};
 
 use crate::NativeUpdateError;
 
-pub const OXIDETERM_UPDATER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM2RTE5RDY5OTJCNTdFQkIKUldTN2ZyV1NhWjNoTnJFZ3p6T2s0WEtNaTVTWUhpUW1LdnRjTlpEaGZsTTAzaTJOSll1bVhPem4K";
+pub const TAIM_UPDATER_PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM2RTE5RDY5OTJCNTdFQkIKUldTN2ZyV1NhWjNoTnJFZ3p6T2s0WEtNaTVTWUhpUW1LdnRjTlpEaGZsTTAzaTJOSll1bVhPem4K";
 
 pub fn verify_minisign_signature(
     data: &[u8],
     release_signature: &str,
 ) -> Result<(), NativeUpdateError> {
-    let pub_key_decoded = base64_to_string(OXIDETERM_UPDATER_PUBKEY)?;
+    let pub_key_decoded = base64_to_string(TAIM_UPDATER_PUBKEY)?;
     let public_key = PublicKey::decode(&pub_key_decoded).map_err(|error| {
         NativeUpdateError::Integrity(format!("decode public key failed: {error}"))
     })?;

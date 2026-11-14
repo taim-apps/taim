@@ -31,7 +31,7 @@ const AUDIO_INPUT_BITS_PER_SAMPLE: u16 = 16;
 const AUDIO_INPUT_MAX_FORMATS: usize = 1_000;
 const AUDIO_INPUT_MAX_QUEUED_PACKETS: usize = 8;
 const AUDIO_INPUT_START_TIMEOUT: Duration = Duration::from_secs(2);
-const AUDIO_INPUT_THREAD_NAME: &str = "oxideterm-rdp-microphone";
+const AUDIO_INPUT_THREAD_NAME: &str = "taim-rdp-microphone";
 
 const MSG_SNDIN_VERSION: u8 = 0x01;
 const MSG_SNDIN_FORMATS: u8 = 0x02;
@@ -174,7 +174,7 @@ impl AudioInputClient {
                 ])
             }
             Err(error) => {
-                eprintln!("[oxideterm:rdp-audio] microphone unavailable: {error}");
+                eprintln!("[taim:rdp-audio] microphone unavailable: {error}");
                 raw_messages([raw_message_with_u32(MSG_SNDIN_OPEN_REPLY, 1)])
             }
         }
@@ -427,7 +427,7 @@ impl MicrophoneCaptureWorker {
         if let Some(handle) = self.handle.take()
             && let Err(error) = handle.join()
         {
-            eprintln!("[oxideterm:rdp-audio] microphone worker panicked: {error:?}");
+            eprintln!("[taim:rdp-audio] microphone worker panicked: {error:?}");
         }
     }
 }
@@ -548,7 +548,7 @@ where
                     }
                 }
             },
-            |error| eprintln!("[oxideterm:rdp-audio] input stream error: {error}"),
+            |error| eprintln!("[taim:rdp-audio] input stream error: {error}"),
             None,
         )
         .map_err(|error| format!("build input stream: {error}"))

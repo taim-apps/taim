@@ -84,7 +84,6 @@ impl WorkspaceApp {
         #[cfg(not(feature = "app-store-distribution"))]
         {
             if !self.native_update_notification_open
-                || self.version_migration.open
                 || self.onboarding.open
                 || self
                     .overlay

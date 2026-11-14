@@ -16,7 +16,6 @@ fn minimal_manifest() -> NativePluginManifest {
         version: "1.0.0".to_string(),
         description: None,
         author: None,
-        main: None,
         engines: None,
         manifest_version: None,
         format: None,
@@ -304,10 +303,10 @@ fn plugin_package_install_supports_flat_nested_conflict_and_updates() {
 
     let nested_package = plugin_package(&[
         (
-            "oxideterm-demo-main/plugin.json",
+            "taim-demo-main/plugin.json",
             manifest_json("com.example.demo", "1.1.0"),
         ),
-        ("oxideterm-demo-main/bin/plugin", "#!/bin/sh".to_string()),
+        ("taim-demo-main/bin/plugin", "#!/bin/sh".to_string()),
     ]);
     let replaced = NativePluginRegistry::install_plugin_package_from_bytes(
         &settings_path,
@@ -354,7 +353,7 @@ fn plugin_package_install_supports_flat_nested_conflict_and_updates() {
                     description: None,
                     author: None,
                     version: "1.2.0".to_string(),
-                    min_oxideterm_version: None,
+                    min_taim_version: None,
                     download_url: "https://example.invalid/demo.zip".to_string(),
                     checksum: None,
                     size: None,
@@ -373,7 +372,7 @@ fn plugin_package_install_supports_flat_nested_conflict_and_updates() {
                     description: None,
                     author: None,
                     version: "9.0.0".to_string(),
-                    min_oxideterm_version: None,
+                    min_taim_version: None,
                     download_url: "https://example.invalid/other.zip".to_string(),
                     checksum: None,
                     size: None,
@@ -1680,34 +1679,6 @@ fn malformed_contribution_definition_is_rejected_with_diagnostic() {
 }
 
 #[test]
-fn legacy_js_plugin_cannot_be_enabled_by_native_toggle() {
-    let temp_dir = unique_temp_dir("plugin-legacy-enable");
-    let settings_path = temp_dir.join("settings.json");
-    let plugins_dir = native_plugins_dir(&settings_path);
-    let plugin_dir = plugins_dir.join("legacy");
-    fs::create_dir_all(&plugin_dir).unwrap();
-    let mut manifest = minimal_manifest();
-    manifest.main = Some("main.js".to_string());
-    write_manifest(&plugin_dir, &manifest);
-
-    let mut registry = NativePluginRegistry::discover(&settings_path);
-    assert_eq!(
-        registry.plugins()[0].state,
-        NativePluginState::UnsupportedLegacyJs
-    );
-    registry
-        .set_plugin_enabled("com.example.demo", false)
-        .unwrap();
-    assert_eq!(registry.plugins()[0].state, NativePluginState::Disabled);
-    assert!(
-        registry
-            .set_plugin_enabled("com.example.demo", true)
-            .is_err()
-    );
-    let _ = fs::remove_dir_all(temp_dir);
-}
-
-#[test]
 fn sensitive_wasm_waits_for_enable_approval_before_activation() {
     let temp_dir = unique_temp_dir("plugin-wasm-permission-review");
     let settings_path = temp_dir.join("settings.json");
@@ -1900,5 +1871,5 @@ fn unique_temp_dir(label: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    std::env::temp_dir().join(format!("oxideterm-{label}-{nanos}"))
+    std::env::temp_dir().join(format!("taim-{label}-{nanos}"))
 }

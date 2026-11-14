@@ -33,9 +33,9 @@ pub struct WasmRuntimeDescriptor {
 #[serde(rename_all = "camelCase")]
 pub struct WasmRuntimeSupport {
     #[serde(default)]
-    pub oxideterm_channels: Vec<WasmRuntimeHostChannel>,
+    pub taim_channels: Vec<WasmRuntimeHostChannel>,
     #[serde(default)]
-    pub oxideterm_versions: Vec<String>,
+    pub taim_versions: Vec<String>,
     #[serde(default)]
     pub plugin_protocol: Vec<u32>,
     #[serde(default)]
@@ -73,10 +73,10 @@ impl WasmRuntimeDescriptor {
         wasm_guest_abi: u32,
         wasi: &str,
     ) -> bool {
-        self.supports.oxideterm_channels.contains(&host_channel)
+        self.supports.taim_channels.contains(&host_channel)
             && self
                 .supports
-                .oxideterm_versions
+                .taim_versions
                 .iter()
                 .any(|requirement| version_matches_requirement(host_version, requirement))
             && self.supports.plugin_protocol.contains(&plugin_protocol)
@@ -212,12 +212,12 @@ mod tests {
 
     fn sample_descriptor() -> WasmRuntimeDescriptor {
         serde_json::from_value(serde_json::json!({
-            "name": "oxideterm-wasm-runtime",
+            "name": "taim-wasm-runtime",
             "version": "0.1.0",
             "runtimeChannel": "stable",
             "supports": {
-                "oxidetermChannels": ["stable", "beta"],
-                "oxidetermVersions": [
+                "taimChannels": ["stable", "beta"],
+                "taimVersions": [
                     ">=2.0.0 <3.0.0",
                     ">=2.0.0-beta.0 <3.0.0"
                 ],
@@ -237,13 +237,13 @@ mod tests {
         assert!(
             descriptor
                 .supports
-                .oxideterm_channels
+                .taim_channels
                 .contains(&WasmRuntimeHostChannel::Stable)
         );
         assert!(
             descriptor
                 .supports
-                .oxideterm_channels
+                .taim_channels
                 .contains(&WasmRuntimeHostChannel::Beta)
         );
     }
@@ -271,7 +271,7 @@ mod tests {
     #[test]
     fn runtime_rejects_wrong_host_channel_or_abi() {
         let mut descriptor = sample_descriptor();
-        descriptor.supports.oxideterm_channels = vec![WasmRuntimeHostChannel::Stable];
+        descriptor.supports.taim_channels = vec![WasmRuntimeHostChannel::Stable];
 
         assert!(!descriptor.supports_host(
             WasmRuntimeHostChannel::Beta,
@@ -306,8 +306,8 @@ mod tests {
     #[test]
     fn stable_host_range_does_not_accidentally_cover_prerelease_hosts() {
         let mut descriptor = sample_descriptor();
-        descriptor.supports.oxideterm_channels = vec![WasmRuntimeHostChannel::Stable];
-        descriptor.supports.oxideterm_versions = vec![">=2.0.0 <3.0.0".to_string()];
+        descriptor.supports.taim_channels = vec![WasmRuntimeHostChannel::Stable];
+        descriptor.supports.taim_versions = vec![">=2.0.0 <3.0.0".to_string()];
 
         assert!(!descriptor.supports_host(
             WasmRuntimeHostChannel::Stable,

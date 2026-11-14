@@ -24,7 +24,7 @@ use crate::{
 const VIEW_PADDING: f32 = 14.0;
 const FRAME_BORDER_ALPHA: u32 = 0x80;
 const FRAME_BG_ALPHA: u32 = 0x66;
-const REMOTE_DESKTOP_DIAGNOSTICS_ENV: &str = "OXIDETERM_REMOTE_DESKTOP_DIAGNOSTICS";
+const REMOTE_DESKTOP_DIAGNOSTICS_ENV: &str = "TAIM_REMOTE_DESKTOP_DIAGNOSTICS";
 
 pub fn remote_desktop_surface(tokens: &ThemeTokens, state: &RemoteDesktopViewState) -> AnyElement {
     remote_desktop_surface_with_geometry(tokens, state, None)
@@ -267,7 +267,7 @@ fn paint_remote_desktop_surface(
         let upload_ratio_per_mille = ratio_per_mille(upload_pixels, frame_pixels);
         let largest_ratio_per_mille = ratio_per_mille(largest_upload_pixels, frame_pixels);
         eprintln!(
-            "[oxideterm:remote-desktop-paint] gen={} uploads={} upload_bytes={} upload_pixels={} upload_ratio_per_mille={} largest_upload_ratio_per_mille={} upload_us={}",
+            "[taim:remote-desktop-paint] gen={} uploads={} upload_bytes={} upload_pixels={} upload_ratio_per_mille={} largest_upload_ratio_per_mille={} upload_us={}",
             surface.generation,
             upload_count,
             upload_bytes,

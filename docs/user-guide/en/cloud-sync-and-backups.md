@@ -19,7 +19,7 @@ Secrets should be entered through secret fields or the app's credential storage 
 Create a backup before high-impact operations:
 
 - Bulk connection imports.
-- `.oxide` imports.
+- `.taim` imports.
 - Cloud sync apply or conflict resolution.
 - Plugin state migrations.
 - Settings changes that affect terminal, SSH, privilege credentials, AI, or sync behavior.
@@ -35,18 +35,18 @@ Use support bundles when you need to share diagnostics. Review the generated bun
 For scripted sync, restore plans, CI checks, or support bundles, use the CLI companion:
 
 ```sh
-oxideterm cloud-sync status --json
-oxideterm cloud-sync preview --json
-oxideterm cloud-sync diff --dirty-only --format table
-oxideterm backup preview --json
-oxideterm backup create --output ./oxideterm-backup.json --json
-oxideterm report --bundle ./oxideterm-report.json --json
+taim cloud-sync status --json
+taim cloud-sync preview --json
+taim cloud-sync diff --dirty-only --format table
+taim backup preview --json
+taim backup create --output ./oxideterm-backup.json --json
+taim report --bundle ./oxideterm-report.json --json
 ```
 
 For CLI writes, run a dry-run first and only confirm after the plan matches the intended direction:
 
 ```sh
-oxideterm cloud-sync push --dry-run --json
-oxideterm cloud-sync apply --from remote --strategy merge --dry-run
-oxideterm backup restore ./oxideterm-backup.json --section settings --dry-run --json
+taim cloud-sync push --dry-run --json
+taim cloud-sync apply --from remote --strategy merge --dry-run
+taim backup restore ./oxideterm-backup.json --section settings --dry-run --json
 ```

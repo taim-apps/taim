@@ -1,15 +1,15 @@
-# Portable `.oxide` Bundles
+# Portable `.taim` Bundles
 
-`.oxide` bundles are encrypted portable exports for moving OxideTerm data between machines or profiles. They can include connections, forwards, app settings, quick commands, plugin settings, managed SSH keys, and optionally portable secrets.
+`.taim` bundles are encrypted portable exports for moving Taim data between machines or profiles. They can include connections, forwards, app settings, quick commands, plugin settings, managed SSH keys, and optionally portable secrets.
 
 Use the desktop app for normal import and export flows so you can review what will change before applying it.
 
 ## Preview Before Import
 
-Open the portable import surface, choose the `.oxide` file, and preview its contents before importing. Check:
+Open the portable import surface, choose the `.taim` file, and preview its contents before importing. Check:
 
 - Which connections, forwards, settings, quick commands, and plugin settings are included.
-- Whether managed SSH keys are present and whether they will be restored into OxideTerm.
+- Whether managed SSH keys are present and whether they will be restored into Taim.
 - Whether portable secrets are present.
 - Which records conflict with the current profile.
 - Which conflict strategy will be used.
@@ -36,7 +36,7 @@ Credential material is explicit:
 - Saved server passwords are excluded by default.
 - External private key files are copied only when key embedding is enabled.
 - Saved key or certificate passphrases have a separate visible option.
-- OxideTerm-managed SSH keys can be included so managed-key connections restore to the managed key store.
+- Taim-managed SSH keys can be included so managed-key connections restore to the managed key store.
 - Managed-key passphrases are excluded by default unless the export explicitly includes them.
 - Portable secrets are for portable migration and similar self-contained profile moves.
 
@@ -44,15 +44,15 @@ Use portable secrets only when the recipient machine needs encrypted secret mate
 
 ## Managed SSH Keys
 
-Managed keys are OxideTerm-owned credentials. A connection stores only a managed key reference, while the private key material stays in the local keychain or portable keystore.
+Managed keys are Taim-owned credentials. A connection stores only a managed key reference, while the private key material stays in the local keychain or portable keystore.
 
-When a bundle contains managed keys, the import preview lets you restore them into OxideTerm. If restore is disabled, OxideTerm may use embedded fallback key files when available; otherwise affected connections need auth repair after import.
+When a bundle contains managed keys, the import preview lets you restore them into Taim. If restore is disabled, Taim may use embedded fallback key files when available; otherwise affected connections need auth repair after import.
 
 Duplicate managed keys are matched by fingerprint and should reuse the existing key instead of creating another copy.
 
 ## Cloud Sync Boundary
 
-Cloud Sync can upload encrypted `.oxide` snapshots, but background or plugin-driven sync does not silently include managed SSH keys. Use the manual export or portable migration flow when you need to move complete credential material between machines.
+Cloud Sync can upload encrypted `.taim` snapshots, but background or plugin-driven sync does not silently include managed SSH keys. Use the manual export or portable migration flow when you need to move complete credential material between machines.
 
 ## Portable Runtime
 
@@ -65,10 +65,10 @@ Only reset the portable runtime when you intentionally want to remove the local 
 Use the CLI companion for automation, CI validation, or scripted migration:
 
 ```sh
-oxideterm oxide validate ./profile.oxide
-oxideterm oxide preview-import ./profile.oxide --password-stdin --json
-oxideterm oxide diff ./profile.oxide --strategy merge --password-env OXIDE_PASSWORD
-oxideterm portable status --json
+taim oxide validate ./profile.taim
+taim oxide preview-import ./profile.taim --password-stdin --json
+taim oxide diff ./profile.taim --strategy merge --password-env OXIDE_PASSWORD
+taim portable status --json
 ```
 
 Prefer stdin or environment variables for bundle passwords. Do not put passwords directly in shell history.

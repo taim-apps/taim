@@ -132,7 +132,7 @@ pub fn resolve_remote_desktop_helper_command(command: &str) -> ResolvedRemoteDes
 
 fn development_remote_desktop_helper_command(command: &str) -> Option<ResolvedRemoteDesktopHelper> {
     if !cfg!(debug_assertions)
-        || !matches!(command, "oxideterm-rdp-helper" | "oxideterm-vnc-helper")
+        || !matches!(command, "taim-rdp-helper" | "taim-vnc-helper")
     {
         return None;
     }
@@ -182,7 +182,7 @@ fn fresh_development_helper_binary(
     let helper_crate = workspace_root.join("crates").join(command);
     let protocol_crate = workspace_root
         .join("crates")
-        .join("oxideterm-remote-desktop");
+        .join("taim-remote-desktop");
     let cargo_lock = workspace_root.join("Cargo.lock");
     if path_modified_after(&helper_crate, binary_modified)
         || path_modified_after(&protocol_crate, binary_modified)
@@ -359,7 +359,7 @@ mod tests {
         let path = if cfg!(windows) {
             r"C:\helpers\remote-helper.exe"
         } else {
-            "/opt/oxideterm/remote-helper"
+            "/opt/taim/remote-helper"
         };
         let resolved = resolve_remote_desktop_helper_command(path);
 

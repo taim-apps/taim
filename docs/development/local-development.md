@@ -18,7 +18,7 @@ cargo run
 If rendering is unavailable on the current machine, use the supported compatibility profile:
 
 ```sh
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ```
 
 The compatibility profile is a diagnostic tool, not a renderer fix. Record whether a bug changes under it, then investigate the renderer or platform boundary with that evidence.

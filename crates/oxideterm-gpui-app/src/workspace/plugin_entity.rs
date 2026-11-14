@@ -1637,7 +1637,7 @@ impl PluginWorkspaceEntity {
                             registration_id: Arc::clone(registration_id),
                             value:
                                 oxideterm_plugin_host_api::sync::native_plugin_sync_progress_value(
-                                    "Importing .oxide",
+                                    "Importing .taim",
                                     &stage,
                                     current,
                                     total,

@@ -1017,13 +1017,13 @@ fn input_tracker_handles_submission_editing_state_and_reset_sequences() {
         let cases = [
             ("cd /var/log/../tmp", Some("/home/lipsc"), Some("/var/tmp")),
             (
-                "cd .oxideterm",
+                "cd .taim",
                 Some("/home/lipsc"),
-                Some("/home/lipsc/.oxideterm"),
+                Some("/home/lipsc/.taim"),
             ),
             (
                 "cd ..",
-                Some("/home/lipsc/OxideTerm"),
+                Some("/home/lipsc/Taim"),
                 Some("/home/lipsc"),
             ),
             ("cd", Some("/home/lipsc"), None),

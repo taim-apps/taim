@@ -40,9 +40,9 @@ Taim는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다. 터
 
 - SSH, Mosh, Telnet, 시리얼, RDP/VNC, SFTP, 포트 포워딩, 로컬 셸, 가벼운 편집을 하나의 작업 공간에서 관리
 - Grace Period 재연결로 짧은 네트워크 중단 중에도 원격 작업 유지
-- 자체 AI 공급자를 통해 Taim Sens에 활성 세션 점검과 승인된 작업 공간 작업 실행 요청
+- 자체 AI 공급자를 통해 Taim Copilot에 활성 세션 점검과 승인된 작업 공간 작업 실행 요청
 
-연결 정보와 운영 데이터는 사용자가 관리합니다. Taim Sens는 사용자의 AI 공급자를 사용하며 계정이 필요하지 않습니다.
+연결 정보와 운영 데이터는 사용자가 관리합니다. Taim Copilot는 사용자의 AI 공급자를 사용하며 계정이 필요하지 않습니다.
 
 ---
 
@@ -50,7 +50,7 @@ Taim는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다. 터
 
 - SSH, Telnet, 시리얼, RDP/VNC, SFTP, 포트 포워딩, 로컬 셸을 하나의 데스크톱 앱에 통합
 - 짧은 네트워크 중단을 견디는 Grace Period 재연결
-- 자체 AI 자격 증명과 승인된 작업을 사용하는 Taim Sens
+- 자체 AI 자격 증명과 승인된 작업을 사용하는 Taim Copilot
 - Electron과 번들 브라우저 런타임이 없는 GPUI 인터페이스
 
 ---
@@ -61,7 +61,7 @@ Taim는 SSH와 원격 운영을 위한 오픈 소스 작업 공간입니다. 터
 
 <table>
 <tr>
-<td align="center"><strong>SSH 터미널 + Taim Sens AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Taim Sens AI가 포함된 SSH 터미널" /></td>
+<td align="center"><strong>SSH 터미널 + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Taim Copilot AI가 포함된 SSH 터미널" /></td>
 <td align="center"><strong>SFTP 파일 관리자</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="전송 큐가 포함된 SFTP 이중 패널 파일 관리자" /></td>
 </tr>
 <tr>
@@ -96,7 +96,7 @@ Taim는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍스트�
 | **파일 및 원격 편집** | SFTP, 전송 대기열, 즐겨찾기, 안전한 쓰기, 프로젝트 트리, 탭 편집 |
 | **포워딩 및 네트워크** | 로컬·원격·동적 SOCKS5 포워딩, 저장된 규칙, 소켓 디버깅 |
 | **호스트 운영 및 원격 데스크톱** | 모니터링, 프로세스, 서비스, 로그, 포트, 작업, 디스크, 패키지, 컨테이너, tmux, RDP, VNC |
-| **Taim Sens 및 자동화** | 자체 AI 공급자, MCP, 로컬 RAG, Agent Skills, 공급자별 추론 제어, 승인된 작업, 암호화 동기화, CLI |
+| **Taim Copilot 및 자동화** | 자체 AI 공급자, MCP, 로컬 RAG, Agent Skills, 공급자별 추론 제어, 승인된 작업, 암호화 동기화, CLI |
 | **확장 및 개인화** | manifest-only, WASM, 프로세스 플러그인, 사용자 탭, 빠른 명령, 테마, 배경, 단축키, 11개 언어 |
 
 ---
@@ -104,10 +104,10 @@ Taim는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍스트�
 <div align="center">
 
 <a href="../../docs/media/ai-terminal-demo.mp4">
-  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Sens가 Taim 안에서 터미널을 여는 데모" width="920">
+  <img src="../../docs/media/ai-terminal-demo.gif" alt="Taim Copilot가 Taim 안에서 터미널을 여는 데모" width="920">
 </a>
 
-*Taim Sens가 사용자 요청을 따라 Taim 안에서 터미널을 여는 모습입니다.*
+*Taim Copilot가 사용자 요청을 따라 Taim 안에서 터미널을 여는 모습입니다.*
 
 </div>
 
@@ -174,9 +174,9 @@ Pipeline: `queued → snapshot → grace-period → ssh-connect → await-termin
 - `NodeRuntimeStore`는 노드 런타임 상태와 topology 스냅샷을 보유하며, workspace helper가 이를 `session_tree.json`에 기록하고 시작 시 실제 handle을 다시 구성
 - 점프 호스트 장애는 하위 노드에 `link_down` 상태를 연쇄 전파
 
-### Taim Sens AI
+### Taim Copilot AI
 
-Taim Sens는 BYOK 우선을 유지하며 컨텍스트 구성은 프로세스 안에서 수행됩니다.
+Taim Copilot는 BYOK 우선을 유지하며 컨텍스트 구성은 프로세스 안에서 수행됩니다.
 
 - 제공자: OpenAI, Anthropic, Gemini, Ollama 또는 OpenAI 호환 엔드포인트
 - MCP: stdio/SSE 전송, 도구 검색과 호출
@@ -235,7 +235,7 @@ trzsz는 계속 terminal stream을 사용하며 extra port나 remote agent가 �
 - Native file pickers로 browser memory limits 회피
 - bidirectional transfer, directory support, configurable limits
 
-### `.oxide` 암호화 내보내기
+### `.taim` 암호화 내보내기
 
 - **ChaCha20-Poly1305 AEAD** authenticated encryption
 - **Argon2id KDF**: 256 MB memory cost, 4 iterations로 GPU brute-force cost 증가
@@ -251,14 +251,14 @@ trzsz는 계속 terminal stream을 사용하며 extra port나 remote agent가 �
 
 ```sh
 cargo run
-OXIDETERM_RENDER_PROFILE=compatibility cargo run
+TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-cli.sh
 ./scripts/build/build-agent.sh
 ```
 
 ## CLI
 
-헤드리스 `oxideterm` CLI는 앱을 실행하지 않고도 사용할 수 있으며 자동화, CI, 진단에 유용합니다.
+헤드리스 `taim` CLI는 앱을 실행하지 않고도 사용할 수 있으며 자동화, CI, 진단에 유용합니다.
 
 ```sh
 cargo run -p oxideterm-cli -- doctor --strict
@@ -266,8 +266,8 @@ cargo run -p oxideterm-cli -- settings validate --strict --json
 cargo run -p oxideterm-cli -- connections search prod
 cargo run -p oxideterm-cli -- forwards list --format json
 cargo run -p oxideterm-cli -- cloud-sync push --dry-run --json
-cargo run -p oxideterm-cli -- oxide export ./profile.oxide --connection prod --password-stdin
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --password-stdin
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
 
@@ -293,7 +293,7 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | 메모리의 비밀 정보 | 비밀 정보를 소유한 타입과 임시 버퍼는 지원되는 소유권 경계에서 `zeroize` / `Zeroizing` 사용 |
 | 진단 | 지원 출력은 비밀 정보를 담은 원문보다 구조화된 메타데이터와 마스킹된 힌트를 우선 |
 | AI 컨텍스트 | 제공자에게 보낼 메시지는 자격 증명 패턴을 마스킹하며, 워크스페이스 컨텍스트와 작업은 사용자가 제어 |
-| `.oxide` | ChaCha20-Poly1305 + Argon2id |
+| `.taim` | ChaCha20-Poly1305 + Argon2id |
 | CLI writes | dry-run 계획, `--yes` 보호, 롤백 백업 |
 | 호스트 키 | `~/.ssh/known_hosts`를 사용하는 TOFU, 예기치 않은 변경 거부 |
 | Plugins | Wasmtime/WASI 및 프로세스 | 제어된 WASM 호스트 호출과 OS 샌드박스가 없는 신뢰 기반 로컬 프로세스 |
@@ -307,7 +307,7 @@ Taim은 추가 라이선스 제한 없이 GPL-3.0-only로 배포됩니다. 사�
 코드, 문서, 번역, 플러그인, 테스트, 버그 재현 기여를 환영합니다. 큰 변경이나 범위가 명확한 수정은 Issue에서 먼저 논의해 주세요.
 
 ```sh
-cargo run -p oxideterm-cli -- report --bundle ./oxideterm-report.zip
+cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
 
 ---

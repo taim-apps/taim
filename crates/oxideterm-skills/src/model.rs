@@ -17,7 +17,7 @@ pub enum SkillScope {
 #[serde(rename_all = "snake_case")]
 pub enum SkillOrigin {
     AgentStandard,
-    OxideTerm,
+    Taim,
     ClaudeCompatible,
     CopilotCompatible,
     OpenCodeCompatible,

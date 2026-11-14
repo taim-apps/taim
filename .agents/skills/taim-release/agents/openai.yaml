@@ -1,0 +1,4 @@
+interface:
+  display_name: "Taim Release"
+  short_description: "Prepare, publish, and recover Taim releases"
+  default_prompt: "Use $taim-release to prepare, publish, or recover an Taim release."

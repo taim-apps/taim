@@ -618,14 +618,14 @@ mod tests {
     #[test]
     fn user_visible_data_dir_path_strips_windows_verbatim_prefixes() {
         let disk =
-            user_visible_data_dir_path(PathBuf::from(r"\\?\D:\DevSoftWare\Remote\OxideTerm\data"));
+            user_visible_data_dir_path(PathBuf::from(r"\\?\D:\DevSoftWare\Remote\Taim\data"));
         assert_eq!(
             disk.to_string_lossy(),
-            r"D:\DevSoftWare\Remote\OxideTerm\data"
+            r"D:\DevSoftWare\Remote\Taim\data"
         );
 
-        let unc = user_visible_data_dir_path(PathBuf::from(r"\\?\UNC\server\share\OxideTerm"));
-        assert_eq!(unc.to_string_lossy(), r"\\server\share\OxideTerm");
+        let unc = user_visible_data_dir_path(PathBuf::from(r"\\?\UNC\server\share\Taim"));
+        assert_eq!(unc.to_string_lossy(), r"\\server\share\Taim");
     }
 
     #[test]

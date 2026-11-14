@@ -491,7 +491,7 @@ pub enum EncryptedAuth {
 
 impl fmt::Debug for EncryptedAuth {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Auth material may be decrypted in memory during .oxide import/export,
+        // Auth material may be decrypted in memory during .taim import/export,
         // so Debug must describe shape only and never include secret values.
         match self {
             Self::Password { .. } => f

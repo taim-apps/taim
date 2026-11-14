@@ -602,7 +602,7 @@ impl ConnectionStore {
                 profile.validate()?;
             }
         }
-        // Treat every incoming snapshot as portable metadata, even when it came from a .oxide file.
+        // Treat every incoming snapshot as portable metadata, even when it came from a .taim file.
         let mut applied = 0usize;
         for mut profile in snapshot.records {
             if profile.transfer_mode == StandaloneSftpTransferMode::LocalRemote {
@@ -1471,7 +1471,7 @@ mod mosh_tests {
     #[test]
     fn mosh_snapshot_apply_preserves_matching_local_credential() {
         let path = std::env::temp_dir().join(format!(
-            "oxideterm-mosh-sync-{}.json",
+            "taim-mosh-sync-{}.json",
             uuid::Uuid::new_v4()
         ));
         let mut store = ConnectionStore::load(&path).expect("store must load");

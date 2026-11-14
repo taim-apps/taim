@@ -144,7 +144,7 @@ pub(in crate::workspace) fn effective_vibrancy_mode(
 }
 
 pub(in crate::workspace) fn render_profile_from_env() -> Option<RenderProfile> {
-    let value = std::env::var("OXIDETERM_RENDER_PROFILE").ok()?;
+    let value = std::env::var("TAIM_RENDER_PROFILE").ok()?;
     let normalized = value.trim().to_ascii_lowercase().replace('_', "-");
     match normalized.as_str() {
         "auto" => Some(RenderProfile::Auto),

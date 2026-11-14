@@ -385,7 +385,7 @@ fn default_host_tool_enabled() -> bool {
 
 /// Device-local placement for the main application window.
 ///
-/// `.oxide` export and cloud sync use explicit allowlists that intentionally
+/// `.taim` export and cloud sync use explicit allowlists that intentionally
 /// omit this state because monitor coordinates are not portable across devices.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

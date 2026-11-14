@@ -41,17 +41,17 @@
 无界面插件检查或脚本化配置使用 CLI 伴侣工具：
 
 ```sh
-oxideterm plugins list --json
-oxideterm plugins enable demo.plugin --dry-run
-oxideterm plugins disable demo.plugin --dry-run
-oxideterm plugins settings export --json
+taim plugins list --json
+taim plugins enable demo.plugin --dry-run
+taim plugins disable demo.plugin --dry-run
+taim plugins settings export --json
 ```
 
 CLI 写入凭据时，优先使用标准输入或环境变量：
 
 ```sh
-oxideterm secrets status --scope ai --json
-printf '%s' "$OPENAI_API_KEY" | oxideterm secrets set --scope ai --id builtin-openai --stdin
-oxideterm secrets set --scope plugin --plugin-id demo.plugin --key token --env PLUGIN_TOKEN
-oxideterm secrets clear --scope cloud-sync --key token
+taim secrets status --scope ai --json
+printf '%s' "$OPENAI_API_KEY" | taim secrets set --scope ai --id builtin-openai --stdin
+taim secrets set --scope plugin --plugin-id demo.plugin --key token --env PLUGIN_TOKEN
+taim secrets clear --scope cloud-sync --key token
 ```

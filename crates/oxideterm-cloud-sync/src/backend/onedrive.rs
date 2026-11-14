@@ -237,7 +237,7 @@ impl CloudSyncBackend {
                 items
                     .iter()
                     .filter_map(|item| item.get("name").and_then(Value::as_str))
-                    .filter(|name| name.ends_with(".oxide"))
+                    .filter(|name| name.ends_with(".taim"))
                     .map(|name| format!("objects/{name}"))
                     .filter(|path| !keep.contains(path))
                     .collect::<Vec<_>>()
@@ -437,7 +437,7 @@ struct OneDrivePaths {
 fn onedrive_paths(_config: &CloudSyncSettings) -> OneDrivePaths {
     OneDrivePaths {
         metadata_path: "metadata.json".to_string(),
-        blob_path: "objects/latest.oxide".to_string(),
+        blob_path: "objects/latest.taim".to_string(),
     }
 }
 
@@ -447,7 +447,7 @@ fn onedrive_blob_path(payload: &RemoteSnapshotUpload) -> String {
         .as_deref()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(&payload.revision);
-    format!("objects/{}.oxide", sanitize_remote_object_name(stable_name))
+    format!("objects/{}.taim", sanitize_remote_object_name(stable_name))
 }
 
 fn onedrive_item_url(_config: &CloudSyncSettings, relative_path: &str) -> String {
@@ -514,7 +514,7 @@ fn onedrive_keep_object_paths(metadata: &Value) -> BTreeSet<String> {
     {
         keep.insert(trim_slashes(blob_path));
     }
-    keep.insert("objects/latest.oxide".to_string());
+    keep.insert("objects/latest.taim".to_string());
     keep
 }
 
@@ -527,7 +527,7 @@ fn onedrive_headers(secrets: &CloudSyncSecrets) -> Result<HeaderMap> {
         .context("missing_backend_token: Microsoft Graph access token is not configured")?;
     let mut headers = HeaderMap::new();
     insert_header(&mut headers, ACCEPT.as_str(), "application/json")?;
-    headers.insert(USER_AGENT, HeaderValue::from_static("OxideTerm"));
+    headers.insert(USER_AGENT, HeaderValue::from_static("Taim"));
     insert_bearer_auth_header(&mut headers, token)?;
     Ok(headers)
 }
@@ -655,10 +655,10 @@ mod tests {
         };
 
         assert_eq!(onedrive_paths(&settings).metadata_path, "metadata.json");
-        assert_eq!(onedrive_blob_path(&upload), "objects/hash-abc.oxide");
+        assert_eq!(onedrive_blob_path(&upload), "objects/hash-abc.taim");
         assert_eq!(
-            onedrive_content_url(&settings, "objects/hash-abc.oxide"),
-            "https://graph.microsoft.com/v1.0/me/drive/special/approot:/objects/hash-abc.oxide:/content"
+            onedrive_content_url(&settings, "objects/hash-abc.taim"),
+            "https://graph.microsoft.com/v1.0/me/drive/special/approot:/objects/hash-abc.taim:/content"
         );
     }
 
@@ -828,11 +828,11 @@ mod tests {
     #[test]
     fn onedrive_cleanup_keeps_current_blob_and_legacy_latest_only() {
         let keep = onedrive_keep_object_paths(&json!({
-            "blobPath": "objects/current.oxide"
+            "blobPath": "objects/current.taim"
         }));
 
-        assert!(keep.contains("objects/current.oxide"));
-        assert!(keep.contains("objects/latest.oxide"));
-        assert!(!keep.contains("objects/old.oxide"));
+        assert!(keep.contains("objects/current.taim"));
+        assert!(keep.contains("objects/latest.taim"));
+        assert!(!keep.contains("objects/old.taim"));
     }
 }

@@ -27,7 +27,7 @@ pub(crate) enum TerminalScrollAction {
     Bottom,
 }
 
-pub(crate) fn oxideterm_terminal_scroll_action(
+pub(crate) fn taim_terminal_scroll_action(
     keystroke: &gpui::Keystroke,
 ) -> Option<TerminalScrollAction> {
     let modifiers = keystroke.modifiers;
@@ -309,7 +309,7 @@ impl TerminalKeyModifiers {
 }
 
 #[cfg(test)]
-pub(crate) fn oxideterm_key_escape_sequence(
+pub(crate) fn taim_key_escape_sequence(
     keystroke: &gpui::Keystroke,
     mode: &TermMode,
     option_as_meta: bool,

@@ -20,7 +20,7 @@ function bugIssue({
     title,
     state,
     labels,
-    body: `### OxideTerm version / 版本
+    body: `### Taim version / 版本
 
 2.0.11
 
@@ -93,7 +93,7 @@ test('keeps feature decisions with the maintainer', () => {
   // Feature requests must satisfy their own template before policy routing begins.
   const issue = {
     ...bugIssue({ labels: ['enhancement'], title: '增加 SPICE 远程桌面支持' }),
-    body: `### OxideTerm version / 版本
+    body: `### Taim version / 版本
 
 2.0.11
 

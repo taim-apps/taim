@@ -2,7 +2,7 @@
 
 ## First Launch
 
-Open OxideTerm, then check the left activity bar for the main work areas: sessions, connection pool, connection monitor, Host Tools, graphics/VNC, plugins, cloud sync, file manager, notifications, and settings.
+Open Taim, then check the left activity bar for the main work areas: sessions, connection pool, connection monitor, Host Tools, graphics/VNC, plugins, cloud sync, file manager, notifications, and settings.
 
 If the app starts with no sessions, create a local shell tab first. This verifies the terminal renderer, shell integration, input handling, and theme settings before you add remote hosts.
 
@@ -51,20 +51,20 @@ Toggle the mode with Command+Shift+F on macOS or Ctrl+Alt+F on Windows and Linux
 
 While the mode owns an ordinary command input, Command+C/X/V on macOS and Ctrl+C/X/V on Windows and Linux perform editor-style copy, cut, and paste. The configurable terminal actions also default to Ctrl+Shift+C/X/V on Windows and Linux. Outside a verified command input or selection, these keys keep their existing terminal behavior.
 
-OxideTerm sends ordinary terminal key and text sequences; the remote shell or editor remains the source of truth. Full-screen and mouse-tracking programs keep their own pointer input. Vim, Neovim, and Emacs can additionally expose their current mode and selection through OxideTerm's explicit adapter, allowing the same Copy/Cut/Paste shortcuts to operate on a verified editor selection without weakening the alternate-screen or mouse protections.
+Taim sends ordinary terminal key and text sequences; the remote shell or editor remains the source of truth. Full-screen and mouse-tracking programs keep their own pointer input. Vim, Neovim, and Emacs can additionally expose their current mode and selection through Taim's explicit adapter, allowing the same Copy/Cut/Paste shortcuts to operate on a verified editor selection without weakening the alternate-screen or mouse protections.
 
-OxideTerm does not alter editor startup files. To opt in for Vim or Neovim, add this to `vimrc` or `init.vim`:
+Taim does not alter editor startup files. To opt in for Vim or Neovim, add this to `vimrc` or `init.vim`:
 
 ```vim
-if exists('$OXIDETERM_VIM_INTEGRATION') && filereadable($OXIDETERM_VIM_INTEGRATION)
-  execute 'source ' . fnameescape($OXIDETERM_VIM_INTEGRATION)
+if exists('$TAIM_VIM_INTEGRATION') && filereadable($TAIM_VIM_INTEGRATION)
+  execute 'source ' . fnameescape($TAIM_VIM_INTEGRATION)
 endif
 ```
 
 For a Neovim `init.lua`, use:
 
 ```lua
-local adapter = vim.env.OXIDETERM_VIM_INTEGRATION
+local adapter = vim.env.TAIM_VIM_INTEGRATION
 if adapter and vim.fn.filereadable(adapter) == 1 then
   vim.cmd("source " .. vim.fn.fnameescape(adapter))
 end
@@ -73,13 +73,13 @@ end
 For Emacs, add this to the init file:
 
 ```elisp
-(when-let ((adapter (getenv "OXIDETERM_EMACS_INTEGRATION")))
+(when-let ((adapter (getenv "TAIM_EMACS_INTEGRATION")))
   (when (file-readable-p adapter)
     (load adapter nil t)
     (oxideterm-free-type-mode 1)))
 ```
 
-Local terminal sessions provide these adapter paths automatically. For SSH sessions, first install or repair Remote Shell Integration under Settings → Terminal → Awareness & Integration; it installs the readable adapter files under `~/.taim/shell-integration`. Their paths are exported only when the SSH server accepts OxideTerm's per-channel capability marker. Restrictive servers still retain standard OSC 7 directory awareness but disable the private editor enhancement. Loaded adapters suppress private messages inside tmux, GNU screen, and Zellij because a shared pane cannot isolate them by attached client. An active adapter reports only editor identity, mode, selection shape, capabilities, and a user-requested copied/cut selection. Clipboard responses are bounded and ignored unless they match a recent user shortcut.
+Local terminal sessions provide these adapter paths automatically. For SSH sessions, first install or repair Remote Shell Integration under Settings → Terminal → Awareness & Integration; it installs the readable adapter files under `~/.taim/shell-integration`. Their paths are exported only when the SSH server accepts Taim's per-channel capability marker. Restrictive servers still retain standard OSC 7 directory awareness but disable the private editor enhancement. Loaded adapters suppress private messages inside tmux, GNU screen, and Zellij because a shared pane cannot isolate them by attached client. An active adapter reports only editor identity, mode, selection shape, capabilities, and a user-requested copied/cut selection. Clipboard responses are bounded and ignored unless they match a recent user shortcut.
 
 ### Backspace and Delete compatibility
 
@@ -99,7 +99,7 @@ The connection pool and monitor show live runtime state. Use them when a termina
 
 Runtime state answers different questions than saved profiles:
 
-- Saved profile: what host should OxideTerm connect to?
+- Saved profile: what host should Taim connect to?
 - Runtime node: is that host currently connected or reconnecting?
 - Terminal session: which visible shell is attached to the runtime?
 - SFTP session: is file browsing using a live transport?

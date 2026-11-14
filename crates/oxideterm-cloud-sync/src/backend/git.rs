@@ -47,7 +47,7 @@ impl CloudSyncBackend {
             &blob_path,
             payload.bytes,
             None,
-            &format!("[Oxide Cloud Sync] blob {}", payload.revision),
+            &format!("[Taim Cloud Sync] blob {}", payload.revision),
         )
         .await?;
         let response = self
@@ -57,7 +57,7 @@ impl CloudSyncBackend {
                 &git_paths(config).metadata_path,
                 metadata_bytes,
                 payload.previous_etag.as_deref(),
-                &format!("[Oxide Cloud Sync] snapshot {}", payload.revision),
+                &format!("[Taim Cloud Sync] snapshot {}", payload.revision),
             )
             .await?;
         Ok(RemoteWriteResult {
@@ -85,7 +85,7 @@ impl CloudSyncBackend {
                 &git_object_path(config, relative_path),
                 bytes,
                 None,
-                &format!("[Oxide Cloud Sync] object {relative_path}"),
+                &format!("[Taim Cloud Sync] object {relative_path}"),
             )
             .await?;
         Ok(RemoteWriteResult {
@@ -260,7 +260,7 @@ fn git_paths(config: &CloudSyncSettings) -> GitPaths {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("/"),
-        blob_path: [prefix.as_str(), "latest.oxide"]
+        blob_path: [prefix.as_str(), "latest.taim"]
             .into_iter()
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
@@ -270,7 +270,7 @@ fn git_paths(config: &CloudSyncSettings) -> GitPaths {
 
 fn git_revision_blob_path(config: &CloudSyncSettings, revision: &str) -> String {
     let prefix = trim_slashes(&config.namespace);
-    [prefix.as_str(), "blobs", &format!("{revision}.oxide")]
+    [prefix.as_str(), "blobs", &format!("{revision}.taim")]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()

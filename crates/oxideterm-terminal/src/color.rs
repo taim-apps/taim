@@ -6,7 +6,7 @@ use alacritty_terminal::{
 use crate::{TerminalAttrs, TerminalColor, TerminalStyleOrigin};
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct OxideTermTheme {
+pub(crate) struct TaimTheme {
     pub(crate) foreground: TerminalColor,
     pub(crate) ansi_background: TerminalColor,
     pub(crate) bright_foreground: TerminalColor,
@@ -16,7 +16,7 @@ pub(crate) struct OxideTermTheme {
     pub(crate) dim_ansi: [TerminalColor; 8],
 }
 
-pub(crate) const OXIDETERM_DARK_THEME: OxideTermTheme = OxideTermTheme {
+pub(crate) const TAIM_DARK_THEME: TaimTheme = TaimTheme {
     foreground: TerminalColor::rgb(0xe6, 0xe8, 0xeb),
     ansi_background: TerminalColor::rgb(0x0d, 0x0f, 0x12),
     bright_foreground: TerminalColor::rgb(0xff, 0xff, 0xff),
@@ -81,14 +81,14 @@ pub(crate) fn color_for_alacritty_request_with_override(
     }
 
     let color = match index {
-        0..=15 => OXIDETERM_DARK_THEME.ansi[index],
+        0..=15 => TAIM_DARK_THEME.ansi[index],
         16..=255 => indexed_color_to_rgb(index as u8),
-        256 => OXIDETERM_DARK_THEME.foreground,
-        257 => OXIDETERM_DARK_THEME.ansi_background,
-        258 => OXIDETERM_DARK_THEME.cursor,
-        259..=266 => OXIDETERM_DARK_THEME.dim_ansi[(index - 259).min(7)],
-        267 => OXIDETERM_DARK_THEME.bright_foreground,
-        268 => OXIDETERM_DARK_THEME.ansi[0],
+        256 => TAIM_DARK_THEME.foreground,
+        257 => TAIM_DARK_THEME.ansi_background,
+        258 => TAIM_DARK_THEME.cursor,
+        259..=266 => TAIM_DARK_THEME.dim_ansi[(index - 259).min(7)],
+        267 => TAIM_DARK_THEME.bright_foreground,
+        268 => TAIM_DARK_THEME.ansi[0],
         _ => TerminalColor::rgb(0, 0, 0),
     };
 
@@ -101,41 +101,41 @@ pub(crate) fn color_for_alacritty_request_with_override(
 
 fn named_color_to_rgb(color: NamedColor) -> TerminalColor {
     match color {
-        NamedColor::Black => OXIDETERM_DARK_THEME.ansi[0],
-        NamedColor::Red => OXIDETERM_DARK_THEME.ansi[1],
-        NamedColor::Green => OXIDETERM_DARK_THEME.ansi[2],
-        NamedColor::Yellow => OXIDETERM_DARK_THEME.ansi[3],
-        NamedColor::Blue => OXIDETERM_DARK_THEME.ansi[4],
-        NamedColor::Magenta => OXIDETERM_DARK_THEME.ansi[5],
-        NamedColor::Cyan => OXIDETERM_DARK_THEME.ansi[6],
-        NamedColor::White => OXIDETERM_DARK_THEME.ansi[7],
-        NamedColor::BrightBlack => OXIDETERM_DARK_THEME.ansi[8],
-        NamedColor::BrightRed => OXIDETERM_DARK_THEME.ansi[9],
-        NamedColor::BrightGreen => OXIDETERM_DARK_THEME.ansi[10],
-        NamedColor::BrightYellow => OXIDETERM_DARK_THEME.ansi[11],
-        NamedColor::BrightBlue => OXIDETERM_DARK_THEME.ansi[12],
-        NamedColor::BrightMagenta => OXIDETERM_DARK_THEME.ansi[13],
-        NamedColor::BrightCyan => OXIDETERM_DARK_THEME.ansi[14],
-        NamedColor::BrightWhite => OXIDETERM_DARK_THEME.ansi[15],
-        NamedColor::Foreground => OXIDETERM_DARK_THEME.foreground,
-        NamedColor::Background => OXIDETERM_DARK_THEME.ansi_background,
-        NamedColor::Cursor => OXIDETERM_DARK_THEME.cursor,
-        NamedColor::DimBlack => OXIDETERM_DARK_THEME.dim_ansi[0],
-        NamedColor::DimRed => OXIDETERM_DARK_THEME.dim_ansi[1],
-        NamedColor::DimGreen => OXIDETERM_DARK_THEME.dim_ansi[2],
-        NamedColor::DimYellow => OXIDETERM_DARK_THEME.dim_ansi[3],
-        NamedColor::DimBlue => OXIDETERM_DARK_THEME.dim_ansi[4],
-        NamedColor::DimMagenta => OXIDETERM_DARK_THEME.dim_ansi[5],
-        NamedColor::DimCyan => OXIDETERM_DARK_THEME.dim_ansi[6],
-        NamedColor::DimWhite => OXIDETERM_DARK_THEME.dim_ansi[7],
-        NamedColor::BrightForeground => OXIDETERM_DARK_THEME.bright_foreground,
-        NamedColor::DimForeground => OXIDETERM_DARK_THEME.dim_foreground,
+        NamedColor::Black => TAIM_DARK_THEME.ansi[0],
+        NamedColor::Red => TAIM_DARK_THEME.ansi[1],
+        NamedColor::Green => TAIM_DARK_THEME.ansi[2],
+        NamedColor::Yellow => TAIM_DARK_THEME.ansi[3],
+        NamedColor::Blue => TAIM_DARK_THEME.ansi[4],
+        NamedColor::Magenta => TAIM_DARK_THEME.ansi[5],
+        NamedColor::Cyan => TAIM_DARK_THEME.ansi[6],
+        NamedColor::White => TAIM_DARK_THEME.ansi[7],
+        NamedColor::BrightBlack => TAIM_DARK_THEME.ansi[8],
+        NamedColor::BrightRed => TAIM_DARK_THEME.ansi[9],
+        NamedColor::BrightGreen => TAIM_DARK_THEME.ansi[10],
+        NamedColor::BrightYellow => TAIM_DARK_THEME.ansi[11],
+        NamedColor::BrightBlue => TAIM_DARK_THEME.ansi[12],
+        NamedColor::BrightMagenta => TAIM_DARK_THEME.ansi[13],
+        NamedColor::BrightCyan => TAIM_DARK_THEME.ansi[14],
+        NamedColor::BrightWhite => TAIM_DARK_THEME.ansi[15],
+        NamedColor::Foreground => TAIM_DARK_THEME.foreground,
+        NamedColor::Background => TAIM_DARK_THEME.ansi_background,
+        NamedColor::Cursor => TAIM_DARK_THEME.cursor,
+        NamedColor::DimBlack => TAIM_DARK_THEME.dim_ansi[0],
+        NamedColor::DimRed => TAIM_DARK_THEME.dim_ansi[1],
+        NamedColor::DimGreen => TAIM_DARK_THEME.dim_ansi[2],
+        NamedColor::DimYellow => TAIM_DARK_THEME.dim_ansi[3],
+        NamedColor::DimBlue => TAIM_DARK_THEME.dim_ansi[4],
+        NamedColor::DimMagenta => TAIM_DARK_THEME.dim_ansi[5],
+        NamedColor::DimCyan => TAIM_DARK_THEME.dim_ansi[6],
+        NamedColor::DimWhite => TAIM_DARK_THEME.dim_ansi[7],
+        NamedColor::BrightForeground => TAIM_DARK_THEME.bright_foreground,
+        NamedColor::DimForeground => TAIM_DARK_THEME.dim_foreground,
     }
 }
 
 pub(crate) fn indexed_color_to_rgb(index: u8) -> TerminalColor {
     match index {
-        0..=15 => OXIDETERM_DARK_THEME.ansi[index as usize],
+        0..=15 => TAIM_DARK_THEME.ansi[index as usize],
         16..=231 => {
             let index = index - 16;
             let r = index / 36;

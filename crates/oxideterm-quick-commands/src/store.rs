@@ -311,7 +311,7 @@ fn merge_snapshot(
                 if is_builtin_category_id(&incoming_category.id) =>
             {
                 // Built-in category ids are stable containers, not importable user records.
-                // Reusing the local container prevents .oxide round-trips from creating
+                // Reusing the local container prevents .taim round-trips from creating
                 // duplicate System/Network/Files groups when the global strategy is Rename.
                 category_remap.insert(incoming_category.id, conflict.id);
                 skipped += 1;
@@ -877,7 +877,7 @@ mod tests {
 
     fn temp_settings_path(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("oxideterm-quick-commands-{name}-{}", now_ms()));
+            std::env::temp_dir().join(format!("taim-quick-commands-{name}-{}", now_ms()));
         fs::create_dir_all(&dir).unwrap();
         dir.join("settings.json")
     }

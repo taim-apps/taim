@@ -5,8 +5,8 @@ use crate::{EMACS_FREE_TYPE_INTEGRATION_SOURCE, VIM_FREE_TYPE_INTEGRATION_SOURCE
 pub const REMOTE_SHELL_INTEGRATION_VERSION: u32 = 4;
 pub const REMOTE_SHELL_INTEGRATION_RELATIVE_DIR: &str = ".taim/shell-integration";
 
-const MANAGED_BLOCK_START: &str = ">>> OxideTerm remote shell integration >>>";
-const MANAGED_BLOCK_END: &str = "<<< OxideTerm remote shell integration <<<";
+const MANAGED_BLOCK_START: &str = ">>> Taim remote shell integration >>>";
+const MANAGED_BLOCK_END: &str = "<<< Taim remote shell integration <<<";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemoteShellKind {
@@ -145,7 +145,7 @@ pub async fn install_remote_shell_integration(
     ))
 }
 
-/// Removes only OxideTerm's marked startup block and optionally its owned files.
+/// Removes only Taim's marked startup block and optionally its owned files.
 pub async fn remove_remote_shell_integration(
     sftp: &SftpSession,
     remote_env: Option<&RemoteEnvInfo>,
@@ -293,8 +293,8 @@ fn integration_files() -> [(&'static str, &'static str); 8] {
         ("fish.fish", FISH_INTEGRATION),
         ("nushell.nu", NUSHELL_INTEGRATION),
         ("powershell.ps1", POWERSHELL_INTEGRATION),
-        ("oxideterm-free-type.vim", VIM_FREE_TYPE_INTEGRATION_SOURCE),
-        ("oxideterm-free-type.el", EMACS_FREE_TYPE_INTEGRATION_SOURCE),
+        ("taim-free-type.vim", VIM_FREE_TYPE_INTEGRATION_SOURCE),
+        ("taim-free-type.el", EMACS_FREE_TYPE_INTEGRATION_SOURCE),
     ]
 }
 
@@ -317,7 +317,7 @@ fn startup_reference(shell: RemoteShellKind) -> String {
         }
     };
     format!(
-        "# {MANAGED_BLOCK_START}\n# oxideterm-shell-integration-version: {REMOTE_SHELL_INTEGRATION_VERSION}\n{reference}\n# {MANAGED_BLOCK_END}"
+        "# {MANAGED_BLOCK_START}\n# taim-shell-integration-version: {REMOTE_SHELL_INTEGRATION_VERSION}\n{reference}\n# {MANAGED_BLOCK_END}"
     )
 }
 
@@ -443,7 +443,7 @@ fn remote_parent(path: &str) -> Option<String> {
     (!parent.is_empty() && !parent.ends_with(':')).then(|| parent.to_string())
 }
 
-const REMOTE_INTEGRATION_README: &str = r#"OxideTerm Remote Shell Integration
+const REMOTE_INTEGRATION_README: &str = r#"Taim Remote Shell Integration
 =====================================
 
 Version: 4
@@ -456,164 +456,164 @@ contain credentials. An application running in the shell can emit the same
 control sequence, so this metadata is a terminal integration signal rather
 than an authentication boundary.
 
-The active shell startup file contains a clearly marked OxideTerm reference.
-Use OxideTerm Settings > Terminal > Awareness & Integration to inspect, repair,
+The active shell startup file contains a clearly marked Taim reference.
+Use Taim Settings > Terminal > Awareness & Integration to inspect, repair,
 or remove the reference and these files.
 
 The same directory contains optional Free Type Mode adapters for Vim, Neovim,
-and Emacs. Their paths are exported only when the SSH server accepts OxideTerm's
+and Emacs. Their paths are exported only when the SSH server accepts Taim's
 per-channel capability marker. The adapters suppress private OSC inside tmux,
 GNU screen, and Zellij because one shared pane cannot isolate output by attached
 terminal client. Load the matching adapter explicitly from your editor
 configuration to enable full-screen editor integration.
 "#;
 
-const BASH_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
+const BASH_INTEGRATION: &str = r#"# Taim remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
-if [ -n "${LC_OXIDETERM_SESSION:-}" ] || [ "${OXIDETERM_PRIVATE_OSC:-}" = 1 ]; then
-  export OXIDETERM_PRIVATE_OSC=1
-  export OXIDETERM_VIM_INTEGRATION="$HOME/.taim/shell-integration/oxideterm-free-type.vim"
-  export OXIDETERM_EMACS_INTEGRATION="$HOME/.taim/shell-integration/oxideterm-free-type.el"
+if [ -n "${LC_TAIM_SESSION:-}" ] || [ "${TAIM_PRIVATE_OSC:-}" = 1 ]; then
+  export TAIM_PRIVATE_OSC=1
+  export TAIM_VIM_INTEGRATION="$HOME/.taim/shell-integration/taim-free-type.vim"
+  export TAIM_EMACS_INTEGRATION="$HOME/.taim/shell-integration/taim-free-type.el"
 fi
-unset LC_OXIDETERM_SESSION
-__oxideterm_pct() {
+unset LC_TAIM_SESSION
+__taim_pct() {
   printf '%s' "$1" | od -An -tx1 -v | tr -d ' \n' | sed 's/../%&/g'
 }
-__oxideterm_pct_path() {
-  __oxideterm_pct "$1" | sed 's|%2f|/|g'
+__taim_pct_path() {
+  __taim_pct "$1" | sed 's|%2f|/|g'
 }
-__oxideterm_emit_remote_metadata() {
-  __oxideterm_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return
-  __oxideterm_host=${HOSTNAME:-$(hostname 2>/dev/null || printf '')}
-  __oxideterm_host=$(printf '%s' "$__oxideterm_host" | tr -cd 'A-Za-z0-9._-')
-  [ -n "$__oxideterm_host" ] || __oxideterm_host=localhost
-  printf '\033]7;file://%s%s\007' "$__oxideterm_host" "$(__oxideterm_pct_path "$__oxideterm_cwd")"
+__taim_emit_remote_metadata() {
+  __taim_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return
+  __taim_host=${HOSTNAME:-$(hostname 2>/dev/null || printf '')}
+  __taim_host=$(printf '%s' "$__taim_host" | tr -cd 'A-Za-z0-9._-')
+  [ -n "$__taim_host" ] || __taim_host=localhost
+  printf '\033]7;file://%s%s\007' "$__taim_host" "$(__taim_pct_path "$__taim_cwd")"
 }
-__oxideterm_prompt_hook() {
-  declare -F __oxideterm_emit_remote_metadata >/dev/null 2>&1 && __oxideterm_emit_remote_metadata
+__taim_prompt_hook() {
+  declare -F __taim_emit_remote_metadata >/dev/null 2>&1 && __taim_emit_remote_metadata
 }
-__oxideterm_hook_name=__oxideterm_prompt_hook
+__taim_hook_name=__taim_prompt_hook
 if declare -p PROMPT_COMMAND 2>/dev/null | grep -Eq '^declare -[A-Za-z]*a'; then
-  __oxideterm_prompt_commands=()
-  __oxideterm_hook_found=0
-  for __oxideterm_prompt_command in "${PROMPT_COMMAND[@]}"; do
-    case "$__oxideterm_prompt_command" in
-      __oxideterm_emit_remote_metadata|__oxideterm_prompt_hook) ;;
+  __taim_prompt_commands=()
+  __taim_hook_found=0
+  for __taim_prompt_command in "${PROMPT_COMMAND[@]}"; do
+    case "$__taim_prompt_command" in
+      __taim_emit_remote_metadata|__taim_prompt_hook) ;;
       *)
-        __oxideterm_prompt_commands+=("$__oxideterm_prompt_command")
-        [ "$__oxideterm_prompt_command" = "$__oxideterm_hook_name" ] && __oxideterm_hook_found=1
+        __taim_prompt_commands+=("$__taim_prompt_command")
+        [ "$__taim_prompt_command" = "$__taim_hook_name" ] && __taim_hook_found=1
         ;;
     esac
   done
-  [ "$__oxideterm_hook_found" -eq 1 ] || __oxideterm_prompt_commands+=("$__oxideterm_hook_name")
-  PROMPT_COMMAND=("${__oxideterm_prompt_commands[@]}")
-  unset __oxideterm_prompt_commands __oxideterm_prompt_command __oxideterm_hook_found
+  [ "$__taim_hook_found" -eq 1 ] || __taim_prompt_commands+=("$__taim_hook_name")
+  PROMPT_COMMAND=("${__taim_prompt_commands[@]}")
+  unset __taim_prompt_commands __taim_prompt_command __taim_hook_found
 else
   case ";${PROMPT_COMMAND-};" in
-    *";__oxideterm_prompt_hook;"*) ;;
-    *) PROMPT_COMMAND="__oxideterm_prompt_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
+    *";__taim_prompt_hook;"*) ;;
+    *) PROMPT_COMMAND="__taim_prompt_hook${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;;
   esac
 fi
-unset __oxideterm_hook_name
+unset __taim_hook_name
 "#;
 
 const ZSH_INTEGRATION: &str = concat!(
-    "# OxideTerm remote shell integration v4.\n",
+    "# Taim remote shell integration v4.\n",
     "# Reports cwd and host through standard OSC 7 and gates private editor adapters.\n",
-    "if [ -n \"${LC_OXIDETERM_SESSION:-}\" ] || [ \"${OXIDETERM_PRIVATE_OSC:-}\" = 1 ]; then\n  export OXIDETERM_PRIVATE_OSC=1\n  export OXIDETERM_VIM_INTEGRATION=\"$HOME/.taim/shell-integration/oxideterm-free-type.vim\"\n  export OXIDETERM_EMACS_INTEGRATION=\"$HOME/.taim/shell-integration/oxideterm-free-type.el\"\nfi\n",
-    "unset LC_OXIDETERM_SESSION\n",
-    "__oxideterm_pct() {\n  printf '%s' \"$1\" | od -An -tx1 -v | tr -d ' \\n' | sed 's/../%&/g'\n}\n",
-    "__oxideterm_pct_path() {\n  __oxideterm_pct \"$1\" | sed 's|%2f|/|g'\n}\n",
-    "__oxideterm_emit_remote_metadata() {\n  __oxideterm_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return\n  __oxideterm_host=${HOSTNAME:-$(hostname 2>/dev/null || printf '')}\n  __oxideterm_host=$(printf '%s' \"$__oxideterm_host\" | tr -cd 'A-Za-z0-9._-')\n  [ -n \"$__oxideterm_host\" ] || __oxideterm_host=localhost\n  printf '\\033]7;file://%s%s\\007' \"$__oxideterm_host\" \"$(__oxideterm_pct_path \"$__oxideterm_cwd\")\"\n}\n",
-    "autoload -Uz add-zsh-hook\nadd-zsh-hook -d precmd __oxideterm_emit_remote_metadata 2>/dev/null\nadd-zsh-hook precmd __oxideterm_emit_remote_metadata\n"
+    "if [ -n \"${LC_TAIM_SESSION:-}\" ] || [ \"${TAIM_PRIVATE_OSC:-}\" = 1 ]; then\n  export TAIM_PRIVATE_OSC=1\n  export TAIM_VIM_INTEGRATION=\"$HOME/.taim/shell-integration/taim-free-type.vim\"\n  export TAIM_EMACS_INTEGRATION=\"$HOME/.taim/shell-integration/taim-free-type.el\"\nfi\n",
+    "unset LC_TAIM_SESSION\n",
+    "__taim_pct() {\n  printf '%s' \"$1\" | od -An -tx1 -v | tr -d ' \\n' | sed 's/../%&/g'\n}\n",
+    "__taim_pct_path() {\n  __taim_pct \"$1\" | sed 's|%2f|/|g'\n}\n",
+    "__taim_emit_remote_metadata() {\n  __taim_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return\n  __taim_host=${HOSTNAME:-$(hostname 2>/dev/null || printf '')}\n  __taim_host=$(printf '%s' \"$__taim_host\" | tr -cd 'A-Za-z0-9._-')\n  [ -n \"$__taim_host\" ] || __taim_host=localhost\n  printf '\\033]7;file://%s%s\\007' \"$__taim_host\" \"$(__taim_pct_path \"$__taim_cwd\")\"\n}\n",
+    "autoload -Uz add-zsh-hook\nadd-zsh-hook -d precmd __taim_emit_remote_metadata 2>/dev/null\nadd-zsh-hook precmd __taim_emit_remote_metadata\n"
 );
 
-const FISH_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
+const FISH_INTEGRATION: &str = r#"# Taim remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
-set -l __oxideterm_private_session 0
-if set -q LC_OXIDETERM_SESSION; and test -n "$LC_OXIDETERM_SESSION"
-    set __oxideterm_private_session 1
-else if set -q OXIDETERM_PRIVATE_OSC; and test "$OXIDETERM_PRIVATE_OSC" = 1
-    set __oxideterm_private_session 1
+set -l __taim_private_session 0
+if set -q LC_TAIM_SESSION; and test -n "$LC_TAIM_SESSION"
+    set __taim_private_session 1
+else if set -q TAIM_PRIVATE_OSC; and test "$TAIM_PRIVATE_OSC" = 1
+    set __taim_private_session 1
 end
-if test "$__oxideterm_private_session" = 1
-    set -gx OXIDETERM_PRIVATE_OSC 1
-    set -gx OXIDETERM_VIM_INTEGRATION "$HOME/.taim/shell-integration/oxideterm-free-type.vim"
-    set -gx OXIDETERM_EMACS_INTEGRATION "$HOME/.taim/shell-integration/oxideterm-free-type.el"
+if test "$__taim_private_session" = 1
+    set -gx TAIM_PRIVATE_OSC 1
+    set -gx TAIM_VIM_INTEGRATION "$HOME/.taim/shell-integration/taim-free-type.vim"
+    set -gx TAIM_EMACS_INTEGRATION "$HOME/.taim/shell-integration/taim-free-type.el"
 end
-set -e LC_OXIDETERM_SESSION
-set -e __oxideterm_private_session
-function __oxideterm_pct
+set -e LC_TAIM_SESSION
+set -e __taim_private_session
+function __taim_pct
     command printf '%s' "$argv[1]" | command od -An -tx1 -v | command tr -d ' \n' | command sed 's/../%&/g'
 end
-function __oxideterm_pct_path
-    __oxideterm_pct "$argv[1]" | string replace -a '%2f' '/'
+function __taim_pct_path
+    __taim_pct "$argv[1]" | string replace -a '%2f' '/'
 end
-function __oxideterm_emit_remote_metadata --on-event fish_prompt
-    set -l __oxideterm_cwd (pwd -P 2>/dev/null; or pwd 2>/dev/null)
-    set -l __oxideterm_host "$HOSTNAME"
-    test -n "$__oxideterm_host"; or set __oxideterm_host (hostname 2>/dev/null; or command printf '')
-    set __oxideterm_host (command printf '%s' "$__oxideterm_host" | command tr -cd 'A-Za-z0-9._-')
-    test -n "$__oxideterm_host"; or set __oxideterm_host localhost
-    command printf '\033]7;file://%s%s\007' "$__oxideterm_host" (__oxideterm_pct_path "$__oxideterm_cwd")
+function __taim_emit_remote_metadata --on-event fish_prompt
+    set -l __taim_cwd (pwd -P 2>/dev/null; or pwd 2>/dev/null)
+    set -l __taim_host "$HOSTNAME"
+    test -n "$__taim_host"; or set __taim_host (hostname 2>/dev/null; or command printf '')
+    set __taim_host (command printf '%s' "$__taim_host" | command tr -cd 'A-Za-z0-9._-')
+    test -n "$__taim_host"; or set __taim_host localhost
+    command printf '\033]7;file://%s%s\007' "$__taim_host" (__taim_pct_path "$__taim_cwd")
 end
 "#;
 
-const NUSHELL_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
+const NUSHELL_INTEGRATION: &str = r#"# Taim remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
-let __oxideterm_private_session = (($env.LC_OXIDETERM_SESSION? | default '') != '') or (($env.OXIDETERM_PRIVATE_OSC? | default '') == '1')
-if $__oxideterm_private_session {
-    $env.OXIDETERM_PRIVATE_OSC = '1'
-    $env.OXIDETERM_VIM_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'oxideterm-free-type.vim')
-    $env.OXIDETERM_EMACS_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'oxideterm-free-type.el')
+let __taim_private_session = (($env.LC_TAIM_SESSION? | default '') != '') or (($env.TAIM_PRIVATE_OSC? | default '') == '1')
+if $__taim_private_session {
+    $env.TAIM_PRIVATE_OSC = '1'
+    $env.TAIM_VIM_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'taim-free-type.vim')
+    $env.TAIM_EMACS_INTEGRATION = ($nu.home-path | path join '.taim' 'shell-integration' 'taim-free-type.el')
 }
-hide-env --ignore-errors LC_OXIDETERM_SESSION
-def __oxideterm_pct [value: string] {
+hide-env --ignore-errors LC_TAIM_SESSION
+def __taim_pct [value: string] {
     $value | url encode --all
 }
-def __oxideterm_pct_path [value: string] {
-    let __oxideterm_path = ($value | str replace --all '\' '/')
-    let __oxideterm_uri_path = if ($__oxideterm_path | str contains --regex '^[A-Za-z]:/') {
-        '/' + $__oxideterm_path
+def __taim_pct_path [value: string] {
+    let __taim_path = ($value | str replace --all '\' '/')
+    let __taim_uri_path = if ($__taim_path | str contains --regex '^[A-Za-z]:/') {
+        '/' + $__taim_path
     } else {
-        $__oxideterm_path
+        $__taim_path
     }
-    __oxideterm_pct $__oxideterm_uri_path | str replace --all '%2F' '/'
+    __taim_pct $__taim_uri_path | str replace --all '%2F' '/'
 }
-def __oxideterm_emit_remote_metadata [] {
-    let __oxideterm_host = ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost') | default --empty 'localhost')
-    print --no-newline $"\u{1b}]7;file://(__oxideterm_pct $__oxideterm_host)(__oxideterm_pct_path (pwd | into string))\u{07}"
+def __taim_emit_remote_metadata [] {
+    let __taim_host = ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost') | default --empty 'localhost')
+    print --no-newline $"\u{1b}]7;file://(__taim_pct $__taim_host)(__taim_pct_path (pwd | into string))\u{07}"
 }
-if (($env.OXIDETERM_SHELL_INTEGRATION_VERSION? | default 0) != 4) {
-    $env.OXIDETERM_SHELL_INTEGRATION_VERSION = 4
-    $env.config = ($env.config | upsert hooks.pre_prompt (($env.config.hooks.pre_prompt? | default []) | append {|| __oxideterm_emit_remote_metadata }))
+if (($env.TAIM_SHELL_INTEGRATION_VERSION? | default 0) != 4) {
+    $env.TAIM_SHELL_INTEGRATION_VERSION = 4
+    $env.config = ($env.config | upsert hooks.pre_prompt (($env.config.hooks.pre_prompt? | default []) | append {|| __taim_emit_remote_metadata }))
 }
 "#;
 
-const POWERSHELL_INTEGRATION: &str = r#"# OxideTerm remote shell integration v4.
+const POWERSHELL_INTEGRATION: &str = r#"# Taim remote shell integration v4.
 # Reports cwd and host through standard OSC 7 and gates private editor adapters.
-if ($env:LC_OXIDETERM_SESSION -or $env:OXIDETERM_PRIVATE_OSC -eq '1') {
-    $env:OXIDETERM_PRIVATE_OSC = '1'
-    $env:OXIDETERM_VIM_INTEGRATION = Join-Path $HOME '.taim/shell-integration/oxideterm-free-type.vim'
-    $env:OXIDETERM_EMACS_INTEGRATION = Join-Path $HOME '.taim/shell-integration/oxideterm-free-type.el'
+if ($env:LC_TAIM_SESSION -or $env:TAIM_PRIVATE_OSC -eq '1') {
+    $env:TAIM_PRIVATE_OSC = '1'
+    $env:TAIM_VIM_INTEGRATION = Join-Path $HOME '.taim/shell-integration/taim-free-type.vim'
+    $env:TAIM_EMACS_INTEGRATION = Join-Path $HOME '.taim/shell-integration/taim-free-type.el'
 }
-Remove-Item Env:LC_OXIDETERM_SESSION -ErrorAction SilentlyContinue
-if (-not $global:__oxideterm_shell_integration_v4) {
-    $global:__oxideterm_shell_integration_v4 = $true
-    $legacyPrompt = Get-Variable -Name __oxideterm_original_prompt -Scope Script -ErrorAction SilentlyContinue
+Remove-Item Env:LC_TAIM_SESSION -ErrorAction SilentlyContinue
+if (-not $global:__taim_shell_integration_v4) {
+    $global:__taim_shell_integration_v4 = $true
+    $legacyPrompt = Get-Variable -Name __taim_original_prompt -Scope Script -ErrorAction SilentlyContinue
     # Reuse the pre-v3 prompt when a repaired profile is reloaded in place;
-    # chaining the v3 OxideTerm wrapper would recurse through the same variable.
-    $script:__oxideterm_v4_original_prompt = if ($global:__oxideterm_shell_integration_v3 -and $legacyPrompt) { $legacyPrompt.Value } elseif (Test-Path Function:\prompt) { (Get-Command prompt).ScriptBlock } else { $null }
+    # chaining the v3 Taim wrapper would recurse through the same variable.
+    $script:__taim_v4_original_prompt = if ($global:__taim_shell_integration_v3 -and $legacyPrompt) { $legacyPrompt.Value } elseif (Test-Path Function:\prompt) { (Get-Command prompt).ScriptBlock } else { $null }
     Remove-Variable legacyPrompt -ErrorAction SilentlyContinue
-    function global:__oxideterm_pct {
+    function global:__taim_pct {
         param([string]$Value)
         -join ([System.Text.Encoding]::UTF8.GetBytes($Value) | ForEach-Object { '%' + $_.ToString('x2') })
     }
-    function global:__oxideterm_pct_path {
+    function global:__taim_pct_path {
         param([string]$Value)
-        (__oxideterm_pct ($Value -replace '\\', '/')) -replace '%2f', '/'
+        (__taim_pct ($Value -replace '\\', '/')) -replace '%2f', '/'
     }
-    function global:__oxideterm_emit_remote_metadata {
+    function global:__taim_emit_remote_metadata {
         $location = Get-Location
         $cwd = if ($location.ProviderPath) { $location.ProviderPath } else { $location.Path }
         $hostName = if ($env:HOSTNAME) { $env:HOSTNAME } elseif ($env:COMPUTERNAME) { $env:COMPUTERNAME } else { [System.Net.Dns]::GetHostName() }
@@ -621,11 +621,11 @@ if (-not $global:__oxideterm_shell_integration_v4) {
         if (-not $hostName) { $hostName = 'localhost' }
         $uriPath = $cwd -replace '\\', '/'
         if ($uriPath -match '^[A-Za-z]:/') { $uriPath = '/' + $uriPath }
-        [Console]::Out.Write("$([char]27)]7;file://$hostName$(__oxideterm_pct_path $uriPath)$([char]7)")
+        [Console]::Out.Write("$([char]27)]7;file://$hostName$(__taim_pct_path $uriPath)$([char]7)")
     }
     function global:prompt {
-        __oxideterm_emit_remote_metadata
-        if ($script:__oxideterm_v4_original_prompt) { & $script:__oxideterm_v4_original_prompt } else { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " }
+        __taim_emit_remote_metadata
+        if ($script:__taim_v4_original_prompt) { & $script:__taim_v4_original_prompt } else { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " }
     }
 }
 "#;
@@ -688,14 +688,14 @@ mod tests {
     #[test]
     fn version_three_managed_block_upgrades_in_place() {
         let old_block = format!(
-            "# {MANAGED_BLOCK_START}\n# oxideterm-shell-integration-version: 3\nlegacy source\n# {MANAGED_BLOCK_END}"
+            "# {MANAGED_BLOCK_START}\n# taim-shell-integration-version: 3\nlegacy source\n# {MANAGED_BLOCK_END}"
         );
         let original = format!("before\n{old_block}\nafter\n");
         let upgraded = install_managed_block(&original, &startup_reference(RemoteShellKind::Bash));
 
         assert!(upgraded.starts_with("before\n"));
         assert!(upgraded.ends_with("after\n"));
-        assert!(upgraded.contains("oxideterm-shell-integration-version: 4"));
+        assert!(upgraded.contains("taim-shell-integration-version: 4"));
         assert!(!upgraded.contains("legacy source"));
         assert_eq!(complete_managed_blocks(&upgraded).len(), 1);
     }
@@ -703,8 +703,8 @@ mod tests {
     #[test]
     fn remote_package_contains_exact_editor_adapter_sources() {
         let files = integration_files();
-        assert!(files.contains(&("oxideterm-free-type.vim", VIM_FREE_TYPE_INTEGRATION_SOURCE)));
-        assert!(files.contains(&("oxideterm-free-type.el", EMACS_FREE_TYPE_INTEGRATION_SOURCE)));
+        assert!(files.contains(&("taim-free-type.vim", VIM_FREE_TYPE_INTEGRATION_SOURCE)));
+        assert!(files.contains(&("taim-free-type.el", EMACS_FREE_TYPE_INTEGRATION_SOURCE)));
         assert!(REMOTE_INTEGRATION_README.contains("optional Free Type Mode adapters"));
     }
 
@@ -744,13 +744,13 @@ mod tests {
     fn powershell_v4_reload_bypasses_the_v3_prompt_wrapper() {
         let script = format!(
             r#"
-$script:__oxideterm_original_prompt = {{ 'base-prompt' }}
+$script:__taim_original_prompt = {{ 'base-prompt' }}
 $script:legacyCalls = 0
-$global:__oxideterm_shell_integration_v3 = $true
+$global:__taim_shell_integration_v3 = $true
 function global:prompt {{
     $script:legacyCalls += 1
     if ($script:legacyCalls -gt 2) {{ throw 'recursive prompt wrapper' }}
-    & $script:__oxideterm_original_prompt
+    & $script:__taim_original_prompt
 }}
 {POWERSHELL_INTEGRATION}
 prompt
@@ -791,7 +791,7 @@ prompt
     #[test]
     fn bash_source_exposes_private_adapters_only_for_marked_sessions() {
         let unmarked_script = format!(
-            "unset LC_OXIDETERM_SESSION OXIDETERM_PRIVATE_OSC OXIDETERM_VIM_INTEGRATION OXIDETERM_EMACS_INTEGRATION\n{BASH_INTEGRATION}\nprintf '%s|%s|%s' \"${{OXIDETERM_PRIVATE_OSC-}}\" \"${{OXIDETERM_VIM_INTEGRATION-}}\" \"${{LC_OXIDETERM_SESSION-}}\""
+            "unset LC_TAIM_SESSION TAIM_PRIVATE_OSC TAIM_VIM_INTEGRATION TAIM_EMACS_INTEGRATION\n{BASH_INTEGRATION}\nprintf '%s|%s|%s' \"${{TAIM_PRIVATE_OSC-}}\" \"${{TAIM_VIM_INTEGRATION-}}\" \"${{LC_TAIM_SESSION-}}\""
         );
         let unmarked = std::process::Command::new("bash")
             .args(["--noprofile", "--norc", "-c", &unmarked_script])
@@ -801,7 +801,7 @@ prompt
         assert_eq!(String::from_utf8_lossy(&unmarked.stdout), "||");
 
         let marked_script = format!(
-            "HOME=/home/alice\nLC_OXIDETERM_SESSION=1\n{BASH_INTEGRATION}\nprintf '%s|%s|%s' \"${{OXIDETERM_PRIVATE_OSC-}}\" \"${{OXIDETERM_VIM_INTEGRATION-}}\" \"${{LC_OXIDETERM_SESSION-}}\""
+            "HOME=/home/alice\nLC_TAIM_SESSION=1\n{BASH_INTEGRATION}\nprintf '%s|%s|%s' \"${{TAIM_PRIVATE_OSC-}}\" \"${{TAIM_VIM_INTEGRATION-}}\" \"${{LC_TAIM_SESSION-}}\""
         );
         let marked = std::process::Command::new("bash")
             .args(["--noprofile", "--norc", "-c", &marked_script])
@@ -810,7 +810,7 @@ prompt
         assert!(marked.status.success());
         assert_eq!(
             String::from_utf8_lossy(&marked.stdout),
-            "1|/home/alice/.taim/shell-integration/oxideterm-free-type.vim|"
+            "1|/home/alice/.taim/shell-integration/taim-free-type.vim|"
         );
     }
 
@@ -818,7 +818,7 @@ prompt
     #[test]
     fn bash_source_emits_standard_osc7_with_encoded_path() {
         let script = format!(
-            "HOSTNAME='build host'\n{BASH_INTEGRATION}\ncd /tmp\n__oxideterm_emit_remote_metadata"
+            "HOSTNAME='build host'\n{BASH_INTEGRATION}\ncd /tmp\n__taim_emit_remote_metadata"
         );
         let output = std::process::Command::new("bash")
             .args(["--noprofile", "--norc", "-c", &script])
@@ -845,7 +845,7 @@ prompt
         assert!(scalar.status.success());
         assert_eq!(
             String::from_utf8_lossy(&scalar.stdout),
-            "__oxideterm_prompt_hook;existing-command"
+            "__taim_prompt_hook;existing-command"
         );
 
         let array_script = format!(
@@ -858,7 +858,7 @@ prompt
         assert!(array.status.success());
         assert_eq!(
             String::from_utf8_lossy(&array.stdout),
-            "first-command\nsecond-command\n__oxideterm_prompt_hook\n"
+            "first-command\nsecond-command\n__taim_prompt_hook\n"
         );
     }
 }

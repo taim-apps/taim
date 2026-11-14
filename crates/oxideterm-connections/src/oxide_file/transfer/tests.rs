@@ -17,7 +17,7 @@ mod tests {
 
     fn temp_store(name: &str) -> ConnectionStore {
         let path = std::env::temp_dir().join(format!(
-            "oxideterm-oxide-file-{name}-{}.json",
+            "taim-oxide-file-{name}-{}.json",
             Uuid::new_v4()
         ));
         ConnectionStore::load(path).unwrap()
@@ -25,7 +25,7 @@ mod tests {
 
     fn generated_private_key_text() -> String {
         let key_path =
-            std::env::temp_dir().join(format!("oxideterm-managed-key-{}.key", Uuid::new_v4()));
+            std::env::temp_dir().join(format!("taim-managed-key-{}.key", Uuid::new_v4()));
         let mut rng = UnwrapErr(SysRng);
         let key = PrivateKey::random(&mut rng, Algorithm::Ed25519).unwrap();
         key.write_openssh_file(&key_path, LineEnding::LF).unwrap();

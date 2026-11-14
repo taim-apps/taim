@@ -63,7 +63,7 @@
       "copy": "Sao chép",
       "copy_title": "Sao chép đầu ra lệnh",
       "copy_command": "Sao chép lệnh",
-      "send_to_ai": "Gửi tới Taim Sens",
+      "send_to_ai": "Gửi tới Taim Copilot",
       "fill_command_bar": "Điền vào thanh lệnh",
       "insert_selection_into_command": "Chèn vùng chọn tại đây",
       "replace_command_with_selection": "Thay lệnh bằng vùng chọn",
@@ -443,7 +443,7 @@
       "path_state_conflict": "C"
     },
     "ai": {
-      "title": "Taim Sens",
+      "title": "Taim Copilot",
       "api_key_required": "Cần API Key",
       "api_key_hint": "Cấu hình API key của bạn trong Cài đặt → AI để sử dụng tính năng này.",
       "context": "Ngữ cảnh:",

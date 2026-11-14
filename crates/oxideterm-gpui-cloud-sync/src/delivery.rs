@@ -893,12 +893,12 @@ async fn write_google_oauth_callback_response(
     success: bool,
 ) -> anyhow::Result<()> {
     let title = if success {
-        "OxideTerm Google Drive login finished"
+        "Taim Google Drive login finished"
     } else {
-        "OxideTerm Google Drive login failed"
+        "Taim Google Drive login failed"
     };
     let body = format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>{title}</title><body><h1>{title}</h1><p>You can return to OxideTerm now.</p></body>"
+        "<!doctype html><meta charset=\"utf-8\"><title>{title}</title><body><h1>{title}</h1><p>You can return to Taim now.</p></body>"
     );
     let response = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -1148,7 +1148,7 @@ fn create_cloud_sync_rollback_backup(
         &connection_ids,
         password,
         OxideExportOptions {
-            description: Some("Oxide Cloud Sync rollback backup".to_string()),
+            description: Some("Taim Cloud Sync rollback backup".to_string()),
             embed_keys: false,
             app_settings_json: Some(app_settings_json),
             plugin_settings,

@@ -3,7 +3,7 @@ use oxideterm_settings::{TerminalBackspaceSequence, TerminalDeleteSequence};
 
 #[test]
 fn legacy_navigation_emits_normal_application_and_modified_sequences() {
-    let normal = oxideterm_key_escape_sequence(
+    let normal = taim_key_escape_sequence(
         &Keystroke {
             key: "down".to_string(),
             ..Default::default()
@@ -14,7 +14,7 @@ fn legacy_navigation_emits_normal_application_and_modified_sequences() {
     );
     assert_eq!(normal.as_deref(), Some("\x1b[B"));
 
-    let app_cursor = oxideterm_key_escape_sequence(
+    let app_cursor = taim_key_escape_sequence(
         &Keystroke {
             key: "up".to_string(),
             ..Default::default()
@@ -25,7 +25,7 @@ fn legacy_navigation_emits_normal_application_and_modified_sequences() {
     );
     assert_eq!(app_cursor.as_deref(), Some("\x1bOA"));
 
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             modifiers: Modifiers {
                 control: true,
@@ -51,7 +51,7 @@ fn legacy_navigation_emits_normal_application_and_modified_sequences() {
     ];
 
     for (key, normal, app_cursor) in cases {
-        let normal_sequence = oxideterm_key_escape_sequence(
+        let normal_sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 ..Default::default()
@@ -62,7 +62,7 @@ fn legacy_navigation_emits_normal_application_and_modified_sequences() {
         );
         assert_eq!(normal_sequence.as_deref(), Some(normal));
 
-        let app_cursor_sequence = oxideterm_key_escape_sequence(
+        let app_cursor_sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 ..Default::default()
@@ -77,7 +77,7 @@ fn legacy_navigation_emits_normal_application_and_modified_sequences() {
 
 #[test]
 fn plain_text_input_and_tab_follow_separate_paths() {
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             key: "l".to_string(),
             key_char: Some("l".to_string()),
@@ -90,7 +90,7 @@ fn plain_text_input_and_tab_follow_separate_paths() {
 
     assert_eq!(sequence, None);
 
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             key: "tab".to_string(),
             ..Default::default()
@@ -169,7 +169,7 @@ fn kitty_keyboard_protocol_encodes_modes_modifiers_and_event_types() {
 
     assert_eq!(sequence.as_deref(), Some("\x1b[127;1u"));
 
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             key: "l".to_string(),
             key_char: Some("l".to_string()),
@@ -189,7 +189,7 @@ fn kitty_keyboard_protocol_encodes_modes_modifiers_and_event_types() {
         | TermMode::REPORT_EVENT_TYPES
         | TermMode::REPORT_ALTERNATE_KEYS;
     for (key, shifted_text) in [("a", "A"), (";", ":")] {
-        let sequence = oxideterm_key_escape_sequence(
+        let sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 key_char: Some(shifted_text.to_string()),
@@ -205,7 +205,7 @@ fn kitty_keyboard_protocol_encodes_modes_modifiers_and_event_types() {
         assert_eq!(sequence, None);
     }
 
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             key: "enter".to_string(),
             ..Default::default()
@@ -223,12 +223,12 @@ fn kitty_keyboard_protocol_encodes_modes_modifiers_and_event_types() {
         key_char: Some("a".to_string()),
         ..Default::default()
     };
-    let repeat = oxideterm_key_escape_sequence(&key, &mode, false, KittyKeyEventType::Repeat);
-    let release = oxideterm_key_escape_sequence(&key, &mode, false, KittyKeyEventType::Release);
+    let repeat = taim_key_escape_sequence(&key, &mode, false, KittyKeyEventType::Repeat);
+    let release = taim_key_escape_sequence(&key, &mode, false, KittyKeyEventType::Release);
     assert_eq!(repeat.as_deref(), Some("\x1b[97;1:2u"));
     assert_eq!(release.as_deref(), Some("\x1b[97;1:3u"));
 
-    let sequence = oxideterm_key_escape_sequence(
+    let sequence = taim_key_escape_sequence(
         &Keystroke {
             key: "f5".to_string(),
             ..Default::default()
@@ -243,7 +243,7 @@ fn kitty_keyboard_protocol_encodes_modes_modifiers_and_event_types() {
 #[test]
 fn ctrl_keys_emit_terminal_control_codes() {
     for byte in b'a'..=b'z' {
-        let sequence = oxideterm_key_escape_sequence(
+        let sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: char::from(byte).to_string(),
                 modifiers: Modifiers {
@@ -262,7 +262,7 @@ fn ctrl_keys_emit_terminal_control_codes() {
     }
 
     for byte in b'A'..=b'Z' {
-        let sequence = oxideterm_key_escape_sequence(
+        let sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: char::from(byte).to_string(),
                 modifiers: Modifiers {
@@ -292,7 +292,7 @@ fn ctrl_keys_emit_terminal_control_codes() {
     ];
 
     for (key, expected) in cases {
-        let sequence = oxideterm_key_escape_sequence(
+        let sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 modifiers: Modifiers {
@@ -337,7 +337,7 @@ fn function_keys_f1_through_f20_emit_plain_and_modified_sequences() {
     ];
 
     for (key, plain, shifted) in cases {
-        let plain_sequence = oxideterm_key_escape_sequence(
+        let plain_sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 ..Default::default()
@@ -348,7 +348,7 @@ fn function_keys_f1_through_f20_emit_plain_and_modified_sequences() {
         );
         assert_eq!(plain_sequence.as_deref(), Some(plain));
 
-        let shifted_sequence = oxideterm_key_escape_sequence(
+        let shifted_sequence = taim_key_escape_sequence(
             &Keystroke {
                 key: key.to_string(),
                 modifiers: Modifiers {
@@ -377,10 +377,10 @@ fn alt_meta_printable_keys_emit_escape_prefixed_ascii_when_enabled() {
     };
 
     let meta_enabled =
-        oxideterm_key_escape_sequence(&alt_x, &TermMode::default(), true, KittyKeyEventType::Press);
+        taim_key_escape_sequence(&alt_x, &TermMode::default(), true, KittyKeyEventType::Press);
     assert_eq!(meta_enabled.as_deref(), Some("\x1bx"));
 
-    let meta_disabled = oxideterm_key_escape_sequence(
+    let meta_disabled = taim_key_escape_sequence(
         &alt_x,
         &TermMode::default(),
         false,
@@ -392,7 +392,7 @@ fn alt_meta_printable_keys_emit_escape_prefixed_ascii_when_enabled() {
         assert_eq!(meta_disabled.as_deref(), Some("\x1bx"));
     }
 
-    let alt_shift_x = oxideterm_key_escape_sequence(
+    let alt_shift_x = taim_key_escape_sequence(
         &Keystroke {
             key: "x".to_string(),
             key_char: Some("X".to_string()),

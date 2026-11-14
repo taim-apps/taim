@@ -854,10 +854,6 @@ impl WorkspaceApp {
                     let message_key = match operation {
                         CliCompanionOperation::Install => "settings_view.general.cli_installed",
                         CliCompanionOperation::Uninstall => "settings_view.general.cli_uninstalled",
-                        CliCompanionOperation::UninstallLegacy => {
-                            "migration.cli_legacy_uninstalled"
-                        }
-                        CliCompanionOperation::Migrate => "migration.cli_migrated",
                         CliCompanionOperation::Refresh => unreachable!("handled above"),
                     };
                     self.push_ai_settings_toast(

@@ -171,7 +171,7 @@ fn set(args: SecretsSetArgs) -> CliResult<()> {
         SecretScopeArg::Portable => {
             let id = required_arg(args.id.as_deref(), "--id", args.json)?;
             validate_portable_secret_kind(args.key.as_deref(), args.json)?;
-            // Portable AI-provider secrets use the same keychain entry that .oxide export encrypts.
+            // Portable AI-provider secrets use the same keychain entry that .taim export encrypts.
             AiProviderKeyStore::new()
                 .store_provider_key(&id, value)
                 .map_err(|error| runtime_error(error, args.json))?;
@@ -304,7 +304,7 @@ fn set_imported_secret(args: SecretsSetArgs, value: Zeroizing<String>) -> CliRes
         SecretScopeArg::Portable => {
             let id = required_arg(args.id.as_deref(), "--id", args.json)?;
             validate_portable_secret_kind(args.key.as_deref(), args.json)?;
-            // Portable secrets decrypt into AI provider keychain entries, matching .oxide import.
+            // Portable secrets decrypt into AI provider keychain entries, matching .taim import.
             AiProviderKeyStore::new()
                 .store_provider_key(&id, value)
                 .map_err(|error| runtime_error(error, args.json))

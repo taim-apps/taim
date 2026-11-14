@@ -210,7 +210,7 @@ where
     T: Copy + Eq,
 {
     // Dialog footer key handling has the same browser contract across standard
-    // confirms, Cloud Sync confirms, keybinding recorder, and .oxide
+    // confirms, Cloud Sync confirms, keybinding recorder, and .taim
     // import/export: Escape closes, Tab/arrows move focus, Home/End jump to
     // the footer edges, and Enter/Space activates the focused action.
     match key {

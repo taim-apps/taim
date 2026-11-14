@@ -152,9 +152,9 @@ mod tests {
 
     #[test]
     fn tracks_expansion_selection_and_children() {
-        let root = IdeLocation::local("/tmp/oxideterm");
+        let root = IdeLocation::local("/tmp/taim");
         let child = FileTreeEntry {
-            location: IdeLocation::local("/tmp/oxideterm/main.rs"),
+            location: IdeLocation::local("/tmp/taim/main.rs"),
             kind: FileKind::File,
             name: "main.rs".into(),
             version: SavedFileVersion::unknown(),

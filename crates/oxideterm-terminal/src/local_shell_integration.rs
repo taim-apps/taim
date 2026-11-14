@@ -9,8 +9,8 @@ use crate::{
     VIM_FREE_TYPE_INTEGRATION_SOURCE, local_shell::shell_args_for_profile,
 };
 
-const VIM_FREE_TYPE_INTEGRATION_ENV: &str = "OXIDETERM_VIM_INTEGRATION";
-const EMACS_FREE_TYPE_INTEGRATION_ENV: &str = "OXIDETERM_EMACS_INTEGRATION";
+const VIM_FREE_TYPE_INTEGRATION_ENV: &str = "TAIM_VIM_INTEGRATION";
+const EMACS_FREE_TYPE_INTEGRATION_ENV: &str = "TAIM_EMACS_INTEGRATION";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerminalCwdIntegrationLaunchState {
@@ -105,11 +105,11 @@ pub(crate) fn prepare_local_shell_launch(
 
 fn prepare_editor_integration(env: &mut HashMap<String, String>) -> Result<LocalShellIntegration> {
     let directory = tempfile::Builder::new()
-        .prefix("oxideterm-editor-")
+        .prefix("taim-editor-")
         .tempdir()
         .context("create temporary editor integration directory")?;
-    let vim_path = directory.path().join("oxideterm-free-type.vim");
-    let emacs_path = directory.path().join("oxideterm-free-type.el");
+    let vim_path = directory.path().join("taim-free-type.vim");
+    let emacs_path = directory.path().join("taim-free-type.el");
     write_private_file(&vim_path, VIM_FREE_TYPE_INTEGRATION_SOURCE)?;
     write_private_file(&emacs_path, EMACS_FREE_TYPE_INTEGRATION_SOURCE)?;
     env.insert(
@@ -136,7 +136,7 @@ fn prepare_known_shell(
     }
 
     let directory = tempfile::Builder::new()
-        .prefix("oxideterm-shell-")
+        .prefix("taim-shell-")
         .tempdir()
         .context("create temporary shell integration directory")?;
     let args = match shell.id.as_str() {
@@ -202,7 +202,7 @@ fn prepare_zsh(
             .map(|path| posix_quote(&path.display().to_string()))
             .unwrap_or_else(|| "\"$HOME\"".to_string());
         format!(
-            "typeset -g __oxideterm_user_zdotdir={}\ntypeset -g __oxideterm_integration_zdotdir={}\n{}\nsetopt RCS",
+            "typeset -g __taim_user_zdotdir={}\ntypeset -g __taim_integration_zdotdir={}\n{}\nsetopt RCS",
             user_zdotdir,
             posix_quote(&directory.display().to_string()),
             zsh_source_user_file(".zshenv", directory, false),
@@ -298,12 +298,12 @@ fn write_private_file(path: &Path, content: &str) -> Result<()> {
 fn zsh_source_user_file(name: &str, integration_directory: &Path, final_user_file: bool) -> String {
     // Global startup files may derive HISTFILE from the temporary ZDOTDIR before user files run.
     let source = format!(
-        "export ZDOTDIR=\"$__oxideterm_user_zdotdir\"\nif [[ -n \"${{HISTFILE:-}}\" && \"$HISTFILE\" == \"$__oxideterm_integration_zdotdir/\"* ]]; then\n    HISTFILE=\"$ZDOTDIR/${{HISTFILE#\"$__oxideterm_integration_zdotdir\"/}}\"\nfi\nif [[ -r \"$ZDOTDIR/{name}\" ]]; then source \"$ZDOTDIR/{name}\"; fi\n__oxideterm_user_zdotdir=\"${{ZDOTDIR:-$HOME}}\""
+        "export ZDOTDIR=\"$__taim_user_zdotdir\"\nif [[ -n \"${{HISTFILE:-}}\" && \"$HISTFILE\" == \"$__taim_integration_zdotdir/\"* ]]; then\n    HISTFILE=\"$ZDOTDIR/${{HISTFILE#\"$__taim_integration_zdotdir\"/}}\"\nfi\nif [[ -r \"$ZDOTDIR/{name}\" ]]; then source \"$ZDOTDIR/{name}\"; fi\n__taim_user_zdotdir=\"${{ZDOTDIR:-$HOME}}\""
     );
     if final_user_file {
         // Restore the user's effective ZDOTDIR for the interactive session.
         format!(
-            "{source}\nexport ZDOTDIR=\"$__oxideterm_user_zdotdir\"\nunset __oxideterm_user_zdotdir __oxideterm_integration_zdotdir"
+            "{source}\nexport ZDOTDIR=\"$__taim_user_zdotdir\"\nunset __taim_user_zdotdir __taim_integration_zdotdir"
         )
     } else {
         // Route the next startup stage back through the temporary integration directory.
@@ -315,15 +315,15 @@ fn zsh_source_user_file(name: &str, integration_directory: &Path, final_user_fil
 }
 
 fn posix_prompt_hook() -> String {
-    r#"__oxideterm_pct_path() {
+    r#"__taim_pct_path() {
     command printf '%s' "$1" | command od -An -tx1 -v | command tr -d ' \n' | command sed 's/../%&/g; s|%2f|/|g'
 }
-__oxideterm_emit_cwd() {
-    __oxideterm_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return
-    command printf '\033]7;file://%s\007' "$(__oxideterm_pct_path "$__oxideterm_cwd")"
+__taim_emit_cwd() {
+    __taim_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return
+    command printf '\033]7;file://%s\007' "$(__taim_pct_path "$__taim_cwd")"
 }
-PROMPT_COMMAND="__oxideterm_emit_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-__oxideterm_emit_cwd"#.to_string()
+PROMPT_COMMAND="__taim_emit_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+__taim_emit_cwd"#.to_string()
 }
 
 fn zsh_prompt_hook(import_history: bool) -> String {
@@ -337,67 +337,67 @@ fi"#
     };
     format!(
         r#"{history_hook}
-function __oxideterm_pct_path() {{
+function __taim_pct_path() {{
     command printf '%s' "$1" | command od -An -tx1 -v | command tr -d ' \n' | command sed 's/../%&/g; s|%2f|/|g'
 }}
-function __oxideterm_emit_cwd() {{
-    local __oxideterm_cwd="${{PWD:A}}"
-    command printf '\033]7;file://%s\007' "$(__oxideterm_pct_path "$__oxideterm_cwd")"
+function __taim_emit_cwd() {{
+    local __taim_cwd="${{PWD:A}}"
+    command printf '\033]7;file://%s\007' "$(__taim_pct_path "$__taim_cwd")"
 }}
 autoload -Uz add-zsh-hook
 autoload +X add-zsh-hook
-add-zsh-hook precmd __oxideterm_emit_cwd
-__oxideterm_emit_cwd"#
+add-zsh-hook precmd __taim_emit_cwd
+__taim_emit_cwd"#
     )
 }
 
 fn fish_prompt_hook() -> String {
-    r#"function __oxideterm_pct_path
+    r#"function __taim_pct_path
     command printf '%s' "$argv[1]" | command od -An -tx1 -v | command tr -d ' \n' | command sed 's/../%&/g; s|%2f|/|g'
 end
-function __oxideterm_emit_cwd --on-event fish_prompt
-    set -l __oxideterm_cwd (pwd -P 2>/dev/null; or pwd 2>/dev/null)
-    command printf '\033]7;file://%s\007' (__oxideterm_pct_path "$__oxideterm_cwd")
+function __taim_emit_cwd --on-event fish_prompt
+    set -l __taim_cwd (pwd -P 2>/dev/null; or pwd 2>/dev/null)
+    command printf '\033]7;file://%s\007' (__taim_pct_path "$__taim_cwd")
 end
-__oxideterm_emit_cwd"#
+__taim_emit_cwd"#
         .to_string()
 }
 
 fn nushell_prompt_hook() -> String {
-    r#"def __oxideterm_pct_path [value: string] {
+    r#"def __taim_pct_path [value: string] {
     ^printf '%s' $value | ^od -An -tx1 -v | ^tr -d ' \n' | ^sed 's/../%&/g; s|%2f|/|g'
 }
-def __oxideterm_emit_cwd [] {
-    print --no-newline $"\u{1b}]7;file://(__oxideterm_pct_path (pwd))\u{07}"
+def __taim_emit_cwd [] {
+    print --no-newline $"\u{1b}]7;file://(__taim_pct_path (pwd))\u{07}"
 }
-$env.config = ($env.config | upsert hooks.pre_prompt (($env.config.hooks.pre_prompt? | default []) | append {|| __oxideterm_emit_cwd }))
-__oxideterm_emit_cwd"#
+$env.config = ($env.config | upsert hooks.pre_prompt (($env.config.hooks.pre_prompt? | default []) | append {|| __taim_emit_cwd }))
+__taim_emit_cwd"#
         .to_string()
 }
 
 fn powershell_prompt_hook() -> String {
-    r#"$script:__oxideterm_original_prompt = $null
+    r#"$script:__taim_original_prompt = $null
 if (Test-Path Function:\prompt) {
-    $script:__oxideterm_original_prompt = (Get-Command prompt).ScriptBlock
+    $script:__taim_original_prompt = (Get-Command prompt).ScriptBlock
 }
-function global:__oxideterm_pct_path {
+function global:__taim_pct_path {
     param([string]$Value)
     [Uri]::EscapeDataString($Value)
 }
-function global:__oxideterm_emit_cwd {
+function global:__taim_emit_cwd {
     $location = Get-Location
     $cwd = if ($location.ProviderPath) { $location.ProviderPath } else { $location.Path }
-    [Console]::Out.Write("$([char]27)]7;$(__oxideterm_pct_path $cwd)$([char]7)")
+    [Console]::Out.Write("$([char]27)]7;$(__taim_pct_path $cwd)$([char]7)")
 }
 function global:prompt {
-    __oxideterm_emit_cwd
-    if ($script:__oxideterm_original_prompt) {
-        & $script:__oxideterm_original_prompt
+    __taim_emit_cwd
+    if ($script:__taim_original_prompt) {
+        & $script:__taim_original_prompt
     } else {
         "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) "
     }
 }
-__oxideterm_emit_cwd"#
+__taim_emit_cwd"#
         .to_string()
 }
 
@@ -459,7 +459,7 @@ mod tests {
                 launch
                     .args
                     .iter()
-                    .any(|arg| arg.contains("oxideterm-shell-"))
+                    .any(|arg| arg.contains("taim-shell-"))
                     || matches!(shell_id, "zsh"),
                 "{shell_id}"
             );
@@ -560,7 +560,7 @@ mod tests {
         .expect("write user Zsh config");
         fs::write(
             user_config.path().join(".zsh_history"),
-            "oxideterm-history-probe\n",
+            "taim-history-probe\n",
         )
         .expect("write user Zsh history");
 
@@ -584,7 +584,7 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
 
         assert!(
-            output.status.success() && stdout.contains("oxideterm-history-probe"),
+            output.status.success() && stdout.contains("taim-history-probe"),
             "integrated Zsh did not load original history: stdout={stdout:?}, stderr={:?}",
             String::from_utf8_lossy(&output.stderr)
         );

@@ -5,8 +5,8 @@
 
 use super::*;
 
-/// Official catalog endpoint shipped with OxideTerm builds.
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v1/index.json";
+/// Official catalog endpoint shipped with Taim builds.
+pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/taim-plugins/main/registry/v1/index.json";
 const NATIVE_PLUGIN_REGISTRY_VERSION: u32 = 1;
 // The catalog is metadata, not a package transport. Keep malformed endpoints
 // from allocating package-sized responses on the application runtime.
@@ -253,7 +253,7 @@ impl NativePluginRegistry {
     }
 
     pub fn registry_entry_supports_current_version(entry: &NativePluginRegistryEntry) -> bool {
-        let Some(required) = entry.min_oxideterm_version.as_deref() else {
+        let Some(required) = entry.min_taim_version.as_deref() else {
             return true;
         };
         let Ok(required) = semver::Version::parse(required) else {
@@ -535,16 +535,6 @@ impl NativePluginRegistry {
             .cloned()
             .ok_or_else(|| format!("Plugin \"{plugin_id}\" is not discovered"))?;
 
-        if matches!(
-            plugin_snapshot.runtime_plan,
-            NativePluginRuntimePlan::UnsupportedLegacyJs { .. }
-        ) && enabled
-        {
-            return Err(
-                "Legacy Tauri JavaScript plugins cannot be enabled in native mode".to_string(),
-            );
-        }
-
         let entry = self
             .config
             .plugins
@@ -769,10 +759,10 @@ fn validate_native_plugin_registry(registry: &NativePluginRegistryIndex) -> Resu
                 entry.id
             )
         })?;
-        if let Some(required) = entry.min_oxideterm_version.as_deref() {
+        if let Some(required) = entry.min_taim_version.as_deref() {
             semver::Version::parse(required).map_err(|error| {
                 format!(
-                    "Plugin registry entry \"{}\" has invalid minimum OxideTerm version: {error}",
+                    "Plugin registry entry \"{}\" has invalid minimum Taim version: {error}",
                     entry.id
                 )
             })?;
