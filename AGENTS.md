@@ -12,6 +12,32 @@
 - 使用语义清晰的变量、类型和函数名，不硬编码可推导或已有常量表达的值。
 - 若存在多种合理解释且选择会显著改变结果，先说明差异并请求确认。
 
+## 上游合并与品牌一致性
+
+本仓库基于上游 `oxideterm` 派生，用户可见品牌统一为 **Taim**。合并上游分支（`github/main` 等）后，上游带来的旧品牌标识必须在本仓库内改写回 Taim，不能直接沿用。
+
+需要改写的范围：
+
+- UI 文案、错误消息与帮助文本：`crates/oxideterm-i18n/locales/` 下全部语言包中的 `OxideTerm` 表述，以及 Rust 源码里直接出现在报错与日志中的字符串。
+- CLI：命令名与示例（`taim`）、补全脚本安装路径（`~/.zfunc/_taim` 等）、帮助文本。
+- 环境变量前缀：`TAIM_*`（如 `TAIM_CONFIG_DIR`、`TAIM_RENDER_PROFILE`、`TAIM_PRIVATE_OSC`、`TAIM_VIM_INTEGRATION`），以及注入终端的 `TERM_PROGRAM=taim`。
+- 本地数据路径：默认配置目录 `~/.taim`、XDG 目录名、临时文件名前缀（如 `taim-single-instance`）。
+- 钥匙串与系统标识：`com.taim.*` 服务名、桌面项 ID、Linux 包名与图标名、macOS bundle ID。
+- 便携包与导出产物：`.taim` 文件扩展名、后台图像资源文件名（`taim-ambient-v1.png` 等）。
+- AI 助手名称：`Taim Copilot`。
+- 插件注册表字段：`min_taim_version`。
+- 构建与发布脚本、文档中出现的 CLI 与 helper 二进制名（`taim`、`taim-native`、`taim-update-helper`、`taim-rdp-helper`、`taim-vnc-helper`）。
+
+不得改写的范围：
+
+- 内部 crate 名与目录名（`crates/oxideterm-*`）、Rust 模块路径与依赖引用。
+- vendored 上游目录（`crates/gpui-ce`、`crates/alacritty-terminal`、`crates/vte`、`crates/russh-sftp`）的补丁账本文件名与账本正文、上游 GPL 归属与商标声明。
+- 上游来源署名与第三方版权声明中必须保留的上游名称。
+
+项目尚未发布，合并上游时不要为旧品牌新增迁移标记、兼容分支或回退路径；发现旧的 `OxideTerm` 残留时直接改掉，而不是加兼容层。改名后必须核对编译期与运行期的一致性：环境变量名两侧一致、二进制名与 `Cargo.toml` 声明一致、脚本产出名与打包校验脚本一致。
+
+历史改名提交 `e19c0946` 是本规则的参照实现，合并上游时可对照其覆盖范围检查遗漏项。
+
 ## 实现要求
 
 - 所有代码注释必须使用中文，并说明原因、边界或所有权，不复述代码表面行为。
