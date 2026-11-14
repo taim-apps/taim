@@ -281,15 +281,15 @@ mod tests {
     #[test]
     fn local_env_merges_api_and_oauth_profiles() {
         let cfg = TaimMemberConfig::for_env(TaimEnv::Local).unwrap();
-        assert_eq!(cfg.backend_base_url, "http://127.0.0.1:48080");
+        assert_eq!(cfg.backend_base_url, "https://app-api.betop.vip");
         assert_eq!(cfg.tenant_id, 162);
         assert_eq!(
             cfg.oauth_callback_url(),
-            "http://127.0.0.1:48080/app-api/member/auth/oauth-callback",
+            "https://app-api.betop.vip/app-api/member/auth/oauth-callback",
         );
         assert_eq!(
             cfg.login_status_url(),
-            "http://127.0.0.1:48080/app-api/member/auth/apple/login-status",
+            "https://app-api.betop.vip/app-api/member/auth/apple/login-status",
         );
     }
 

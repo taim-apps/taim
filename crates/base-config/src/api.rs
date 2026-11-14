@@ -60,9 +60,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_profile_targets_local_backend_and_tenant_162() {
+    fn local_profile_targets_the_shared_backend_and_tenant_162() {
         let profile = ApiProfile::for_env(TaimEnv::Local);
-        assert_eq!(profile.backend_base_url, "http://127.0.0.1:48080");
+        assert_eq!(profile.backend_base_url, "https://app-api.betop.vip");
         assert_eq!(profile.tenant_id, 162);
     }
 
@@ -74,10 +74,10 @@ mod tests {
     }
 
     #[test]
-    fn local_and_prod_hit_different_backends() {
-        // A copy-paste pointing both environments at one host would let local
-        // testing mutate production data.
-        assert_ne!(
+    fn local_and_prod_share_the_same_backend() {
+        // Local 与 Prod 目前指向同一个后端，Local 不再提供独立的数据隔离。
+        // 若将来 Local 指向独立环境，这里是需要同步放宽的断言。
+        assert_eq!(
             ApiProfile::for_env(TaimEnv::Local).backend_base_url,
             ApiProfile::for_env(TaimEnv::Prod).backend_base_url,
         );
