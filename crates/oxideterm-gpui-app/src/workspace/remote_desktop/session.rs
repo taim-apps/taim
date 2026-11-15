@@ -3236,7 +3236,7 @@ mod tests {
         {
             let tab_id = TabId(index as u64 + 100);
             let mut provider = oxideterm_remote_desktop::builtin_provider_manifest(protocol);
-            provider.id = format!("com.taim.remote-desktop.{}", protocol.provider_id());
+            provider.id = format!("com.oxideterm.remote-desktop.{}", protocol.provider_id());
             let (request_tx, request_rx) = mpsc::channel();
             let (completed_tx, completed_rx) = mpsc::channel();
             let worker = thread::spawn(move || {

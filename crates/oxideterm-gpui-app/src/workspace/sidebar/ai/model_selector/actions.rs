@@ -201,7 +201,7 @@ impl WorkspaceApp {
         };
         // Only the native Codex adapter promises model metadata during session/new.
         // Other ACP agents keep their existing first-prompt or explicit-model behavior.
-        if agent.plugin_id.as_deref() != Some("com.taim.acp.codex")
+        if agent.plugin_id.as_deref() != Some("com.oxideterm.acp.codex")
             && !oxideterm_ai::acp_model_report_is_available_during_session_start(&agent.args)
         {
             return;
@@ -710,7 +710,7 @@ impl WorkspaceApp {
             if self.ai_acp_model_discovery_is_pending(agent_id, cx) {
                 self.i18n.t("ai.model_selector.agent_model_loading")
             } else if agent.is_some_and(|agent| {
-                agent.plugin_id.as_deref() == Some("com.taim.acp.claude-code")
+                agent.plugin_id.as_deref() == Some("com.oxideterm.acp.claude-code")
                     || oxideterm_ai::acp_model_report_is_deferred_until_first_prompt(&agent.args)
             }) {
                 self.i18n

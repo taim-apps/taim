@@ -419,10 +419,10 @@ impl PluginWorkspaceEntity {
             || self.release_shutdown_started
             || self
                 .remote_desktop_install_pending
-                .contains("com.taim.terminal.mosh")
+                .contains("com.oxideterm.terminal.mosh")
             || self
                 .remote_desktop_removals
-                .contains("com.taim.terminal.mosh")
+                .contains("com.oxideterm.terminal.mosh")
         {
             None
         } else {
@@ -1254,10 +1254,10 @@ impl PluginWorkspaceEntity {
         if overwrite
             && expected_id
                 .as_deref()
-                .is_none_or(|id| id == "com.taim.terminal.mosh")
+                .is_none_or(|id| id == "com.oxideterm.terminal.mosh")
         {
             self.remote_desktop_install_pending
-                .insert("com.taim.terminal.mosh".into());
+                .insert("com.oxideterm.terminal.mosh".into());
         }
         let delivery_tx = self.manager_delivery_tx.clone();
         let mut audit = plugin_management_audit(
@@ -1485,7 +1485,7 @@ impl PluginWorkspaceEntity {
             .filter(|provider| overwrite && expected_id == provider.id)
             .map(|provider| provider.id)
             .collect();
-        if overwrite && expected_id == "com.taim.terminal.mosh" {
+        if overwrite && expected_id == "com.oxideterm.terminal.mosh" {
             self.remote_desktop_install_pending
                 .insert(expected_id.clone());
         }

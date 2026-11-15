@@ -2344,18 +2344,18 @@ mod tests {
             (
                 Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp),
                 "RDP",
-                "com.taim.remote-desktop.rdp",
+                "com.oxideterm.remote-desktop.rdp",
             ),
             (
                 Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Vnc),
                 "VNC",
-                "com.taim.remote-desktop.vnc",
+                "com.oxideterm.remote-desktop.vnc",
             ),
-            (None, "Mosh", "com.taim.terminal.mosh"),
-            (None, "Codex", "com.taim.acp.codex"),
+            (None, "Mosh", "com.oxideterm.terminal.mosh"),
+            (None, "Codex", "com.oxideterm.acp.codex"),
         ] {
             cx.update(|window, cx| workspace.update(cx, |workspace, cx| {
-                let acp_agent_id = if id == "com.taim.acp.codex" {
+                let acp_agent_id = if id == "com.oxideterm.acp.codex" {
                     workspace.edit_settings(|settings| oxideterm_settings_model::ai_add_acp_plugin_agent(settings, id, name), cx);
                     Some(workspace.settings_store.settings().ai.acp_agents.iter()
                         .find(|agent| agent.plugin_id.as_deref() == Some(id)).unwrap().id.clone())
@@ -2398,7 +2398,7 @@ mod tests {
                     Some(protocol) => ("remote-desktop", serde_json::json!({
                         "remoteDesktop": {"protocol": protocol.provider_id(), "protocolVersion": 1}
                     })),
-                    None if id == "com.taim.terminal.mosh" => ("terminal-transport", serde_json::json!({
+                    None if id == "com.oxideterm.terminal.mosh" => ("terminal-transport", serde_json::json!({
                         "terminalTransport": {"protocol": "mosh", "protocolVersion": 1}
                     })),
                     None => ("acp", serde_json::Value::Null),

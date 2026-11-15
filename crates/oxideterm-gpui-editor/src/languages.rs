@@ -80,7 +80,7 @@ pub fn render_language_plugin_notice(
     let definition = plugins.definitions.get(&language);
     let name = definition
         .map(|entry| entry.plugin_id.clone())
-        .unwrap_or_else(|| format!("com.taim.language.{key}"));
+        .unwrap_or_else(|| format!("com.oxideterm.language.{key}"));
     let display_name = definition
         .and_then(|entry| entry.definition.display_name.as_deref())
         .or_else(|| language.plugin_display_name())?;

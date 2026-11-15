@@ -573,7 +573,7 @@ impl WorkspaceApp {
                 if matches!(&intent, SshConnectionIntent::Mosh(_))
                     && self.plugin_entity.read(cx).mosh_executable().is_none()
                 {
-                    self.show_required_plugin_notice("com.taim.terminal.mosh", "Mosh", cx);
+                    self.show_required_plugin_notice("com.oxideterm.terminal.mosh", "Mosh", cx);
                 }
                 self.fail_public_mcp_mosh_open_for_intent(&intent, message.clone());
                 let reported_to_form = self.connection_flow.update(cx, |connection_flow, cx| {
@@ -1402,8 +1402,8 @@ impl WorkspaceApp {
             SshConnectionIntent::Mosh(options) => {
                 let Some(executable) = self.plugin_entity.read(cx).mosh_executable() else {
                     let message =
-                        self.plugin_requirement_message("com.taim.terminal.mosh", "Mosh", cx);
-                    self.show_required_plugin_notice("com.taim.terminal.mosh", "Mosh", cx);
+                        self.plugin_requirement_message("com.oxideterm.terminal.mosh", "Mosh", cx);
+                    self.show_required_plugin_notice("com.oxideterm.terminal.mosh", "Mosh", cx);
                     self.fail_public_mcp_mosh_open_for_intent(
                         &SshConnectionIntent::Mosh(options),
                         message.clone(),
