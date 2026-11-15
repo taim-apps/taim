@@ -50,7 +50,7 @@ use crate::uri::ConnectionUriArgs;
     long_about = "Taim headless management CLI for settings, saved connections, portable .taim bundles, cloud sync, backups, and support diagnostics."
 )]
 #[command(
-    after_help = "Examples:\n  taim doctor --strict\n  taim settings validate --strict --json\n  taim connections search prod\n  taim backup create --output ./taim-backup.json --json\n  taim taim export ./profile.taim --connection prod --password-stdin\n  taim cloud-sync push --dry-run --json\n  taim portable status --json\n  taim completion zsh > ~/.zfunc/_taim"
+    after_help = "Examples:\n  taim doctor --strict\n  taim settings validate --strict --json\n  taim connections search prod\n  taim backup create --output ./taim-backup.json --json\n  taim oxide export ./profile.taim --connection prod --password-stdin\n  taim cloud-sync push --dry-run --json\n  taim portable status --json\n  taim completion zsh > ~/.zfunc/_taim"
 )]
 pub struct Cli {
     #[arg(
@@ -253,7 +253,6 @@ pub enum Command {
     #[command(about = "Inspect and manage keychain-backed secrets")]
     Secrets(SecretsCommand),
     #[command(about = "Validate, import, and export portable .taim bundles")]
-    #[command(name = "taim")]
     Oxide(OxideCommand),
     #[command(name = "cloud-sync")]
     #[command(about = "Inspect, configure, and operate cloud sync")]

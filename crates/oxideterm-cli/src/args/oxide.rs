@@ -10,7 +10,7 @@ use super::WriteArgs;
     long_about = "Validate, preview, import, and export portable .taim bundles. Passwords can be supplied through stdin or an environment variable so they do not appear in shell history."
 )]
 #[command(
-    after_help = "Examples:\n  taim taim validate ./profile.taim\n  taim taim preview-import ./profile.taim --password-stdin --json\n  taim taim import ./profile.taim --strategy merge --import-portable-secrets --yes\n  taim taim export ./profile.taim --connection prod --include-portable-secrets --password-env OXIDE_PASSWORD\n  taim taim export ./profile.taim --no-plugin-settings --overwrite"
+    after_help = "Examples:\n  taim oxide validate ./profile.taim\n  taim oxide preview-import ./profile.taim --password-stdin --json\n  taim oxide import ./profile.taim --strategy merge --import-portable-secrets --yes\n  taim oxide export ./profile.taim --connection prod --include-portable-secrets --password-env TAIM_PASSWORD\n  taim oxide export ./profile.taim --no-plugin-settings --overwrite"
 )]
 pub struct OxideCommand {
     #[command(subcommand)]

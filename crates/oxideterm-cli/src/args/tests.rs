@@ -247,7 +247,7 @@ fn parses_connections_apply_snapshot_strategy() {
 fn parses_oxide_preview_import() {
     let cli = Cli::parse_from([
         "taim",
-        "taim",
+        "oxide",
         "preview-import",
         "bundle.taim",
         "--strategy",
@@ -271,13 +271,13 @@ fn parses_oxide_preview_import() {
 fn parses_oxide_import_defaults_to_dry_run_until_yes() {
     let cli = Cli::parse_from([
         "taim",
-        "taim",
+        "oxide",
         "import",
         "bundle.taim",
         "--strategy",
         "merge",
         "--password-env",
-        "OXIDE_PASSWORD",
+        "TAIM_PASSWORD",
         "--section",
         "appearance",
         "--no-quick-commands",
@@ -294,7 +294,7 @@ fn parses_oxide_import_defaults_to_dry_run_until_yes() {
     assert_eq!(args.strategy, OxideImportStrategy::Merge);
     assert_eq!(
         args.password.password_env.as_deref(),
-        Some("OXIDE_PASSWORD")
+        Some("TAIM_PASSWORD")
     );
     assert!(!args.write.yes);
     assert_eq!(args.sections, vec!["appearance"]);
@@ -307,7 +307,7 @@ fn parses_oxide_import_defaults_to_dry_run_until_yes() {
 fn parses_oxide_export() {
     let cli = Cli::parse_from([
         "taim",
-        "taim",
+        "oxide",
         "export",
         "bundle.taim",
         "--connection",
