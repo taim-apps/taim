@@ -146,7 +146,7 @@ const IDE_KEYS: &[&str] = &[
     "wordWrap",
 ];
 const LOCAL_TERMINAL_KEYS: &[&str] = &[
-    // shellPaths is device-local: neither cloud sync nor .oxide imports may replace it.
+    // shellPaths is device-local: neither cloud sync nor .taim imports may replace it.
     "defaultShellId",
     "recentShellIds",
     "defaultCwd",
