@@ -8,6 +8,7 @@ pub(in crate::workspace) const AI_INLINE_PANEL_LOADING_BAR_HEIGHT: f32 = 2.0;
 #[derive(Default)]
 pub(in crate::workspace) struct AiInlinePanelState {
     pub(in crate::workspace) open: bool,
+    pub(in crate::workspace) target: Option<(PaneId, TerminalSessionId)>,
     pub(in crate::workspace) prompt: String,
     pub(in crate::workspace) response: String,
     /// 面板上直接显示的失败文案，由工作区侧本地化后写入。
@@ -34,6 +35,31 @@ pub(in crate::workspace) struct AiInlinePanelPlacement {
 }
 
 impl WorkspaceApp {
+    pub(in crate::workspace) fn terminal_ai_inline_target_pane(
+        &self,
+        cx: &App,
+    ) -> Option<Entity<TerminalPane>> {
+        let (pane_id, session_id) = self.ai_entity.read(cx).terminal_inline_panel().target?;
+        self.tab_host
+            .read(cx)
+            .terminal_pane_for_target(pane_id, session_id)
+    }
+
+    pub(in crate::workspace) fn terminal_ai_inline_window(
+        &self,
+        cx: &App,
+    ) -> Option<gpui::WindowId> {
+        let (_, session_id) = self.ai_entity.read(cx).terminal_inline_panel().target?;
+        let host = self.tab_host.read(cx);
+        let location = host.terminal_location(session_id)?;
+        host.detached_window_handle(location.tab_id)
+            .or_else(|| {
+                self.window_registry
+                    .handle_for_role(crate::workspace::window_registry::WindowRole::Main)
+            })
+            .map(|handle| handle.window_id())
+    }
+
     fn terminal_ai_keybinding_label(&self, id: &str) -> Option<String> {
         crate::keybindings::action_definition(id)
             .and_then(|definition| {
@@ -63,14 +89,21 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(id) = self.active_pane_id(cx) {
-            self.hide_search(id, cx);
-        }
+        let Some(pane_id) = self.terminal_pane_for_window(window, cx) else {
+            return;
+        };
+        let Some(session_id) = self.session_id_for_pane(pane_id, cx) else {
+            return;
+        };
+        self.hide_search(pane_id, cx);
         self.close_terminal_command_overlays(cx);
         self.close_ai_model_selector(cx);
 
         let selection = self
-            .active_pane(cx)
+            .tab_host
+            .read(cx)
+            .panes()
+            .get(&pane_id)
             .and_then(|pane| pane.read(cx).selected_text_snapshot())
             .unwrap_or_default();
         let sanitized_selection = truncate_ai_inline_context(
@@ -79,6 +112,7 @@ impl WorkspaceApp {
         );
         self.ai_entity.update(cx, |ai, _cx| {
             ai.open_terminal_inline_panel(sanitized_selection);
+            ai.terminal_inline_panel_mut().target = Some((pane_id, session_id));
         });
 
         window.focus(&self.focus_handle, cx);
@@ -91,11 +125,16 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let pane = self.terminal_ai_inline_target_pane(cx);
+        let own_window =
+            self.terminal_ai_inline_window(cx) == Some(window.window_handle().window_id());
         self.ai_entity
             .update(cx, |ai, _cx| ai.close_terminal_inline_panel());
         self.ime_marked_text = None;
         self.close_ai_model_selector(cx);
-        self.focus_active_pane(window, cx);
+        if own_window && let Some(pane) = pane {
+            pane.update(cx, |pane, cx| pane.focus(window, cx));
+        }
         cx.notify();
     }
 
@@ -105,9 +144,16 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.terminal_ai_inline_window(cx) != Some(window.window_handle().window_id()) {
+            return false;
+        }
         let (panel_open, panel_loading, response_is_empty) = {
             let panel = self.ai_entity.read(cx).terminal_inline_panel();
-            (panel.open, panel.loading, panel.response.trim().is_empty())
+            (
+                panel.open && panel.prompt_focused,
+                panel.loading,
+                panel.response.trim().is_empty(),
+            )
         };
         let submit = crate::keybindings::keystroke_matches_action(
             &event.keystroke,
@@ -201,25 +247,11 @@ impl WorkspaceApp {
         let focused = prompt_focused;
         let marked_text = self.marked_text_for_target(target, cx);
         let selected_range = self.ime_selected_range_for_target(target, cx);
-        let showing_placeholder = prompt.is_empty() && marked_text.is_none();
         let placeholder = if has_selection {
             self.i18n.t("terminal.ai.selection_placeholder")
         } else {
             self.i18n.t("terminal.ai.inline_placeholder")
         };
-        let prompt_text = if showing_placeholder {
-            placeholder
-        } else {
-            prompt.clone()
-        };
-        let prompt_range = selected_range
-            .clone()
-            .filter(|_| focused && !prompt.is_empty() && marked_text.is_none());
-        let selection_range = prompt_range.clone().filter(|range| range.start < range.end);
-        let caret_offset = prompt_range
-            .as_ref()
-            .filter(|range| range.start == range.end)
-            .map(|range| range.start);
         let workspace = cx.entity();
         let placement = self.terminal_ai_inline_panel_placement(cx);
 
@@ -228,7 +260,7 @@ impl WorkspaceApp {
             .top(px(placement.top))
             .left(px(placement.left))
             .child(
-                div()
+                material_surface(&self.tokens, div(), MaterialRole::Popover)
                     .relative()
                     .w(px(AI_INLINE_PANEL_WIDTH))
                     .rounded(px(self.tokens.radii.md))
@@ -238,7 +270,6 @@ impl WorkspaceApp {
                     .overflow_hidden()
                     .border_1()
                     .border_color(rgb(theme.border))
-                    .bg(rgb(theme.bg_elevated))
                     .shadow_lg()
                     .when(panel_loading, |panel| {
                         panel.child(
@@ -276,21 +307,20 @@ impl WorkspaceApp {
                             .child(
                                 text_input_anchor_probe(
                                     target.anchor_id(),
-                                    div()
-                                        .h(px(22.0))
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .items_center()
-                                        .overflow_hidden()
+                                    self.workspace_text_input(target, oxideterm_gpui_ui::text_input::TextInputView {
+                                        value: &prompt,
+                                        placeholder,
+                                        focused,
+                                        caret_visible: self.input_caret.visible(),
+                                        secret: false,
+                                        selected_all: false,
+                                        selected_range,
+                                        marked_text,
+                                    })
+                                        .h(px(22.0)).flex_1().min_w_0().border_0()
+                                        .bg(rgba(0x00000000)).px(px(0.0))
                                         .font_family(settings_mono_font_family(self.settings_store.settings()))
                                         .text_size(px(13.0))
-                                        .text_color(if showing_placeholder {
-                                            rgb(theme.text_muted)
-                                        } else {
-                                            rgb(theme.text)
-                                        })
-                                        .cursor(CursorStyle::IBeam)
                                         .on_mouse_down(
                                             MouseButton::Left,
                                             cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -311,43 +341,7 @@ window.focus(&this.focus_handle, cx);
                                                 this.update_ime_selection_drag_from_mouse_move(event, window, cx);
                                             }),
                                         )
-                                        .when(focused && showing_placeholder, |input| {
-                                            input.child(text_caret(&self.tokens, self.input_caret.visible()))
-                                        })
-                                        .child(if showing_placeholder {
-                                            div().truncate().child(prompt_text).into_any_element()
-                                        } else {
-                                            text_input_value_segments_with_color(
-                                                &self.tokens,
-                                                &prompt_text,
-                                                false,
-                                                selection_range,
-                                                caret_offset,
-                                                self.input_caret.visible(),
-                                                Some(theme.text),
-                                            )
-                                            .into_any_element()
-                                        })
-                                        .when_some(marked_text, |input, marked| {
-                                            input.child(
-                                                div()
-                                                    .underline()
-                                                    .text_color(rgb(theme.text))
-                                                    .child(marked.to_string()),
-                                            )
-                                        })
-                                        .when(
-                                            focused
-                                                && !showing_placeholder
-                                                && selected_range.is_none()
-                                                && marked_text.is_none(),
-                                            |input| {
-                                                input.child(text_caret(
-                                                    &self.tokens,
-                                                    self.input_caret.visible(),
-                                                ))
-                                            },
-                                        ),
+                                        ,
                                     Self::deferred_ai_text_input_anchor_update(workspace),
                                 ),
                             )
@@ -519,7 +513,7 @@ window.focus(&this.focus_handle, cx);
             AI_INLINE_PANEL_COLLAPSED_HEIGHT
         };
         let anchor = self
-            .active_pane(cx)
+            .terminal_ai_inline_target_pane(cx)
             .and_then(|pane| pane.read(cx).cursor_anchor());
         terminal_ai_inline_panel_placement(anchor, estimated_height)
     }
@@ -667,15 +661,15 @@ window.focus(&this.focus_handle, cx);
     }
 
     pub(in crate::workspace) fn send_terminal_ai_inline_prompt(&mut self, cx: &mut Context<Self>) {
-        let Some((prompt, selection)) = self
-            .ai_entity
-            .read(cx)
-            .terminal_inline_request_context()
+        let Some((prompt, selection)) = self.ai_entity.read(cx).terminal_inline_request_context()
         else {
             return;
         };
+        let Some(pane) = self.terminal_ai_inline_target_pane(cx) else {
+            return;
+        };
         let messages = terminal_ai_inline_messages(
-            terminal_ai_inline_os_context(self.active_tab(cx)),
+            terminal_ai_inline_os_context(pane.read(cx).session_kind()),
             selection,
             prompt,
         );
@@ -720,7 +714,7 @@ window.focus(&this.focus_handle, cx);
         if command.trim().is_empty() {
             return;
         }
-        if let Some(pane) = self.active_pane(cx) {
+        if let Some(pane) = self.terminal_ai_inline_target_pane(cx) {
             let _ = pane.update(cx, |pane, cx| {
                 pane.send_ai_input_bytes(command.as_bytes(), cx);
             });
@@ -739,7 +733,7 @@ window.focus(&this.focus_handle, cx);
         if command.trim().is_empty() {
             return;
         }
-        if let Some(pane) = self.active_pane(cx) {
+        if let Some(pane) = self.terminal_ai_inline_target_pane(cx) {
             let _ = pane.update(cx, |pane, cx| {
                 pane.begin_command_mark(
                     &command,
@@ -829,6 +823,8 @@ window.focus(&this.focus_handle, cx);
         .to_string();
         Ok(AiChatStreamConfig {
             api_protocol: provider.api_protocol,
+            image_input: Default::default(),
+            omit_history_images: false,
             execution_backend: AiExecutionBackend::Provider,
             provider_id: Some(provider.id.clone()),
             acp_agent_id: None,
@@ -898,7 +894,7 @@ pub(in crate::workspace) fn terminal_ai_inline_panel_placement(
 }
 
 pub(in crate::workspace) fn terminal_ai_inline_os_context(
-    tab: Option<&oxideterm_workspace::Tab>,
+    kind: oxideterm_terminal::TerminalSessionKind,
 ) -> String {
     let local_os = if cfg!(target_os = "macos") {
         "macOS"
@@ -909,14 +905,23 @@ pub(in crate::workspace) fn terminal_ai_inline_os_context(
     } else {
         "Unknown"
     };
-    match tab.map(|tab| tab.kind.clone()) {
-        Some(oxideterm_workspace::TabKind::SshTerminal) => {
+    match kind {
+        oxideterm_terminal::TerminalSessionKind::SshPty => {
             format!("SSH terminal (remote OS unknown, local: {local_os})")
         }
-        Some(oxideterm_workspace::TabKind::MoshTerminal) => {
+        oxideterm_terminal::TerminalSessionKind::Mosh => {
             format!("Mosh terminal (remote OS unknown, local: {local_os})")
         }
-        _ => format!("Local terminal on {local_os}"),
+        oxideterm_terminal::TerminalSessionKind::LocalPty => {
+            format!("Local terminal on {local_os}")
+        }
+        oxideterm_terminal::TerminalSessionKind::Telnet => "Telnet (remote OS unknown)".into(),
+        oxideterm_terminal::TerminalSessionKind::Serial => {
+            "Serial device (command interface unknown)".into()
+        }
+        oxideterm_terminal::TerminalSessionKind::Ble => {
+            "BLE device (command interface unknown)".into()
+        }
     }
 }
 

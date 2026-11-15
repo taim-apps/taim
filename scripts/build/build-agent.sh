@@ -19,7 +19,7 @@ for pair in "${TARGETS[@]}"; do
   artifact_suffix="${pair##*:}"
   echo "==> Building taim-agent for $rust_target"
   cargo build --manifest-path "$AGENT_MANIFEST" --release --target "$rust_target"
-  cp "$ROOT_DIR/agent/target/$rust_target/release/oxideterm-agent" \
+  cp "$ROOT_DIR/agent/target/$rust_target/release/taim-agent" \
     "$OUT_DIR/taim-agent-$artifact_suffix"
   chmod +x "$OUT_DIR/taim-agent-$artifact_suffix"
   if command -v llvm-strip >/dev/null 2>&1; then

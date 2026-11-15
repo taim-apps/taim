@@ -79,6 +79,51 @@ impl WorkspaceApp {
 
         let mut popup = select_overlay_popup_with_max_height(&self.tokens, width, max_height);
         match select_id {
+            NewConnectionSelect::Totp | NewConnectionSelect::JumpTotp => {
+                let current = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .and_then(|form| {
+                        if select_id == NewConnectionSelect::JumpTotp {
+                            form.jump_server_form
+                                .as_ref()
+                                .and_then(|hop| hop.totp_credential_id.clone())
+                        } else {
+                            form.totp_credential_id.clone()
+                        }
+                    });
+                let choices = std::iter::once((None, self.i18n.t("settings_view.totp.none")))
+                    .chain(
+                        self.connection_store
+                            .totp_credentials()
+                            .iter()
+                            .map(|entry| (Some(entry.id.clone()), entry.name.clone())),
+                    );
+                for (id, label) in choices {
+                    popup = popup.child(select_option_action(
+                        select_option(&self.tokens, label, id == current),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_new_connection_select(cx);
+                            this.update_connection_form_state(cx, |state| {
+                                if let Some(form) = &mut state.form {
+                                    if select_id == NewConnectionSelect::JumpTotp {
+                                        if let Some(hop) = &mut form.jump_server_form {
+                                            hop.totp_credential_id = id.clone();
+                                        }
+                                    } else {
+                                        form.totp_credential_id = id.clone();
+                                    }
+                                }
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
             NewConnectionSelect::Group => {
                 let current_group = self
                     .connection_form_state(cx)
@@ -131,6 +176,43 @@ impl WorkspaceApp {
                             .opacity(0.65)
                             .child(self.i18n.t("ssh.form.create_groups_hint")),
                     );
+                }
+            }
+            NewConnectionSelect::TunnelHost => {
+                let selected_id = self
+                    .ssh_tunnels
+                    .form
+                    .as_ref()
+                    .and_then(|form| form.host_id.as_deref());
+                let connections = self.connection_store.connection_infos();
+                if connections.is_empty() {
+                    popup = popup.child(
+                        div()
+                            .p_2()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .text_color(rgb(self.tokens.ui.text_muted))
+                            .child(self.i18n.t("ssh_tunnel.choose_host")),
+                    );
+                }
+                for host in connections {
+                    let selected = selected_id == Some(host.id.as_str());
+                    let label = format!(
+                        "{} · {}@{}:{}",
+                        host.name, host.username, host.host, host.port
+                    );
+                    popup = popup.child(select_option_action(
+                        select_option(&self.tokens, label, selected),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_new_connection_select(cx);
+                            if let Some(form) = this.ssh_tunnels.form.as_mut() {
+                                form.host_id = Some(host.id.clone());
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ));
                 }
             }
             NewConnectionSelect::JumpSavedConnection => {
@@ -745,8 +827,27 @@ impl WorkspaceApp {
                     .form
                     .as_ref()
                     .and_then(|form| form.local_shell_id.as_deref());
-                let resolved_shell = self.resolved_local_shell(selected_shell_id);
-                let resolved_shell_id = resolved_shell.as_ref().map(|shell| shell.id.as_str());
+                let resolved_shell_id = selected_shell_id;
+                popup = popup.child(select_option_action(
+                    select_option(
+                        &self.tokens,
+                        self.i18n.t("local_session.inherit_shell"),
+                        selected_shell_id.is_none(),
+                    ),
+                    false,
+                    false,
+                    cx.listener(|this, _event, _window, cx| {
+                        this.close_new_connection_select(cx);
+                        this.update_connection_form_state(cx, |state| {
+                            if let Some(form) = state.form.as_mut() {
+                                form.local_shell_id = None;
+                                form.error = None;
+                            }
+                        });
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                ));
                 let default_shell_id = self
                     .settings_store
                     .settings()
@@ -756,7 +857,7 @@ impl WorkspaceApp {
                 let default_label = self.i18n.t("settings_view.local_terminal.default");
 
                 // The modal uses the same select surface as the other connection
-                // fields, while the selected shell still controls only this launch.
+                // fields; the empty selection inherits application defaults.
                 for shell in
                     self.effective_local_shells_for_settings(self.settings_store.settings())
                 {
@@ -788,6 +889,47 @@ impl WorkspaceApp {
                             cx.notify();
                         }),
                     ));
+                }
+            }
+            NewConnectionSelect::BleAdapter => {
+                let selected_index = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .map(|form| form.ble.selected_adapter_index)
+                    .unwrap_or_default();
+                let adapters = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .map(|form| form.ble.adapters.clone())
+                    .unwrap_or_default();
+                if adapters.is_empty() {
+                    let label = if self
+                        .connection_form_state(cx)
+                        .form
+                        .as_ref()
+                        .is_some_and(|form| form.ble.adapters_loading)
+                    {
+                        self.i18n.t("modals.new_connection.ble_loading_adapters")
+                    } else {
+                        self.i18n.t("modals.new_connection.ble_no_adapters")
+                    };
+                    popup = popup.child(select_option(&self.tokens, label, false));
+                } else {
+                    for (index, adapter) in adapters.iter().enumerate() {
+                        let selected = index == selected_index;
+                        popup = popup.child(select_option_action(
+                            select_option(&self.tokens, adapter.display_label(), selected),
+                            false,
+                            false,
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.close_new_connection_select(cx);
+                                this.set_new_connection_ble_adapter(index, cx);
+                                cx.stop_propagation();
+                            }),
+                        ));
+                    }
                 }
             }
             NewConnectionSelect::SerialPort => {
@@ -873,6 +1015,130 @@ impl WorkspaceApp {
                             this.close_new_connection_select(cx);
                             this.set_new_connection_serial_parity(parity, cx);
                             cx.stop_propagation();
+                        }),
+                    ));
+                }
+            }
+            NewConnectionSelect::TelnetInputLineEnding
+            | NewConnectionSelect::TelnetOutputLineEnding
+            | NewConnectionSelect::BleInputLineEnding
+            | NewConnectionSelect::BleOutputLineEnding => {
+                use oxideterm_connections::SerialLineEnding;
+                // Telnet and BLE share one line-ending popup: the select id
+                // alone picks the form family and the edited direction.
+                let output = matches!(
+                    select_id,
+                    NewConnectionSelect::TelnetOutputLineEnding
+                        | NewConnectionSelect::BleOutputLineEnding
+                );
+                let ble = matches!(
+                    select_id,
+                    NewConnectionSelect::BleInputLineEnding
+                        | NewConnectionSelect::BleOutputLineEnding
+                );
+                let selected = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .map(|form| match (ble, output) {
+                        (false, false) => form.telnet_input_line_ending,
+                        (false, true) => form.telnet_output_line_ending,
+                        (true, false) => form.ble.input_line_ending,
+                        (true, true) => form.ble.output_line_ending,
+                    })
+                    .unwrap_or_default();
+                for value in [
+                    SerialLineEnding::None,
+                    SerialLineEnding::Lf,
+                    SerialLineEnding::CrLf,
+                    SerialLineEnding::Cr,
+                ] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            self.connection_line_ending_label(value),
+                            selected == value,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_new_connection_select(cx);
+                            this.update_connection_form_state(cx, |state| {
+                                if let Some(form) = state.form.as_mut() {
+                                    match (ble, output) {
+                                        (false, false) => form.telnet_input_line_ending = value,
+                                        (false, true) => form.telnet_output_line_ending = value,
+                                        (true, false) => form.ble.input_line_ending = value,
+                                        (true, true) => form.ble.output_line_ending = value,
+                                    }
+                                }
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            NewConnectionSelect::BleSendMode => {
+                use oxideterm_connections::SerialSendMode;
+                let selected = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .map(|form| form.ble.send_mode)
+                    .unwrap_or_default();
+                for value in [SerialSendMode::Text, SerialSendMode::Hex] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            self.connection_send_mode_label(value),
+                            selected == value,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_new_connection_select(cx);
+                            this.update_connection_form_state(cx, |state| {
+                                if let Some(form) = state.form.as_mut() {
+                                    form.ble.send_mode = value;
+                                }
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    ));
+                }
+            }
+            NewConnectionSelect::BleDisplayMode => {
+                use oxideterm_connections::SerialDisplayMode;
+                let selected = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .map(|form| form.ble.display_mode)
+                    .unwrap_or_default();
+                for value in [
+                    SerialDisplayMode::Text,
+                    SerialDisplayMode::Hex,
+                    SerialDisplayMode::Mixed,
+                ] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            self.connection_display_mode_label(value),
+                            selected == value,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_new_connection_select(cx);
+                            this.update_connection_form_state(cx, |state| {
+                                if let Some(form) = state.form.as_mut() {
+                                    form.ble.display_mode = value;
+                                }
+                            });
+                            cx.stop_propagation();
+                            cx.notify();
                         }),
                     ));
                 }
@@ -1015,7 +1281,7 @@ impl WorkspaceApp {
                             .selectable_overflow_y_scroll(&self.selectable_text_scroll_handle(
                                 "new-connection-jump-server-body-scroll",
                             ))
-                            .on_scroll_wheel(cx.listener(|this, _event, _window, cx| {
+                            .on_scroll(cx.listener(|this, _event, _window, cx| {
                                 // Keep native anchored selects aligned with Tauri/Radix:
                                 // scrolling the modal body closes popup content tied to a moved trigger.
                                 if this.connection_form_state(cx).open_select.is_some() {
@@ -1073,6 +1339,7 @@ impl WorkspaceApp {
                                 self.i18n.t("ssh.form.proxy_jump_kbi_hint"),
                             ))
                             .child(self.render_connection_checkbox(
+                                "jump-kerberos",
                                 self.i18n.t("ssh.form.kerberos_preferred"),
                                 jump_form.gssapi_enabled,
                                 |form| {
@@ -1129,6 +1396,7 @@ impl WorkspaceApp {
                                 true,
                                 cx,
                             ))
+                            .child(self.render_connection_totp_select(true, cx))
                             .when(jump_form.auth_tab == SshAuthTab::DefaultKey, |content| {
                                 content.child(self.render_connection_hint(
                                     self.i18n.t("ssh.form.default_key_desc"),
@@ -1200,6 +1468,7 @@ impl WorkspaceApp {
                                         cx,
                                     ))
                                     .child(self.render_connection_checkbox(
+                                        "jump-empty-password",
                                         self.i18n.t("ssh.form.use_empty_password"),
                                         jump_form.empty_password,
                                         |form| {
@@ -1232,6 +1501,7 @@ impl WorkspaceApp {
                                     ))
                             })
                             .child(self.render_connection_checkbox(
+                                "jump-agent-forwarding",
                                 self.i18n.t("ssh.form.agent_forwarding"),
                                 jump_form.agent_forwarding,
                                 |form| {
@@ -1242,6 +1512,7 @@ impl WorkspaceApp {
                                 cx,
                             ))
                             .child(self.render_connection_checkbox(
+                                "jump-legacy-ssh",
                                 self.i18n.t("ssh.form.legacy_ssh_compatibility"),
                                 jump_form.legacy_ssh_compatibility,
                                 |form| {
@@ -1272,7 +1543,7 @@ impl WorkspaceApp {
                         .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                             cx.stop_propagation();
                         })
-                        .on_scroll_wheel(|_event, _window, cx| cx.stop_propagation()),
+                        .on_scroll(|_event, _window, cx| cx.stop_propagation()),
                 )
             })
             .into_any_element()

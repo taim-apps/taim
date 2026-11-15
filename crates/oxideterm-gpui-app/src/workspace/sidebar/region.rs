@@ -1,7 +1,8 @@
 use super::*;
 
-pub(in crate::workspace) const SIDEBAR_RESIZE_DIVIDER_WIDTH: f32 = 1.0;
-pub(in crate::workspace) const SIDEBAR_RESIZE_HOTZONE_WIDTH: f32 = 9.0;
+pub(in crate::workspace) use oxideterm_gpui_ui::separator::{
+    SIDEBAR_RESIZE_HOTZONE_WIDTH, sidebar_resize_hotzone_chrome,
+};
 const EMBEDDED_SFTP_SPLIT_HANDLE_SIZE: f32 = 7.0;
 const EMBEDDED_SFTP_SPLIT_LINE_SIZE: f32 = 1.0;
 const EMBEDDED_SFTP_SPLIT_HOVER_ALPHA: u32 = 0x1f;
@@ -28,34 +29,6 @@ pub(in crate::workspace) fn context_sidebar_frame_chrome(
 
 pub(in crate::workspace) fn context_sidebar_region_chrome() -> gpui::Div {
     div().relative().flex_1().min_w(px(0.0)).h_full().min_h_0()
-}
-
-pub(in crate::workspace) fn sidebar_resize_hotzone_chrome(
-    element_id: &'static str,
-    line_color: gpui::Rgba,
-    divider_at_right: bool,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(element_id)
-        .absolute()
-        .w(px(SIDEBAR_RESIZE_HOTZONE_WIDTH))
-        .cursor_col_resize()
-        // Keep the full drag target inside the sidebar so terminal column zero
-        // remains selectable even when the terminal has no padding.
-        .occlude()
-        .bg(rgba(0x00000000))
-        .child(
-            div()
-                .absolute()
-                .when(divider_at_right, |divider| divider.right_0())
-                .when(!divider_at_right, |divider| divider.left_0())
-                .top_0()
-                .bottom_0()
-                .w(px(SIDEBAR_RESIZE_DIVIDER_WIDTH))
-                // Keep the resize cursor when the pointer lands on the painted line itself.
-                .cursor_col_resize()
-                .bg(line_color),
-        )
 }
 
 pub(in crate::workspace) fn sidebar_resize_hotzone_origin(seam: f32) -> f32 {
@@ -130,6 +103,11 @@ impl WorkspaceApp {
     ) -> AnyElement {
         context_sidebar_frame_chrome(self.ai_entity.read(cx).chat_ui().sidebar_width)
             .child(self.render_context_right_sidebar_region(cx))
+            .child(oxideterm_gpui_ui::surface::panel_edge_highlight(
+                &self.tokens,
+                self.workspace_sidebar_background(self.tokens.ui.bg).a,
+                0.0,
+            ))
             .into_any_element()
     }
 
@@ -142,11 +120,10 @@ impl WorkspaceApp {
             ContextSidebarPanel::Assistant => {
                 ("sidebar.panels.ai", "assistant", LucideIcon::Sparkles)
             }
-            ContextSidebarPanel::HostTools => (
-                "sidebar.panels.host_tools",
-                "host-tools",
-                LucideIcon::Wrench,
-            ),
+            ContextSidebarPanel::HostTools => {
+                let tool = self.host_tools.read(cx).active_tool();
+                (tool.label_key(), "host-tools", tool.icon())
+            }
         };
         context_sidebar_region_chrome()
             .child(
@@ -168,8 +145,6 @@ impl WorkspaceApp {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
                             .px_3()
                             // Match the center tab bar's chrome opacity instead
                             // of inheriting the more transparent sidebar body.
@@ -180,55 +155,12 @@ impl WorkspaceApp {
                             .occlude()
                             .border_b_1()
                             .border_color(self.workspace_chrome_divider())
-                            // Keep the title and collapse button in one real
-                            // horizontal flex row. The region width is owned by
-                            // the parent frame, so this row must never infer a
-                            // smaller hand-derived width from the title text.
                             .child(self.render_context_sidebar_panel_title(
                                 title_key, title_role, icon, cx,
                             ))
-                            .child(
-                                div()
-                                    .id("context-sidebar-collapse")
-                                    .flex_none()
-                                    .size(px(28.0))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(self.tokens.radii.md))
-                                    .cursor_pointer()
-                                    .hover(move |button| button.bg(rgb(theme.bg_hover)))
-                                    .child(Self::render_lucide_icon(
-                                        LucideIcon::PanelRightClose,
-                                        self.tokens.metrics.sidebar_collapse_icon_size,
-                                        rgb(theme.text_muted),
-                                    ))
-                                    .on_mouse_move(cx.listener({
-                                        let label = self.i18n.t("sidebar.tooltips.collapse");
-                                        move |this, event: &MouseMoveEvent, _window, cx| {
-                                            this.queue_workspace_tooltip(
-                                                "context-sidebar-collapse",
-                                                label.clone(),
-                                                f32::from(event.position.x) + 12.0,
-                                                f32::from(event.position.y) + 16.0,
-                                                cx,
-                                            );
-                                        }
-                                    }))
-                                    .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
-                                        if !*hovered {
-                                            this.clear_workspace_tooltip(
-                                                "context-sidebar-collapse",
-                                                cx,
-                                            );
-                                        }
-                                    }))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _event, _window, cx| {
-                                            this.collapse_context_sidebar(cx);
-                                        }),
-                                    ),
+                            .when(
+                                self.active_context_sidebar_panel == ContextSidebarPanel::HostTools,
+                                |header| header.child(self.render_host_tool_monitoring_toggle(cx)),
                             ),
                     )
                     .child(
@@ -252,17 +184,9 @@ impl WorkspaceApp {
                                         self.render_host_tools_context_panel(cx)
                                     }
                                 };
-                                oxideterm_gpui_ui::motion::fade_in(
-                                    &self.tokens,
-                                    match self.active_context_sidebar_panel {
-                                        ContextSidebarPanel::Assistant => "context-panel-assistant",
-                                        ContextSidebarPanel::HostTools => {
-                                            "context-panel-host-tools"
-                                        }
-                                    },
-                                    div().size_full().child(content),
-                                    oxideterm_gpui_ui::motion::MotionDuration::Micro,
-                                )
+                                // Content refreshes and virtual-list remounts are not panel
+                                // entrances. The frame owns explicit open/close motion.
+                                div().size_full().child(content)
                             }),
                     ),
             )
@@ -281,7 +205,7 @@ impl WorkspaceApp {
             if self.sidebar_resizing {
                 rgb(theme.accent)
             } else {
-                rgba(0x00000000)
+                self.workspace_divider_color(theme.border, 0x40)
             },
             true,
         )
@@ -315,6 +239,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
+        let activity_width = self.tokens.metrics.activity_bar_width;
         let hotzone = sidebar_resize_hotzone_chrome(
             "context-right-sidebar-resize-hotzone",
             if self.ai_entity.read(cx).chat_ui().sidebar_resizing {
@@ -344,7 +269,9 @@ impl WorkspaceApp {
             &self.tokens,
             "right-sidebar-edge-motion",
             hotzone,
-            |edge, width| edge.right(px(sidebar_resize_hotzone_origin(width))),
+            move |edge, width| {
+                edge.right(px(sidebar_resize_hotzone_origin(activity_width + width)))
+            },
         )
     }
 
@@ -399,8 +326,8 @@ impl WorkspaceApp {
             .h_full()
             .flex()
             .flex_col()
-            .border_r_1()
-            .border_color(self.workspace_chrome_divider())
+            // The overlaid resize hotzone owns the seam without reserving an
+            // untinted layout border between the sidebar and main content.
             .child(self.render_sidebar_header(cx))
             .when(
                 self.effective_sidebar_panel_section() == SidebarSection::Sessions
@@ -516,6 +443,9 @@ impl WorkspaceApp {
                 ActiveSessionSidebarViewMode::Focus => {
                     (LucideIcon::ListChecks, SidebarActionKind::ToggleSessionView)
                 }
+                ActiveSessionSidebarViewMode::Host => {
+                    (LucideIcon::Server, SidebarActionKind::ToggleSessionView)
+                }
             };
             header = header
                 .child(self.render_session_search_button(cx))
@@ -540,17 +470,19 @@ impl WorkspaceApp {
         let label = match action {
             SidebarActionKind::ToggleSessionView => match self.active_session_sidebar_view_mode {
                 ActiveSessionSidebarViewMode::Tree => self.i18n.t("sidebar.tooltips.switch_focus"),
-                ActiveSessionSidebarViewMode::Focus => self.i18n.t("sidebar.tooltips.switch_tree"),
+                ActiveSessionSidebarViewMode::Focus => self.i18n.t("sidebar.tooltips.switch_host"),
+                ActiveSessionSidebarViewMode::Host => self.i18n.t("sidebar.tooltips.switch_tree"),
             },
             SidebarActionKind::NewConnection => self.i18n.t("sidebar.tooltips.new_connection"),
         };
 
         let toggle_focus_active = action == SidebarActionKind::ToggleSessionView
-            && self.active_session_sidebar_view_mode == ActiveSessionSidebarViewMode::Focus;
+            && self.active_session_sidebar_view_mode != ActiveSessionSidebarViewMode::Tree;
 
         // Tauri sidebar header actions are icon buttons with title tooltips.
         // The view-mode action is the old Folder/ListChecks toggle from
-        // Sidebar.tsx; keep its active "secondary" chrome only in focus mode.
+        // Sidebar.tsx; keep its active "secondary" chrome for every non-default
+        // view mode so the header shows that a mode is engaged.
         div()
             .ml_1()
             .child(self.workspace_tooltip_icon_button(
@@ -851,198 +783,6 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    pub(in crate::workspace) fn render_event_log_center_content(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let filtered = self
-            .notification_center
-            .event_log
-            .entries
-            .iter()
-            .filter(|entry| self.event_log_entry_matches_filter(entry))
-            .cloned()
-            .collect::<Vec<_>>();
-        let row_count = filtered.len();
-        let event_log_scroll = self.event_log_sidebar_scroll_handle.clone();
-        let event_log_spec = TauriVirtualListSpec::new(
-            px(EVENT_LOG_SIDEBAR_ROW_HEIGHT),
-            EVENT_LOG_SIDEBAR_VIRTUAL_OVERSCAN,
-        );
-        if row_count > 0 {
-            self.schedule_event_log_virtual_scroll_to_bottom_if_sticky(
-                event_log_scroll.clone(),
-                row_count - 1,
-                event_log_spec,
-                cx,
-            );
-        }
-        let event_log_rows = Arc::new(filtered);
-        let workspace = cx.entity();
-
-        div()
-            .flex_1()
-            .min_h(px(0.0))
-            .w_full()
-            .flex()
-            .flex_col()
-            .child(self.render_event_log_toolbar(cx))
-            .child(
-                div()
-                    .id("event-log-sidebar-scroll")
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .w_full()
-                    .overflow_hidden()
-                    .when(row_count == 0, |content| {
-                        content.child(self.render_activity_empty_state(
-                            LucideIcon::History,
-                            self.i18n.t("event_log.empty"),
-                        ))
-                    })
-                    .when(row_count > 0, |content| {
-                        content.child(tauri_virtual_uniform_list(
-                            "event-log-sidebar-virtual",
-                            row_count,
-                            event_log_scroll,
-                            event_log_spec,
-                            move |range, _window, app| {
-                                let mut rendered = Vec::new();
-                                let rows = event_log_rows.clone();
-                                let _ = workspace.update(app, |this, cx| {
-                                    for index in range {
-                                        let Some(entry) = rows.get(index) else {
-                                            continue;
-                                        };
-                                        rendered.push(this.render_event_log_row(entry, cx));
-                                    }
-                                });
-                                rendered
-                            },
-                        ))
-                    }),
-            )
-            .into_any_element()
-    }
-
-    pub(in crate::workspace) fn schedule_event_log_virtual_scroll_to_bottom_if_sticky(
-        &self,
-        handle: UniformListScrollHandle,
-        last_index: usize,
-        spec: TauriVirtualListSpec,
-        cx: &mut Context<Self>,
-    ) {
-        if !tauri_virtual_list_is_near_bottom(&handle, px(EVENT_LOG_STICKY_BOTTOM_THRESHOLD_PX)) {
-            return;
-        }
-        // Tauri defers the bottom scroll until after React commits the new row.
-        // GPUI likewise needs a post-layout turn before the uniform-list extent
-        // is current, otherwise the newest event can remain just below view.
-        cx.spawn(async move |weak, cx| {
-            Timer::after(Duration::from_millis(16)).await;
-            let _ = weak.update(cx, move |_this, cx| {
-                scroll_tauri_virtual_list_to_index(
-                    &handle,
-                    last_index,
-                    spec,
-                    TauriVirtualScrollAlign::End,
-                );
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    fn render_event_log_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.tokens.ui;
-        let counts = self.filtered_event_log_counts();
-        self.activity_toolbar_shell()
-            .flex()
-            .items_center()
-            .child(
-                self.activity_toolbar_group().child(
-                    div()
-                        .px(px(self.tokens.spacing.one))
-                        .flex()
-                        .items_center()
-                        .gap(px(self.tokens.spacing.two))
-                        .text_size(px(self.tokens.metrics.ui_text_xs))
-                        .child(self.render_count_chip(
-                            LucideIcon::AlertCircle,
-                            theme.error,
-                            counts.2,
-                            cx,
-                        ))
-                        .child(self.render_count_chip(
-                            LucideIcon::AlertTriangle,
-                            theme.warning,
-                            counts.1,
-                            cx,
-                        ))
-                        .child(self.render_count_chip(
-                            LucideIcon::Info,
-                            theme.accent,
-                            counts.0,
-                            cx,
-                        )),
-                ),
-            )
-            .child(div().flex_1())
-            .when(self.notification_center.event_log.dnd_enabled, |toolbar| {
-                toolbar.child(oxideterm_gpui_ui::status_pill(
-                    &self.tokens,
-                    self.i18n.t("event_log.dnd.on"),
-                    oxideterm_gpui_ui::StatusPillOptions::new(
-                        oxideterm_gpui_ui::StatusTone::Warning,
-                    )
-                    .compact(),
-                ))
-            })
-            .child(
-                self.activity_toolbar_group()
-                    .child(self.render_activity_icon_button(
-                        LucideIcon::Bell,
-                        self.notification_center.event_log.dnd_enabled,
-                        |this, _event, _window, cx| {
-                            this.notification_center.event_log.dnd_enabled =
-                                !this.notification_center.event_log.dnd_enabled;
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(self.render_activity_icon_button(
-                        LucideIcon::ListTree,
-                        self.notification_center.event_log.filter.severity
-                            != WorkspaceEventSeverityFilter::All,
-                        |this, _event, _window, cx| {
-                            this.cycle_event_log_severity_filter();
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(self.render_activity_icon_button(
-                        LucideIcon::Search,
-                        self.notification_center.event_log.filter.category
-                            != WorkspaceEventCategoryFilter::All,
-                        |this, _event, _window, cx| {
-                            this.cycle_event_log_category_filter();
-                            cx.notify();
-                        },
-                        cx,
-                    ))
-                    .child(self.render_activity_icon_button(
-                        LucideIcon::Trash2,
-                        false,
-                        |this, _event, _window, cx| {
-                            this.clear_event_log();
-                            cx.notify();
-                        },
-                        cx,
-                    )),
-            )
-            .into_any_element()
-    }
-
     fn render_activity_icon_button(
         &self,
         icon: LucideIcon,
@@ -1114,75 +854,6 @@ impl WorkspaceApp {
         .into_any_element()
     }
 
-    pub(in crate::workspace) fn render_count_chip(
-        &self,
-        icon: LucideIcon,
-        color: u32,
-        count: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .text_color(rgb(color))
-            .child(Self::render_lucide_icon(icon, 11.0, rgb(color)))
-            .child(self.render_display_text_with_role(
-                SelectableTextRole::NonSelectable,
-                "event-log-count-chip",
-                (icon as u8, color),
-                count.to_string(),
-                color,
-                cx,
-            ))
-            .into_any_element()
-    }
-
-    pub(in crate::workspace) fn filtered_event_log_counts(&self) -> (usize, usize, usize) {
-        let mut info = 0;
-        let mut warn = 0;
-        let mut error = 0;
-        for entry in self
-            .notification_center
-            .event_log
-            .entries
-            .iter()
-            .filter(|entry| self.event_log_entry_matches_filter(entry))
-        {
-            match entry.severity {
-                WorkspaceEventSeverity::Info => info += 1,
-                WorkspaceEventSeverity::Warn => warn += 1,
-                WorkspaceEventSeverity::Error => error += 1,
-            }
-        }
-        (info, warn, error)
-    }
-
-    pub(in crate::workspace) fn resolve_event_log_title(
-        &self,
-        entry: &WorkspaceEventLogEntry,
-    ) -> String {
-        resolve_event_log_text(&self.i18n, &entry.title).unwrap_or_else(|| entry.title.clone())
-    }
-
-    pub(in crate::workspace) fn resolve_event_log_detail(
-        &self,
-        entry: &WorkspaceEventLogEntry,
-    ) -> Option<String> {
-        let detail = entry.detail.as_ref()?;
-        if let Some(resolved) = resolve_event_log_text(&self.i18n, detail) {
-            return Some(resolved);
-        }
-        if entry.source == "reconnect_orchestrator" {
-            let phase_key = format!("event_log.phase.{detail}");
-            let translated = self.i18n.t(&phase_key);
-            if translated != phase_key {
-                return Some(translated);
-            }
-        }
-        Some(detail.clone())
-    }
-
     pub(in crate::workspace) fn render_notification_row(
         &self,
         entry: &WorkspaceNotificationEntry,
@@ -1208,6 +879,13 @@ impl WorkspaceApp {
             WorkspaceNotificationScope::Node(node_id) => node_id.clone(),
             WorkspaceNotificationScope::Connection(connection_id) => connection_id.clone(),
         };
+
+        let audit_entry = entry.clone();
+        let show_audit = entry.kind == WorkspaceNotificationKind::Security
+            || matches!(
+                entry.severity,
+                WorkspaceNotificationSeverity::Error | WorkspaceNotificationSeverity::Critical
+            );
 
         div()
             .w_full()
@@ -1306,6 +984,17 @@ impl WorkspaceApp {
                                     )),
                             ),
                     )
+                    .when(show_audit, |row| {
+                        row.child(self.workspace_toolbar_action_button(
+                            self.i18n.t("event_log.actions.audit_view"),
+                            None,
+                            oxideterm_gpui_ui::button::ToolbarButtonOptions::default(),
+                            cx.listener(move |this, _, window, cx| {
+                                this.open_notification_audit(&audit_entry, window, cx);
+                                cx.stop_propagation();
+                            }),
+                        ))
+                    })
                     .child(
                         div()
                             .size(px(20.0))
@@ -1346,141 +1035,6 @@ impl WorkspaceApp {
                     cx.notify();
                 }),
             )
-            .into_any_element()
-    }
-
-    pub(in crate::workspace) fn render_event_log_row(
-        &self,
-        entry: &WorkspaceEventLogEntry,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = self.tokens.ui;
-        let (icon, accent) = match entry.severity {
-            WorkspaceEventSeverity::Info => (LucideIcon::Info, theme.accent),
-            WorkspaceEventSeverity::Warn => (LucideIcon::AlertTriangle, theme.warning),
-            WorkspaceEventSeverity::Error => (LucideIcon::AlertCircle, theme.error),
-        };
-        let category = match entry.category {
-            WorkspaceEventCategory::Connection => "connection",
-            WorkspaceEventCategory::Reconnect => "reconnect",
-            WorkspaceEventCategory::Node => "node",
-        };
-        let timestamp = entry
-            .timestamp
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|duration| duration.as_secs().to_string())
-            .unwrap_or_else(|_| "0".to_string());
-        let node_label = entry
-            .node_id
-            .as_ref()
-            .or(entry.connection_id.as_ref())
-            .cloned();
-
-        div()
-            .w_full()
-            .h(px(EVENT_LOG_SIDEBAR_ROW_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .px_3()
-            .py_1()
-            .overflow_hidden()
-            .text_size(px(12.0))
-            .font_family(settings_mono_font_family(self.settings_store.settings()))
-            .bg(rgb(theme.bg))
-            .hover(move |row| row.bg(rgb(theme.bg_hover)))
-            .child(
-                div()
-                    .w(px(60.0))
-                    .flex_none()
-                    .truncate()
-                    .text_color(rgb(theme.text_muted))
-                    .child(self.render_selectable_text_scoped(
-                        "event-log-timestamp",
-                        entry.id,
-                        timestamp,
-                        theme.text_muted,
-                        cx,
-                    )),
-            )
-            .child(Self::render_lucide_icon(icon, 14.0, rgb(accent)))
-            .child(self.render_event_log_category_badge(category, cx))
-            .when_some(node_label, |row, node| {
-                row.child(
-                    div()
-                        .max_w(px(120.0))
-                        .flex_none()
-                        .truncate()
-                        .text_color(rgb(theme.accent))
-                        .child(self.render_selectable_text_scoped(
-                            "event-log-node",
-                            entry.id,
-                            node,
-                            theme.accent,
-                            cx,
-                        )),
-                )
-            })
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .flex_1()
-                    .truncate()
-                    .text_color(rgb(theme.text))
-                    .child(self.render_selectable_text_scoped(
-                        "event-log-title",
-                        entry.id,
-                        self.resolve_event_log_title(entry),
-                        theme.text,
-                        cx,
-                    )),
-            )
-            .when_some(self.resolve_event_log_detail(entry), |row, detail| {
-                row.child(
-                    div()
-                        .min_w(px(0.0))
-                        .flex_1()
-                        .truncate()
-                        .text_color(rgb(theme.text_muted))
-                        .child(self.render_selectable_text_scoped(
-                            "event-log-detail",
-                            entry.id,
-                            format!("- {detail}"),
-                            theme.text_muted,
-                            cx,
-                        )),
-                )
-            })
-            .into_any_element()
-    }
-
-    pub(in crate::workspace) fn render_event_log_category_badge(
-        &self,
-        category: &str,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (bg, text) = match category {
-            "connection" => (0x10b981, 0x34d399),
-            "reconnect" => (0xf59e0b, 0xfbbf24),
-            _ => (0x3b82f6, 0x60a5fa),
-        };
-        div()
-            .flex_none()
-            .px(px(6.0))
-            .py(px(2.0))
-            .rounded(px(self.tokens.radii.md))
-            .bg(rgba((bg << 8) | 0x26))
-            .text_size(px(10.0))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(rgb(text))
-            .child(self.render_display_text_with_role(
-                SelectableTextRole::PlainDocument,
-                "event-log-category",
-                category,
-                self.i18n.t(&format!("event_log.category.{category}")),
-                text,
-                cx,
-            ))
             .into_any_element()
     }
 
@@ -1562,24 +1116,6 @@ pub(in crate::workspace) fn notification_kind_label(
     }
 }
 
-pub(in crate::workspace) fn resolve_event_log_text(i18n: &I18n, raw: &str) -> Option<String> {
-    if !raw.starts_with("event_log.") {
-        return None;
-    }
-    let (key, count) = raw
-        .split_once(':')
-        .map(|(key, value)| (key, value.parse::<usize>().ok()))
-        .unwrap_or((raw, None));
-    let mut translated = i18n.t(key);
-    if translated == key {
-        return Some(raw.to_string());
-    }
-    if let Some(count) = count {
-        translated = translated.replace("{{count}}", &count.to_string());
-    }
-    Some(translated)
-}
-
 pub(in crate::workspace) fn notification_sidebar_row_signatures(
     entries: &[WorkspaceNotificationEntry],
 ) -> Vec<u64> {
@@ -1629,6 +1165,99 @@ mod sidebar_resize_region_tests {
         Context, CursorStyle, IntoElement, Modifiers, MouseButton, ParentElement, Point, Render,
         Styled, TestAppContext, Window, canvas, div, px, size,
     };
+
+    struct SidebarSurfaceView(Entity<WorkspaceApp>);
+
+    impl Render for SidebarSurfaceView {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.0.update(cx, |workspace, cx| {
+                div()
+                    .size_full()
+                    .flex()
+                    .child(workspace.render_activity_bar(cx))
+                    .child(workspace.render_sidebar_region(window, cx))
+            })
+        }
+    }
+
+    #[gpui::test]
+    fn sidebar_tints_reach_the_seams_without_exposing_wallpaper(cx: &mut TestAppContext) {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_SIDEBAR_SEAM_TEST_DIR";
+        let Some(fixture_dir) = std::env::var_os(fixture_key) else {
+            // Portable storage isolates the real workspace from user settings and plugins.
+            let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+            let child = directory.path().join(executable.file_name().unwrap());
+            fs::hard_link(&executable, &child).unwrap();
+            fs::write(directory.path().join("portable"), []).unwrap();
+            let output = std::process::Command::new(child)
+                .arg(cx.test_function_name().unwrap())
+                .arg("--nocapture")
+                .env(fixture_key, directory.path())
+                .env_remove("APPIMAGE")
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        };
+        let settings_path = default_settings_path();
+        assert!(settings_path.starts_with(PathBuf::from(fixture_dir)));
+        let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
+        settings.settings_mut().ssh_config.auto_load_hosts = false;
+        settings.settings_mut().onboarding_completed = true;
+        settings.save().unwrap();
+        cx.executor().allow_parking();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            SidebarSurfaceView(cx.new(|cx| {
+                let mut workspace = WorkspaceApp::new(window, cx, None, None).unwrap();
+                workspace.active_background.enabled = true;
+                workspace.active_background.image = Some("seam-fixture.png".into());
+                workspace.active_background.scope = oxideterm_settings::BackgroundScope::Window;
+                workspace.render_policy.allow_background_images = true;
+                workspace.tokens.ui.bg = 0x102030;
+                workspace.tokens.metrics.sidebar_vibrancy_alpha = 0.5;
+                workspace.sidebar_width = 300.0;
+                workspace
+            }))
+        });
+        cx.simulate_resize(size(px(800.0), px(600.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let activity_width = view.read_with(cx, |view, cx| {
+            view.0.read(cx).tokens.metrics.activity_bar_width
+        });
+        cx.update(|window, _| {
+            let tint: gpui::Hsla = rgba(0x10203080).into();
+            let scale = window.scale_factor();
+            let quads = window.painted_quads();
+            for (left, right) in [(0.0, activity_width), (activity_width, 300.0)] {
+                let body = quads
+                    .iter()
+                    .filter(|quad| {
+                        quad.background.as_solid() == Some(tint)
+                            && (quad.bounds.left().0 / scale - left).abs() < 0.01
+                    })
+                    .max_by(|a, b| {
+                        a.bounds
+                            .size
+                            .height
+                            .partial_cmp(&b.bounds.size.height)
+                            .unwrap()
+                    })
+                    .expect("sidebar body tint");
+                assert_eq!(
+                    body.bounds.right().0 / scale,
+                    right,
+                    "the body must cover the border slot, not expose a bright wallpaper strip"
+                );
+            }
+        });
+    }
 
     struct TestContextSidebarChrome {
         total_width: f32,
@@ -1728,8 +1357,6 @@ mod sidebar_resize_region_tests {
                                                 .flex()
                                                 .flex_row()
                                                 .items_center()
-                                                .justify_between()
-                                                .gap(px(8.0))
                                                 .px_3()
                                                 .debug_selector(|| "context-titlebar".to_string())
                                                 .child(
@@ -1739,14 +1366,6 @@ mod sidebar_resize_region_tests {
                                                         .min_w(px(0.0))
                                                         .debug_selector(|| {
                                                             "context-title-drag".to_string()
-                                                        }),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex_none()
-                                                        .size(px(28.0))
-                                                        .debug_selector(|| {
-                                                            "context-collapse".to_string()
                                                         }),
                                                 ),
                                         ),
@@ -1899,9 +1518,6 @@ mod sidebar_resize_region_tests {
         let titlebar = cx
             .debug_bounds("context-titlebar")
             .expect("titlebar bounds");
-        let collapse = cx
-            .debug_bounds("context-collapse")
-            .expect("collapse bounds");
         let hotzone = cx.debug_bounds("context-hotzone").expect("hotzone bounds");
 
         assert_close("frame width", f32::from(frame.size.width), total_width);
@@ -1917,11 +1533,6 @@ mod sidebar_resize_region_tests {
             f32::from(region.size.width),
         );
 
-        // The collapse control should be at the right chrome edge, allowing for
-        // the titlebar padding. This catches regressions where the titlebar row
-        // shrinks to the intrinsic "Taim Copilot" title width.
-        let right_padding = right_edge(&titlebar) - right_edge(&collapse);
-        assert_close("collapse right padding", right_padding, 12.0);
 
         assert_close(
             "hotzone origin",

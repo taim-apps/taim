@@ -1,10 +1,30 @@
 use super::helpers::{
     WELCOME_PAGE_PADDING, WelcomeRecentConnection, WelcomeRecentKind, WelcomeRecentTarget,
-    effective_shortcut_label, welcome_layout_is_stacked, welcome_recent_connections,
+    effective_shortcut_label, welcome_layout_is_compact, welcome_recent_connections,
 };
 use super::*;
 
 use gpui::StatefulInteractiveElement;
+
+const TAB_RECONNECT_PHASES: [ReconnectPhase; 8] = [
+    ReconnectPhase::Snapshot,
+    ReconnectPhase::GracePeriod,
+    ReconnectPhase::SshConnect,
+    ReconnectPhase::AwaitTerminal,
+    ReconnectPhase::RestoreForwards,
+    ReconnectPhase::ResumeTransfers,
+    ReconnectPhase::RestoreIde,
+    ReconnectPhase::Verify,
+];
+
+fn tab_reconnect_phase_text(job: &ReconnectProgress) -> String {
+    let label = reconnect_phase_label(&job.status);
+    if job.attempt > 1 {
+        format!("{label} {}/{}", job.attempt, job.max_attempts)
+    } else {
+        label.to_string()
+    }
+}
 
 #[derive(Clone, Copy)]
 enum WelcomeToolAction {
@@ -22,6 +42,7 @@ fn tab_kind_icon(
     cx: &Context<WorkspaceApp>,
 ) -> LucideIcon {
     match kind {
+        TabKind::Workspace => LucideIcon::AppWindow,
         TabKind::LocalTerminal => LucideIcon::Square,
         TabKind::SshTerminal => LucideIcon::Terminal,
         TabKind::MoshTerminal => LucideIcon::Terminal,
@@ -50,6 +71,19 @@ fn tab_kind_icon(
 }
 
 impl WorkspaceApp {
+    pub(super) fn tab_reconnect_controls_width(
+        &self,
+        job: &ReconnectProgress,
+        window: &Window,
+    ) -> f32 {
+        let phases_width =
+            TAB_RECONNECT_PHASES.len() as f32 * 4.0 + (TAB_RECONNECT_PHASES.len() - 1) as f32 * 2.0;
+        12.0 + phases_width
+            + self.tab_text_width(&tab_reconnect_phase_text(job), 10.0, window)
+            + self.tokens.metrics.tab_close_button_size
+            + 3.0 * 4.0
+    }
+
     fn render_skip_future_ssh_close_confirmations(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .w_full()
@@ -58,6 +92,7 @@ impl WorkspaceApp {
             .child(
                 checkbox(
                     &self.tokens,
+                    "skip-ssh-close-confirmation",
                     self.i18n.t("common.actions.do_not_ask_again"),
                     self.skip_future_ssh_close_confirmations,
                 )
@@ -73,11 +108,12 @@ impl WorkspaceApp {
     }
 
     pub(in crate::workspace) fn render_tab_bar(
-        &self,
+        &mut self,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
+        let has_window_background = self.window_background_preferences().is_some();
         let bar = div()
             .h(px(self.tokens.metrics.tabbar_height))
             .flex()
@@ -87,7 +123,14 @@ impl WorkspaceApp {
             .overflow_hidden()
             .border_b_1()
             .border_color(self.workspace_chrome_divider())
-            .bg(self.workspace_chrome_background(theme.bg));
+            .bg(if has_window_background {
+                rgba(
+                    (theme.bg << 8)
+                        | oxideterm_gpui_ui::theme_glass_card_background_alpha(&self.tokens),
+                )
+            } else {
+                rgb(theme.bg)
+            });
 
         // Tauri's scroll container measures the full inline-flex tab row as
         // scrollWidth. GPUI's ScrollHandle computes max_offset from direct
@@ -97,6 +140,7 @@ impl WorkspaceApp {
         // still measures and applies the offset without GPUI boundary overscroll.
         let mut scroll_viewport = div()
             .id("workspace-tab-scroll-viewport")
+            .debug_selector(|| "workspace-tab-scroll-viewport".into())
             .h_full()
             .flex_1()
             .min_w(px(0.0))
@@ -107,94 +151,56 @@ impl WorkspaceApp {
             .pl(px(self.tokens.metrics.tabbar_leading_offset))
             .overflow_hidden()
             .track_scroll(&self.main_window_tabs.scroll_handle)
-            .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                 this.handle_tabbar_scroll(event, window, cx);
             }));
 
-        let returning_placeholder = self.detached_tab_return_placeholder(cx);
-        let returning_tab = returning_placeholder.and_then(|placeholder| {
-            self.tab_by_id(placeholder.tab_id, cx).map(|tab| {
-                (
-                    tab.id,
-                    tab.kind.clone(),
-                    self.tab_display_title(tab),
-                    self.tab_visual_width(tab),
-                )
-            })
-        });
-        let outside_main_tabs = self.tab_host.read(cx).outside_main_tab_ids();
         let tabs_with_unread_terminal_output =
             self.tab_host.read(cx).unread_terminal_output_tab_ids();
         let active_tab_id = self.active_tab_id(cx);
-        let mut live_tabs = self
-            .tabs(cx)
-            .iter()
-            .enumerate()
-            .filter(|(_, tab)| !outside_main_tabs.contains(&tab.id))
-            .map(|(tab_index, tab)| {
-                let tab_id = tab.id;
-                let tab_width = self.tab_visual_width(tab);
-                let reconnect_node_id = self.reconnect_node_id_for_tab(tab, cx);
-                let reconnect_job = reconnect_node_id.as_ref().and_then(|node_id| {
-                    self.workspace_runtime
-                        .read(cx)
-                        .reconnect_active_progress(node_id)
-                });
-                let icon = tab_kind_icon(self, &tab.kind, cx);
-                let tab_text = self.tab_display_title(tab);
-                (
-                    tab_index,
-                    tab_id,
-                    tab_width,
-                    reconnect_node_id,
-                    reconnect_job,
-                    icon,
-                    tab_text,
-                )
-            })
-            .collect::<Vec<_>>()
-            .into_iter();
-        let live_tab_count = live_tabs.len();
-        let visual_tab_count = live_tab_count
-            + self.main_window_tabs.exiting_tabs.len()
-            + usize::from(returning_tab.is_some());
+        let layout = self.tab_strip_layout(window, cx);
+        self.scroll_reordering_tab(&layout, window, cx);
+        if !self.main_window_tabs.exiting_tabs.is_empty() {
+            window.request_animation_frame();
+        }
+        let live_tab_count = self.main_tabs(cx).count();
+        let insertion_slot = self.main_window_tabs.drag.as_ref().and_then(|drag| {
+            (drag.mode == TabDragMode::Reorder
+                && super::navigation::tab_reorder_target_visible_index(
+                    drag.from_index,
+                    drag.drop_target_index,
+                ) != drag.from_index)
+                .then_some(drag.drop_target_index)
+        });
         let mut visible_tab_index = 0;
-        let mut placeholder_rendered = false;
-        for visual_index in 0..visual_tab_count {
-            if let Some(exiting) = self
-                .main_window_tabs
-                .exiting_tabs
-                .iter()
-                .find(|exiting| exiting.visual_index == visual_index)
-            {
+        for item in layout.items {
+            if let TabStripItemKind::Exiting(index) = item.kind {
+                let exiting = &self.main_window_tabs.exiting_tabs[index];
                 scroll_viewport =
-                    scroll_viewport.child(self.render_exiting_tab_visual(exiting, cx));
+                    scroll_viewport.child(self.render_exiting_tab_visual(exiting, item.width, cx));
                 continue;
             }
-            if !placeholder_rendered
-                && returning_placeholder
-                    .is_some_and(|placeholder| placeholder.visible_index == visible_tab_index)
-                && let Some((tab_id, tab_kind, tab_title, tab_width)) = returning_tab.as_ref()
-            {
-                scroll_viewport =
-                    scroll_viewport.child(self.render_detached_return_tab_placeholder(
-                        *tab_id, tab_kind, tab_title, *tab_width, cx,
-                    ));
-                placeholder_rendered = true;
-                continue;
-            }
-            let Some((
-                tab_index,
-                tab_id,
-                tab_width,
-                reconnect_node_id,
-                reconnect_job,
-                icon,
-                tab_text,
-            )) = live_tabs.next()
-            else {
+            let Some(tab) = self.tab_by_id(item.tab_id, cx) else {
                 continue;
             };
+            let tab_id = tab.id;
+            let tab_width = item.width;
+            let tab_text = self.tab_display_title(tab);
+            if item.kind == TabStripItemKind::Returning {
+                scroll_viewport =
+                    scroll_viewport.child(self.render_detached_return_tab_placeholder(
+                        tab_id, &tab.kind, &tab_text, tab_width, cx,
+                    ));
+                continue;
+            }
+            let tab_index = self.tab_index_by_id(tab_id, cx).unwrap();
+            let reconnect_node_id = self.reconnect_node_id_for_tab(tab, cx);
+            let reconnect_job = reconnect_node_id.as_ref().and_then(|node_id| {
+                self.workspace_runtime
+                    .read(cx)
+                    .reconnect_active_progress(node_id)
+            });
+            let icon = tab_kind_icon(self, &tab.kind, cx);
             let current_visible_index = visible_tab_index;
             visible_tab_index += 1;
             let active = Some(tab_id) == active_tab_id;
@@ -202,15 +208,8 @@ impl WorkspaceApp {
             let drag_state = self.main_window_tabs.drag.as_ref();
             let drag_active = drag_state.is_some_and(|drag| drag.active);
             let is_being_dragged = drag_state.is_some_and(|drag| drag.tab_id == tab_id);
-            let show_drop_indicator = drag_state.is_some_and(|drag| {
-                drag.active
-                    && drag.mode == TabDragMode::Reorder
-                    && drag.drop_target_index == current_visible_index
-                    && super::navigation::tab_reorder_target_visible_index(
-                        drag.from_index,
-                        drag.drop_target_index,
-                    ) != drag.from_index
-            });
+            let after_last = insertion_slot == Some(live_tab_count)
+                && current_visible_index + 1 == live_tab_count;
             let show_reconnect_progress = reconnect_job.is_some();
             let tab_tooltip_label = tab_text.clone();
             let tab_tooltip_id = format!("workspace-tab-title-{}", tab_id.0);
@@ -225,11 +224,10 @@ impl WorkspaceApp {
             };
             let tab_element = div()
                 .id(("workspace-tab", tab_id.0))
+                .debug_selector(move || format!("workspace-tab-{}", tab_id.0))
                 .h_full()
                 .flex_none()
                 .w(px(tab_width))
-                .min_w(px(self.tokens.metrics.tab_min_width))
-                .max_w(px(self.tokens.metrics.tab_max_width))
                 .px(px(self.tokens.metrics.tab_padding_x))
                 .relative()
                 .flex()
@@ -242,11 +240,7 @@ impl WorkspaceApp {
                 } else {
                     self.workspace_chrome_divider()
                 })
-                .bg(self.workspace_chrome_background(if active {
-                    theme.bg_panel
-                } else {
-                    theme.bg
-                }))
+                .bg(self.workspace_tab_background(active))
                 .text_color(tab_text_color)
                 .opacity(if is_being_dragged && drag_active {
                     0.5
@@ -292,17 +286,20 @@ impl WorkspaceApp {
                         this.clear_workspace_tooltip(&tab_tooltip_id, cx);
                     }
                 }))
-                .when(show_drop_indicator, |tab| {
-                    tab.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top_0()
-                            .bottom_0()
-                            .w(px(2.0))
-                            .bg(rgb(theme.accent)),
-                    )
-                })
+                .when(
+                    insertion_slot == Some(current_visible_index) || after_last,
+                    |tab| {
+                        tab.child(
+                            div()
+                                .absolute()
+                                .when_else(after_last, |line| line.right_0(), |line| line.left_0())
+                                .top_0()
+                                .bottom_0()
+                                .w(px(2.0))
+                                .bg(rgb(theme.accent)),
+                        )
+                    },
+                )
                 .when(active || show_reconnect_progress, |tab| {
                     tab.child(
                         div()
@@ -325,8 +322,10 @@ impl WorkspaceApp {
                 ))
                 .child(
                     div()
+                        .id(("workspace-tab-title", tab_id.0))
+                        .debug_selector(move || format!("workspace-tab-title-{}", tab_id.0))
                         .flex_1()
-                        .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(self.tokens.metrics.tab_font_size))
                         .child(tab_text),
                 )
@@ -362,34 +361,16 @@ impl WorkspaceApp {
                             ),
                     )
                 });
-            scroll_viewport = scroll_viewport.child(oxideterm_gpui_ui::motion::horizontal_reveal(
+            scroll_viewport = scroll_viewport.child(oxideterm_gpui_ui::motion::fade_in(
                 &self.tokens,
                 ("workspace-tab-open", tab_id.0),
-                // Keep the content at full width while the clipping viewport
-                // animates as the scroll area's direct flex child.
                 div()
                     .w(px(tab_width))
                     .h_full()
                     .flex_none()
                     .child(tab_element),
-                tab_width,
-                true,
+                oxideterm_gpui_ui::motion::MotionDuration::Control,
             ));
-        }
-
-        let show_trailing_drop_indicator =
-            self.main_window_tabs.drag.as_ref().is_some_and(|drag| {
-                drag.active
-                    && drag.mode == TabDragMode::Reorder
-                    && drag.drop_target_index == live_tab_count
-                    && super::navigation::tab_reorder_target_visible_index(
-                        drag.from_index,
-                        drag.drop_target_index,
-                    ) != drag.from_index
-            });
-        if show_trailing_drop_indicator {
-            scroll_viewport =
-                scroll_viewport.child(div().w(px(2.0)).h_full().flex_none().bg(rgb(theme.accent)));
         }
 
         // Only the trailing filler is draggable. Do not mark the tabbar parent
@@ -399,9 +380,28 @@ impl WorkspaceApp {
         scroll_viewport = scroll_viewport
             .child(self.render_window_drag_region("workspace-tabbar-drag-region", cx));
 
-        bar.child(scroll_viewport)
+        let bar = bar
+            .child(scroll_viewport)
             .child(self.render_tabbar_scrollbar(window, cx))
-            .into_any_element()
+            .into_any_element();
+        if has_window_background {
+            oxideterm_gpui_ui::surface::tab_surface(&self.tokens, bar)
+        } else {
+            bar
+        }
+    }
+
+    fn workspace_tab_background(&self, active: bool) -> Rgba {
+        if !active && self.window_background_preferences().is_some() {
+            // The strip owns the idle fill; only the selected tab adds a surface.
+            rgba(0x00000000)
+        } else {
+            self.workspace_chrome_background(if active {
+                self.tokens.ui.bg_panel
+            } else {
+                self.tokens.ui.bg
+            })
+        }
     }
 
     fn render_detached_return_tab_placeholder(
@@ -434,7 +434,7 @@ impl WorkspaceApp {
             .child(
                 div()
                     .flex_1()
-                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(self.tokens.metrics.tab_font_size))
                     .child(tab_title.to_string()),
             )
@@ -602,6 +602,7 @@ impl WorkspaceApp {
     fn render_exiting_tab_visual(
         &self,
         exiting: &ExitingTabVisual,
+        width: f32,
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
@@ -616,11 +617,7 @@ impl WorkspaceApp {
             .gap(px(self.tokens.metrics.tab_gap))
             .border_r_1()
             .border_color(self.workspace_chrome_divider())
-            .bg(self.workspace_chrome_background(if exiting.was_active {
-                theme.bg_panel
-            } else {
-                theme.bg
-            }))
+            .bg(self.workspace_tab_background(exiting.was_active))
             .text_color(rgb(if exiting.was_active {
                 theme.text
             } else {
@@ -649,7 +646,7 @@ impl WorkspaceApp {
             .child(
                 div()
                     .flex_1()
-                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(self.tokens.metrics.tab_font_size))
                     .child(exiting.title.clone()),
             )
@@ -658,13 +655,18 @@ impl WorkspaceApp {
                 self.tokens.metrics.tab_close_icon_size,
                 rgb(theme.text_muted),
             ));
-        oxideterm_gpui_ui::motion::horizontal_reveal(
-            &self.tokens,
-            ("workspace-tab-exit", exiting.tab_id.0),
-            tab,
-            exiting.width,
-            false,
-        )
+        // The strip and the clipping viewport consume the same animated width.
+        let tab_id = exiting.tab_id;
+        div()
+            .id(("workspace-tab-exit", exiting.tab_id.0))
+            .debug_selector(move || format!("workspace-tab-exit-{}", tab_id.0))
+            .h_full()
+            .w(px(width))
+            .flex_none()
+            .overflow_hidden()
+            .opacity(exiting.exit_visibility(&self.tokens))
+            .child(tab)
+            .into_any_element()
     }
 
     pub(in crate::workspace) fn render_node_disconnect_confirm_dialog(
@@ -717,6 +719,7 @@ impl WorkspaceApp {
             return div().into_any_element();
         };
         let (title_key, description_key, other_tab_count) = match &snapshot.confirm {
+            TabCloseConfirm::ApplicationQuit => ("menu.quit", Some("menu.confirm_quit"), None),
             TabCloseConfirm::Single { .. } => (
                 "tabbar.confirm_close_terminal_title",
                 Some("tabbar.confirm_close_terminal_desc"),
@@ -783,9 +786,9 @@ impl WorkspaceApp {
         )
     }
 
-    fn reconnect_node_id_for_tab(&self, tab: &Tab, cx: &App) -> Option<NodeId> {
+    pub(super) fn reconnect_node_id_for_tab(&self, tab: &Tab, cx: &App) -> Option<NodeId> {
         match tab.kind {
-            TabKind::SshTerminal => {
+            TabKind::SshTerminal | TabKind::LocalTerminal => {
                 if let Some(active_pane_id) = tab.active_pane_id
                     && let Some(session_id) = tab
                         .root_pane
@@ -849,14 +852,10 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        let phase_label = reconnect_phase_label(&job.status);
-        let phase_text = if job.attempt > 1 {
-            format!("{phase_label} {}/{}", job.attempt, job.max_attempts)
-        } else {
-            phase_label.to_string()
-        };
+        let phase_text = tab_reconnect_phase_text(job);
         div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(4.0))
             .text_size(px(10.0))
@@ -867,7 +866,7 @@ impl WorkspaceApp {
                 rgb(theme.warning),
             ))
             .child(self.render_reconnect_phase_strip(job))
-            .child(div().max_w(px(72.0)).truncate().child(phase_text))
+            .child(div().whitespace_nowrap().child(phase_text))
             .child(
                 div()
                     .id((
@@ -918,21 +917,11 @@ impl WorkspaceApp {
     }
 
     fn render_reconnect_phase_strip(&self, job: &ReconnectProgress) -> AnyElement {
-        let phases = [
-            ReconnectPhase::Snapshot,
-            ReconnectPhase::GracePeriod,
-            ReconnectPhase::SshConnect,
-            ReconnectPhase::AwaitTerminal,
-            ReconnectPhase::RestoreForwards,
-            ReconnectPhase::ResumeTransfers,
-            ReconnectPhase::RestoreIde,
-            ReconnectPhase::Verify,
-        ];
         div()
             .flex()
             .items_center()
             .gap(px(2.0))
-            .children(phases.into_iter().map(|phase| {
+            .children(TAB_RECONNECT_PHASES.into_iter().map(|phase| {
                 let result = job
                     .phase_history
                     .iter()
@@ -963,7 +952,7 @@ impl WorkspaceApp {
         const WELCOME_CONTENT_MAX_WIDTH: f32 = 920.0;
 
         let theme = self.tokens.ui;
-        let stacked = welcome_layout_is_stacked(available_width);
+        let compact = welcome_layout_is_compact(available_width);
         div()
             .size_full()
             // Match both sidebars at the top-level content layer. Fixed tab
@@ -987,19 +976,20 @@ impl WorkspaceApp {
                             .items_center()
                             .justify_center()
                             .px(px(WELCOME_PAGE_PADDING))
-                            .py(px(24.0))
+                            .pt(px(24.0))
+                            .pb(px(80.0))
                             .child(
                                 div()
                                     .w_full()
-                                    // Leave enough room for all four localized shortcut hints
+                                    // Leave enough room for localized shortcut hints
                                     // while retaining wrapping in genuinely narrow windows.
                                     .max_w(px(WELCOME_CONTENT_MAX_WIDTH))
                                     .flex()
                                     .flex_col()
-                                    .items_center()
-                                    .gap(px(16.0))
+                                    .items_start()
+                                    .gap(px(28.0))
                                     .child(self.render_welcome_header())
-                                    .child(self.render_welcome_workbench(stacked, cx))
+                                    .child(self.render_welcome_workbench(compact, cx))
                                     .child(self.render_welcome_shortcuts()),
                             ),
                     ),
@@ -1019,9 +1009,7 @@ impl WorkspaceApp {
             if !self.sidebar_collapsed {
                 available_width -= self.sidebar_panel_width();
             }
-            if self.context_sidebar_visible() {
-                available_width -= self.ai_entity.read(cx).chat_ui().sidebar_width;
-            }
+            available_width -= self.context_sidebar_occupied_width(cx);
         }
         available_width.max(self.tokens.metrics.min_main_width)
     }
@@ -1031,15 +1019,13 @@ impl WorkspaceApp {
             .w_full()
             .flex()
             .flex_col()
-            .items_center()
-            // Separate the brand statement from the operational surfaces below.
-            .pb(px(12.0))
+            .items_start()
             .child(self.render_welcome_brand())
             .into_any_element()
     }
 
     fn render_welcome_brand(&self) -> AnyElement {
-        const BRAND_ICON_SIZE: f32 = 84.0;
+        const BRAND_ICON_SIZE: f32 = 80.0;
         const BRAND_GLOW_BG_ALPHA: u32 = 0x02;
         const BRAND_GLOW_INNER_ALPHA: u32 = 0x12;
         const BRAND_GLOW_OUTER_ALPHA: u32 = 0x08;
@@ -1052,14 +1038,14 @@ impl WorkspaceApp {
         let brand_glow = vec![
             gpui::BoxShadow {
                 inset: false,
-                color: rgba((theme.accent << 8) | BRAND_GLOW_INNER_ALPHA).into_color(),
+                color: rgba((theme.accent << 8) | BRAND_GLOW_INNER_ALPHA).into(),
                 offset: gpui::point(px(0.0), px(0.0)),
                 blur_radius: px(40.0),
                 spread_radius: px(0.0),
             },
             gpui::BoxShadow {
                 inset: false,
-                color: rgba((theme.accent << 8) | BRAND_GLOW_OUTER_ALPHA).into_color(),
+                color: rgba((theme.accent << 8) | BRAND_GLOW_OUTER_ALPHA).into(),
                 offset: gpui::point(px(0.0), px(0.0)),
                 blur_radius: px(80.0),
                 spread_radius: px(0.0),
@@ -1067,28 +1053,32 @@ impl WorkspaceApp {
         ];
         let caret_glow = vec![gpui::BoxShadow {
             inset: false,
-            color: rgba((theme.accent << 8) | BRAND_CARET_GLOW_ALPHA).into_color(),
+            color: rgba((theme.accent << 8) | BRAND_CARET_GLOW_ALPHA).into(),
             offset: gpui::point(px(0.0), px(0.0)),
             blur_radius: px(14.0),
             spread_radius: px(0.0),
         }];
 
         div()
+            .w_full()
             .flex()
             .items_center()
-            .gap(px(28.0))
+            .gap(px(20.0))
             // Reuse the active runtime icon variant selected in Appearance settings.
             .child(
                 gpui::img(icon_path)
                     .size(px(BRAND_ICON_SIZE))
+                    .flex_none()
                     .object_fit(ObjectFit::Contain),
             )
             .child(
                 div()
+                    .min_w_0()
+                    .flex_1()
                     .flex()
                     .flex_col()
                     .items_start()
-                    .gap(px(8.0))
+                    .gap(px(6.0))
                     .child(
                         div()
                             .relative()
@@ -1115,15 +1105,15 @@ impl WorkspaceApp {
                                     .flex()
                                     .items_center()
                                     // The brand must remain the strongest type in the start-page hierarchy.
-                                    .text_size(px(38.0))
-                                    .line_height(px(42.0))
+                                    .text_size(px(48.0))
+                                    .line_height(px(56.0))
                                     .font_weight(gpui::FontWeight::EXTRA_BOLD)
                                     .text_color(rgb(theme.text))
                                     .child(self.i18n.t("layout.empty.title"))
                                     .child(
                                         div()
                                             .w(px(2.0))
-                                            .h(px(27.0))
+                                            .h(px(36.0))
                                             .ml(px(5.0))
                                             .rounded(px(self.tokens.radii.active_indicator))
                                             .bg(rgb(theme.accent))
@@ -1135,16 +1125,16 @@ impl WorkspaceApp {
                         div()
                             .text_size(px(self.tokens.metrics.ui_text_base))
                             .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(theme.text))
+                            .text_color(rgb(theme.text_muted))
                             .child(self.i18n.t("layout.empty.subtitle")),
                     ),
             )
             .into_any_element()
     }
 
-    fn render_welcome_workbench(&self, stacked: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_welcome_workbench(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         welcome_workbench_layout(
-            stacked,
+            compact,
             self.render_welcome_recent_connections(cx),
             self.render_welcome_guidance(cx),
         )
@@ -1165,20 +1155,7 @@ impl WorkspaceApp {
             .i18n
             .t("layout.empty.saved_count")
             .replace("{{count}}", &saved_count.to_string());
-        let has_background = self.window_background_preferences().is_some();
-        let mut surface = oxideterm_gpui_ui::semantic_surface(
-            &self.tokens,
-            oxideterm_gpui_ui::SurfaceOptions::new(oxideterm_gpui_ui::SurfaceKind::Inspector)
-                .padding(oxideterm_gpui_ui::SurfacePadding::Normal)
-                .has_background_image(has_background),
-        )
-        // The start page uses borders and fill for grouping; extra elevation
-        // makes the three peer surfaces feel heavier than the brand above.
-        .shadow_none()
-        .flex()
-        .flex_col()
-        .gap(px(12.0))
-        .child(
+        let mut surface = div().flex().flex_col().gap(px(12.0)).child(
             div()
                 .w_full()
                 .flex()
@@ -1209,10 +1186,6 @@ impl WorkspaceApp {
                 .child(
                     div()
                         .flex_none()
-                        .px(px(8.0))
-                        .py(px(3.0))
-                        .rounded_full()
-                        .bg(rgb(theme.bg_sunken))
                         .text_size(px(self.tokens.metrics.ui_text_xs))
                         .text_color(rgb(theme.text_muted))
                         .child(count_label),
@@ -1238,14 +1211,12 @@ impl WorkspaceApp {
         let theme = self.tokens.ui;
         div()
             .w_full()
-            .min_h(px(156.0))
+            .py(px(12.0))
             .flex()
             .flex_col()
             .items_start()
             .justify_center()
             .gap(px(10.0))
-            .border_t_1()
-            .border_color(rgb(theme.border))
             .child(
                 div()
                     .text_size(px(self.tokens.metrics.ui_text_sm))
@@ -1291,12 +1262,11 @@ impl WorkspaceApp {
             oxideterm_gpui_ui::EntityListRowOptions::new().compact(),
             Some(
                 div()
-                    .size(px(30.0))
+                    .size(px(24.0))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(self.tokens.radii.md))
-                    .bg(rgb(theme.bg_sunken))
                     .child(Self::render_lucide_icon(
                         self.welcome_recent_icon(connection.kind),
                         15.0,
@@ -1334,6 +1304,7 @@ impl WorkspaceApp {
                 rgb(theme.text_muted),
             )],
         )
+        .px(px(0.0))
         .cursor_pointer()
         .on_mouse_down(
             MouseButton::Left,
@@ -1347,68 +1318,69 @@ impl WorkspaceApp {
 
     fn render_welcome_guidance(&self, cx: &mut Context<Self>) -> gpui::Div {
         let theme = self.tokens.ui;
-        let has_background = self.window_background_preferences().is_some();
-        #[cfg_attr(feature = "app-store-distribution", allow(unused_mut))]
-        let mut root = oxideterm_gpui_ui::semantic_surface(
-            &self.tokens,
-            oxideterm_gpui_ui::SurfaceOptions::new(oxideterm_gpui_ui::SurfaceKind::Inspector)
-                .padding(oxideterm_gpui_ui::SurfacePadding::Normal)
-                .has_background_image(has_background),
-        )
-        .shadow_none()
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(
-            div()
-                .text_size(px(self.tokens.metrics.ui_text_base))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme.text))
-                .child(self.i18n.t("layout.empty.get_started")),
-        )
-        .child(self.render_welcome_tool_row(
-            LucideIcon::Plus,
-            "layout.empty.new_connection",
-            "layout.empty.new_connection_hint",
-            WelcomeToolAction::NewConnection,
-            cx,
-        ));
-
-        #[cfg(not(feature = "app-store-distribution"))]
-        {
-            root = root.child(self.render_welcome_tool_row(
-                LucideIcon::Terminal,
-                "layout.empty.new_local_terminal",
-                "layout.empty.new_local_terminal_hint",
-                WelcomeToolAction::LocalTerminal,
-                cx,
-            ));
-        }
-
-        root.child(self.render_welcome_tool_row(
-            LucideIcon::Download,
-            "layout.empty.import_connections",
-            "layout.empty.import_connections_hint",
-            WelcomeToolAction::ImportConnections,
-            cx,
-        ))
-        .child(self.render_welcome_tool_row(
-            LucideIcon::LayoutList,
-            "layout.empty.open_session_manager",
-            "layout.empty.open_session_manager_hint",
-            WelcomeToolAction::SessionManager,
-            cx,
-        ))
-        .child(self.render_welcome_tool_row(
-            LucideIcon::Cloud,
-            "plugin.cloud_sync.panel_title",
-            "layout.empty.cloud_sync_hint",
-            WelcomeToolAction::CloudSync,
-            cx,
-        ))
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_base))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(theme.text))
+                    .child(self.i18n.t("layout.empty.get_started")),
+            )
+            .child({
+                let mut tools = div()
+                    .w_full()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(self.tokens.spacing.two))
+                    .child(self.render_welcome_tool_button(
+                        LucideIcon::Plus,
+                        "layout.empty.new_connection",
+                        "layout.empty.new_connection_hint",
+                        WelcomeToolAction::NewConnection,
+                        cx,
+                    ));
+                // App Store builds cannot spawn local shells, so the entry is omitted
+                // entirely instead of opening a panel that could not start a terminal.
+                #[cfg(not(feature = "app-store-distribution"))]
+                {
+                    tools = tools.child(self.render_welcome_tool_button(
+                        LucideIcon::Terminal,
+                        "layout.empty.new_local_terminal",
+                        "layout.empty.new_local_terminal_hint",
+                        WelcomeToolAction::LocalTerminal,
+                        cx,
+                    ));
+                }
+                tools
+                    .child(self.render_welcome_tool_button(
+                        LucideIcon::Download,
+                        "layout.empty.import_connections",
+                        "layout.empty.import_connections_hint",
+                        WelcomeToolAction::ImportConnections,
+                        cx,
+                    ))
+                    .child(self.render_welcome_tool_button(
+                        LucideIcon::LayoutList,
+                        "layout.empty.open_session_manager",
+                        "layout.empty.open_session_manager_hint",
+                        WelcomeToolAction::SessionManager,
+                        cx,
+                    ))
+                    .child(self.render_welcome_tool_button(
+                        LucideIcon::Cloud,
+                        "plugin.cloud_sync.panel_title",
+                        "layout.empty.cloud_sync_hint",
+                        WelcomeToolAction::CloudSync,
+                        cx,
+                    ))
+            })
     }
 
-    fn render_welcome_tool_row(
+    fn render_welcome_tool_button(
         &self,
         icon: LucideIcon,
         title_key: &str,
@@ -1417,49 +1389,38 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        div()
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(6.0))
-            .py(px(9.0))
-            .rounded(px(self.tokens.radii.md))
-            .cursor_pointer()
-            .hover(move |row| row.bg(rgb(theme.bg_hover)))
-            .child(Self::render_lucide_icon(icon, 17.0, rgb(theme.accent)))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(theme.text))
-                            .child(self.i18n.t(title_key)),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(self.tokens.metrics.ui_text_xs))
-                            .text_color(rgb(theme.text_muted))
-                            .child(self.i18n.t(description_key)),
-                    ),
-            )
-            .child(Self::render_lucide_icon(
-                LucideIcon::ChevronRight,
-                14.0,
-                rgb(theme.text_muted),
-            ))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _event, window, cx| {
+        let tooltip_id = format!("welcome-action-{title_key}");
+        let primary = matches!(action, WelcomeToolAction::NewConnection);
+        self.workspace_toolbar_action_button(
+            self.i18n.t(title_key),
+            Some(Self::render_lucide_icon(
+                icon,
+                16.0,
+                rgb(if primary {
+                    theme.accent_text
+                } else {
+                    theme.text
+                }),
+            )),
+            oxideterm_gpui_ui::button::ToolbarButtonOptions {
+                button: oxideterm_gpui_ui::button::ButtonOptions {
+                    variant: if primary {
+                        oxideterm_gpui_ui::button::ButtonVariant::Default
+                    } else {
+                        oxideterm_gpui_ui::button::ButtonVariant::Outline
+                    },
+                    size: oxideterm_gpui_ui::button::ButtonSize::Default,
+                    ..Default::default()
+                },
+                background: primary.then(|| rgb(theme.accent)),
+                text_color: primary.then(|| rgb(theme.accent_text)),
+                hover_background: primary.then(|| rgb(theme.accent_hover)),
+                ..Default::default()
+            },
+            cx.listener({
+                let tooltip_id = tooltip_id.clone();
+                move |this, _event, window, cx| {
+                    this.clear_workspace_tooltip(&tooltip_id, cx);
                     match action {
                         WelcomeToolAction::NewConnection => {
                             this.open_new_connection_form(window, cx)
@@ -1477,9 +1438,30 @@ impl WorkspaceApp {
                         WelcomeToolAction::CloudSync => this.open_cloud_sync_tab(window, cx),
                     }
                     cx.stop_propagation();
-                }),
-            )
-            .into_any_element()
+                }
+            }),
+        )
+        .id(tooltip_id.clone())
+        .flex_none()
+        .on_mouse_move(cx.listener({
+            let tooltip_id = tooltip_id.clone();
+            let description = self.i18n.t(description_key);
+            move |this, event: &MouseMoveEvent, _window, cx| {
+                this.queue_workspace_tooltip(
+                    tooltip_id.clone(),
+                    description.clone(),
+                    f32::from(event.position.x) + 12.0,
+                    f32::from(event.position.y) + 16.0,
+                    cx,
+                );
+            }
+        }))
+        .on_hover(cx.listener(move |this, hovered: &bool, _window, cx| {
+            if !*hovered {
+                this.clear_workspace_tooltip(&tooltip_id, cx);
+            }
+        }))
+        .into_any_element()
     }
 
     fn welcome_recent_icon(&self, kind: WelcomeRecentKind) -> LucideIcon {
@@ -1532,39 +1514,35 @@ impl WorkspaceApp {
         let mut welcome_shortcuts: Vec<(&str, &str)> = vec![
             ("app.commandPalette", "command_palette.title"),
             ("app.newConnection", "layout.empty.new_connection"),
-            ("app.showShortcuts", "layout.empty.keyboard_shortcuts"),
         ];
         if let Some(entry) = new_terminal_shortcut {
-            welcome_shortcuts.insert(2, entry);
+            welcome_shortcuts.push(entry);
         }
+        welcome_shortcuts.extend([
+            ("app.settings", "command_palette.cmd_settings"),
+            ("app.toggleSidebar", "command_palette.cmd_toggle_sidebar"),
+            ("app.showShortcuts", "layout.empty.keyboard_shortcuts"),
+        ]);
 
         let overrides = &self.settings_store.settings().keybindings.overrides;
-        let has_background = self.window_background_preferences().is_some();
-        oxideterm_gpui_ui::semantic_surface(
-            &self.tokens,
-            oxideterm_gpui_ui::SurfaceOptions::new(oxideterm_gpui_ui::SurfaceKind::Inspector)
-                .padding(oxideterm_gpui_ui::SurfacePadding::Compact)
-                .has_background_image(has_background),
-        )
-        .shadow_none()
-        .w_full()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .justify_center()
-        .gap_x(px(20.0))
-        .gap_y(px(8.0))
-        // Invalid registry entries are omitted instead of showing a shortcut that cannot fire.
-        .children(
-            welcome_shortcuts
-                .into_iter()
-                .filter_map(|(action_id, label_key)| {
+        div()
+            .pt(px(8.0))
+            .w_full()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_start()
+            .gap_x(px(20.0))
+            .gap_y(px(8.0))
+            // Invalid registry entries are omitted instead of showing a shortcut that cannot fire.
+            .children(welcome_shortcuts.into_iter().filter_map(
+                |(action_id, label_key)| {
                     effective_shortcut_label(action_id, overrides)
                         .map(|key| self.render_welcome_shortcut(key, label_key))
-                }),
-        )
-        .into_any_element()
+                },
+            ))
+            .into_any_element()
     }
 
     fn render_welcome_shortcut(&self, key: String, label_key: &str) -> AnyElement {
@@ -1576,6 +1554,7 @@ impl WorkspaceApp {
             theme.text_muted
         };
         div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(6.0))
@@ -1583,12 +1562,6 @@ impl WorkspaceApp {
             .text_color(rgb(label_color))
             .child(
                 div()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded(px(self.tokens.radii.md))
-                    .border_1()
-                    .border_color(rgb(theme.border))
-                    .bg(rgb(theme.bg_panel))
                     .font_family(settings_mono_font_family(self.settings_store.settings()))
                     .text_size(px(11.0))
                     .line_height(px(14.0))
@@ -1600,32 +1573,16 @@ impl WorkspaceApp {
     }
 }
 
-fn welcome_workbench_layout(stacked: bool, recent: gpui::Div, guidance: gpui::Div) -> gpui::Div {
-    let recent = recent
-        .min_w(px(360.0))
-        .flex_1()
-        .flex_basis(px(540.0))
-        .when(stacked, |surface| {
-            surface.w_full().max_w_full().min_w(px(0.0)).flex_none()
-        });
-    let guidance = guidance
-        .min_w(px(260.0))
-        .max_w(px(344.0))
-        .flex_1()
-        .flex_basis(px(300.0))
-        .when(stacked, |surface| {
-            surface.w_full().max_w_full().min_w(px(0.0)).flex_none()
-        });
+fn welcome_workbench_layout(compact: bool, recent: gpui::Div, guidance: gpui::Div) -> gpui::Div {
     div()
         .w_full()
+        .min_w_0()
         .flex()
-        .flex_row()
-        .items_stretch()
-        .justify_center()
-        .gap(px(16.0))
-        .when(stacked, |workbench| workbench.flex_col())
-        .child(recent)
-        .child(guidance)
+        .flex_col()
+        .items_start()
+        .gap(px(if compact { 24.0 } else { 28.0 }))
+        .child(guidance.w_full().min_w_0().flex_none())
+        .child(recent.w_full().min_w_0().flex_none())
 }
 
 #[cfg(test)]
@@ -1638,9 +1595,13 @@ mod welcome_layout_tests {
         fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().px(px(WELCOME_PAGE_PADDING)).child(
                 welcome_workbench_layout(
-                    welcome_layout_is_stacked(f32::from(window.viewport_size().width)),
-                    div().h(px(100.0)).debug_selector(|| "recent".into()),
-                    div().h(px(120.0)).debug_selector(|| "guidance".into()),
+                    welcome_layout_is_compact(f32::from(window.viewport_size().width)),
+                    div()
+                        .child(div().h(px(100.0)))
+                        .debug_selector(|| "recent".into()),
+                    div()
+                        .child(div().h(px(120.0)))
+                        .debug_selector(|| "guidance".into()),
                 )
                 .max_w(px(920.0))
                 .debug_selector(|| "workbench".into()),
@@ -1649,11 +1610,10 @@ mod welcome_layout_tests {
     }
 
     #[gpui::test]
-    fn welcome_cards_resize_as_one_layout(cx: &mut TestAppContext) {
+    fn welcome_sections_resize_without_stretching(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, _| WelcomeLayout);
-        // Exercise both sides of the breakpoint, the previous accidental-wrap range,
-        // and the reverse resize direction used while dragging either sidebar.
-        for (width, stacked) in [
+        // Exercise both density modes and reverse resizing while keeping the action row above recents.
+        for (width, compact) in [
             (1000.0, false),
             (900.0, false),
             (870.0, false),
@@ -1668,20 +1628,17 @@ mod welcome_layout_tests {
             let frame = cx.debug_bounds("workbench").unwrap();
             let recent = cx.debug_bounds("recent").unwrap();
             let guidance = cx.debug_bounds("guidance").unwrap();
-            if stacked {
-                assert_eq!(recent.origin.x, frame.origin.x, "width={width}");
-                assert_eq!(guidance.origin.x, frame.origin.x, "width={width}");
-                assert_eq!(recent.size.width, frame.size.width, "width={width}");
-                assert_eq!(guidance.size.width, frame.size.width, "width={width}");
-                assert!(guidance.origin.y >= recent.bottom(), "width={width}");
-            } else {
-                assert_eq!(
-                    recent.origin.y, guidance.origin.y,
-                    "cards unexpectedly wrapped at width={width}"
-                );
-                assert!(recent.right() < guidance.origin.x, "width={width}");
-                assert!(guidance.right() <= frame.right(), "width={width}");
-            }
+            assert_eq!(recent.size.height, px(100.0), "width={width}");
+            assert_eq!(guidance.size.height, px(120.0), "width={width}");
+            assert_eq!(recent.origin.x, frame.origin.x, "width={width}");
+            assert_eq!(guidance.origin.x, frame.origin.x, "width={width}");
+            assert_eq!(recent.size.width, frame.size.width, "width={width}");
+            assert_eq!(guidance.size.width, frame.size.width, "width={width}");
+            assert_eq!(
+                recent.origin.y - guidance.bottom(),
+                px(if compact { 24.0 } else { 28.0 }),
+                "width={width}"
+            );
         }
     }
 }

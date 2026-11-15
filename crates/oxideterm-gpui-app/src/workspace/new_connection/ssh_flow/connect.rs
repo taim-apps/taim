@@ -1,7 +1,10 @@
 // Copyright (C) 2026 AnalyseDeCircuit
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::VecDeque;
+
 use super::*;
+use crate::workspace::new_connection::BleConnectionWorkerResult;
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn ssh_worker_sender(
@@ -11,6 +14,13 @@ impl WorkspaceApp {
         self.connection_flow.read(cx).ssh_worker_sender()
     }
 
+    pub(in crate::workspace) fn ble_worker_sender(
+        &self,
+        cx: &App,
+    ) -> ActiveDeliverySender<BleConnectionWorkerResult> {
+        self.connection_flow.read(cx).ble_worker_sender()
+    }
+
     pub(in crate::workspace) fn apply_connection_flow_worker_delivery(
         &mut self,
         window: &mut Window,
@@ -18,10 +28,26 @@ impl WorkspaceApp {
     ) {
         // Secret-bearing worker results stay in ConnectionFlowEntity until the
         // registry supplies a live native window for their root adapter.
-        let results = self.connection_flow.update(cx, |connection_flow, _cx| {
+        let ssh_results = self.connection_flow.update(cx, |connection_flow, _cx| {
             connection_flow.take_worker_results()
         });
-        self.apply_ssh_worker_results(results, window, cx);
+        self.apply_ssh_worker_results(ssh_results, window, cx);
+
+        let ble_results = self.connection_flow.update(cx, |connection_flow, _cx| {
+            connection_flow.take_ble_worker_results()
+        });
+        self.apply_ble_worker_results(ble_results, window, cx);
+    }
+
+    pub(super) fn apply_ble_worker_results(
+        &mut self,
+        results: VecDeque<BleConnectionWorkerResult>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for result in results {
+            self.handle_ble_worker_result(result, window, cx);
+        }
     }
 
     pub(super) fn build_new_connection_config(
@@ -193,9 +219,17 @@ impl WorkspaceApp {
             let proxy_chain = if proxy_command.is_some() {
                 None
             } else {
-                proxy_chain_from_form(form, secret_handoff, saved_proxy_hop_auth)
+                proxy_chain_from_form(
+                    &this.connection_store,
+                    form,
+                    secret_handoff,
+                    saved_proxy_hop_auth,
+                )
             };
             let config = SshConfig {
+                totp: this
+                    .connection_store
+                    .totp_binding(form.totp_credential_id.as_deref()),
                 host: host.clone(),
                 port: port.unwrap_or(22),
                 username: username.clone(),
@@ -419,6 +453,75 @@ impl WorkspaceApp {
                 } => {
                     self.open_keyboard_interactive_challenge(request, response_tx, window, cx);
                 }
+                SshConnectionWorkerResult::SecurityKeyProvider { response_tx } => {
+                    let provider = self
+                        .plugin_entity
+                        .update(cx, |plugins, _| plugins.security_key_provider());
+                    let _ = response_tx
+                        .send(provider.ok_or_else(|| self.i18n.t("ssh.fido.errors.unavailable")));
+                }
+                SshConnectionWorkerResult::SecurityKeyPrompt {
+                    flow_id,
+                    touch,
+                    retry,
+                    response_tx,
+                } => {
+                    let request = KeyboardInteractivePromptRequest {
+                        flow_id: flow_id.clone(),
+                        name: self.i18n.t(if touch {
+                            "ssh.fido.touch_title"
+                        } else {
+                            "ssh.fido.pin_title"
+                        }),
+                        instructions: self.i18n.t(if touch {
+                            "ssh.fido.touch_instructions"
+                        } else if retry {
+                            "ssh.fido.pin_retry"
+                        } else {
+                            "ssh.fido.pin_instructions"
+                        }),
+                        prompts: if touch {
+                            Vec::new()
+                        } else {
+                            vec![oxideterm_ssh::KeyboardInteractivePrompt {
+                                prompt: self.i18n.t("ssh.fido.pin_label"),
+                                echo: false,
+                            }]
+                        },
+                        chained: false,
+                    };
+                    self.open_keyboard_interactive_challenge(request, response_tx, window, cx);
+                    if touch {
+                        self.connection_flow.update(cx, |flow, cx| {
+                            flow.wait_for_security_key_touch(&flow_id, cx)
+                        });
+                    }
+                }
+                SshConnectionWorkerResult::SecurityKeyError { error, response_tx } => {
+                    let _ = response_tx.send(self.i18n.t(error.message_key()));
+                }
+                SshConnectionWorkerResult::PasswordPrompt {
+                    node_id,
+                    prompt,
+                    response_tx,
+                } => {
+                    self.open_password_prompt(node_id, prompt, response_tx, window, cx);
+                }
+                SshConnectionWorkerResult::PasswordAuthenticated { target, password } => {
+                    self.save_authenticated_prompt_password(target, password, cx);
+                }
+                SshConnectionWorkerResult::AuthenticationCompleted {
+                    node_id,
+                    connection_id,
+                    configured_credentials_confirmed,
+                } => {
+                    self.save_confirmed_connection_auth(
+                        node_id,
+                        connection_id,
+                        configured_credentials_confirmed,
+                        cx,
+                    );
+                }
             }
         }
     }
@@ -467,6 +570,11 @@ impl WorkspaceApp {
                 if let Some(token) = intent.standalone_sftp_pair_launch_token() {
                     self.pending_standalone_sftp_pair_launches.remove(token);
                 }
+                if matches!(&intent, SshConnectionIntent::Mosh(_))
+                    && self.plugin_entity.read(cx).mosh_executable().is_none()
+                {
+                    self.show_required_plugin_notice("com.taim.terminal.mosh", "Mosh", cx);
+                }
                 self.fail_public_mcp_mosh_open_for_intent(&intent, message.clone());
                 let reported_to_form = self.connection_flow.update(cx, |connection_flow, cx| {
                     connection_flow.set_form_feedback(None, Some(message.clone()), cx)
@@ -485,7 +593,7 @@ impl WorkspaceApp {
         &mut self,
         mut config: SshConfig,
         title: String,
-        intent: SshConnectionIntent,
+        mut intent: SshConnectionIntent,
         save_after_open: Option<SaveConnectionRequest>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -500,7 +608,7 @@ impl WorkspaceApp {
         let upstream_proxy = config.upstream_proxy.take();
         let endpoints = proxy_session_tree_endpoints(&config);
         let expansion_id = match &intent {
-            SshConnectionIntent::ConnectSaved(id) => id.clone(),
+            SshConnectionIntent::ConnectSaved { id, .. } => id.clone(),
             _ => format!("manual-{}", self.next_ssh_node_id),
         };
         let expansion =
@@ -523,6 +631,12 @@ impl WorkspaceApp {
                 return;
             }
         };
+        if let SshConnectionIntent::ConnectSaved {
+            auth_save_target, ..
+        } = &mut intent
+        {
+            self.arm_saved_auth_save(&expansion.target_node_id, auth_save_target.take());
+        }
         let run = NativeProxyConnectRun {
             generation: 0,
             plan,
@@ -717,24 +831,6 @@ impl WorkspaceApp {
         }
     }
 
-    pub(in crate::workspace) fn continue_active_proxy_session_tree_preflight_only(
-        &mut self,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(action) = self.connection_flow.read(cx).proxy_connect_next_action() else {
-            return;
-        };
-        match action {
-            NativeSessionTreeConnectAction::Preflight { step } => {
-                self.start_session_tree_step_preflight(step, cx);
-            }
-            _ => self.report_proxy_session_tree_error(
-                "proxy connect plan is not waiting for host-key preflight".to_string(),
-                cx,
-            ),
-        }
-    }
-
     pub(super) fn start_session_tree_step_preflight(
         &mut self,
         step: NativeSessionTreeConnectStep,
@@ -899,6 +995,7 @@ impl WorkspaceApp {
 
         match run.intent {
             SshConnectionIntent::Connect(connection_options) => {
+                let open_sftp_on_connect = connection_options.open_sftp_on_connect;
                 if let Some(node) = self.ssh_nodes.get_mut(&target_node_id) {
                     // Manual connections have no saved record, so the runtime node
                     // retains their terminal and SSH connection behavior until all panes close.
@@ -917,11 +1014,16 @@ impl WorkspaceApp {
                     None,
                     None,
                     run.save_after_open,
+                    open_sftp_on_connect,
                     window,
                     cx,
                 );
             }
-            SshConnectionIntent::ConnectSaved(id) => {
+            SshConnectionIntent::ConnectSaved {
+                id,
+                open_sftp_on_connect,
+                ..
+            } => {
                 if let Some(connection_options) = self.connection_store.get(&id).map(|connection| {
                     (
                         connection.options.terminal.clone(),
@@ -951,6 +1053,7 @@ impl WorkspaceApp {
                     Some(id.clone()),
                     Some(id),
                     None,
+                    open_sftp_on_connect,
                     window,
                     cx,
                 );
@@ -1006,11 +1109,17 @@ impl WorkspaceApp {
         &mut self,
         persist: bool,
         fingerprint: String,
+        replacement: Option<oxideterm_ssh::HostKeyReplacement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let result = self.connection_flow.update(cx, |connection_flow, cx| {
-            connection_flow.accept_active_proxy_connect_host_key(persist, fingerprint, cx)
+            connection_flow.accept_active_proxy_connect_host_key(
+                persist,
+                fingerprint,
+                replacement,
+                cx,
+            )
         });
         if let Err(error) = result {
             self.report_proxy_session_tree_error(error, cx);
@@ -1033,7 +1142,7 @@ impl WorkspaceApp {
         step: &NativeSessionTreeConnectStep,
         upstream_proxy: Option<UpstreamProxyConfig>,
     ) {
-        if step.trust_host_key.is_none() && upstream_proxy.is_none() {
+        if step.trust_host_key.is_none() && !step.preflight_verified && upstream_proxy.is_none() {
             return;
         }
         if let Some(snapshot) = self.node_router.node_runtime_snapshot(&step.node_id) {
@@ -1049,6 +1158,13 @@ impl WorkspaceApp {
                 config.strict_host_key_checking = true;
                 config.trust_host_key = Some(trust_host_key);
                 config.expected_host_key_fingerprint = Some(fingerprint);
+                config.host_key_replacement = step.host_key_replacement.clone();
+            } else if step.preflight_verified {
+                // A fresh check supersedes acceptance retained by an earlier connection.
+                config.strict_host_key_checking = true;
+                config.trust_host_key = None;
+                config.expected_host_key_fingerprint = None;
+                config.host_key_replacement = None;
             }
             // Tauri passes host-key acceptance as connectNode options. Native
             // stores the same one-step options on the node config immediately
@@ -1188,6 +1304,7 @@ impl WorkspaceApp {
                 }
             }
             SshConnectionIntent::Connect(connection_options) => {
+                let open_sftp_on_connect = connection_options.open_sftp_on_connect;
                 self.update_connection_form_state(cx, ConnectionFormState::clear);
                 self.connection_flow.update(cx, |connection_flow, cx| {
                     connection_flow.clear_host_key_challenge(cx);
@@ -1222,6 +1339,7 @@ impl WorkspaceApp {
                                     None,
                                     None,
                                     None,
+                                    open_sftp_on_connect,
                                     window,
                                     cx,
                                 );
@@ -1252,11 +1370,16 @@ impl WorkspaceApp {
                     None,
                     None,
                     None,
+                    open_sftp_on_connect,
                     window,
                     cx,
                 );
             }
-            SshConnectionIntent::ConnectSaved(id) => {
+            SshConnectionIntent::ConnectSaved {
+                id,
+                auth_save_target,
+                open_sftp_on_connect,
+            } => {
                 self.connection_flow.update(cx, |connection_flow, cx| {
                     connection_flow.clear_host_key_challenge(cx);
                 });
@@ -1266,9 +1389,29 @@ impl WorkspaceApp {
                 self.session_manager.update(cx, |session_manager, cx| {
                     session_manager.set_status(None, cx);
                 });
-                let _ = self.open_or_create_saved_ssh_terminal_tab(id, config, title, window, cx);
+                let _ = self.open_or_create_saved_ssh_terminal_tab(
+                    id,
+                    config,
+                    title,
+                    auth_save_target,
+                    open_sftp_on_connect,
+                    window,
+                    cx,
+                );
             }
             SshConnectionIntent::Mosh(options) => {
+                let Some(executable) = self.plugin_entity.read(cx).mosh_executable() else {
+                    let message =
+                        self.plugin_requirement_message("com.taim.terminal.mosh", "Mosh", cx);
+                    self.show_required_plugin_notice("com.taim.terminal.mosh", "Mosh", cx);
+                    self.fail_public_mcp_mosh_open_for_intent(
+                        &SshConnectionIntent::Mosh(options),
+                        message.clone(),
+                    );
+                    self.session_manager
+                        .update(cx, |manager, cx| manager.set_status(Some(message), cx));
+                    return;
+                };
                 let public_mcp_open_token = options.public_mcp_open_token.clone();
                 let runtime_connection_attempt_id = options.runtime_connection_attempt_id.clone();
                 if runtime_connection_attempt_id
@@ -1335,6 +1478,8 @@ impl WorkspaceApp {
                     )),
                 };
                 let terminal_config = MoshTerminalConfig {
+                    executable,
+                    plugin_sessions: self.mosh_plugin_sessions.clone(),
                     title: title.clone(),
                     bootstrap,
                     bootstrap_context,

@@ -26,7 +26,7 @@ use oxideterm_gpui_ui::{
         color_for_background, color_for_background_or_alpha, color_with_alpha,
         tauri_glass_surface_shadow,
     },
-    text_input::{TextInputView, text_input},
+    text_input::TextInputView,
     typography::tauri_cjk_ui_font_family as forwards_cjk_ui_font_family,
 };
 use oxideterm_i18n::I18n;
@@ -50,13 +50,15 @@ mod components;
 mod entity;
 mod forms;
 mod helpers;
+mod pages;
 mod reconnect;
 mod runtime_service;
 mod surface;
 mod view_state;
 
 pub(in crate::workspace) use entity::{
-    ForwardingDeliveryIntent, ForwardingWorkspaceEntity, ForwardingWorkspaceEvent,
+    ForwardingDeliveryIntent, ForwardingPageScope, ForwardingWorkspaceEntity,
+    ForwardingWorkspaceEvent,
 };
 pub(in crate::workspace) use reconnect::{
     cleanup_reconnect_created_forwards, forward_restore_failure_label,
@@ -81,7 +83,7 @@ const FORWARDS_TYPE_BADGE_H: f32 = 20.0;
 const FORWARDS_PORT_SCAN_INTERVAL: Duration = Duration::from_secs(12);
 const FORWARDS_STATS_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 const FORWARDS_SAMPLING_TICK_INTERVAL: Duration = Duration::from_secs(1);
-const FORWARDS_BG_ACTIVE_THEME_ALPHA: u32 = 0x66; // Tauri [data-bg-active] theme bg/panel/card 40%
+const FORWARDS_BG_ACTIVE_THEME_ALPHA: u32 = 0x99; // Nested fills share the tab's sidebar-bounded tint budget.
 const FORWARDS_BG_ACTIVE_HOVER_ALPHA: u32 = 0x80; // Tauri [data-bg-active] bg-hover 50%
 const FORWARDS_BG_ACTIVE_SUNKEN_ALPHA: u32 = 0x59; // Tauri [data-bg-active] bg-sunken 35%
 const FORWARDS_BG_ACTIVE_BORDER_ALPHA: u32 = 0xbf; // Tauri [data-bg-active] border 75%
@@ -116,14 +118,6 @@ const TW_RED_900: u32 = 0x7f1d1d;
 const TW_RED_950: u32 = 0x450a0a;
 const TW_YELLOW_400: u32 = 0xfacc15;
 const TW_YELLOW_900: u32 = 0x713f12;
-
-fn forwarding_tab_mount_is_visible(
-    tab_id: TabId,
-    active_tab_id: Option<TabId>,
-    has_detached_window: bool,
-) -> bool {
-    active_tab_id == Some(tab_id) || has_detached_window
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(super) enum ForwardInput {
@@ -173,6 +167,8 @@ pub(super) struct ForwardsViewState {
     pub(super) focused_input: Option<ForwardInput>,
     pub(super) error: Option<String>,
     pending: bool,
+    pending_start: Option<(&'static str, bool, ForwardingRuntimeOperation)>,
+    start_after_save: Option<ForwardingRuntimeOperation>,
     detected_ports: Vec<DetectedPort>,
     new_ports: Vec<DetectedPort>,
     has_scanned_ports: bool,
@@ -215,6 +211,8 @@ impl Default for ForwardsViewState {
             focused_input: None,
             error: None,
             pending: false,
+            pending_start: None,
+            start_after_save: None,
             detected_ports: Vec::new(),
             new_ports: Vec::new(),
             has_scanned_ports: false,
@@ -223,20 +221,6 @@ impl Default for ForwardsViewState {
             last_port_scan_started: None,
             last_stats_refresh: None,
         }
-    }
-}
-
-#[cfg(test)]
-mod visibility_tests {
-    use super::*;
-
-    #[test]
-    fn forwarding_tab_visibility_covers_main_detached_and_hidden_mounts() {
-        let tab_id = TabId(9);
-
-        assert!(forwarding_tab_mount_is_visible(tab_id, Some(tab_id), false));
-        assert!(forwarding_tab_mount_is_visible(tab_id, None, true));
-        assert!(!forwarding_tab_mount_is_visible(tab_id, None, false));
     }
 }
 
@@ -263,7 +247,7 @@ pub(super) enum ForwardingWorkerResult {
         restored: u32,
         detail: String,
         job_id: String,
-        created_forwards: Vec<(String, String)>,
+        created_forwards: Vec<(Arc<ForwardingManager>, String)>,
         bindings: Vec<(String, String, ConnectionConsumer)>,
     },
 }

@@ -33,6 +33,10 @@ use super::{
     CONNECTION_KEY_SSH_PREFIX, CONNECTION_KEY_TELNET_PREFIX, PublicMcpWorkspaceBridge,
     WorkspaceApp, finish_serialized,
 };
+use crate::workspace::TerminalHistoryStore;
+use crate::workspace::terminal_command_bar::{
+    SavedConsoleProfileKind, delete_saved_console_profile,
+};
 
 impl WorkspaceApp {
     pub(super) fn handle_public_mcp_save_connection(
@@ -128,7 +132,11 @@ impl WorkspaceApp {
             ));
             return;
         }
-        let removed = match remove_profile(&mut self.connection_store, &connection_key) {
+        let removed = match remove_profile(
+            &mut self.connection_store,
+            &self.terminal_history_store,
+            &connection_key,
+        ) {
             Ok(removed) => removed,
             Err(error) => {
                 request.finish(ToolEnvelope::failed(error));
@@ -299,6 +307,8 @@ fn save_profile(
                             && existing_hop.username == hop.username.trim()
                     });
                     Ok(SavedProxyHop {
+                        totp_credential_id: matching_hop
+                            .and_then(|hop| hop.totp_credential_id.clone()),
                         host: hop.host.clone(),
                         port: hop.port,
                         username: hop.username.clone(),
@@ -314,6 +324,13 @@ fn save_profile(
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             let request = SaveConnectionRequest {
+                totp_credential_id: existing
+                    .filter(|connection| {
+                        connection.host == profile.host.trim()
+                            && connection.port == profile.port
+                            && connection.username == profile.username.trim()
+                    })
+                    .and_then(|connection| connection.options.totp_credential_id.clone()),
                 id: existing_id.map(ToOwned::to_owned),
                 name: profile.name.clone(),
                 group: profile.group.clone(),
@@ -344,6 +361,8 @@ fn save_profile(
                     .map(|connection| connection.options.ssh_algorithms.clone())
                     .unwrap_or_default(),
                 dedicated_new_terminal_connection: profile.dedicated_new_terminal_connection,
+                open_sftp_on_connect: existing
+                    .is_some_and(|connection| connection.options.open_sftp_on_connect),
                 ssh_channel_strategy: match profile.ssh_channel_strategy {
                     PublicSshChannelStrategy::Multiplexed => SshChannelStrategy::Multiplexed,
                     PublicSshChannelStrategy::DedicatedPerConsumer => {
@@ -408,6 +427,8 @@ fn save_profile(
                 typed_existing_id(existing_key, CONNECTION_KEY_TELNET_PREFIX, "telnet")?;
             let saved = store
                 .upsert_telnet_profile(SaveTelnetProfileRequest {
+                    input_line_ending: None,
+                    output_line_ending: None,
                     upstream_proxy: None,
                     id: existing_id.map(ToOwned::to_owned),
                     name: profile.name.clone(),
@@ -440,6 +461,8 @@ fn save_profile(
                                 && existing_hop.username == hop.username.trim()
                         });
                     Ok(SavedProxyHop {
+                        totp_credential_id: matching_hop
+                            .and_then(|hop| hop.totp_credential_id.clone()),
                         host: hop.host.clone(),
                         port: hop.port,
                         username: hop.username.clone(),
@@ -811,19 +834,38 @@ fn remote_desktop_options(options: &PublicRemoteDesktopOptions) -> RemoteDesktop
 
 fn remove_profile(
     store: &mut oxideterm_connections::ConnectionStore,
+    terminal_history_store: &TerminalHistoryStore,
     key: &str,
 ) -> Result<bool, String> {
     if let Some(id) = key.strip_prefix(CONNECTION_KEY_SSH_PREFIX) {
         return store.delete(id).map_err(public_store_error);
     }
     if let Some(id) = key.strip_prefix(CONNECTION_KEY_SERIAL_PREFIX) {
-        return store.delete_serial_profile(id).map_err(public_store_error);
+        return delete_saved_console_profile(
+            store,
+            terminal_history_store,
+            SavedConsoleProfileKind::Serial,
+            id,
+        )
+        .map_err(public_store_error);
     }
     if let Some(id) = key.strip_prefix(CONNECTION_KEY_TELNET_PREFIX) {
-        return store.delete_telnet_profile(id).map_err(public_store_error);
+        return delete_saved_console_profile(
+            store,
+            terminal_history_store,
+            SavedConsoleProfileKind::Telnet,
+            id,
+        )
+        .map_err(public_store_error);
     }
     if let Some(id) = key.strip_prefix(CONNECTION_KEY_MOSH_PREFIX) {
-        return store.delete_mosh_profile(id).map_err(public_store_error);
+        return delete_saved_console_profile(
+            store,
+            terminal_history_store,
+            SavedConsoleProfileKind::Mosh,
+            id,
+        )
+        .map_err(public_store_error);
     }
     if let Some(id) = key.strip_prefix(CONNECTION_KEY_DESKTOP_PREFIX) {
         return store

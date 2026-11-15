@@ -1,5 +1,6 @@
+use super::super::password_prompt::SavedPasswordLoadError;
 use super::*;
-use gpui::{Animation, AnimationExt, App, CursorStyle};
+use gpui::{App, CursorStyle, InteractiveElement};
 use oxideterm_connections::{ConnectionTerminalSessionLogPolicy, SavedAuth, SshChannelStrategy};
 use oxideterm_remote_desktop::RemoteDesktopRdpNetworkProfile;
 use oxideterm_settings_model::parse_rgb24_hex;
@@ -26,6 +27,8 @@ pub(super) enum ConnectionFormSection {
     MoshOptions,
     SftpOptions,
     LocalShell,
+    BleDiscovery,
+    BleTransportOptions,
 }
 
 impl ConnectionFormSection {
@@ -47,6 +50,8 @@ impl ConnectionFormSection {
             Self::MoshOptions => "new-connection-mosh-options-section",
             Self::SftpOptions => "new-connection-sftp-options-section",
             Self::LocalShell => "new-connection-local-shell-section",
+            Self::BleDiscovery => "new-connection-ble-discovery-section",
+            Self::BleTransportOptions => "new-connection-ble-transport-options-section",
         }
     }
 
@@ -66,25 +71,29 @@ impl ConnectionFormSection {
             Self::MoshOptions => "mosh.form.advanced",
             Self::SftpOptions => "sftp.standalone.options_title",
             Self::LocalShell => "settings_view.local_terminal.available_shells",
+            Self::BleDiscovery => "modals.new_connection.ble_form_title",
+            Self::BleTransportOptions => "modals.new_connection.ble_transport_options_title",
         }
     }
 
-    fn hint_key(self) -> &'static str {
+    fn hint_key(self) -> Option<&'static str> {
         match self {
-            Self::Basic => "ssh.form.basic_information_hint",
-            Self::Authentication => "ssh.form.authentication_hint",
-            Self::Route => "ssh.form.connection_route_hint",
-            Self::StandaloneSftpSecondaryRoute => "ssh.form.connection_route_hint",
-            Self::SshOptions => "ssh.form.ssh_options_hint",
-            Self::Terminal => "ssh.form.terminal_options_hint",
-            Self::Appearance => "ssh.form.appearance_hint",
-            Self::RemoteGateway => "modals.new_connection.remote_desktop_ssh_gateway_hint",
-            Self::VncPreferences => "modals.new_connection.vnc_preferences_hint",
-            Self::RemoteFeatures => "modals.new_connection.remote_desktop_features_hint",
-            Self::SerialParameters => "modals.new_connection.serial_connect_hint",
-            Self::MoshOptions => "mosh.form.capability_hint",
-            Self::SftpOptions => "sftp.standalone.options_hint",
-            Self::LocalShell => "modals.new_connection.local_terminal_detail",
+            Self::Basic => Some("ssh.form.basic_information_hint"),
+            Self::Authentication => Some("ssh.form.authentication_hint"),
+            Self::Route => Some("ssh.form.connection_route_hint"),
+            Self::StandaloneSftpSecondaryRoute => Some("ssh.form.connection_route_hint"),
+            Self::SshOptions => Some("ssh.form.ssh_options_hint"),
+            Self::Terminal => Some("ssh.form.terminal_options_hint"),
+            Self::Appearance => Some("ssh.form.appearance_hint"),
+            Self::RemoteGateway => Some("modals.new_connection.remote_desktop_ssh_gateway_hint"),
+            Self::VncPreferences => Some("modals.new_connection.vnc_preferences_hint"),
+            Self::RemoteFeatures => Some("modals.new_connection.remote_desktop_features_hint"),
+            Self::SerialParameters => Some("modals.new_connection.serial_connect_hint"),
+            Self::MoshOptions => Some("mosh.form.capability_hint"),
+            Self::SftpOptions => Some("sftp.standalone.options_hint"),
+            Self::LocalShell => Some("modals.new_connection.local_terminal_detail"),
+            Self::BleDiscovery => Some("modals.new_connection.ble_discovery_section_hint"),
+            Self::BleTransportOptions => Some("modals.new_connection.ble_transport_options_hint"),
         }
     }
 }
@@ -112,6 +121,8 @@ fn connection_form_section_expanded_for_form(
         ConnectionFormSection::MoshOptions => form.mosh_options_section_expanded,
         ConnectionFormSection::SftpOptions => form.sftp_options_section_expanded,
         ConnectionFormSection::LocalShell => form.local_shell_section_expanded,
+        ConnectionFormSection::BleDiscovery => form.ble.discovery_section_expanded,
+        ConnectionFormSection::BleTransportOptions => form.ble.transport_section_expanded,
     };
     override_value.unwrap_or(true)
 }
@@ -248,23 +259,44 @@ fn new_connection_transport_index(transport: NewConnectionTransport) -> usize {
         NewConnectionTransport::Mosh => 1,
         NewConnectionTransport::Telnet => 2,
         NewConnectionTransport::Serial => 3,
-        NewConnectionTransport::Rdp => 4,
-        NewConnectionTransport::Vnc => 5,
-        NewConnectionTransport::WslGraphics => 6,
+        NewConnectionTransport::Ble => 4,
+        NewConnectionTransport::Rdp => 5,
+        NewConnectionTransport::Vnc => 6,
+        NewConnectionTransport::WslGraphics => 7,
         NewConnectionTransport::LocalTerminal => {
-            if cfg!(target_os = "windows") {
-                7
-            } else {
-                6
-            }
-        }
-        NewConnectionTransport::StandaloneSftp => {
             if cfg!(target_os = "windows") {
                 8
             } else {
                 7
             }
         }
+        NewConnectionTransport::StandaloneSftp => {
+            if cfg!(target_os = "windows") {
+                9
+            } else {
+                8
+            }
+        }
+    }
+}
+
+/// Icon shown when a connection has no explicit icon, matching the fallback the
+/// session manager uses after the profile is saved.
+fn default_icon_for_transport(transport: NewConnectionTransport) -> LucideIcon {
+    match transport {
+        NewConnectionTransport::Ssh => LucideIcon::Server,
+        NewConnectionTransport::StandaloneSftp | NewConnectionTransport::Ftp => {
+            LucideIcon::FolderSync
+        }
+        NewConnectionTransport::Mosh => LucideIcon::Wifi,
+        NewConnectionTransport::Telnet | NewConnectionTransport::LocalTerminal => {
+            LucideIcon::Terminal
+        }
+        NewConnectionTransport::Serial => LucideIcon::Radio,
+        NewConnectionTransport::Ble => LucideIcon::Bluetooth,
+        NewConnectionTransport::Rdp
+        | NewConnectionTransport::Vnc
+        | NewConnectionTransport::WslGraphics => LucideIcon::Monitor,
     }
 }
 
@@ -400,7 +432,9 @@ impl WorkspaceApp {
             .when(
                 !matches!(
                     section,
-                    ConnectionFormSection::Basic | ConnectionFormSection::LocalShell
+                    ConnectionFormSection::Basic
+                        | ConnectionFormSection::LocalShell
+                        | ConnectionFormSection::BleDiscovery
                 ),
                 |content| {
                     content
@@ -431,12 +465,14 @@ impl WorkspaceApp {
                                     .text_color(rgb(self.tokens.ui.text_heading))
                                     .child(self.i18n.t(section.title_key())),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                                    .text_color(rgb(self.tokens.ui.text_muted))
-                                    .child(self.i18n.t(section.hint_key())),
-                            ),
+                            .when_some(section.hint_key(), |header, hint_key| {
+                                header.child(
+                                    div()
+                                        .text_size(px(self.tokens.metrics.ui_text_xs))
+                                        .text_color(rgb(self.tokens.ui.text_muted))
+                                        .child(self.i18n.t(hint_key)),
+                                )
+                            }),
                     )
                     .child(self.render_animated_chevron(
                         (SharedString::from(chevron_id), expanded as usize),
@@ -496,6 +532,12 @@ impl WorkspaceApp {
                                     ConnectionFormSection::LocalShell => {
                                         form.local_shell_section_expanded = override_value;
                                     }
+                                    ConnectionFormSection::BleDiscovery => {
+                                        form.ble.discovery_section_expanded = override_value;
+                                    }
+                                    ConnectionFormSection::BleTransportOptions => {
+                                        form.ble.transport_section_expanded = override_value;
+                                    }
                                 }
                                 form.field_focused = false;
                             });
@@ -521,7 +563,10 @@ impl WorkspaceApp {
         select_id: NewConnectionSelect,
     ) -> SelectAnchorId {
         match select_id {
+            NewConnectionSelect::Totp => SelectAnchorId::NewConnectionTotp,
+            NewConnectionSelect::JumpTotp => SelectAnchorId::NewConnectionJumpTotp,
             NewConnectionSelect::Group => SelectAnchorId::NewConnectionGroup,
+            NewConnectionSelect::TunnelHost => SelectAnchorId::NewConnectionTunnelHost,
             NewConnectionSelect::KeyAuthSource => SelectAnchorId::NewConnectionKeyAuthSource,
             NewConnectionSelect::ManagedKey => SelectAnchorId::NewConnectionManagedKey,
             NewConnectionSelect::StandaloneSftpSecondaryKeyAuthSource => {
@@ -560,6 +605,7 @@ impl WorkspaceApp {
             }
             NewConnectionSelect::LocalShell => SelectAnchorId::NewConnectionLocalShell,
             NewConnectionSelect::SerialPort => SelectAnchorId::NewConnectionSerialPort,
+            NewConnectionSelect::BleAdapter => SelectAnchorId::NewConnectionBleAdapter,
             NewConnectionSelect::SerialDataBits => SelectAnchorId::NewConnectionSerialDataBits,
             NewConnectionSelect::SerialStopBits => SelectAnchorId::NewConnectionSerialStopBits,
             NewConnectionSelect::SerialParity => SelectAnchorId::NewConnectionSerialParity,
@@ -573,6 +619,20 @@ impl WorkspaceApp {
             NewConnectionSelect::TerminalDeleteSequence => {
                 SelectAnchorId::NewConnectionTerminalDeleteSequence
             }
+            NewConnectionSelect::TelnetInputLineEnding => {
+                SelectAnchorId::NewConnectionTelnetInputLineEnding
+            }
+            NewConnectionSelect::TelnetOutputLineEnding => {
+                SelectAnchorId::NewConnectionTelnetOutputLineEnding
+            }
+            NewConnectionSelect::BleInputLineEnding => {
+                SelectAnchorId::NewConnectionBleInputLineEnding
+            }
+            NewConnectionSelect::BleOutputLineEnding => {
+                SelectAnchorId::NewConnectionBleOutputLineEnding
+            }
+            NewConnectionSelect::BleSendMode => SelectAnchorId::NewConnectionBleSendMode,
+            NewConnectionSelect::BleDisplayMode => SelectAnchorId::NewConnectionBleDisplayMode,
             NewConnectionSelect::TerminalSemanticScheme => {
                 SelectAnchorId::NewConnectionTerminalSemanticScheme
             }
@@ -652,7 +712,7 @@ impl WorkspaceApp {
         self.update_connection_form_state(cx, ConnectionFormState::close_select);
     }
 
-    pub(super) fn clear_new_connection_select_anchor(&mut self, cx: &App) {
+    pub(in crate::workspace) fn clear_new_connection_select_anchor(&mut self, cx: &App) {
         // Every entry in this store belongs to the moving form viewport, so a
         // scroll can invalidate the entire set without enumerating anchor IDs.
         self.connection_flow.read(cx).select_anchor_store().clear();
@@ -738,7 +798,7 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    pub(super) fn render_connection_field(
+    pub(in crate::workspace) fn render_connection_field(
         &self,
         label: String,
         value: &str,
@@ -793,7 +853,10 @@ impl WorkspaceApp {
         };
         let theme = self.tokens.ui;
         let mut textarea = div()
-            .w_full()
+            .w_auto()
+            .min_w_full()
+            .flex_shrink_0()
+            .whitespace_nowrap()
             .min_h(px(CONNECTION_NOTES_MIN_HEIGHT))
             .px(px(self.tokens.metrics.ui_control_padding_x))
             .py(px(CONNECTION_NOTES_VERTICAL_PADDING))
@@ -809,7 +872,6 @@ impl WorkspaceApp {
             })
             .bg(rgba((theme.bg << 8) | 0x80))
             .cursor(CursorStyle::IBeam)
-            .overflow_hidden()
             .text_size(px(self.tokens.metrics.ui_text_sm))
             .line_height(px(CONNECTION_NOTES_LINE_HEIGHT))
             .text_color(if showing_placeholder {
@@ -850,6 +912,8 @@ impl WorkspaceApp {
                     .min_w_0()
                     .h(px(CONNECTION_NOTES_LINE_HEIGHT))
                     .min_h(px(CONNECTION_NOTES_LINE_HEIGHT))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
                     .flex()
                     .items_center()
                     .when(focused && showing_placeholder && index == 0, |line| {
@@ -869,7 +933,10 @@ impl WorkspaceApp {
         form_field(
             &self.tokens,
             label,
-            self.finish_connection_input(textarea, field, cx),
+            self.settings_multiline_input_viewport(
+                target,
+                self.finish_connection_input(textarea, field, cx),
+            ),
         )
     }
 
@@ -936,8 +1003,8 @@ impl WorkspaceApp {
                 _ => false,
             };
             if use_empty {
-                let input = text_input(
-                    &self.tokens,
+                let input = self.workspace_text_input(
+                    target,
                     TextInputView {
                         value: "",
                         placeholder,
@@ -955,8 +1022,8 @@ impl WorkspaceApp {
             let secret_visible = connection_secret_field_visible(form, field);
             let focused = form.field_focused && form.focused_field == field;
             let selected_all = connection_field_is_selected(form, field);
-            let input = text_input(
-                &self.tokens,
+            let input = self.workspace_text_input(
+                target,
                 TextInputView {
                     value,
                     placeholder,
@@ -1038,7 +1105,7 @@ impl WorkspaceApp {
             return div().into_any_element();
         };
         let loading = form.password_load_id.is_some();
-        let failed = form.password_load_failed;
+        let error = form.password_load_error;
         let button = if loading {
             oxideterm_gpui_ui::button::icon_button(
                 &self.tokens,
@@ -1090,14 +1157,11 @@ impl WorkspaceApp {
                 self.i18n.t("sessionManager.edit_properties.saved_password"),
                 control,
             ))
-            .when(failed, |this| {
-                this.child(
-                    self.render_connection_hint_with_color(
-                        self.i18n
-                            .t("sessionManager.edit_properties.password_load_failed"),
-                        self.tokens.ui.error,
-                    ),
-                )
+            .when_some(error, |this, error| {
+                this.child(self.render_connection_hint_with_color(
+                    self.i18n.t(error.message_key()),
+                    self.tokens.ui.error,
+                ))
             })
             .into_any_element()
     }
@@ -1120,13 +1184,16 @@ impl WorkspaceApp {
                         .spawn(async move {
                             // Native credential access may prompt or block; never run it on the UI thread.
                             store
-                                .get_saved_auth_password(&SavedAuth::Password {
+                                .get_saved_auth_password_optional(&SavedAuth::Password {
                                     empty_password: false,
 
                                     keychain_id: Some(keychain_id),
                                     plaintext_password: None,
                                 })
-                                .map_err(|_| ())
+                                .map_err(|error| SavedPasswordLoadError::from_store_error(&error))
+                                .and_then(|password| {
+                                    password.ok_or(SavedPasswordLoadError::NotFound)
+                                })
                         })
                         .await
                 },
@@ -1181,7 +1248,7 @@ impl WorkspaceApp {
         )
     }
 
-    pub(super) fn render_connection_group_select(
+    pub(in crate::workspace) fn render_connection_group_select(
         &self,
         label: String,
         value: &str,
@@ -1251,6 +1318,76 @@ impl WorkspaceApp {
             NewConnectionSelect::ManagedKey
         };
         self.render_managed_key_select_for_target(label, selected_id, select_id, cx)
+    }
+
+    pub(super) fn render_connection_totp_select(
+        &self,
+        jump: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .is_none_or(|form| form.transport != NewConnectionTransport::Ssh)
+        {
+            return div().into_any_element();
+        }
+        let select = if jump {
+            NewConnectionSelect::JumpTotp
+        } else {
+            NewConnectionSelect::Totp
+        };
+        let id = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .and_then(|form| {
+                if jump {
+                    form.jump_server_form
+                        .as_ref()
+                        .and_then(|hop| hop.totp_credential_id.as_deref())
+                } else {
+                    form.totp_credential_id.as_deref()
+                }
+            });
+        let label = id
+            .map(|id| {
+                self.connection_store
+                    .totp_credentials()
+                    .iter()
+                    .find(|entry| entry.id == id)
+                    .map(|entry| entry.name.clone())
+                    .unwrap_or_else(|| self.i18n.t("settings_view.totp.unavailable"))
+            })
+            .unwrap_or_else(|| self.i18n.t("settings_view.totp.none"));
+        let trigger = self
+            .new_connection_select_trigger(select, label, id.is_none(), false, cx)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.update_connection_form_state(cx, |state| {
+                        if let Some(form) = &mut state.form {
+                            form.field_focused = false;
+                            form.selected_field = None;
+                        }
+                    });
+                    this.open_new_connection_select_from_pointer(select, cx);
+                    window.focus(&this.focus_handle, cx);
+                    cx.stop_propagation();
+                }),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(form_field(
+                &self.tokens,
+                self.i18n.t("settings_view.totp.connection_label"),
+                self.track_new_connection_select_anchor(select, trigger, cx),
+            ))
+            .child(self.render_connection_hint(self.i18n.t("settings_view.totp.connection_hint")))
+            .into_any_element()
     }
 
     pub(super) fn render_standalone_sftp_secondary_managed_key_select(
@@ -1382,6 +1519,57 @@ impl WorkspaceApp {
         .into_any_element()
     }
 
+    pub(in crate::workspace) fn render_tunnel_host_select(
+        &self,
+        selected_id: Option<&str>,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = selected_id
+            .and_then(|id| self.connection_store.get(id))
+            .map(|host| {
+                format!(
+                    "{} · {}@{}:{}",
+                    host.name, host.username, host.host, host.port
+                )
+            })
+            .unwrap_or_else(|| self.i18n.t("ssh_tunnel.choose_host"));
+        let trigger = self
+            .new_connection_select_trigger(
+                NewConnectionSelect::TunnelHost,
+                label,
+                selected_id.is_none(),
+                disabled,
+                cx,
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    if !disabled {
+                        this.update_connection_form_state(cx, |state| {
+                            if let Some(form) = state.form.as_mut() {
+                                form.field_focused = false;
+                                clear_connection_selection(form);
+                            }
+                        });
+                        this.ime_marked_text = None;
+                        this.open_new_connection_select_from_pointer(
+                            NewConnectionSelect::TunnelHost,
+                            cx,
+                        );
+                        window.focus(&this.focus_handle, cx);
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                }),
+            );
+        form_field(
+            &self.tokens,
+            self.i18n.t("ssh_tunnel.host"),
+            self.track_new_connection_select_anchor(NewConnectionSelect::TunnelHost, trigger, cx),
+        )
+    }
+
     pub(super) fn render_remote_desktop_ssh_gateway_select(
         &self,
         selected_id: Option<&str>,
@@ -1480,9 +1668,12 @@ impl WorkspaceApp {
                         form.focused_field = NewConnectionField::JumpManagedKeyId;
                     }
                     NewConnectionSelect::Group
+                    | NewConnectionSelect::Totp
+                    | NewConnectionSelect::JumpTotp
                     | NewConnectionSelect::KeyAuthSource
                     | NewConnectionSelect::StandaloneSftpSecondaryKeyAuthSource
                     | NewConnectionSelect::JumpSavedConnection
+                    | NewConnectionSelect::TunnelHost
                     | NewConnectionSelect::RemoteDesktopSshGateway
                     | NewConnectionSelect::JumpKeyAuthSource
                     | NewConnectionSelect::UpstreamProxyPolicy
@@ -1493,6 +1684,7 @@ impl WorkspaceApp {
                     | NewConnectionSelect::StandaloneSftpSecondaryUpstreamProxyAuth
                     | NewConnectionSelect::LocalShell
                     | NewConnectionSelect::SerialPort
+                    | NewConnectionSelect::BleAdapter
                     | NewConnectionSelect::SerialDataBits
                     | NewConnectionSelect::SerialStopBits
                     | NewConnectionSelect::SerialParity
@@ -1500,6 +1692,12 @@ impl WorkspaceApp {
                     | NewConnectionSelect::TerminalEncoding
                     | NewConnectionSelect::TerminalBackspaceSequence
                     | NewConnectionSelect::TerminalDeleteSequence
+                    | NewConnectionSelect::TelnetInputLineEnding
+                    | NewConnectionSelect::TelnetOutputLineEnding
+                    | NewConnectionSelect::BleInputLineEnding
+                    | NewConnectionSelect::BleOutputLineEnding
+                    | NewConnectionSelect::BleSendMode
+                    | NewConnectionSelect::BleDisplayMode
                     | NewConnectionSelect::TerminalSemanticScheme
                     | NewConnectionSelect::TerminalHighlightRuleSet
                     | NewConnectionSelect::TerminalSessionLogPolicy => return,
@@ -1569,7 +1767,7 @@ impl WorkspaceApp {
         groups
     }
 
-    pub(super) fn connection_form_group_is_ungrouped(&self, group: &str) -> bool {
+    pub(in crate::workspace) fn connection_form_group_is_ungrouped(&self, group: &str) -> bool {
         let group = group.trim();
         group.is_empty()
             || group == "Ungrouped"
@@ -1595,6 +1793,7 @@ impl WorkspaceApp {
             .flex_col()
             .gap(px(self.tokens.spacing.two))
             .child(self.render_connection_checkbox(
+                format!("proxy-command-{secondary}"),
                 self.i18n.t("ssh.form.proxy_command_enable"),
                 enabled,
                 move |form| {
@@ -1664,7 +1863,7 @@ impl WorkspaceApp {
         });
     }
 
-    fn render_connection_input(
+    pub(super) fn render_connection_input(
         &self,
         value: &str,
         placeholder: String,
@@ -1683,8 +1882,8 @@ impl WorkspaceApp {
             .as_ref()
             .is_some_and(|form| connection_field_is_selected(form, field));
         let target = WorkspaceImeTarget::NewConnection(field);
-        let input = text_input(
-            &self.tokens,
+        let input = self.workspace_text_input(
+            target,
             TextInputView {
                 value,
                 placeholder,
@@ -1796,42 +1995,14 @@ impl WorkspaceApp {
             .w(gpui::relative(item_width))
             .rounded(px(self.tokens.radii.xs))
             .bg(rgb(self.tokens.ui.bg));
-        let indicator = match (
-            transition_generation,
-            oxideterm_gpui_ui::segmented_control_motion(&self.tokens),
-        ) {
-            (Some(generation), Some(motion)) if motion.spatial => indicator
-                .with_animation(
-                    (
-                        gpui::ElementId::from(control_id),
-                        format!("selection-{generation}"),
-                    ),
-                    Animation::new(motion.duration)
-                        .with_easing(oxideterm_gpui_ui::motion::ease_in_out_cubic),
-                    move |indicator, progress| {
-                        indicator.left(gpui::relative(oxideterm_gpui_ui::motion::lerp(
-                            previous_left,
-                            active_left,
-                            progress,
-                        )))
-                    },
-                )
-                .into_any_element(),
-            (Some(generation), Some(motion)) => indicator
-                .left(gpui::relative(active_left))
-                .with_animation(
-                    (
-                        gpui::ElementId::from(control_id),
-                        format!("selection-{generation}"),
-                    ),
-                    Animation::new(motion.duration),
-                    |indicator, progress| indicator.opacity(progress),
-                )
-                .into_any_element(),
-            _ => indicator
-                .left(gpui::relative(active_left))
-                .into_any_element(),
-        };
+        let indicator = oxideterm_gpui_ui::segmented_control::selection_indicator(
+            &self.tokens,
+            control_id,
+            indicator,
+            previous_left,
+            active_left,
+            transition_generation.is_some(),
+        );
         let mut inner = div().relative().w_full().flex().flex_row().child(indicator);
         for item in items {
             inner = inner.child(item);
@@ -1915,6 +2086,7 @@ impl WorkspaceApp {
             .flex_col()
             .gap(px(self.tokens.metrics.modal_section_gap))
             .child(self.render_connection_checkbox(
+                format!("sftp-kerberos-{secondary}"),
                 self.i18n.t("ssh.form.kerberos_preferred"),
                 gssapi_enabled,
                 if secondary {
@@ -1972,6 +2144,7 @@ impl WorkspaceApp {
             .when(active_tab == SshAuthTab::Password, |content| {
                 content
                     .child(self.render_connection_checkbox(
+                        format!("sftp-empty-password-{secondary}"),
                         self.i18n.t("ssh.form.use_empty_password"),
                         empty_password,
                         if secondary {
@@ -1994,6 +2167,7 @@ impl WorkspaceApp {
                     })
                     .when(!saved_credential_present, |content| {
                         content.child(self.render_connection_checkbox(
+                            format!("sftp-save-password-{secondary}"),
                             self.i18n.t("ssh.form.save_password"),
                             save_password,
                             if secondary {
@@ -2477,6 +2651,8 @@ impl WorkspaceApp {
         color_value: &str,
         background_color_value: &str,
         expanded: bool,
+        supports_auto_icon: bool,
+        default_icon: LucideIcon,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
@@ -2484,12 +2660,29 @@ impl WorkspaceApp {
         let preview_background = parse_rgb24_hex(background_color_value)
             .map(rgb)
             .unwrap_or_else(|| rgba((preview_color << 8) | 0x22));
-        let active_icon = session_icon_from_id(Some(icon_value)).unwrap_or(LucideIcon::Server);
+        // An empty (or unknown) icon id means "use the transport default"; the
+        // preview must show that same icon so clearing the picker is visible.
+        let active_icon = session_icon_from_id(Some(icon_value)).unwrap_or(default_icon.into());
         let mut grid = div().flex().flex_wrap().gap(px(self.tokens.spacing.two));
 
-        for choice in SESSION_ICON_CHOICES {
-            let selected = icon_value.trim() == choice.id;
-            let icon_id = choice.id.to_string();
+        let choices = crate::assets::DISTRO_ICONS
+            .iter()
+            .map(|icon| {
+                (
+                    icon.id,
+                    icon.name,
+                    crate::workspace::session_icons::SessionIcon::Distro(icon),
+                )
+            })
+            .chain(
+                SESSION_ICON_CHOICES
+                    .iter()
+                    .map(|choice| (choice.id, choice.id, choice.icon.into())),
+            );
+        for (id, name, icon) in choices {
+            let selected = icon_value.trim() == id;
+            let icon_id = id.to_string();
+            let tokens = self.tokens;
             grid = grid.child(
                 div()
                     .size(px(38.0))
@@ -2509,8 +2702,26 @@ impl WorkspaceApp {
                         rgb(theme.bg)
                     })
                     .cursor_pointer()
-                    .child(Self::render_lucide_icon(
-                        choice.icon,
+                    .id(gpui::SharedString::from(format!(
+                        "session-icon-choice-{id}"
+                    )))
+                    .when(
+                        matches!(
+                            icon,
+                            crate::workspace::session_icons::SessionIcon::Distro(_)
+                        ),
+                        |button| {
+                            button.aria_label(name).tooltip(move |_, cx| {
+                                oxideterm_gpui_ui::tooltip::tooltip_view(
+                                    tokens,
+                                    name.to_owned(),
+                                    None,
+                                    cx,
+                                )
+                            })
+                        },
+                    )
+                    .child(icon.render(
                         18.0,
                         if selected {
                             rgb(theme.accent)
@@ -2524,6 +2735,9 @@ impl WorkspaceApp {
                             this.update_connection_form_state(cx, |state| {
                                 if let Some(form) = state.form.as_mut() {
                                     form.icon = icon_id.clone();
+                                    if supports_auto_icon {
+                                        form.icon_picker_expanded = false;
+                                    }
                                     clear_connection_selection(form);
                                 }
                             });
@@ -2556,21 +2770,23 @@ impl WorkspaceApp {
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(Self::render_lucide_icon(
-                                    active_icon,
-                                    18.0,
-                                    rgb(preview_color),
-                                )),
+                                .child(active_icon.render(18.0, rgb(preview_color))),
                         )
                         .child(
                             button(
                                 &self.tokens,
-                                if expanded {
+                                if supports_auto_icon {
+                                    self.i18n.t("sessionManager.edit_properties.custom_icon")
+                                } else if expanded {
                                     self.i18n.t("sessionManager.edit_properties.hide_icons")
                                 } else {
                                     self.i18n.t("sessionManager.edit_properties.choose_icon")
                                 },
-                                ButtonTone::Secondary,
+                                if supports_auto_icon && !icon_value.trim().is_empty() {
+                                    ButtonTone::Primary
+                                } else {
+                                    ButtonTone::Secondary
+                                },
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -2585,19 +2801,30 @@ impl WorkspaceApp {
                                 }),
                             ),
                         )
-                        .when(!icon_value.trim().is_empty(), |row| {
+                        .when(supports_auto_icon || !icon_value.trim().is_empty(), |row| {
                             row.child(
                                 button(
                                     &self.tokens,
-                                    self.i18n.t("sessionManager.edit_properties.default_icon"),
-                                    ButtonTone::Secondary,
+                                    self.i18n.t(if supports_auto_icon {
+                                        "sessionManager.edit_properties.auto_icon"
+                                    } else {
+                                        "sessionManager.edit_properties.default_icon"
+                                    }),
+                                    if supports_auto_icon && icon_value.trim().is_empty() {
+                                        ButtonTone::Primary
+                                    } else {
+                                        ButtonTone::Secondary
+                                    },
                                 )
                                 .on_mouse_down(
                                     MouseButton::Left,
-                                    cx.listener(|this, _event, _window, cx| {
+                                    cx.listener(move |this, _event, _window, cx| {
                                         this.update_connection_form_state(cx, |state| {
                                             if let Some(form) = state.form.as_mut() {
                                                 form.icon.clear();
+                                                if supports_auto_icon {
+                                                    form.icon_picker_expanded = false;
+                                                }
                                                 clear_connection_selection(form);
                                             }
                                         });
@@ -2606,6 +2833,28 @@ impl WorkspaceApp {
                                 ),
                             )
                         }),
+                )
+                .when(
+                    supports_auto_icon && icon_value.trim().is_empty(),
+                    |content| {
+                        content.child(self.render_connection_hint(
+                            self.i18n.t("sessionManager.edit_properties.auto_icon_hint"),
+                        ))
+                    },
+                )
+                .when(
+                    matches!(
+                        active_icon,
+                        crate::workspace::session_icons::SessionIcon::Distro(_)
+                    ),
+                    |content| {
+                        content.child(
+                            self.render_connection_hint(
+                                self.i18n
+                                    .t("sessionManager.edit_properties.brand_icon_hint"),
+                            ),
+                        )
+                    },
                 )
                 .when(expanded, |content| {
                     content.child(
@@ -2618,15 +2867,19 @@ impl WorkspaceApp {
                             // The icon grid is a nested scroll surface inside
                             // the edit dialog. Wheel input over it should not
                             // also move the outer form body.
-                            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
                             .child(grid),
                     )
                 }),
         )
     }
 
-    pub(super) fn render_transport_selector(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::workspace) fn render_transport_selector(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.tokens.ui;
+        let tunnel_active = self.ssh_tunnels.form.is_some();
         let (active_transport, advanced_connections_expanded) = self
             .connection_form_state(cx)
             .form
@@ -2663,6 +2916,13 @@ impl WorkspaceApp {
                 false,
             ),
             (
+                NewConnectionTransport::Ble,
+                self.i18n.t("modals.new_connection.transport_ble"),
+                NewConnectionField::BleProfileName,
+                LucideIcon::Bluetooth,
+                false,
+            ),
+            (
                 NewConnectionTransport::Rdp,
                 self.i18n.t("modals.new_connection.transport_rdp"),
                 NewConnectionField::Host,
@@ -2686,7 +2946,7 @@ impl WorkspaceApp {
                 false,
             ));
         }
-        // Local terminals are one-shot launch targets, so keep them after saved transports.
+        // Local profiles share the same saved-session entry point as remote transports.
         // App Store builds cannot spawn local shells, so the option is omitted entirely
         // to avoid showing a transport that would close the modal without opening anything.
         #[cfg(not(feature = "app-store-distribution"))]
@@ -2713,6 +2973,8 @@ impl WorkspaceApp {
             LucideIcon::FolderSync,
             true,
         ));
+        let plugin_types = self.plugin_connection_types(cx);
+        let has_plugin_types = !plugin_types.is_empty();
         let mut sidebar = div()
             .w(px(NEW_CONNECTION_TYPE_SIDEBAR_WIDTH))
             .h_full()
@@ -2772,7 +3034,7 @@ impl WorkspaceApp {
             if advanced && !advanced_connections_expanded {
                 continue;
             }
-            let active = active_transport == transport;
+            let active = !tunnel_active && active_transport == transport;
             let transport_index = new_connection_transport_index(transport);
             let row_text = if active {
                 theme.text_heading
@@ -2784,12 +3046,6 @@ impl WorkspaceApp {
             } else {
                 theme.text_muted
             };
-            let selection_transition = active.then_some(()).and_then(|()| {
-                self.segmented_control_user_transition(
-                    crate::workspace::selection_motion::NEW_CONNECTION_TRANSPORT_SELECTOR_ID,
-                    transport_index,
-                )
-            });
             let selection_surface = active.then(|| {
                 let surface = div()
                     .absolute()
@@ -2800,49 +3056,11 @@ impl WorkspaceApp {
                     .bg(self.settings_panel_background(theme.bg_panel));
                 let surface = oxideterm_gpui_ui::theme_card_surface_shadow(surface, &self.tokens);
 
-                let Some((generation, vertical_offset_y)) = selection_transition else {
-                    return surface.into_any_element();
-                };
-                let Some(motion) = oxideterm_gpui_ui::segmented_control_motion(&self.tokens) else {
-                    return surface.into_any_element();
-                };
-                let animation_id = (
-                    gpui::ElementId::from(
-                        crate::workspace::selection_motion::NEW_CONNECTION_TRANSPORT_SELECTOR_ID,
-                    ),
-                    format!("selection-{generation}"),
-                );
-
-                if motion.spatial
-                    && let Some(vertical_offset_y) = vertical_offset_y
-                {
-                    return surface
-                        .with_animation(
-                            animation_id,
-                            Animation::new(motion.duration)
-                                .with_easing(oxideterm_gpui_ui::motion::ease_in_out_cubic),
-                            move |surface, progress| {
-                                let offset = oxideterm_gpui_ui::motion::lerp(
-                                    vertical_offset_y,
-                                    0.0,
-                                    progress,
-                                );
-                                // Move both edges so the highlight keeps its
-                                // fixed row height during vertical travel.
-                                surface.top(px(offset)).bottom(px(-offset))
-                            },
-                        )
-                        .into_any_element();
-                }
-
-                surface
-                    .with_animation(
-                        animation_id,
-                        Animation::new(motion.duration)
-                            .with_easing(oxideterm_gpui_ui::motion::ease_out_cubic),
-                        |surface, progress| surface.opacity(progress),
-                    )
-                    .into_any_element()
+                self.render_vertical_selection_surface(
+                    crate::workspace::selection_motion::NEW_CONNECTION_TRANSPORT_SELECTOR_ID,
+                    transport_index,
+                    surface,
+                )
             });
             let row = div()
                 .w_full()
@@ -2864,8 +3082,17 @@ impl WorkspaceApp {
                 .child(div().min_w(px(0.0)).truncate().child(label))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
+                    cx.listener(move |this, _event, window, cx| {
+                        if this.ssh_tunnels.form.take().is_some() {
+                            this.open_new_connection_form(window, cx);
+                            this.update_connection_form_state(cx, |state| {
+                                if let Some(form) = state.form.as_mut() {
+                                    form.advanced_connections_expanded = true;
+                                }
+                            });
+                        }
                         let mut should_refresh_ports = false;
+                        let mut should_refresh_ble_adapters = false;
                         let mut selection_offset = None;
                         this.update_connection_form_state(cx, |state| {     if let Some(form) = state.form.as_mut() {
                             let previous_transport = form.transport;
@@ -2891,6 +3118,23 @@ impl WorkspaceApp {
                             if form.transport != transport {
                                 form.standalone_connection_id = None;
                             }
+                            if transport != NewConnectionTransport::Ble {
+                                // Leaving the BLE form: stop any in-flight scan
+                                // or inspection, drop the adapter guard so its
+                                // discovery window closes, and clear the stale
+                                // device list. A re-scan is required after
+                                // returning to BLE.
+                                form.ble.scan_generation += 1;
+                                form.ble.scanning = false;
+                                form.ble.scan_started = false;
+                                form.ble.inspecting = false;
+                                form.ble.devices.clear();
+                                form.ble.adapter_guard = None;
+                                form.ble.selected_device_id = None;
+                                form.ble.device_details = None;
+                                form.ble.inspect_error = None;
+                                form.ble.selected_service_uuid = None;
+                            }
                             form.transport = transport;
                             form.focused_field = focus_field;
                             form.field_focused = false;
@@ -2899,6 +3143,9 @@ impl WorkspaceApp {
                             should_refresh_ports = transport == NewConnectionTransport::Serial
                                 && form.serial_ports.is_empty()
                                 && !form.serial_ports_loading;
+                            should_refresh_ble_adapters = transport == NewConnectionTransport::Ble
+                                && form.ble.adapters.is_empty()
+                                && !form.ble.adapters_loading;
                             } });
                         if let Some(vertical_offset_y) = selection_offset {
                             this.begin_user_segmented_control_transition_with_vertical_offset(
@@ -2912,28 +3159,131 @@ impl WorkspaceApp {
                         if should_refresh_ports {
                             this.refresh_serial_ports(cx);
                         }
+                        if should_refresh_ble_adapters {
+                            this.refresh_ble_adapters(cx);
+                        }
                         cx.notify();
                     }),
                 );
             sidebar = sidebar.child(row);
         }
-        sidebar.into_any_element()
+        if advanced_connections_expanded {
+            sidebar = sidebar.child(
+                div()
+                    .w_full()
+                    .h(px(NEW_CONNECTION_TRANSPORT_ROW_HEIGHT))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .cursor_pointer()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(if tunnel_active {
+                        theme.text_heading
+                    } else {
+                        theme.text
+                    }))
+                    .when(tunnel_active, |row| {
+                        oxideterm_gpui_ui::theme_card_surface_shadow(
+                            row.rounded(px(self.tokens.radii.md))
+                                .border_1()
+                                .border_color(rgb(theme.border))
+                                .bg(self.settings_panel_background(theme.bg_panel)),
+                            &self.tokens,
+                        )
+                    })
+                    .when(!tunnel_active, |row| {
+                        row.hover(|row| row.bg(rgba((theme.bg_hover << 8) | 0x80)))
+                    })
+                    .child(Self::render_lucide_icon(
+                        LucideIcon::Network,
+                        14.0,
+                        rgb(if tunnel_active {
+                            theme.accent
+                        } else {
+                            theme.text_muted
+                        }),
+                    ))
+                    .child(self.i18n.t("ssh_tunnel.title"))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            if this.ssh_tunnels.form.is_none() {
+                                this.open_ssh_tunnel_form(None, window, cx);
+                            }
+                            cx.stop_propagation();
+                        }),
+                    ),
+            );
+        }
+        for (plugin, definition) in plugin_types {
+            sidebar = sidebar.child(
+                div()
+                    .w_full()
+                    .h(px(NEW_CONNECTION_TRANSPORT_ROW_HEIGHT))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .cursor_pointer()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(theme.text))
+                    .hover(|row| row.bg(rgba((theme.bg_hover << 8) | 0x80)))
+                    .child(Self::render_lucide_icon(
+                        LucideIcon::from_plugin_name(&definition.icon),
+                        14.0,
+                        rgb(theme.text_muted),
+                    ))
+                    .child(definition.title)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| {
+                            this.ssh_tunnels.form = None;
+                            this.close_new_connection_select(cx);
+                            this.open_plugin_connection_form(
+                                &plugin,
+                                &definition.id,
+                                None,
+                                window,
+                                cx,
+                            );
+                            cx.stop_propagation();
+                        }),
+                    ),
+            );
+        }
+        if has_plugin_types {
+            sidebar.overflow_y_scrollbar().into_any_element()
+        } else {
+            sidebar.into_any_element()
+        }
     }
 
     pub(super) fn render_local_terminal_form_branch(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected_shell_id = self
+        let form = self
             .connection_form_state(cx)
             .form
             .as_ref()
-            .and_then(|form| form.local_shell_id.as_deref());
-        let resolved_shell = self.resolved_local_shell(selected_shell_id);
+            .expect("local form");
+        let name = form.name.clone();
+        let cwd = form.local_cwd.clone();
+        let group = form.group.clone();
+        let selected_shell_id = form.local_shell_id.as_deref();
+        let resolved_shell = match selected_shell_id {
+            Some(id) => self
+                .effective_local_shells_for_settings(self.settings_store.settings())
+                .into_iter()
+                .find(|shell| shell.id == id),
+            None => self.resolved_local_shell(None),
+        };
         let default_shell_id = self
             .settings_store
             .settings()
             .local_terminal
             .default_shell_id
             .as_deref();
-        let shells = self.effective_local_shells_for_settings(self.settings_store.settings());
         let selected_label = resolved_shell
             .as_ref()
             .map(|shell| {
@@ -2947,7 +3297,16 @@ impl WorkspaceApp {
                     shell.label.clone()
                 }
             })
-            .unwrap_or_else(|| self.i18n.t("settings_view.local_terminal.select_shell"));
+            .unwrap_or_else(|| {
+                selected_shell_id
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| self.i18n.t("local_session.inherit_shell"))
+            });
+        let selected_label = if selected_shell_id.is_none() {
+            self.i18n.t("local_session.inherit_shell")
+        } else {
+            selected_label
+        };
         let selected_path = resolved_shell.as_ref().map(|shell| {
             format!(
                 "{}: {}",
@@ -2966,7 +3325,7 @@ impl WorkspaceApp {
                     NewConnectionSelect::LocalShell,
                     selected_label,
                     resolved_shell.is_none(),
-                    shells.is_empty(),
+                    false,
                     cx,
                 ),
             ))
@@ -2975,9 +3334,33 @@ impl WorkspaceApp {
             })
             .into_any_element();
 
-        // Match the shared connection form hierarchy while keeping the one-shot
-        // local terminal choice compact and backed by application settings.
-        self.render_connection_form_section(ConnectionFormSection::LocalShell, shell_field, cx)
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.modal_section_gap))
+            .child(self.render_connection_field(
+                self.i18n.t("ssh.form.name"),
+                &name,
+                self.i18n.t("ssh.form.name_placeholder"),
+                NewConnectionField::Name,
+                false,
+                cx,
+            ))
+            .child(shell_field)
+            .child(self.render_connection_field(
+                self.i18n.t("local_session.directory"),
+                &cwd,
+                self.i18n.t("local_session.inherit_directory"),
+                NewConnectionField::LocalCwd,
+                false,
+                cx,
+            ))
+            .child(self.render_connection_group_select(self.i18n.t("ssh.form.group"), &group, cx));
+        self.render_connection_form_section(
+            ConnectionFormSection::LocalShell,
+            content.into_any_element(),
+            cx,
+        )
     }
 
     pub(super) fn render_wsl_graphics_form_branch(&self, _cx: &mut Context<Self>) -> AnyElement {
@@ -3022,6 +3405,39 @@ impl WorkspaceApp {
                         theme.error,
                     ),
                 )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_mosh_plugin_status(&self, cx: &mut Context<Self>) -> AnyElement {
+        let available = self.plugin_entity.read(cx).mosh_executable().is_some();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(self.render_connection_hint_with_color(
+                if available {
+                    self.i18n.t("mosh_plugin.ready")
+                } else {
+                    self.plugin_requirement_message("com.oxideterm.terminal.mosh", "Mosh", cx)
+                },
+                if available {
+                    self.tokens.ui.success
+                } else {
+                    self.tokens.ui.warning
+                },
+            ))
+            .when(!available, |row| {
+                row.child(self.workspace_toolbar_action_button(
+                    self.i18n.t("remote_desktop.manage_plugin"),
+                    None,
+                    ToolbarButtonOptions::default(),
+                    cx.listener(|this, _event, window, cx| {
+                        this.close_new_connection_form(window, cx);
+                        this.open_mosh_plugin(window, cx);
+                    }),
+                ))
             })
             .into_any_element()
     }
@@ -3276,6 +3692,7 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_connection_checkbox(
+                "telnet-save-password",
                 self.i18n.t("ssh.form.save_password"),
                 save_password,
                 |form| form.save_password = !form.save_password,
@@ -3287,6 +3704,44 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .gap(px(self.tokens.metrics.modal_section_gap))
+            .child({
+                let available = self
+                    .plugin_entity
+                    .read(cx)
+                    .remote_desktop_plugin_enabled(protocol);
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(self.render_connection_hint_with_color(
+                        if available {
+                            self.i18n.t("remote_desktop.plugin_ready")
+                        } else {
+                            self.plugin_requirement_message(
+                                &format!("com.oxideterm.remote-desktop.{}", protocol.provider_id()),
+                                &protocol.provider_id().to_uppercase(),
+                                cx,
+                            )
+                        },
+                        if available {
+                            self.tokens.ui.success
+                        } else {
+                            self.tokens.ui.warning
+                        },
+                    ))
+                    .when(!available, |row| {
+                        row.child(self.workspace_toolbar_action_button(
+                            self.i18n.t("remote_desktop.manage_plugin"),
+                            None,
+                            ToolbarButtonOptions::default(),
+                            cx.listener(move |this, _event, window, cx| {
+                                this.close_new_connection_form(window, cx);
+                                this.open_remote_desktop_plugin(protocol, window, cx);
+                            }),
+                        ))
+                    })
+            })
             .child(self.render_connection_form_section(ConnectionFormSection::Basic, basic, cx))
             .child(self.render_connection_form_section(
                 ConnectionFormSection::Authentication,
@@ -3597,6 +4052,7 @@ impl WorkspaceApp {
             .child(
                 checkbox_with(
                     &self.tokens,
+                    format!("remote-desktop-feature-{feature:?}"),
                     label,
                     selected,
                     CheckboxOptions {
@@ -3965,7 +4421,7 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    fn render_new_connection_select_control(
+    pub(super) fn render_new_connection_select_control(
         &self,
         select_id: NewConnectionSelect,
         value: String,
@@ -4017,6 +4473,7 @@ impl WorkspaceApp {
             .child(if disabled {
                 checkbox_with(
                     &self.tokens,
+                    label_key,
                     self.i18n.t(label_key),
                     checked,
                     CheckboxOptions {
@@ -4026,7 +4483,13 @@ impl WorkspaceApp {
                 )
                 .into_any_element()
             } else {
-                self.render_connection_checkbox(self.i18n.t(label_key), checked, toggle, cx)
+                self.render_connection_checkbox(
+                    trigger_id,
+                    self.i18n.t(label_key),
+                    checked,
+                    toggle,
+                    cx,
+                )
             })
             .child(self.render_connection_help_icon(trigger_id, tooltip_id, hint_key, cx))
             .into_any_element()
@@ -4046,7 +4509,13 @@ impl WorkspaceApp {
             .flex()
             .items_center()
             .gap(px(self.tokens.spacing.two))
-            .child(self.render_connection_checkbox(self.i18n.t(label_key), checked, toggle, cx))
+            .child(self.render_connection_checkbox(
+                trigger_id,
+                self.i18n.t(label_key),
+                checked,
+                toggle,
+                cx,
+            ))
             .child(self.render_connection_help_icon_with_icon(
                 trigger_id,
                 tooltip_id,
@@ -4057,7 +4526,7 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    fn render_connection_label_with_help(
+    pub(super) fn render_connection_label_with_help(
         &self,
         trigger_id: &'static str,
         tooltip_id: &'static str,
@@ -4142,17 +4611,42 @@ impl WorkspaceApp {
     pub(super) fn render_connection_terminal_options(&self, cx: &mut Context<Self>) -> AnyElement {
         // Saved host controls are optional overrides so application defaults
         // continue to govern legacy records and temporary local terminals.
-        let Some((terminal, dedicated_new_terminal_connection, ssh_channel_strategy)) =
-            self.connection_form_state(cx).form.as_ref().map(|form| {
-                (
-                    form.terminal.clone(),
-                    form.dedicated_new_terminal_connection,
-                    form.ssh_channel_strategy,
-                )
-            })
+        let Some(terminal) = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .map(|form| form.terminal.clone())
         else {
             return div().into_any_element();
         };
+        let telnet_line_endings = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .filter(|form| form.transport == NewConnectionTransport::Telnet)
+            .map(|form| {
+                (
+                    form.telnet_input_line_ending,
+                    form.telnet_output_line_ending,
+                )
+            });
+        // BLE keeps its byte-stream runtime controls (send/display modes,
+        // line endings, local echo) inside the shared terminal behavior
+        // section; only MTU and the write mode stay in transport options.
+        let ble_runtime_controls = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .filter(|form| form.transport == NewConnectionTransport::Ble)
+            .map(|form| {
+                (
+                    form.ble.input_line_ending,
+                    form.ble.output_line_ending,
+                    form.ble.send_mode,
+                    form.ble.display_mode,
+                    form.ble.local_echo,
+                )
+            });
         let application_defaults = &self.settings_store.settings().terminal;
         let default_encoding = terminal_encoding_label(application_defaults.terminal_encoding);
         let default_backspace =
@@ -4298,6 +4792,39 @@ impl WorkspaceApp {
                                 ),
                             )),
                     )
+                    .when_some(telnet_line_endings, |row, (input, output)| {
+                        row.children(
+                            [
+                                (
+                                    NewConnectionSelect::TelnetInputLineEnding,
+                                    "terminal.serial_control.line_ending",
+                                    input,
+                                ),
+                                (
+                                    NewConnectionSelect::TelnetOutputLineEnding,
+                                    "terminal.serial_control.output_line_ending",
+                                    output,
+                                ),
+                            ]
+                            .into_iter()
+                            .map(|(select, label, value)| {
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(form_field(
+                                        &self.tokens,
+                                        self.i18n.t(label),
+                                        self.render_new_connection_select_control(
+                                            select,
+                                            self.connection_line_ending_label(value),
+                                            false,
+                                            false,
+                                            cx,
+                                        ),
+                                    ))
+                            }),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -4347,22 +4874,158 @@ impl WorkspaceApp {
                                     cx,
                                 ),
                             )),
+                    )
+                    .when_some(
+                        ble_runtime_controls,
+                        |row,
+                         (input, output, send_mode, display_mode, local_echo): (
+                            oxideterm_connections::SerialLineEnding,
+                            oxideterm_connections::SerialLineEnding,
+                            oxideterm_connections::SerialSendMode,
+                            oxideterm_connections::SerialDisplayMode,
+                            bool,
+                        )| {
+                            row.children([
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(form_field(
+                                        &self.tokens,
+                                        self.i18n.t("terminal.serial_control.send_mode"),
+                                        self.render_new_connection_select_control(
+                                            NewConnectionSelect::BleSendMode,
+                                            self.connection_send_mode_label(send_mode),
+                                            false,
+                                            false,
+                                            cx,
+                                        ),
+                                    )),
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(form_field(
+                                        &self.tokens,
+                                        self.i18n.t("terminal.serial_control.display_mode"),
+                                        self.render_new_connection_select_control(
+                                            NewConnectionSelect::BleDisplayMode,
+                                            self.connection_display_mode_label(display_mode),
+                                            false,
+                                            false,
+                                            cx,
+                                        ),
+                                    )),
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(form_field(
+                                        &self.tokens,
+                                        self.i18n.t("terminal.serial_control.line_ending"),
+                                        self.render_new_connection_select_control(
+                                            NewConnectionSelect::BleInputLineEnding,
+                                            self.connection_line_ending_label(input),
+                                            false,
+                                            false,
+                                            cx,
+                                        ),
+                                    )),
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(form_field(
+                                        &self.tokens,
+                                        self.i18n.t("terminal.serial_control.output_line_ending"),
+                                        self.render_new_connection_select_control(
+                                            NewConnectionSelect::BleOutputLineEnding,
+                                            self.connection_line_ending_label(output),
+                                            false,
+                                            false,
+                                            cx,
+                                        ),
+                                    )),
+                                div()
+                                    .flex_1()
+                                    .min_w(px(CONNECTION_TERMINAL_CONTROL_MIN_WIDTH))
+                                    .child(self.render_connection_checkbox(
+                                        "ble-local-echo",
+                                        self.i18n.t("terminal.serial_control.local_echo"),
+                                        local_echo,
+                                        |form| form.ble.local_echo = !form.ble.local_echo,
+                                        cx,
+                                    )),
+                            ])
+                        },
                     ),
             )
-            .child(self.render_connection_checkbox_with_help(
-                "new-connection-dedicated-terminal-help",
-                "new-connection-dedicated-terminal",
-                "ssh.form.dedicated_new_terminal_connection",
-                "ssh.form.dedicated_new_terminal_connection_hint",
-                dedicated_new_terminal_connection
-                    || ssh_channel_strategy.requires_dedicated_consumers(),
-                ssh_channel_strategy.requires_dedicated_consumers(),
-                |form| {
-                    form.dedicated_new_terminal_connection =
-                        !form.dedicated_new_terminal_connection;
-                },
+            .into_any_element()
+    }
+
+    pub(super) fn render_connection_appearance_options(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Session asset appearance is shared by every form that can persist a
+        // connection.
+        let Some((icon, color, icon_background_color, icon_picker_expanded, transport)) =
+            self.connection_form_state(cx).form.as_ref().map(|form| {
+                (
+                    form.icon.clone(),
+                    form.color.clone(),
+                    form.icon_background_color.clone(),
+                    form.icon_picker_expanded,
+                    form.transport,
+                )
+            })
+        else {
+            return div().into_any_element();
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.modal_section_gap))
+            .child(self.render_edit_icon_field(
+                &icon,
+                &color,
+                &icon_background_color,
+                icon_picker_expanded,
+                transport == NewConnectionTransport::Ssh,
+                default_icon_for_transport(transport),
                 cx,
             ))
+            .child(
+                // The two asset colors form one responsive pair: share a row
+                // when the modal has room and wrap together without compressing
+                // either input below a usable width.
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(self.tokens.spacing.three))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(CONNECTION_ICON_COLOR_CONTROL_MIN_WIDTH))
+                            .child(self.render_edit_color_field(
+                                self.i18n.t("sessionManager.edit_properties.icon_color"),
+                                &color,
+                                NewConnectionField::Color,
+                                cx,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(CONNECTION_ICON_COLOR_CONTROL_MIN_WIDTH))
+                            .child(
+                                self.render_edit_color_field(
+                                    self.i18n
+                                        .t("sessionManager.edit_properties.icon_background_color"),
+                                    &icon_background_color,
+                                    NewConnectionField::IconBackgroundColor,
+                                    cx,
+                                ),
+                            ),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -4372,14 +5035,21 @@ impl WorkspaceApp {
         legacy_ssh_compatibility: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some((connect_timeout_seconds_text, x11_forwarding, ssh_channel_strategy)) =
-            self.connection_form_state(cx).form.as_ref().map(|form| {
-                (
-                    form.connect_timeout_seconds_text.clone(),
-                    form.x11_forwarding,
-                    form.ssh_channel_strategy,
-                )
-            })
+        let Some((
+            connect_timeout_seconds_text,
+            x11_forwarding,
+            ssh_channel_strategy,
+            dedicated_new_terminal_connection,
+            open_sftp_on_connect,
+        )) = self.connection_form_state(cx).form.as_ref().map(|form| {
+            (
+                form.connect_timeout_seconds_text.clone(),
+                form.x11_forwarding,
+                form.ssh_channel_strategy,
+                form.dedicated_new_terminal_connection,
+                form.open_sftp_on_connect,
+            )
+        })
         else {
             return div().into_any_element();
         };
@@ -4486,6 +5156,32 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_connection_checkbox_with_help(
+                "new-connection-dedicated-terminal-help",
+                "new-connection-dedicated-terminal",
+                "ssh.form.dedicated_new_terminal_connection",
+                "ssh.form.dedicated_new_terminal_connection_hint",
+                dedicated_new_terminal_connection
+                    || ssh_channel_strategy.requires_dedicated_consumers(),
+                ssh_channel_strategy.requires_dedicated_consumers(),
+                |form| {
+                    form.dedicated_new_terminal_connection =
+                        !form.dedicated_new_terminal_connection;
+                },
+                cx,
+            ))
+            .child(self.render_connection_checkbox_with_help(
+                "new-connection-open-sftp-help",
+                "new-connection-open-sftp",
+                "ssh.form.open_sftp_on_connect",
+                "ssh.form.open_sftp_on_connect_hint",
+                open_sftp_on_connect,
+                false,
+                |form| {
+                    form.open_sftp_on_connect = !form.open_sftp_on_connect;
+                },
+                cx,
+            ))
+            .child(self.render_connection_checkbox_with_help(
                 "new-connection-agent-forwarding-help",
                 "new-connection-agent-forwarding",
                 "ssh.form.agent_forwarding",
@@ -4505,6 +5201,14 @@ impl WorkspaceApp {
                 |form| form.x11_forwarding.enabled = !form.x11_forwarding.enabled,
                 cx,
             ))
+            .when(
+                cfg!(target_os = "windows") && x11_forwarding.enabled,
+                |content| {
+                    content.child(
+                        self.render_connection_hint(self.i18n.t("ssh.x11.windows_requirement")),
+                    )
+                },
+            )
             .when(
                 x11_forwarding.enabled && !ssh_channel_strategy.requires_dedicated_consumers(),
                 |content| {
@@ -4619,6 +5323,42 @@ impl WorkspaceApp {
             ))
             .child(self.render_connection_hint(self.i18n.t("ssh.form.connect_timeout_hint")))
             .into_any_element()
+    }
+
+    pub(super) fn connection_line_ending_label(
+        &self,
+        value: oxideterm_connections::SerialLineEnding,
+    ) -> String {
+        use oxideterm_connections::SerialLineEnding;
+        self.i18n.t(match value {
+            SerialLineEnding::None => "terminal.serial_control.line_ending_none",
+            SerialLineEnding::Lf => "terminal.serial_control.line_ending_lf",
+            SerialLineEnding::CrLf => "terminal.serial_control.line_ending_crlf",
+            SerialLineEnding::Cr => "terminal.serial_control.line_ending_cr",
+        })
+    }
+
+    pub(super) fn connection_send_mode_label(
+        &self,
+        value: oxideterm_connections::SerialSendMode,
+    ) -> String {
+        use oxideterm_connections::SerialSendMode;
+        self.i18n.t(match value {
+            SerialSendMode::Text => "terminal.serial_control.text_mode",
+            SerialSendMode::Hex => "terminal.serial_control.hex_mode",
+        })
+    }
+
+    pub(super) fn connection_display_mode_label(
+        &self,
+        value: oxideterm_connections::SerialDisplayMode,
+    ) -> String {
+        use oxideterm_connections::SerialDisplayMode;
+        self.i18n.t(match value {
+            SerialDisplayMode::Text => "terminal.serial_control.text_mode",
+            SerialDisplayMode::Hex => "terminal.serial_control.hex_mode",
+            SerialDisplayMode::Mixed => "terminal.serial_control.mixed_mode",
+        })
     }
 
     pub(super) fn set_new_connection_terminal_encoding(
@@ -4929,7 +5669,7 @@ impl WorkspaceApp {
                         false,
                         cx,
                     ))
-                    .child(self.render_connection_checkbox(
+                    .child(self.render_connection_checkbox(format!("remote-dns-{secondary}"), 
                         self.i18n.t("settings_view.network.remote_dns"),
                         remote_dns,
                         move |form| {
@@ -5178,12 +5918,13 @@ impl WorkspaceApp {
 
     pub(super) fn render_connection_checkbox(
         &self,
+        id: impl Into<gpui::ElementId>,
         label: String,
         checked: bool,
         toggle: impl Fn(&mut NewConnectionForm) + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        checkbox(&self.tokens, label, checked)
+        checkbox(&self.tokens, id, label, checked)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _event, _window, cx| {

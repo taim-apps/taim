@@ -8,9 +8,7 @@ use gpui::{
 use oxideterm_connections::SshChannelStrategy;
 use oxideterm_editor_syntax::LanguageId;
 use oxideterm_gpui_editor::{EditorContextMenuLabels, TextEditorView};
-use oxideterm_gpui_markdown::{
-    MarkdownVirtualListScrollHandle, markdown_virtual_with_code_actions,
-};
+use oxideterm_gpui_markdown::MarkdownVirtualListScrollHandle;
 use oxideterm_gpui_ui::{
     button::{
         ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, IconButtonOptions,
@@ -21,7 +19,7 @@ use oxideterm_gpui_ui::{
     surface::{
         color_for_background, color_with_background_scaled_alpha, tauri_glass_surface_shadow,
     },
-    text_input::{TextInputView, text_input},
+    text_input::TextInputView,
 };
 use oxideterm_preview::{
     AudioPreviewBackend, AudioPreviewCommand, AudioPreviewState, PreviewAssetOwner,
@@ -52,8 +50,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(in crate::workspace) mod bookmarks;
 pub(super) mod ftp;
 pub(super) mod native_video;
+
+pub(in crate::workspace) use bookmarks::SftpPathBookmark;
 
 use native_video::{SharedSftpNativeVideoSurface, sftp_native_video_element};
 
@@ -84,7 +85,6 @@ const SFTP_INCOMPLETE_TRANSFER_LIST_INITIAL_ITEM_COUNT: usize = 0;
 const SFTP_INCOMPLETE_TRANSFER_LIST_ESTIMATED_HEIGHT: f32 = 52.0;
 const SFTP_INCOMPLETE_TRANSFER_LIST_OVERSCAN: usize = 4;
 const SFTP_TEXT_XS: f32 = 12.0; // Tauri text-xs
-const SFTP_TEXT_SM: f32 = 14.0; // Tauri text-sm
 const SFTP_TEXT_10: f32 = 10.0; // Tauri text-[10px]
 const SFTP_ICON_SM: f32 = 12.0; // Tauri h-3 w-3
 const SFTP_ICON_MD: f32 = 14.0; // Tauri h-3.5 w-3.5
@@ -165,11 +165,11 @@ fn configured_transfer_protocol(
     }
 }
 
-fn sftp_file_list_virtual_spec() -> TauriVirtualListSpec {
+fn sftp_file_list_virtual_spec(row_height: f32) -> TauriVirtualListSpec {
     // Tauri SFTP FileList uses the same row estimate and overscan for rendering
     // and keyboard reveal. Keep them as one named native spec so scrollIntoView
     // parity does not split from virtualized row rendering.
-    TauriVirtualListSpec::new(px(SFTP_ROW_HEIGHT), SFTP_VIRTUAL_OVERSCAN)
+    TauriVirtualListSpec::new(px(row_height), SFTP_VIRTUAL_OVERSCAN)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -227,6 +227,7 @@ enum SftpButtonVariant {
 
 #[derive(Clone, Debug)]
 pub(super) struct SftpFileEntry {
+    // Remote components retain their byte identity; decode only for rendering.
     name: String,
     path: String,
     file_type: SftpFileType,
@@ -248,7 +249,7 @@ pub(super) struct SftpMutationToast {
 }
 
 // Surface identity prevents a hidden tab completion from replacing sidebar state.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum SftpSurfaceId {
     Tab(TabId),
     Sidebar,
@@ -490,6 +491,14 @@ pub(super) enum SftpWorkerResult {
         path: String,
         result: Result<RemoteSftpListing, String>,
     },
+    TreeChildren {
+        surface_id: SftpSurfaceId,
+        remote_id: SftpRemoteId,
+        view_generation: u64,
+        tree_generation: u64,
+        path: String,
+        result: Result<RemoteSftpListing, String>,
+    },
     PairPrimaryList {
         surface_id: SftpSurfaceId,
         remote_id: SftpRemoteId,
@@ -551,6 +560,7 @@ pub(super) enum SftpWorkerResult {
         result: Result<Vec<BackgroundTransferSnapshot>, String>,
     },
     PreviewLoaded {
+        asset_owner: Option<PreviewAssetOwner>,
         generation: u64,
         path: String,
         result: Result<PreviewContent, String>,
@@ -599,6 +609,17 @@ pub(in crate::workspace::sftp) enum SftpWorkspaceEffect {
         path: String,
         view_generation: u64,
     },
+    TreeChildrenLoadFailed {
+        path: String,
+        error: String,
+    },
+    StartTreeChildrenLoad {
+        surface_id: SftpSurfaceId,
+        remote_id: SftpRemoteId,
+        view_generation: u64,
+        tree_generation: u64,
+        path: String,
+    },
     TransferFinishedForReconnect {
         remote_id: SftpRemoteId,
         transfer_id: String,
@@ -641,6 +662,9 @@ pub(super) enum SftpWorkspaceEvent {
         pane: SftpPane,
         file: SftpFileEntry,
     },
+    ToggleTreeDirectoryRequested {
+        path: String,
+    },
     TransferStateRequested {
         id: u64,
         state: SftpTransferState,
@@ -669,6 +693,7 @@ pub(super) enum SftpWorkspaceEvent {
         delivery: delivery::ActiveDeliverySender<SftpWorkerResult>,
     },
     PreviewSaveRequested {
+        expected_version: Option<String>,
         path: String,
         content: Arc<str>,
         encoding: Arc<str>,
@@ -686,6 +711,7 @@ pub(super) struct RemoteSftpListing {
 
 #[derive(Clone, Debug)]
 pub(super) struct SftpPreviewSaveResult {
+    version: Option<String>,
     mtime: Option<u64>,
     size: Option<u64>,
     encoding_used: String,
@@ -696,6 +722,17 @@ pub(super) struct SftpPreviewSaveResult {
 struct SftpContextMenu {
     pane: SftpPane,
     file: Option<SftpFileEntry>,
+    x: f32,
+    y: f32,
+    /// Tree rows are not part of `remote_files`; their menu actions resolve
+    /// absolute paths from the row instead of the flat-pane selection.
+    tree: bool,
+}
+
+/// Window-anchored bookmark popover; the bookmark data itself lives on
+/// `WorkspaceApp` because it is shared across SFTP tabs.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::workspace) struct SftpBookmarkMenu {
     x: f32,
     y: f32,
 }
@@ -968,13 +1005,23 @@ pub(super) enum SftpDialog {
     Rename {
         pane: SftpPane,
         old_name: String,
+        /// Tree rows carry an absolute path; the flat pane resolves the name
+        /// against its current directory.
+        old_path: Option<String>,
+    },
+    BookmarkRename {
+        bookmark_id: String,
     },
     NewFolder {
         pane: SftpPane,
+        /// Tree rows create inside the focused directory, not the tree root.
+        remote_path: Option<String>,
     },
     Delete {
         pane: SftpPane,
         files: Vec<String>,
+        /// Absolute tree paths; empty for flat panes that resolve by name.
+        paths: Vec<String>,
     },
     Conflict,
     Diff {
@@ -1022,21 +1069,33 @@ pub(super) struct SftpWorkspaceEntity {
     local_selected: HashSet<String>,
     remote_selected: HashSet<String>,
     local_file_scroll: UniformListScrollHandle,
+    file_row_height: f32,
     remote_file_scroll: UniformListScrollHandle,
     local_path_scroll: ScrollHandle,
     remote_path_scroll: ScrollHandle,
+    surface_size: Option<gpui::Size<Pixels>>,
     pane_split_ratio: f32,
     pane_resize_drag: Option<SftpPaneResizeDrag>,
     queue_height: f32,
     queue_resize_drag: Option<SftpQueueResizeDrag>,
     diff_scroll: UniformListScrollHandle,
     preview_markdown_scroll: MarkdownVirtualListScrollHandle,
+    preview_markdown_cache: MarkdownPreviewCache<PreviewContent>,
     pub(in crate::workspace) diff_document_scroll: ScrollHandle,
     pub(in crate::workspace) preview_document_scroll: ScrollHandle,
     pub(in crate::workspace) font_preview_scroll: ScrollHandle,
     pub(in crate::workspace) drives_scroll: ScrollHandle,
     local_last_selected: Option<String>,
     remote_last_selected: Option<String>,
+    // Sidebar-only tree browser. Paths are absolute remote paths.
+    tree_expanded: HashSet<String>,
+    tree_children: HashMap<String, Vec<SftpFileEntry>>,
+    tree_loading: HashSet<String>,
+    tree_pending: VecDeque<String>,
+    /// Invalidates in-flight child listings when the tree is reset by a root
+    /// reload or navigation, which do not change `view_generation`.
+    tree_generation: u64,
+    tree_selected: Option<String>,
     local_files: Vec<SftpFileEntry>,
     remote_files: Vec<SftpFileEntry>,
     remote_loading: bool,
@@ -1044,6 +1103,7 @@ pub(super) struct SftpWorkspaceEntity {
     remote_load_inflight: bool,
     remote_load_retry_count: u8,
     remote_load_retry_task: Option<Task<()>>,
+    remote_browse_request: Option<(SftpRemoteId, String, oxideterm_audit::AuditContext)>,
     pub(in crate::workspace) current_surface_id: Option<SftpSurfaceId>,
     pub(in crate::workspace) current_remote_id: Option<SftpRemoteId>,
     pair_primary_remote_id: Option<SftpRemoteId>,
@@ -1052,7 +1112,7 @@ pub(super) struct SftpWorkspaceEntity {
     remote_path_by_remote: HashMap<SftpRemoteId, String>,
     remote_home_by_remote: HashMap<SftpRemoteId, String>,
     view_generation: u64,
-    init_error: Option<String>,
+    init_error: Option<SftpViewError>,
     pub(super) focused_input: Option<SftpInput>,
     editing_local_path: bool,
     editing_remote_path: bool,
@@ -1068,7 +1128,9 @@ pub(super) struct SftpWorkspaceEntity {
     // immutable snapshots instead of cloning the payload on every frame.
     preview_content: Option<Arc<PreviewContent>>,
     preview_asset_owner: Option<PreviewAssetOwner>,
+    preview_plugin: Option<Entity<super::plugin_preview::PluginFilePreview>>,
     preview_generation: u64,
+    preview_load_task: Option<tokio::task::AbortHandle>,
     preview_audio: RodioAudioPreviewBackend,
     preview_audio_tick_active: bool,
     preview_audio_tick_task: Option<Task<()>>,
@@ -1109,6 +1171,7 @@ pub(super) struct SftpWorkspaceEntity {
     context_menu: Option<SftpContextMenu>,
     context_menu_presence: oxideterm_gpui_ui::motion::ExitPresence,
     context_menu_exit_generation: Option<u64>,
+    bookmark_menu: Option<SftpBookmarkMenu>,
     folder_picker_task: Option<Task<()>>,
     drag_state: Option<SftpDragState>,
     drag_over_pane: Option<SftpPane>,
@@ -1143,21 +1206,30 @@ impl Default for SftpWorkspaceEntity {
             local_selected: HashSet::new(),
             remote_selected: HashSet::new(),
             local_file_scroll: UniformListScrollHandle::new(),
+            file_row_height: SFTP_ROW_HEIGHT,
             remote_file_scroll: UniformListScrollHandle::new(),
             local_path_scroll: ScrollHandle::new(),
             remote_path_scroll: ScrollHandle::new(),
+            surface_size: None,
             pane_split_ratio: SFTP_PANE_SPLIT_DEFAULT_RATIO,
             pane_resize_drag: None,
             queue_height: SFTP_QUEUE_DEFAULT_HEIGHT,
             queue_resize_drag: None,
             diff_scroll: UniformListScrollHandle::new(),
             preview_markdown_scroll: MarkdownVirtualListScrollHandle::new(),
+            preview_markdown_cache: MarkdownPreviewCache::default(),
             diff_document_scroll: ScrollHandle::new(),
             preview_document_scroll: ScrollHandle::new(),
             font_preview_scroll: ScrollHandle::new(),
             drives_scroll: ScrollHandle::new(),
             local_last_selected: None,
             remote_last_selected: None,
+            tree_expanded: HashSet::new(),
+            tree_children: HashMap::new(),
+            tree_loading: HashSet::new(),
+            tree_pending: VecDeque::new(),
+            tree_generation: 0,
+            tree_selected: None,
             local_files: list_local_files(&local_path).unwrap_or_else(|_| Vec::new()),
             remote_files: Vec::new(),
             remote_loading: false,
@@ -1165,6 +1237,7 @@ impl Default for SftpWorkspaceEntity {
             remote_load_inflight: false,
             remote_load_retry_count: 0,
             remote_load_retry_task: None,
+            remote_browse_request: None,
             current_surface_id: None,
             current_remote_id: None,
             pair_primary_remote_id: None,
@@ -1187,7 +1260,9 @@ impl Default for SftpWorkspaceEntity {
             preview_path: None,
             preview_content: None,
             preview_asset_owner: None,
+            preview_plugin: None,
             preview_generation: 0,
+            preview_load_task: None,
             preview_audio: RodioAudioPreviewBackend::new(),
             preview_audio_tick_active: false,
             preview_audio_tick_task: None,
@@ -1252,6 +1327,7 @@ impl Default for SftpWorkspaceEntity {
             context_menu: None,
             context_menu_presence: oxideterm_gpui_ui::motion::ExitPresence::visible(),
             context_menu_exit_generation: None,
+            bookmark_menu: None,
             folder_picker_task: None,
             drag_state: None,
             drag_over_pane: None,
@@ -1282,7 +1358,10 @@ impl SftpWorkspaceEntity {
     fn schedule_worker_delivery(&self, cx: &mut Context<Self>) {
         let worker_wake = self.worker_tx.wake();
         let release_wake = worker_wake.clone();
-        cx.on_release(move |_, _| {
+        cx.on_release(move |this, _| {
+            if let Some(task) = this.preview_load_task.take() {
+                task.abort();
+            }
             // Releasing the page owner stops UI delivery without cancelling
             // node-owned transfers or their backend tasks.
             release_wake.stop();
@@ -1373,6 +1452,17 @@ impl SftpWorkspaceEntity {
         self.dialog.is_some()
     }
 
+    pub(in crate::workspace) fn preview_text_editor_visible(&self) -> bool {
+        self.preview_editor.is_some()
+            && match self.dialog.as_ref() {
+                Some(SftpDialog::Editor { .. }) => true,
+                Some(SftpDialog::Preview { .. }) => matches!(self.preview_content.as_deref(),
+                Some(PreviewContent::Text { language, mime_type, .. })
+                    if self.preview_markdown_source_mode || !sftp_preview_is_markdown(language.as_deref(), mime_type.as_deref())),
+                _ => false,
+            }
+    }
+
     pub(in crate::workspace) fn dialog_phase(&self) -> oxideterm_gpui_ui::motion::ExitPhase {
         // Root keyboard routing must stop treating a fading editor as an
         // interactive child before its payload is finally retired.
@@ -1387,6 +1477,9 @@ impl SftpWorkspaceEntity {
         if self.folder_picker_task.is_some() {
             return;
         }
+        let audit_context = crate::workspace::file_manager::local_file_audit_context(
+            oxideterm_audit::AuditSource::User,
+        );
         self.folder_picker_task = Some(cx.spawn(async move |entity, cx| {
             let selected_path = selection.await;
             let _ = entity.update(cx, |sftp, cx| {
@@ -1395,7 +1488,14 @@ impl SftpWorkspaceEntity {
                     if let Some(remote_id) = sftp.current_remote_id.clone() {
                         sftp.local_path_by_remote.insert(remote_id, path.clone());
                     }
-                    sftp.apply_local_path(path);
+                    let audit = oxideterm_audit::AuditOperation::in_context(
+                        audit_context.as_ref(),
+                        oxideterm_audit::AuditCategory::File,
+                        "file_browse",
+                        Some(&path),
+                    );
+                    let result = sftp.apply_local_path(path);
+                    audit.result(&result);
                     cx.notify();
                 }
             });
@@ -1445,9 +1545,16 @@ impl SftpWorkspaceEntity {
         self.conflict_state = None;
         self.dialog_value.clear();
         self.preview_asset_owner = None;
+        self.preview_plugin = None;
+        self.preview_content = None;
+        self.preview_path = None;
+        self.preview_pane = None;
+        self.preview_error = None;
+        self.preview_loading = false;
         self.preview_hex_loading_more = false;
         self.preview_markdown_source_mode = false;
         self.preview_markdown_scroll = MarkdownVirtualListScrollHandle::new();
+        self.preview_markdown_cache = MarkdownPreviewCache::default();
         self.preview_font_family = None;
         self.preview_font_error = None;
         self.preview_font_size = SFTP_PREVIEW_FONT_DEFAULT_SIZE;
@@ -1476,6 +1583,10 @@ impl SftpWorkspaceEntity {
     }
 
     pub(in crate::workspace::sftp) fn stop_preview_media(&mut self) {
+        if let Some(task) = self.preview_load_task.take() {
+            task.abort();
+        }
+        self.preview_plugin = None;
         let _ = self.preview_audio.command(AudioPreviewCommand::Stop);
         self.preview_audio_tick_active = false;
         self.preview_audio_tick_task = None;
@@ -1549,9 +1660,20 @@ impl SftpWorkspaceEntity {
 
     pub(super) fn clear_context_menu_immediately(&mut self) -> bool {
         let changed = self.context_menu.take().is_some();
+        let bookmark_changed = self.bookmark_menu.take().is_some();
         self.context_menu_exit_generation = None;
         self.context_menu_presence.reopen();
-        changed
+        changed || bookmark_changed
+    }
+
+    /// Collapse the sidebar tree whenever the root listing is replaced.
+    pub(super) fn clear_sftp_tree_state(&mut self) {
+        self.tree_generation = self.tree_generation.wrapping_add(1);
+        self.tree_expanded.clear();
+        self.tree_children.clear();
+        self.tree_loading.clear();
+        self.tree_pending.clear();
+        self.tree_selected = None;
     }
 
     pub(in crate::workspace::sftp) fn activate_file(
@@ -1564,6 +1686,16 @@ impl SftpWorkspaceEntity {
         self.clear_context_menu_immediately();
         cx.emit(SftpWorkspaceEvent::OpenFileRequested { pane, file });
         cx.notify();
+    }
+
+    pub(in crate::workspace::sftp) fn request_tree_toggle(
+        &mut self,
+        path: String,
+        cx: &mut Context<Self>,
+    ) {
+        // The workspace owns the SFTP backend and the single-flight queue; the
+        // entity only translates the row interaction into an intent.
+        cx.emit(SftpWorkspaceEvent::ToggleTreeDirectoryRequested { path });
     }
 
     pub(super) fn has_drag_capture(&self) -> bool {
@@ -1640,24 +1772,8 @@ mod entity_delivery_tests {
         }
     }
 
-    #[test]
-    fn file_row_selection_is_owned_by_sftp_entity() {
-        let mut sftp = SftpWorkspaceEntity::default();
-        sftp.local_files = vec![file_entry("alpha"), file_entry("beta")];
-
-        sftp.select_file(
-            SftpPane::Local,
-            "alpha".to_string(),
-            gpui::Modifiers::default(),
-        );
-
-        assert_eq!(sftp.local_selected, HashSet::from(["alpha".to_string()]));
-        assert_eq!(sftp.local_last_selected.as_deref(), Some("alpha"));
-        assert_eq!(sftp.active_pane, SftpPane::Local);
-    }
-
     #[gpui::test]
-    fn file_activation_emits_typed_workspace_intent(cx: &mut TestAppContext) {
+    fn local_selection_survives_opening_a_remote_file_with_its_identity(cx: &mut TestAppContext) {
         let entity = cx.new(SftpWorkspaceEntity::new);
         let observed = Arc::new(AtomicBool::new(false));
         let observed_event = observed.clone();
@@ -1676,7 +1792,16 @@ mod entity_delivery_tests {
         });
 
         entity.update(cx, |sftp, cx| {
+            sftp.local_files = vec![file_entry("alpha"), file_entry("beta")];
+            sftp.select_file(
+                SftpPane::Local,
+                "alpha".to_string(),
+                gpui::Modifiers::default(),
+            );
+            assert_eq!(sftp.active_pane, SftpPane::Local);
             sftp.activate_file(SftpPane::Remote, file_entry("remote.txt"), cx);
+            assert_eq!(sftp.local_selected, HashSet::from(["alpha".to_string()]));
+            assert_eq!(sftp.local_last_selected.as_deref(), Some("alpha"));
         });
 
         assert!(observed.load(Ordering::Acquire));
@@ -1742,6 +1867,70 @@ mod entity_delivery_tests {
             sftp.activate_view(SftpSurfaceId::Sidebar, b);
             assert_eq!(sftp.remote_path, "/server-b");
         });
+    }
+
+    #[gpui::test]
+    fn independent_pages_keep_late_directory_results_and_selection_with_their_owner(
+        cx: &mut TestAppContext,
+    ) {
+        let pages = [
+            cx.new(SftpWorkspaceEntity::new),
+            cx.new(SftpWorkspaceEntity::new),
+        ];
+        let remote = SftpRemoteId::Node(NodeId::new("shared-node"));
+        for (index, page) in pages.iter().enumerate() {
+            page.update(cx, |state, _| {
+                state.activate_view(SftpSurfaceId::Tab(TabId(index as u64 + 1)), remote.clone());
+                state.remote_load_pending = false;
+                state.remote_load_inflight = true;
+            });
+        }
+        // Page A completes after B has already loaded and received a selection.
+        for index in [1, 0] {
+            let name = ["alpha.txt", "beta.txt"][index];
+            let path = ["/alpha", "/beta"][index];
+            let (sender, generation) = pages[index].read_with(cx, |state, _| {
+                (state.worker_sender(), state.view_generation)
+            });
+            sender
+                .send(SftpWorkerResult::RemoteList {
+                    surface_id: SftpSurfaceId::Tab(TabId(index as u64 + 1)),
+                    remote_id: remote.clone(),
+                    view_generation: generation,
+                    session_id: "shared-session".into(),
+                    path: path.into(),
+                    result: Ok(RemoteSftpListing {
+                        cwd: path.into(),
+                        files: vec![file_entry(name)],
+                    }),
+                })
+                .unwrap();
+            cx.run_until_parked();
+            pages[index].update(cx, |state, _| {
+                state.remote_selected.insert(name.into());
+                state.remote_path_input = format!("{path}/draft");
+            });
+        }
+        for (index, page) in pages.iter().enumerate() {
+            page.update(cx, |state, _| {
+                let path = ["/alpha", "/beta"][index];
+                let name = ["alpha.txt", "beta.txt"][index];
+                assert_eq!(state.remote_path, path);
+                assert_eq!(state.remote_path_input, format!("{path}/draft"));
+                assert_eq!(
+                    state
+                        .remote_files
+                        .iter()
+                        .map(|file| file.name.as_str())
+                        .collect::<Vec<_>>(),
+                    vec![name]
+                );
+                assert_eq!(state.remote_selected, HashSet::from([name.to_string()]));
+                assert!(!state.remote_load_pending);
+                assert!(!state.remote_load_inflight);
+                assert!(!state.remote_loading);
+            });
+        }
     }
 
     #[gpui::test]
@@ -1860,6 +2049,12 @@ mod entity_delivery_tests {
 
 // Keep each SFTP responsibility in a real module while preserving this file as the facade.
 mod actions;
+#[derive(Clone)]
+enum SftpViewError {
+    Operation(String),
+    Directory(String),
+}
+
 mod controls;
 mod dialogs;
 mod file_list;
@@ -1869,17 +2064,20 @@ mod menus;
 mod runtime;
 mod surface;
 mod transfers;
+mod tree;
+pub(super) mod views;
 
 // Re-export only the cross-module helpers needed by the SFTP facade and its children.
 pub(in crate::workspace::sftp) use actions::{SftpTransferLaunch, sftp_extract_archive_kind};
 use helpers::{
-    diff_cell, format_conflict_modified, format_file_size, format_modified,
-    format_sftp_media_time, format_transfer_speed, home_path,
+    diff_cell, format_conflict_modified, format_file_size, format_sftp_media_time,
+    format_transfer_speed, home_path,
     is_sftp_incomplete_store_compat_error, join_local_path, join_sftp_path, list_local_files,
     load_remote_sftp_completion_listing, load_remote_sftp_listing, load_remote_sftp_preview,
-    load_remote_sftp_preview_hex, local_drives, new_sftp_transfer_id,
-    normalize_external_dropped_path, normalize_remote_path, parent_path, preview_content_text,
-    refreshed_local_files, remote_directory_prefixes, save_remote_sftp_preview, sftp_bg,
+    load_remote_sftp_preview_hex, local_drives, local_files_or_error, local_modified_time,
+    new_sftp_transfer_id, normalize_external_dropped_path, normalize_remote_path, parent_path,
+    preview_content_text, remote_directory_prefixes,
+    save_remote_sftp_preview, sftp_bg,
     sftp_border, sftp_card_surface, sftp_conflict_resolution_from_settings, sftp_diff_visual_lines,
     sftp_editor_language, sftp_editor_language_id, sftp_file_name, sftp_hover_bg, sftp_panel_bg,
     sftp_path_segments, sftp_preview_editor_is_network_error, sftp_preview_is_markdown,

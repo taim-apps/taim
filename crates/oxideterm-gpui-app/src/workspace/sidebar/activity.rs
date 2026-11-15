@@ -11,16 +11,13 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        let mut top_items_before_plugins = vec![(SidebarSection::Sessions, LucideIcon::Link2)];
-        top_items_before_plugins.extend([
+        let top_items = [
+            (SidebarSection::Sessions, LucideIcon::Link2),
             (SidebarSection::Connections, LucideIcon::LayoutList),
             (SidebarSection::Runtime, LucideIcon::Gauge),
-        ]);
-        let top_items_after_plugins = [
+            (SidebarSection::Extensions, LucideIcon::Puzzle),
             (SidebarSection::CloudSync, LucideIcon::Cloud),
             (SidebarSection::Knowledge, LucideIcon::BookOpen),
-            (SidebarSection::Assistant, LucideIcon::Sparkles),
-            (SidebarSection::HostTools, LucideIcon::Wrench),
         ];
         let bottom_items: Vec<(SidebarSection, LucideIcon)> = {
             #[cfg(not(feature = "app-store-distribution"))]
@@ -47,8 +44,11 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .items_center()
-            .border_r_1()
-            .border_color(self.workspace_chrome_divider());
+            .when(self.window_background_preferences().is_none(), |bar| {
+                // A transparent layout border would leave an untinted wallpaper seam.
+                bar.border_r_1()
+                    .border_color(self.workspace_divider_color(theme.border, 0x40))
+            });
 
         bar = bar.child(
             div()
@@ -124,28 +124,42 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .items_center();
-        for (section, icon) in top_items_before_plugins {
+        for (section, icon) in top_items {
             primary_items = primary_items.child(self.render_activity_icon(section, icon, cx));
         }
-        primary_items = primary_items.child(self.render_activity_icon(
-            SidebarSection::Extensions,
-            LucideIcon::Puzzle,
-            cx,
-        ));
         let plugin_activity_items = self
             .plugin_entity
             .read(cx)
             .registry()
             .contributions()
             .runtime_activity_bar_items();
-        // Tauri inserts plugin-provided sidebar panels as independent activity
-        // buttons immediately after the built-in Plugin Manager tab button.
-        for panel in self
+        let plugin_sidebar_panels = self
             .plugin_entity
             .read(cx)
             .registry()
             .contributions()
-            .runtime_sidebar_panels()
+            .runtime_sidebar_panels();
+        // Keep built-in entries stationary as plugins are enabled or disabled.
+        if plugin_sidebar_panels
+            .iter()
+            .any(|panel| panel.position == "top")
+            || plugin_activity_items
+                .iter()
+                .any(|item| item.position == "top")
+        {
+            primary_items = primary_items.child(
+                div()
+                    .flex_none()
+                    .w(px(self.tokens.metrics.divider_width))
+                    .h(px(self.tokens.metrics.divider_height))
+                    .mb(px(self.tokens.metrics.activity_icon_gap))
+                    .bg(self.workspace_divider_color(theme.divider, 0xff)),
+            );
+        }
+        for panel in plugin_sidebar_panels
+            .iter()
+            .filter(|panel| panel.position == "top")
+            .cloned()
         {
             primary_items =
                 primary_items.child(self.render_plugin_sidebar_activity_icon(panel, cx));
@@ -157,27 +171,19 @@ impl WorkspaceApp {
         {
             primary_items = primary_items.child(self.render_plugin_activity_action_icon(item, cx));
         }
-        for (section, icon) in top_items_after_plugins {
-            primary_items = primary_items.child(self.render_activity_icon(section, icon, cx));
-        }
-        // The sessions footer owns the lock action while visible. Keep the rail
-        // entry reachable when that footer is hidden or another panel is selected.
-        if self.settings_store.settings().sidebar_ui.show_app_lock_icon
-            && (self.sidebar_collapsed
-                || self.effective_sidebar_panel_section() != SidebarSection::Sessions)
-        {
-            primary_items =
-                primary_items.child(div().mb(px(self.tokens.metrics.activity_icon_gap)).child(
-                    self.render_app_lock_button(self.tokens.metrics.activity_icon_size, cx),
-                ));
-        }
 
         let mut bottom = div().relative().flex().flex_col().items_center().child(
             div()
                 .w(px(self.tokens.metrics.divider_width))
                 .h(px(self.tokens.metrics.divider_height))
-                .bg(rgb(theme.divider)),
+                .bg(self.workspace_divider_color(theme.divider, 0xff)),
         );
+        for panel in plugin_sidebar_panels
+            .into_iter()
+            .filter(|panel| panel.position == "bottom")
+        {
+            bottom = bottom.child(self.render_plugin_sidebar_activity_icon(panel, cx));
+        }
         for item in plugin_activity_items
             .into_iter()
             .filter(|item| item.position == "bottom")
@@ -211,6 +217,122 @@ impl WorkspaceApp {
         .into_any_element()
     }
 
+    pub(in crate::workspace) fn render_context_activity_bar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.tokens.ui;
+        let panel_visible = self.context_sidebar_visible();
+        let toggle_label = self.i18n.t(if panel_visible {
+            "sidebar.actions.collapse"
+        } else {
+            "sidebar.actions.expand"
+        });
+        div()
+            .id("context-activity-bar")
+            .flex_none()
+            .w(px(self.tokens.metrics.activity_bar_width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .when(self.window_background_preferences().is_none(), |bar| {
+                bar.border_l_1()
+                    .border_color(self.workspace_divider_color(theme.border, 0x40))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .h(px(self.tokens.metrics.tabbar_height))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(self.workspace_chrome_background(theme.bg))
+                    .border_b_1()
+                    .border_color(self.workspace_chrome_divider())
+                    .child(
+                        oxideterm_gpui_ui::button::icon_button(
+                            &self.tokens,
+                            Self::render_lucide_icon(
+                                if panel_visible {
+                                    LucideIcon::PanelRightClose
+                                } else {
+                                    LucideIcon::PanelRight
+                                },
+                                self.tokens.metrics.sidebar_collapse_icon_size,
+                                rgb(theme.text_muted),
+                            ),
+                            oxideterm_gpui_ui::button::IconButtonOptions {
+                                radius: oxideterm_gpui_ui::button::ButtonRadius::Md,
+                                hover_background: Some(rgb(theme.bg_hover)),
+                                idle_opacity: 1.0,
+                                ..oxideterm_gpui_ui::button::IconButtonOptions::compact(
+                                    self.tokens.metrics.activity_icon_size,
+                                )
+                            },
+                        )
+                        .id("context-sidebar-toggle")
+                        .on_mouse_move(cx.listener(
+                            move |this, event: &MouseMoveEvent, _window, cx| {
+                                this.queue_workspace_tooltip(
+                                    "context-sidebar-toggle",
+                                    toggle_label.clone(),
+                                    f32::from(event.position.x) + 12.0,
+                                    f32::from(event.position.y) + 16.0,
+                                    cx,
+                                );
+                            },
+                        ))
+                        .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                            if !*hovered {
+                                this.clear_workspace_tooltip("context-sidebar-toggle", cx);
+                            }
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _event, _window, cx| {
+                                this.clear_workspace_tooltip("context-sidebar-toggle", cx);
+                                let _ = this.toggle_context_sidebar_panel(
+                                    this.active_context_sidebar_panel,
+                                    cx,
+                                );
+                                cx.stop_propagation();
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .bg(self.workspace_sidebar_background(theme.bg))
+                    .child(self.render_context_tool_buttons(window, cx))
+                    .when(
+                        self.settings_store.settings().sidebar_ui.show_app_lock_icon,
+                        |body| {
+                            body.child(
+                                div()
+                                    .flex_none()
+                                    .pt(px(self.tokens.spacing.two))
+                                    .pb(px(self.tokens.spacing.two))
+                                    .mb(px(self.tokens.metrics.activity_icon_gap))
+                                    .child(self.render_app_lock_button(
+                                        self.tokens.metrics.activity_icon_size,
+                                        cx,
+                                    )),
+                            )
+                        },
+                    ),
+            )
+            .into_any_element()
+    }
+
     pub(in crate::workspace) fn render_activity_icon(
         &self,
         section: SidebarSection,
@@ -221,31 +343,31 @@ impl WorkspaceApp {
         let active = match section {
             SidebarSection::Terminal => false,
             SidebarSection::Runtime => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::Runtime),
             SidebarSection::Network => {
-                self.active_tab(cx)
+                self.active_content_tab(cx)
                     .is_some_and(|tab| tab.kind == TabKind::Runtime)
                     && self.host_tools.read(cx).active_runtime_section
                         == ConnectionRuntimeSection::Topology
             }
             SidebarSection::Files => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::FileManager),
             SidebarSection::Notifications => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::NotificationCenter),
             SidebarSection::Extensions => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::PluginManager),
             SidebarSection::CloudSync => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::CloudSync),
             SidebarSection::Knowledge => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::Knowledge),
             SidebarSection::Settings => self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::Settings),
             SidebarSection::Assistant => self.ai_sidebar_visible(),
             SidebarSection::HostTools => {
@@ -263,12 +385,7 @@ impl WorkspaceApp {
             } else {
                 self.notification_center.notifications.unread_count
             };
-            let event_count = if self.notification_center.event_log.dnd_enabled {
-                0
-            } else {
-                self.notification_center.event_log.unread_count
-            };
-            notification_count.saturating_add(event_count)
+            notification_count
         } else if section == SidebarSection::Workspace {
             self.visible_local_terminal_session_count(cx)
                 .saturating_add(self.detached_local_terminals.len())
@@ -277,10 +394,8 @@ impl WorkspaceApp {
             0
         };
         let badge_is_error = section == SidebarSection::Notifications
-            && ((!self.notification_center.notifications.dnd_enabled
-                && self.notification_center.notifications.unread_critical_count > 0)
-                || (!self.notification_center.event_log.dnd_enabled
-                    && self.notification_center.event_log.unread_errors > 0));
+            && !self.notification_center.notifications.dnd_enabled
+            && self.notification_center.notifications.unread_critical_count > 0;
         let badge_color = if badge_is_error {
             theme.error
         } else if section == SidebarSection::Workspace && !self.detached_local_terminals.is_empty()

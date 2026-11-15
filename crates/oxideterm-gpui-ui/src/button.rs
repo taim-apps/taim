@@ -1,16 +1,25 @@
 use gpui::{
-    AnyElement, BoxShadow, CursorStyle, Div, IntoColor, ParentElement, Rgba, Styled, div, point,
-    prelude::*, px, rgb, rgba,
+    AnyElement, BoxShadow, CursorStyle, Div, ParentElement, Rgba, Styled, div, point, prelude::*,
+    px, rgb, rgba,
 };
 use oxideterm_theme::ThemeTokens;
 
-use crate::surface::color_for_background;
+use crate::surface::{color_for_background, color_with_alpha};
 
 const BUTTON_FOCUS_RING_ALPHA: u32 = 0xb3; // Tauri focus-visible:ring-theme-accent/70
 const BUTTON_FOCUS_RING_WIDTH: f32 = 2.0; // Tauri focus-visible:ring-2
 const BUTTON_ACTIVE_BACKGROUND_ALPHA: u32 = 0x66; // Tauri [data-bg-active] color-mix(... 40%, transparent)
 const BUTTON_ACTIVE_HOVER_ALPHA: u32 = 0x80; // Tauri [data-bg-active] hover color-mix(... 50%, transparent)
 const BUTTON_ACTIVE_BORDER_ALPHA: u32 = 0xbf; // Tauri [data-bg-active] border color-mix(... 75%, transparent)
+/// How far a filled button's hover colour moves toward the panel surface.
+/// Mixing opaque channels keeps the hover independent of what renders behind a
+/// translucent dialog or a background image; an alpha tint would composite with
+/// that background and change contrast per theme.
+const BUTTON_FILLED_HOVER_MIX: f32 = 0.12;
+/// Destructive buttons paint a translucent error fill, so their hover tint must
+/// carry the same alpha; otherwise hovering changes how the fill composites
+/// over a translucent dialog or a background image.
+const BUTTON_DESTRUCTIVE_FILL_ALPHA: u32 = 0xe6;
 const TOOLBAR_BUTTON_ICON_GAP: f32 = 6.0; // Tauri toolbar gap-1.5
 const ICON_BUTTON_DISABLED_OPACITY: f32 = 0.35; // Tauri disabled icon button opacity
 const ICON_BUTTON_IDLE_OPACITY: f32 = 0.5; // Tauri muted toolbar icon opacity
@@ -20,7 +29,7 @@ pub fn tauri_focus_visible_ring(tokens: &ThemeTokens) -> Vec<BoxShadow> {
     // select triggers, and dialog footer actions. GPUI callers pass the owner
     // state explicitly, but the visual ring must stay centralized.
     vec![BoxShadow {
-        color: rgba((tokens.ui.accent << 8) | BUTTON_FOCUS_RING_ALPHA).into_color(),
+        color: rgba((tokens.ui.accent << 8) | BUTTON_FOCUS_RING_ALPHA).into(),
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
         spread_radius: px(BUTTON_FOCUS_RING_WIDTH),
@@ -71,6 +80,7 @@ pub struct ActionChipOptions {
     pub disabled: bool,
     pub height: f32,
     pub min_width: Option<f32>,
+    pub max_width: Option<f32>,
     pub padding_x: f32,
     pub font_size: f32,
     pub radius: ButtonRadius,
@@ -87,6 +97,7 @@ impl ActionChipOptions {
             disabled: false,
             height: 28.0,
             min_width: None,
+            max_width: None,
             padding_x: 8.0,
             font_size: 11.0,
             radius: ButtonRadius::Md,
@@ -114,6 +125,11 @@ impl ActionChipOptions {
 
     pub const fn min_width(mut self, min_width: f32) -> Self {
         self.min_width = Some(min_width);
+        self
+    }
+
+    pub const fn max_width(mut self, max_width: f32) -> Self {
+        self.max_width = Some(max_width);
         self
     }
 
@@ -499,6 +515,9 @@ pub fn action_chip(
         .when_some(options.min_width, |chip, min_width| {
             chip.min_w(px(min_width))
         })
+        .when_some(options.max_width, |chip, max_width| {
+            chip.max_w(px(max_width))
+        })
         .px(px(options.padding_x))
         .rounded(px(button_radius_px(tokens, options.radius)))
         .border_1()
@@ -515,6 +534,12 @@ pub fn action_chip(
             CursorStyle::OperationNotAllowed
         } else {
             CursorStyle::PointingHand
+        })
+        .when(tokens.motion.enabled && !options.disabled, |button| {
+            button.hover_background_transition(crate::motion::duration(
+                tokens,
+                crate::motion::MotionDuration::Micro,
+            ))
         })
         .hover(move |chip| {
             if options.disabled {
@@ -534,8 +559,13 @@ pub fn action_chip(
             }
         });
 
+    let label = if options.max_width.is_some() {
+        div().min_w_0().truncate().child(label).into_any_element()
+    } else {
+        label.into_any_element()
+    };
     match icon {
-        Some(icon) => chip.child(icon).child(label),
+        Some(icon) => chip.child(div().flex_none().child(icon)).child(label),
         None => chip.child(label),
     }
 }
@@ -595,6 +625,12 @@ pub fn context_chip(
         } else {
             CursorStyle::PointingHand
         })
+        .when(tokens.motion.enabled && !options.disabled, |button| {
+            button.hover_background_transition(crate::motion::duration(
+                tokens,
+                crate::motion::MotionDuration::Micro,
+            ))
+        })
         .hover(move |chip| {
             if options.disabled {
                 chip
@@ -620,13 +656,12 @@ pub fn toolbar_button(
     options: ToolbarButtonOptions,
 ) -> Div {
     let disabled = options.button.disabled || options.loading;
-    let hover_bg = options.hover_background.unwrap_or_else(|| {
-        color_for_background(
-            tokens.ui.bg_hover,
-            options.has_background,
-            BUTTON_ACTIVE_HOVER_ALPHA,
-        )
-    });
+    let hover_bg = toolbar_hover_background(
+        tokens,
+        options.button.variant,
+        options.has_background,
+        options.hover_background,
+    );
     let button_options = ButtonOptions {
         disabled,
         ..options.button
@@ -684,6 +719,52 @@ pub fn toolbar_button(
     button_focus_visible(tokens, button, options.focus_visible)
 }
 
+/// Hover background for a toolbar button that did not pass an explicit color.
+///
+/// Primary and destructive buttons paint an inverse/error background in
+/// [`button_base`]; hovering them with the neutral `bg_hover` turned the label
+/// unreadable and looked disabled. Keep the neutral tint for the outline-family
+/// variants, and mute the variant's own background for filled ones.
+fn toolbar_hover_background(
+    tokens: &ThemeTokens,
+    variant: ButtonVariant,
+    has_background: bool,
+    explicit: Option<Rgba>,
+) -> Rgba {
+    if let Some(explicit) = explicit {
+        return explicit;
+    }
+    match variant {
+        ButtonVariant::Default => rgb(mix_toward(
+            tokens.ui.text,
+            tokens.ui.bg_panel,
+            BUTTON_FILLED_HOVER_MIX,
+        )),
+        ButtonVariant::Destructive => color_with_alpha(
+            mix_toward(tokens.ui.error, tokens.ui.bg_panel, BUTTON_FILLED_HOVER_MIX),
+            BUTTON_DESTRUCTIVE_FILL_ALPHA,
+        ),
+        _ => color_for_background(
+            tokens.ui.bg_hover,
+            has_background,
+            BUTTON_ACTIVE_HOVER_ALPHA,
+        ),
+    }
+}
+
+/// Mixes two opaque colours channel by channel: `amount` weights `toward`
+/// (`0.0` returns `base`, `1.0` returns `toward`).
+fn mix_toward(base: u32, toward: u32, amount: f32) -> u32 {
+    let channel = |shift: u32| {
+        let base = ((base >> shift) & 0xff) as f32;
+        let toward = ((toward >> shift) & 0xff) as f32;
+        (base * (1.0 - amount) + toward * amount)
+            .round()
+            .clamp(0.0, 255.0) as u32
+    };
+    (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
 pub fn icon_button(tokens: &ThemeTokens, icon: AnyElement, options: IconButtonOptions) -> Div {
     let disabled = options.disabled || options.loading;
     let bg = if let Some(background) = options.background {
@@ -726,10 +807,10 @@ pub fn icon_button(tokens: &ThemeTokens, icon: AnyElement, options: IconButtonOp
         // Icon buttons appear all over toolbars; disabled/loading must be
         // visible at the primitive level even when the caller owns the action.
         .when(tokens.motion.enabled && !disabled, |button| {
-            button.hover_background_transition(
-                crate::motion::duration(tokens, crate::motion::MotionDuration::Micro)
-                    .min(std::time::Duration::from_millis(100)),
-            )
+            button.hover_background_transition(crate::motion::duration(
+                tokens,
+                crate::motion::MotionDuration::Micro,
+            ))
         })
         .cursor(if disabled {
             CursorStyle::OperationNotAllowed
@@ -783,6 +864,12 @@ pub fn split_footer_button(
         })
         .when_some(options.font_size, |button, font_size| {
             button.text_size(px(font_size))
+        })
+        .when(tokens.motion.enabled && !disabled, |button| {
+            button.hover_background_transition(crate::motion::duration(
+                tokens,
+                crate::motion::MotionDuration::Micro,
+            ))
         })
         .hover(move |button| {
             if disabled {
@@ -857,7 +944,7 @@ fn button_base(tokens: &ThemeTokens, options: ButtonOptions, has_background: boo
             (rgba(0x00000000), rgba(0x00000000), rgb(theme.text))
         }
         ButtonVariant::Destructive => (
-            rgba((theme.error << 8) | 0xe6),
+            color_with_alpha(theme.error, BUTTON_DESTRUCTIVE_FILL_ALPHA),
             rgba((theme.error << 8) | 0xcc),
             rgb(0xffffff),
         ),
@@ -886,10 +973,10 @@ fn button_base(tokens: &ThemeTokens, options: ButtonOptions, has_background: boo
         // semantics. Keep the shared primitive from advertising clickability
         // when feature code intentionally omits the mouse handler.
         .when(tokens.motion.enabled && !options.disabled, |button| {
-            button.hover_background_transition(
-                crate::motion::duration(tokens, crate::motion::MotionDuration::Micro)
-                    .min(std::time::Duration::from_millis(100)),
-            )
+            button.hover_background_transition(crate::motion::duration(
+                tokens,
+                crate::motion::MotionDuration::Micro,
+            ))
         })
         .cursor(if options.disabled {
             CursorStyle::OperationNotAllowed
@@ -914,4 +1001,66 @@ pub fn button_focus_visible(tokens: &ThemeTokens, button: Div, focused: bool) ->
     // DOM :focus-visible, so the shared primitive applies the same ring when a
     // caller marks the action as keyboard-focused.
     button.shadow(tauri_focus_visible_ring(tokens))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filled_toolbar_buttons_hover_with_their_own_tint() {
+        let tokens = oxideterm_theme::default_tokens();
+        let neutral = rgb(tokens.ui.bg_hover);
+
+        let primary = toolbar_hover_background(&tokens, ButtonVariant::Default, false, None);
+        assert_eq!(primary.a, 1.0, "hover must stay opaque over any background");
+        assert_ne!(
+            primary,
+            rgb(tokens.ui.text),
+            "hover must mute the resting tone"
+        );
+        assert_ne!(primary, neutral, "a primary button must not hover grey");
+        assert_eq!(
+            toolbar_hover_background(&tokens, ButtonVariant::Default, true, None),
+            primary,
+            "filled variants ignore the surrounding background flag"
+        );
+
+        // A light theme must keep a dark primary hover; the colour comes from
+        // the theme's own text/panel tokens, not from a fixed shade.
+        let mut light = oxideterm_theme::default_tokens();
+        light.ui.text = 0x101010;
+        light.ui.bg_panel = 0xffffff;
+        let light_primary = toolbar_hover_background(&light, ButtonVariant::Default, false, None);
+        assert_eq!(light_primary.a, 1.0);
+        assert!(
+            light_primary.r < 0.2,
+            "a light theme needs a dark hover fill"
+        );
+        assert_ne!(light_primary, rgb(light.ui.text));
+
+        let destructive =
+            toolbar_hover_background(&tokens, ButtonVariant::Destructive, false, None);
+        assert_eq!(
+            destructive.a,
+            color_with_alpha(tokens.ui.error, BUTTON_DESTRUCTIVE_FILL_ALPHA).a,
+            "the destructive hover must keep the resting fill's alpha"
+        );
+        assert_ne!(destructive, rgb(tokens.ui.error));
+        assert_ne!(destructive, neutral);
+
+        let explicit = rgba(0x11223344);
+        assert_eq!(
+            toolbar_hover_background(&tokens, ButtonVariant::Default, false, Some(explicit)),
+            explicit,
+            "an explicit hover background wins over the derived tint"
+        );
+
+        let secondary = toolbar_hover_background(&tokens, ButtonVariant::Secondary, false, None);
+        assert_eq!(secondary, neutral);
+        assert_eq!(
+            toolbar_hover_background(&tokens, ButtonVariant::Secondary, true, None),
+            color_with_alpha(tokens.ui.bg_hover, BUTTON_ACTIVE_HOVER_ALPHA)
+        );
+    }
 }

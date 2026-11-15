@@ -5,7 +5,7 @@ use crate::rag::embedding::VectorHit;
 use crate::rag::error::RagError;
 use crate::rag::types::EmbeddingRecord;
 use instant_distance::{Builder, HnswMap, Point, Search};
-use oxideterm_atomic_file::durable_write;
+use oxideterm_atomic_file::durable_write_stream;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::Read;
@@ -99,6 +99,10 @@ impl PersistedHnswIndex {
     /// 按距离连出来的，混进另一个空间的向量会让图的连通结构跨空间失效，
     /// 检索结果既不属于任何单一空间也不再可信。
     pub fn build(embeddings: &[EmbeddingRecord]) -> Option<Self> {
+        Self::build_owned(embeddings.to_vec())
+    }
+
+    pub(crate) fn build_owned(embeddings: Vec<EmbeddingRecord>) -> Option<Self> {
         if embeddings.is_empty() {
             return None;
         }
@@ -108,9 +112,9 @@ impl PersistedHnswIndex {
         let space_id = first.space_id.clone();
 
         let (points, values): (Vec<CosinePoint>, Vec<String>) = embeddings
-            .iter()
+            .into_iter()
             .filter(|e| e.dimensions == dimensions && e.space_id == space_id)
-            .map(|e| (CosinePoint::new(e.vector.clone()), e.chunk_id.clone()))
+            .map(|e| (CosinePoint::new(e.vector), e.chunk_id))
             .unzip();
 
         if points.is_empty() {
@@ -188,13 +192,14 @@ impl PersistedHnswIndex {
 
     /// Serialize the index to a file (rmp-serde + zstd compression).
     pub fn save(&self, path: &Path) -> Result<(), RagError> {
-        let data =
-            rmp_serde::to_vec(self).map_err(|e| RagError::HnswIndex(format!("serialize: {e}")))?;
-
-        let compressed = zstd::encode_all(data.as_slice(), 3)
-            .map_err(|e| RagError::HnswIndex(format!("compress: {e}")))?;
-
-        durable_write(path, &compressed)?;
+        durable_write_stream(path, |file| {
+            let encoder = zstd::stream::write::Encoder::new(file, 3)?;
+            let mut buffered = std::io::BufWriter::with_capacity(64 * 1024, encoder);
+            rmp_serde::encode::write(&mut buffered, self).map_err(std::io::Error::other)?;
+            let encoder = buffered.into_inner().map_err(|error| error.into_error())?;
+            encoder.finish()?;
+            Ok(())
+        })?;
 
         // Set restrictive permissions on Unix
         #[cfg(unix)]
@@ -206,7 +211,7 @@ impl PersistedHnswIndex {
         info!(
             "HNSW index saved: {} points, {:.1} KB compressed",
             self.meta.point_count,
-            compressed.len() as f64 / 1024.0
+            path.metadata()?.len() as f64 / 1024.0
         );
         Ok(())
     }
@@ -232,7 +237,7 @@ impl PersistedHnswIndex {
             return HnswLoadOutcome::Missing;
         }
 
-        let mut file = match std::fs::File::open(path) {
+        let file = match std::fs::File::open(path) {
             Ok(f) => f,
             Err(e) => {
                 warn!("Failed to open HNSW index file: {}", e);
@@ -256,13 +261,7 @@ impl PersistedHnswIndex {
             }
         }
 
-        let mut compressed = Vec::new();
-        if let Err(e) = file.read_to_end(&mut compressed) {
-            warn!("Failed to read HNSW index file: {}", e);
-            return HnswLoadOutcome::Failed(format!("read: {e}"));
-        }
-
-        let data = match zstd::decode_all(compressed.as_slice()) {
+        let decoder = match zstd::stream::read::Decoder::new(file) {
             Ok(d) => d,
             Err(e) => {
                 warn!("Failed to decompress HNSW index: {}", e);
@@ -270,21 +269,19 @@ impl PersistedHnswIndex {
             }
         };
 
-        if data.len() > MAX_DECOMPRESSED_SIZE {
-            warn!(
-                "HNSW decompressed data too large: {} bytes (max {})",
-                data.len(),
-                MAX_DECOMPRESSED_SIZE
-            );
-            return HnswLoadOutcome::Failed(format!(
-                "decompressed data too large: {} bytes exceeds {}",
-                data.len(),
-                MAX_DECOMPRESSED_SIZE
-            ));
-        }
-
-        match rmp_serde::from_slice::<Self>(&data) {
+        // Bound decompression while reading, rather than after allocating the whole document.
+        let mut data = std::io::BufReader::with_capacity(
+            64 * 1024,
+            decoder.take(MAX_DECOMPRESSED_SIZE as u64 + 1),
+        );
+        match rmp_serde::from_read::<_, Self>(&mut data) {
             Ok(index) => {
+                if let Err(error) = std::io::copy(&mut data, &mut std::io::sink()) {
+                    return HnswLoadOutcome::Failed(format!("decompress: {error}"));
+                }
+                if data.get_ref().limit() == 0 {
+                    return HnswLoadOutcome::Failed("decompressed index exceeds size limit".into());
+                }
                 info!(
                     "HNSW index loaded: {} points, {} dimensions, space={}",
                     index.meta.point_count, index.meta.dimensions, index.meta.space_id

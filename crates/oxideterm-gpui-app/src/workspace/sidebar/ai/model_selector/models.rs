@@ -34,7 +34,10 @@ impl WorkspaceApp {
         model: &str,
         cx: &App,
     ) -> AiReasoningLevel {
-        if let Some(value) = self.ai_entity.read(cx).conversation_state()
+        if let Some(value) = self
+            .ai_entity
+            .read(cx)
+            .conversation_state()
             .active_conversation()
             .and_then(|conversation| {
                 ai_conversation_reasoning_effort(conversation, provider_id, model)
@@ -129,15 +132,14 @@ impl WorkspaceApp {
         let selected = self.active_ai_reasoning_level(&provider_id, &provider_type, &model, cx);
         let mut levels = vec![AiReasoningLevel::Auto];
         levels.extend(capability.levels);
-        let mut menu = div()
+        let mut menu = material_surface(&self.tokens, div(), MaterialRole::Popover)
             .w(px(AI_REASONING_MENU_WIDTH))
             .overflow_hidden()
             .rounded(px(self.tokens.radii.lg))
             .border_1()
             .border_color(rgb(self.tokens.ui.border))
-            .bg(rgb(self.tokens.ui.bg_elevated))
             .shadow_lg()
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .py(px(self.tokens.spacing.one))
             .child(
                 div()
@@ -172,32 +174,27 @@ impl WorkspaceApp {
                     })
                     .cursor_pointer()
                     .hover(|style| style.bg(rgb(self.tokens.ui.bg_hover)))
-                    .child(
-                        div()
-                            .w(px(14.0))
-                            .flex_none()
-                            .when(is_selected, |check| {
-                                check.child(Self::render_lucide_icon(
-                                    LucideIcon::Check,
-                                    14.0,
-                                    rgb(self.tokens.ui.accent),
-                                ))
-                            }),
-                    )
+                    .child(div().w(px(14.0)).flex_none().when(is_selected, |check| {
+                        check.child(Self::render_lucide_icon(
+                            LucideIcon::Check,
+                            14.0,
+                            rgb(self.tokens.ui.accent),
+                        ))
+                    }))
                     .child(label)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        this.select_ai_reasoning_level(
-                            provider_id.clone(),
-                            provider_type.clone(),
-                            model_for_click.clone(),
-                            level,
-                            cx,
-                        );
-                        cx.stop_propagation();
-                    }),
-                ),
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.select_ai_reasoning_level(
+                                provider_id.clone(),
+                                provider_type.clone(),
+                                model_for_click.clone(),
+                                level,
+                                cx,
+                            );
+                            cx.stop_propagation();
+                        }),
+                    ),
             );
         }
         if !capability.known_model {
@@ -325,9 +322,10 @@ impl WorkspaceApp {
                     let model_for_hover = model_for_click.clone();
                     cx.listener(move |this, _event: &MouseMoveEvent, _window, cx| {
                         let next = Some((provider_id.clone(), model_for_hover.clone()));
-                        if this.ai_entity.update(cx, |ai, _cx| {
-                            ai.set_model_selector_highlight(next)
-                        }) {
+                        if this
+                            .ai_entity
+                            .update(cx, |ai, _cx| ai.set_model_selector_highlight(next))
+                        {
                             // Pointer hover and keyboard navigation share the
                             // same active-item state, matching Radix menu focus.
                             cx.notify();
@@ -376,11 +374,7 @@ impl WorkspaceApp {
                 active,
                 false,
                 active.then(|| {
-                    Self::render_lucide_icon(
-                        LucideIcon::Check,
-                        12.0,
-                        rgb(self.tokens.ui.accent),
-                    )
+                    Self::render_lucide_icon(LucideIcon::Check, 12.0, rgb(self.tokens.ui.accent))
                 }),
             );
             if self.ai_acp_model_discovery_is_pending(&agent_id, cx) {
@@ -395,20 +389,13 @@ impl WorkspaceApp {
                     )
                     .into_any_element();
             }
-            panel = panel.child(
-                    row
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
-                            this.select_ai_model_from_selector(
-                                provider_id.clone(),
-                                label.clone(),
-                                cx,
-                            );
-                            cx.stop_propagation();
-                        }),
-                    ),
-                );
+            panel = panel.child(row.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _event, _window, cx| {
+                    this.select_ai_model_from_selector(provider_id.clone(), label.clone(), cx);
+                    cx.stop_propagation();
+                }),
+            ));
             return self
                 .append_ai_acp_session_controls(
                     panel,
@@ -465,9 +452,10 @@ impl WorkspaceApp {
                     let choice_label = choice_label.clone();
                     cx.listener(move |this, _event: &MouseMoveEvent, _window, cx| {
                         let next = Some((provider_id.clone(), choice_label.clone()));
-                        if this.ai_entity.update(cx, |ai, _cx| {
-                            ai.set_model_selector_highlight(next)
-                        }) {
+                        if this
+                            .ai_entity
+                            .update(cx, |ai, _cx| ai.set_model_selector_highlight(next))
+                        {
                             cx.notify();
                         }
                     })

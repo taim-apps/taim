@@ -32,11 +32,23 @@ pub fn default_download_path() -> String {
     // or the host user does not actually have; we fall back to `temp_dir`
     // rather than the user's home, because SFTP downloads must not land next
     // to user configuration files.
-    dirs::download_dir()
-        .filter(|path| path.is_dir())
-        .unwrap_or_else(|| std::env::temp_dir())
-        .to_string_lossy()
-        .into_owned()
+    select_default_download_path(dirs::download_dir(), std::env::temp_dir(), |path| {
+        path.is_dir()
+    })
+    .to_string_lossy()
+    .into_owned()
+}
+
+fn select_default_download_path(
+    download_directory: Option<PathBuf>,
+    fallback_directory: PathBuf,
+    is_directory: impl Fn(&Path) -> bool,
+) -> PathBuf {
+    // Prefer the operating system's discoverable Downloads folder, but never
+    // fall back to the user's home directory where configuration files live.
+    download_directory
+        .filter(|path| is_directory(path))
+        .unwrap_or(fallback_directory)
 }
 
 pub fn local_sidebar_locations() -> Vec<LocalSidebarLocation> {
@@ -244,6 +256,19 @@ pub fn would_move_directory_into_itself(source: &Path, target: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_download_path_uses_downloads_when_available_and_temp_otherwise() {
+        for (available, expected) in [(true, "/home/alice/Downloads"), (false, "/tmp")] {
+            let downloads = PathBuf::from("/home/alice/Downloads");
+            let selected = select_default_download_path(
+                Some(downloads.clone()),
+                PathBuf::from("/tmp"),
+                |path| available && path == downloads,
+            );
+            assert_eq!(selected, PathBuf::from(expected), "available={available}");
+        }
+    }
 
     #[test]
     fn sidebar_locations_keep_only_available_directories_in_semantic_order() {

@@ -270,6 +270,11 @@ impl WorkspaceApp {
                                 this.file_manager.update(cx, |file_manager, cx| {
                                     file_manager.preview_markdown_source =
                                         !file_manager.preview_markdown_source;
+                                    if file_manager.preview_markdown_source {
+                                        file_manager
+                                            .preview_markdown_cache
+                                            .release(&mut file_manager.preview_markdown_scroll);
+                                    }
                                     cx.notify();
                                 });
                                 cx.stop_propagation();
@@ -368,11 +373,18 @@ impl WorkspaceApp {
         &self,
         entry: LocalFileEntry,
         has_background: bool,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let preview = self.file_manager.read(cx).preview.clone();
         match preview.as_deref() {
+            Some(LocalPreview::Document { .. }) => self
+                .file_manager
+                .read(cx)
+                .preview_plugin
+                .clone()
+                .map(|view| view.into_any_element())
+                .unwrap_or_else(|| div().into_any_element()),
             Some(LocalPreview::Loading) => self.render_file_manager_preview_status(
                 LucideIcon::LoaderCircle,
                 self.i18n.t("fileManager.loadingMore"),
@@ -410,7 +422,7 @@ impl WorkspaceApp {
                 self.render_file_manager_preview_markdown(content, &entry.path, cx)
             }
             Some(LocalPreview::Image { path, mime_type }) => self
-                .render_file_manager_preview_image(path, mime_type.clone(), window, cx)
+                .render_file_manager_preview_image(path, mime_type.clone(), cx)
                 .into_any_element(),
             Some(LocalPreview::Video { path, mime_type }) => {
                 self.render_file_manager_preview_video(entry.name, path, mime_type, cx)
@@ -463,7 +475,6 @@ impl WorkspaceApp {
         &self,
         path: &str,
         fallback_label: String,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let file_manager = self.file_manager.read(cx);
@@ -472,19 +483,15 @@ impl WorkspaceApp {
             .clamp(FILE_MANAGER_PREVIEW_MIN_ZOOM, FILE_MANAGER_PREVIEW_MAX_ZOOM);
         let height = 560.0 * zoom;
         let rotation = file_manager.preview_image_rotation.rem_euclid(360);
-        let image = if rotation == 0 {
-            self.clear_rotated_file_manager_preview_image(window, cx);
-            gpui::img(std::path::PathBuf::from(path))
-        } else if let Some(render_image) =
-            self.rotated_file_manager_preview_image(path, rotation, cx)
-        {
-            self.drop_file_manager_preview_retired_images(window, cx);
-            gpui::img(render_image)
+        let source = if rotation == 0 {
+            gpui::Resource::from(std::path::PathBuf::from(path))
         } else {
-            self.clear_rotated_file_manager_preview_image(window, cx);
-            gpui::img(std::path::PathBuf::from(path))
+            gpui::Resource::RotatedImage {
+                path: std::path::PathBuf::from(path).into(),
+                quarter_turns: (rotation / 90) as u8,
+            }
         };
-        image
+        let image = gpui::img(gpui::ImageSource::Resource(source))
             .w_full()
             .h(px(height))
             .object_fit(ObjectFit::Contain)
@@ -498,79 +505,12 @@ impl WorkspaceApp {
                     .text_size(px(FILE_MANAGER_TEXT_SM))
                     .child(fallback_label.clone())
                     .into_any_element()
-            })
+            });
+        // Pin the visible preview only; changing files/angles or closing the
+        // dialog must not leave old decode workers and pixel tiers in a global cache.
+        gpui::image_cache(gpui::retain_recent("file-manager-preview-image", 0))
+            .child(image)
             .into_any_element()
-    }
-
-    fn rotated_file_manager_preview_image(
-        &self,
-        path: &str,
-        rotation: i32,
-        cx: &App,
-    ) -> Option<Arc<RenderImage>> {
-        let rotation = rotation.rem_euclid(360);
-        let file_manager = self.file_manager.read(cx);
-        if let Some(cached) = file_manager.preview_rotated_image_cache.borrow().as_ref()
-            && cached.path == path
-            && cached.rotation == rotation
-        {
-            return Some(cached.image.clone());
-        }
-
-        let image = rotated_local_preview_image(path, rotation)?;
-        let previous = file_manager.preview_rotated_image_cache.replace(Some(
-            FileManagerRotatedPreviewImage {
-                path: path.to_string(),
-                rotation,
-                image: image.clone(),
-            },
-        ));
-        if let Some(previous) = previous {
-            file_manager
-                .preview_retired_images
-                .borrow_mut()
-                .push(previous.image);
-        }
-        Some(image)
-    }
-
-    fn clear_rotated_file_manager_preview_image(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let previous = self
-            .file_manager
-            .read(cx)
-            .preview_rotated_image_cache
-            .replace(None);
-        if let Some(previous) = previous {
-            self.file_manager
-                .read(cx)
-                .preview_retired_images
-                .borrow_mut()
-                .push(previous.image);
-        }
-        self.drop_file_manager_preview_retired_images(window, cx);
-    }
-
-    fn drop_file_manager_preview_retired_images(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let retired_images = self
-            .file_manager
-            .read(cx)
-            .preview_retired_images
-            .borrow_mut()
-            .drain(..)
-            .collect::<Vec<_>>();
-        for image in retired_images {
-            // Rotated local previews are rendered as GPUI atlas images; release
-            // old rotations when the preview path or angle changes.
-            cx.drop_image(image, Some(window));
-        }
     }
 
     fn render_file_manager_preview_audio(
@@ -1152,18 +1092,33 @@ impl WorkspaceApp {
             .localized_markdown_options()
             .with_source_path(source_path);
         let code_actions = self.markdown_mermaid_actions(cx);
-        let markdown_scroll = self.file_manager.read(cx).preview_markdown_scroll.clone();
+        let (document, markdown_scroll) = self.file_manager.update(cx, |state, _| {
+            let owner = state
+                .preview
+                .as_ref()
+                .expect("Markdown preview payload")
+                .clone();
+            let document = state.preview_markdown_cache.document(
+                &owner,
+                content,
+                opts.enable_smart_punctuation,
+                &mut state.preview_markdown_scroll,
+            );
+            (document, state.preview_markdown_scroll.clone())
+        });
         div()
             .size_full()
             .p(px(16.0))
-            .child(markdown_virtual_with_code_actions(
-                "file-manager-preview-markdown-virtual",
-                &self.tokens,
-                content,
-                &opts,
-                &markdown_scroll,
-                &code_actions,
-            ))
+            .child(
+                oxideterm_gpui_markdown::render::render_document_virtual_with_code_actions(
+                    "file-manager-preview-markdown-virtual",
+                    &document,
+                    &self.tokens,
+                    &opts,
+                    &markdown_scroll,
+                    Some(&code_actions),
+                ),
+            )
             .into_any_element()
     }
 
@@ -1175,6 +1130,45 @@ impl WorkspaceApp {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if oxideterm_gpui_editor::detect_language(Some(std::path::Path::new(filename)), content, cx)
+            .is_some()
+        {
+            let existing = self.file_manager.read(cx).preview_editor.clone();
+            let editor = existing.unwrap_or_else(|| {
+                let tokens = self.tokens;
+                let settings = self.ide_runtime_settings();
+                let labels = EditorContextMenuLabels {
+                    copy: self.i18n.t("menu.copy"),
+                    cut: self.i18n.t("fileManager.cut"),
+                    paste: self.i18n.t("menu.paste"),
+                    select_all: self.i18n.t("fileManager.selectAll"),
+                };
+                let editor = cx.new(|cx| {
+                    let mut editor = TextEditorView::new(content, &tokens, cx);
+                    editor.set_read_only(true);
+                    editor.set_context_menu_labels(labels);
+                    editor.apply_ide_runtime_settings(
+                        &tokens,
+                        settings.editor_font_family.clone(),
+                        settings.editor_font_weight,
+                        settings.editor_font_fallback.clone(),
+                        settings.editor_font_size,
+                        settings.editor_line_height,
+                        settings.word_wrap,
+                        settings.background_active,
+                        cx,
+                    );
+                    editor.set_language_from_path(filename, None, cx);
+                    editor
+                });
+                self.file_manager.update(cx, |state, _| {
+                    // Retain the editor so grammar updates preserve selection and scroll position.
+                    state.preview_editor = Some(editor.clone());
+                });
+                editor
+            });
+            return div().size_full().child(editor).into_any_element();
+        }
         if content.is_empty() {
             return self.render_file_manager_preview_text_status(
                 &self.i18n.t("fileManager.emptyFile"),
@@ -1262,7 +1256,7 @@ impl WorkspaceApp {
                                 .collect::<Vec<_>>()
                         },
                     )
-                    .on_scroll_wheel(|_, _, cx| cx.stop_propagation()),
+                    .on_scroll(|_, _, cx| cx.stop_propagation()),
                 ),
             )
             .into_any_element()
@@ -1302,10 +1296,18 @@ impl WorkspaceApp {
             .unwrap_or_else(|| file_manager_preview_language_for_name(filename))
             .to_ascii_lowercase();
         let row_count = lines.len() + usize::from(!eof || error.is_some());
+        let notice = oxideterm_gpui_editor::detect_language(
+            Some(std::path::Path::new(filename)),
+            lines.first().map(String::as_str).unwrap_or_default(),
+            cx,
+        )
+        .and_then(|language| {
+            oxideterm_gpui_editor::render_language_plugin_notice(language, &self.tokens, cx)
+        });
         let font_family = settings_mono_font_family(self.settings_store.settings());
         let font_size = self.settings_store.settings().terminal.font_size as f32;
         let row_height = font_size * 1.5;
-        div()
+        let body = div()
             .size_full()
             .bg(file_manager_bg(theme.bg_sunken, has_background))
             .child(
@@ -1385,14 +1387,19 @@ impl WorkspaceApp {
                                 .collect::<Vec<_>>()
                         },
                     )
-                    .on_scroll_wheel(cx.listener(
-                        |this, _event, _window, cx| {
-                            this.load_more_file_manager_stream_preview(cx);
-                            cx.stop_propagation();
-                        },
-                    )),
+                    .on_scroll(cx.listener(|this, _event, _window, cx| {
+                        this.load_more_file_manager_stream_preview(cx);
+                        cx.stop_propagation();
+                    })),
                 ),
             )
+            .into_any_element();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .children(notice)
+            .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
 
@@ -1835,6 +1842,7 @@ impl WorkspaceApp {
 
 fn preview_icon(preview: &LocalPreview) -> LucideIcon {
     match preview {
+        LocalPreview::Document { .. } => LucideIcon::FileText,
         LocalPreview::Markdown { .. }
         | LocalPreview::TextStream {
             language: Some(_), ..
@@ -1940,26 +1948,6 @@ fn format_unix_permission_bits(mode: u32) -> String {
     output
 }
 
-fn rotated_local_preview_image(path: &str, rotation: i32) -> Option<std::sync::Arc<RenderImage>> {
-    let image = image::open(std::path::PathBuf::from(path)).ok()?;
-    let image = match rotation.rem_euclid(360) {
-        90 => image.rotate90(),
-        180 => image.rotate180(),
-        270 => image.rotate270(),
-        _ => image,
-    };
-    let rgba = image.to_rgba8();
-    let (width, height) = rgba.dimensions();
-    let mut pixels = rgba.into_raw();
-    for pixel in pixels.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    let buffer = image::RgbaImage::from_raw(width, height, pixels)?;
-    Some(std::sync::Arc::new(RenderImage::new(vec![
-        image::Frame::new(buffer),
-    ])))
-}
-
 fn file_manager_preview_language_for_name(filename: &str) -> String {
     let lower = filename.to_ascii_lowercase();
     if matches!(
@@ -2011,4 +1999,99 @@ fn file_manager_preview_language_for_name(filename: &str) -> String {
         _ => "plain",
     }
     .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn local_code_preview_shows_language_notice_and_keeps_files_read_only(cx: &mut TestAppContext) {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_LOCAL_PREVIEW_TEST_DIR";
+        let Some(fixture_dir) = std::env::var_os(fixture_key) else {
+            // Isolate real workspace storage discovery from the user's settings and credentials.
+            let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+            let child = directory.path().join(executable.file_name().unwrap());
+            std::fs::hard_link(&executable, &child).unwrap();
+            std::fs::write(directory.path().join("portable"), []).unwrap();
+            let output = std::process::Command::new(child)
+                .arg(cx.test_function_name().unwrap())
+                .arg("--nocapture")
+                .env(fixture_key, directory.path())
+                .env_remove("APPIMAGE")
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "local preview regression failed:\n{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        };
+        let fixture_dir = std::path::PathBuf::from(fixture_dir);
+        let settings_path = default_settings_path();
+        assert!(settings_path.starts_with(&fixture_dir));
+        let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
+        settings.settings_mut().ssh_config.auto_load_hosts = false;
+        settings.save().unwrap();
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+        let source = "fn main() {}\n";
+        let path = fixture_dir.join("missing.rs");
+        std::fs::write(&path, source).unwrap();
+        let entry = LocalFileEntry {
+            name: "missing.rs".into(),
+            path: path.to_string_lossy().into_owned(),
+            file_type: LocalFileType::File,
+            size: source.len() as u64,
+            modified: None,
+            readonly: false,
+            symlink_target: None,
+        };
+        workspace.update(cx, |workspace, cx| {
+            workspace.open_file_manager_preview(entry.clone(), cx)
+        });
+        cx.draw(
+            gpui::Point::default(),
+            gpui::size(px(800.0), px(600.0)),
+            |window, cx| {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.render_file_manager_preview_content(entry.clone(), false, window, cx)
+                })
+            },
+        );
+        let bounds = cx
+            .debug_bounds("editor-language-notice")
+            .expect("missing Rust support must be visible in local preview");
+        assert!(bounds.size.width > px(0.0) && bounds.size.height > px(0.0));
+        let editor = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .file_manager
+                .read(cx)
+                .preview_editor
+                .clone()
+                .unwrap()
+        });
+        editor.update(cx, |editor, cx| editor.insert_text("unexpected edit", cx));
+        assert_eq!(
+            editor.read_with(cx, |editor, _| editor.buffer().text()),
+            source
+        );
+        let weak = editor.downgrade();
+        drop(editor);
+        workspace.update(cx, |workspace, cx| workspace.close_file_manager_dialog(cx));
+        cx.update(|_, _| {});
+        assert!(
+            weak.upgrade().is_none(),
+            "closing preview releases its editor"
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+    }
 }

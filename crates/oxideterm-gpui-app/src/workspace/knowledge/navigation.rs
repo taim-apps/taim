@@ -116,7 +116,7 @@ impl WorkspaceApp {
                 oxideterm_gpui_ui::motion::MotionDuration::Control,
             );
             let task = cx.spawn(async move |workspace, cx| {
-                Timer::after(delay).await;
+                cx.background_executor().timer(delay).await;
                 let _ = workspace.update(cx, |workspace, cx| {
                     workspace.knowledge_workspace.update(cx, |state, _| {
                         state.navigator_closing = false;
@@ -132,7 +132,9 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn queue_knowledge_search(&mut self, cx: &mut Context<Self>) {
         let task = cx.spawn(async move |workspace, cx| {
-            Timer::after(Duration::from_millis(180)).await;
+            cx.background_executor()
+                .timer(Duration::from_millis(180))
+                .await;
             let _ = workspace.update(cx, |workspace, cx| {
                 workspace.refresh_knowledge_navigator(true, cx)
             });
@@ -164,6 +166,11 @@ impl WorkspaceApp {
             .pr(px(self.tokens.spacing.two))
             .border_b_1()
             .border_color(rgb(self.tokens.ui.border))
+            .bg(color_for_background(
+                self.tokens.ui.bg_secondary,
+                self.background_surface_active("knowledge"),
+                KNOWLEDGE_BACKGROUND_SURFACE_ALPHA,
+            ))
             .child(self.knowledge_navigator_action(
                 "notes-toggle-navigation",
                 if navigator_visible {
@@ -726,8 +733,8 @@ impl WorkspaceApp {
             return None;
         }
         let target = ime::WorkspaceImeTarget::KnowledgeRename;
-        let input = oxideterm_gpui_ui::text_input::text_input(
-            &self.tokens,
+        let input = self.workspace_text_input(
+            target,
             oxideterm_gpui_ui::text_input::TextInputView {
                 value: &rename.name,
                 placeholder: String::new(),

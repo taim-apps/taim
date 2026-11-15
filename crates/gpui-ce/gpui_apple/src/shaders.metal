@@ -26,12 +26,13 @@ float dash_alpha(float t, float period, float length, float dash_velocity,
 float quarter_ellipse_sdf(float2 point, float2 radii);
 float pick_corner_radius(float2 center_to_point, Corners_ScaledPixels corner_radii);
 float quad_sdf(float2 point, Bounds_ScaledPixels bounds,
-               Corners_ScaledPixels corner_radii);
-float quad_sdf_impl(float2 center_to_point, float corner_radius);
+               Corners_ScaledPixels corner_radii, uint corner_shape);
+float quad_sdf_impl(float2 center_to_point, float corner_radius, uint corner_shape);
+float continuous_corner_sdf(float2 point, float2 radii);
 float gaussian(float x, float sigma);
 float2 erf(float2 x);
 float blur_along_x(float x, float y, float sigma, float corner,
-                   float2 half_size);
+                   float2 half_size, uint corner_shape);
 float4 over(float4 below, float4 above);
 float radians(float degrees);
 float4 fill_color(Background background, float2 position, Bounds_ScaledPixels bounds,
@@ -179,7 +180,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
   }
 
   // Signed distance of the point to the outside edge of the quad's border
-  float outer_sdf = quad_sdf_impl(corner_center_to_point, corner_radius);
+  float outer_sdf = quad_sdf_impl(corner_center_to_point, corner_radius, quad.corner_shape);
 
   // Approximate signed distance of the point to the inside edge of the quad's
   // border. It is negative outside this edge (within the border), and
@@ -202,7 +203,9 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
     inner_sdf = -(outer_sdf + reduced_border.x);
   } else {
     float2 ellipse_radii = max(float2(0.0), float2(corner_radius) - reduced_border);
-    inner_sdf = quarter_ellipse_sdf(corner_center_to_point, ellipse_radii);
+    inner_sdf = quad.corner_shape != 0u
+            ? -continuous_corner_sdf(corner_center_to_point, ellipse_radii)
+            : quarter_ellipse_sdf(corner_center_to_point, ellipse_radii);
   }
 
   // Negative when inside the border
@@ -521,7 +524,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
 
   float alpha;
   if (shadow.blur_radius == 0.) {
-    float distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii);
+    float distance = quad_sdf(input.position.xy, shadow.bounds, shadow.corner_radii, shadow.corner_shape);
     alpha = saturate(0.5 - distance);
   } else {
     // The signal is only non-zero in a limited range, so don't waste samples
@@ -536,7 +539,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     alpha = 0.;
     for (int i = 0; i < 4; i++) {
       alpha += blur_along_x(point.x, point.y - y, shadow.blur_radius,
-                            corner_radius, half_size) *
+                            corner_radius, half_size, shadow.corner_shape) *
                gaussian(y, shadow.blur_radius) * step;
       y += step;
     }
@@ -547,7 +550,7 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     // `saturate(0.5 - d)` gives a 1-pixel antialiased edge: d <= -0.5 -> 1, d >= 0.5 -> 0.
     alpha = 1. - alpha;
     float element_distance = quad_sdf(input.position.xy, shadow.element_bounds,
-                                      shadow.element_corner_radii);
+                                      shadow.element_corner_radii, shadow.corner_shape);
     alpha *= saturate(0.5 - element_distance);
   }
 
@@ -718,7 +721,7 @@ fragment float4 polychrome_sprite_fragment(
   float4 sample =
       atlas_texture.sample(atlas_texture_sampler, input.tile_position);
   float distance =
-      quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
+      quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii, sprite.corner_shape);
 
   float4 color = sample;
   if (sprite.grayscale) {
@@ -850,12 +853,18 @@ fragment float4 path_sprite_fragment(
 struct SurfaceVertexOutput {
   float4 position [[position]];
   float2 texture_position;
+  float opacity;
+  uint bgra [[flat]];
+  float2 sample_size;
   float clip_distance [[clip_distance]][4];
 };
 
 struct SurfaceFragmentInput {
   float4 position [[position]];
   float2 texture_position;
+  float opacity;
+  uint bgra [[flat]];
+  float2 sample_size;
 };
 
 vertex SurfaceVertexOutput surface_vertex(
@@ -875,10 +884,41 @@ vertex SurfaceVertexOutput surface_vertex(
   // We are going to copy the whole texture, so the texture position corresponds
   // to the current vertex of the unit triangle.
   float2 texture_position = unit_vertex;
+  float2 sample_size = float2(surface.sample_size.width, surface.sample_size.height);
+  if (surface.rotation == 90u) {
+    texture_position = float2(unit_vertex.y, 1.0 - unit_vertex.x);
+  } else if (surface.rotation == 180u) {
+    texture_position = 1.0 - unit_vertex;
+  } else if (surface.rotation == 270u) {
+    texture_position = float2(1.0 - unit_vertex.y, unit_vertex.x);
+  }
+  if (surface.rotation == 90u || surface.rotation == 270u) {
+    sample_size = sample_size.yx;
+  }
   return SurfaceVertexOutput{
       device_position,
       texture_position,
+      surface.opacity,
+      surface.bgra,
+      sample_size,
       {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
+}
+
+float4 sample_video_surface(texture2d<float> texture, float2 uv, float2 sample_size) {
+  constexpr sampler linear_sampler(mag_filter::linear, min_filter::linear, address::clamp_to_edge);
+  if (all(sample_size >= float2(texture.get_width(), texture.get_height()))) {
+    return texture.sample(linear_sampler, uv);
+  }
+  // Reconstruct the requested output grid on the GPU, including explicit resolution limits.
+  float2 grid = uv * sample_size - 0.5;
+  float2 base = (floor(grid) + 0.5) / sample_size;
+  float2 step = 1.0 / sample_size;
+  float2 fraction = fract(grid);
+  float4 top = mix(texture.sample(linear_sampler, base),
+                   texture.sample(linear_sampler, base + float2(step.x, 0)), fraction.x);
+  float4 bottom = mix(texture.sample(linear_sampler, base + float2(0, step.y)),
+                      texture.sample(linear_sampler, base + step), fraction.x);
+  return mix(top, bottom, fraction.y);
 }
 
 fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
@@ -887,6 +927,11 @@ fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
                                  texture2d<float> cb_cr_texture
                                  [[texture(SurfaceInputIndex_CbCrTexture)]]) {
   constexpr sampler texture_sampler(mag_filter::linear, min_filter::linear);
+  if (input.bgra != 0u) {
+    float4 color = sample_video_surface(y_texture, input.texture_position, input.sample_size);
+    color.a *= input.opacity;
+    return color;
+  }
   const float4x4 ycbcrToRGBTransform =
       float4x4(float4(+1.0000f, +1.0000f, +1.0000f, +0.0000f),
                float4(+0.0000f, -0.3441f, +1.7720f, +0.0000f),
@@ -896,7 +941,9 @@ fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
       y_texture.sample(texture_sampler, input.texture_position).r,
       cb_cr_texture.sample(texture_sampler, input.texture_position).rg, 1.0);
 
-  return ycbcrToRGBTransform * ycbcr;
+  float4 color = ycbcrToRGBTransform * ycbcr;
+  color.a *= input.opacity;
+  return color;
 }
 
 float4 hsla_to_rgba(Hsla hsla) {
@@ -1058,21 +1105,71 @@ float pick_corner_radius(float2 center_to_point, Corners_ScaledPixels corner_rad
   }
 }
 
+// Two mirrored cubics join at (0.78, 0.78). The first half has control points
+// (0,1), (0.5,1), (0.56,1), (0.78,0.78), giving zero curvature at the edge.
+float2 continuous_corner(float t) {
+    return float2(t * (1.5 + t * (-1.32 + 0.6 * t)), 1.0 - 0.22 * t * t * t);
+}
+
+float continuous_half_sdf(float2 point, float2 radii) {
+    float2 p = point;
+    float2 r = max(radii, float2(0.0001, 0.0001));
+    float t = clamp(p.x / (0.78 * r.x), 0.0, 1.0);
+    // Only rounded-corner fragments reach this bounded closest-point solve.
+    for (int i = 0; i < 6; i++) {
+        float2 b = continuous_corner(t) * r;
+        float2 d = float2(1.5 + t * (-2.64 + 1.8 * t), -0.66 * t * t) * r;
+        float2 dd = float2(-2.64 + 3.6 * t, -1.32 * t) * r;
+        t = clamp(t - dot(b - p, d) / max(dot(d, d) + dot(b - p, dd), 0.0001), 0.0, 1.0);
+    }
+    float2 b = continuous_corner(t) * r;
+    float2 d = float2(1.5 + t * (-2.64 + 1.8 * t), -0.66 * t * t) * r;
+    float distance = min(length(p - b), min(length(p - float2(0.0, r.y)), length(p - 0.78 * r)));
+    return dot(p - b, float2(-d.y, d.x)) < 0.0 ? -distance : distance;
+}
+
+float continuous_corner_sdf(float2 p, float2 radii) {
+    if (radii.x == radii.y) {
+        return continuous_half_sdf(float2(min(p.x, p.y), max(p.x, p.y)), radii);
+    }
+    float a = continuous_half_sdf(p, radii);
+    float b = continuous_half_sdf(p.yx, radii.yx);
+    return abs(a) < abs(b) ? a : b;
+}
+
+// Horizontal intersection of the same contour, used by the shadow integral.
+float continuous_corner_x(float y) {
+    y = clamp(y, 0.0, 1.0);
+    if (y >= 0.78) {
+        return continuous_corner(pow((1.0 - y) / 0.22, 1.0 / 3.0)).x;
+    }
+    float t = y / 0.78;
+    for (int i = 0; i < 5; i++) {
+        float x = continuous_corner(t).x;
+        float dx = 1.5 + t * (-2.64 + 1.8 * t);
+        t = clamp(t - (x - y) / dx, 0.0, 1.0);
+    }
+    return continuous_corner(t).y;
+}
+
 // Signed distance of the point to the quad's border - positive outside the
 // border, and negative inside.
 float quad_sdf(float2 point, Bounds_ScaledPixels bounds,
-               Corners_ScaledPixels corner_radii) {
+               Corners_ScaledPixels corner_radii, uint corner_shape) {
     float2 half_size = float2(bounds.size.width, bounds.size.height) / 2.0;
     float2 center = float2(bounds.origin.x, bounds.origin.y) + half_size;
     float2 center_to_point = point - center;
     float corner_radius = pick_corner_radius(center_to_point, corner_radii);
     float2 corner_to_point = fabs(center_to_point) - half_size;
     float2 corner_center_to_point = corner_to_point + corner_radius;
-    return quad_sdf_impl(corner_center_to_point, corner_radius);
+    return quad_sdf_impl(corner_center_to_point, corner_radius, corner_shape);
 }
 
 // Implementation of quad signed distance field
-float quad_sdf_impl(float2 corner_center_to_point, float corner_radius) {
+float quad_sdf_impl(float2 corner_center_to_point, float corner_radius, uint corner_shape) {
+    if (corner_shape != 0u && corner_radius > 0.0 && min(corner_center_to_point.x, corner_center_to_point.y) > 0.0) {
+        return continuous_corner_sdf(corner_center_to_point, float2(corner_radius, corner_radius));
+    }
     if (corner_radius == 0.0) {
         // Fast path for unrounded corners
         return max(corner_center_to_point.x, corner_center_to_point.y);
@@ -1104,10 +1201,13 @@ float2 erf(float2 x) {
 }
 
 float blur_along_x(float x, float y, float sigma, float corner,
-                   float2 half_size) {
+                   float2 half_size, uint corner_shape) {
   float delta = min(half_size.y - corner - abs(y), 0.);
   float curved =
       half_size.x - corner + sqrt(max(0., corner * corner - delta * delta));
+  if (corner_shape != 0u && corner > 0.0) {
+      curved = half_size.x - corner + corner * continuous_corner_x(-delta / corner);
+  }
   float2 integral =
       0.5 + 0.5 * erf((x + float2(-curved, curved)) * (sqrt(0.5) / sigma));
   return integral.y - integral.x;
@@ -1155,7 +1255,7 @@ GradientColor prepare_fill_color(uint tag, uint color_space, Hsla solid,
   GradientColor out;
   if (tag == 0 || tag == 2 || tag == 3) {
     out.solid = hsla_to_rgba(solid);
-  } else if (tag == 1) {
+  } else if (tag == 1 || tag == 4) {
     out.color0 = hsla_to_rgba(color0);
     out.color1 = hsla_to_rgba(color1);
 
@@ -1175,6 +1275,15 @@ float2x2 rotate2d(float angle) {
     float s = sin(angle);
     float c = cos(angle);
     return float2x2(c, -s, s, c);
+}
+
+float mineral_noise(float2 cell) {
+  uint2 p = uint2(floor(cell));
+  uint h = p.x * 0x9e3779b9u ^ p.y * 0x85ebca6bu;
+  h ^= h >> 16;
+  h *= 0x7feb352du;
+  h ^= h >> 15;
+  return float(h & 0xffffu) / 65535.0;
 }
 
 float4 fill_color(Background background,
@@ -1273,6 +1382,20 @@ float4 fill_color(Background background,
         color.a *= saturate(should_be_colored);
         break;
     }
+    case 4: {
+        float2 local = position - float2(bounds.origin.x, bounds.origin.y);
+        float2 uv = local / float2(bounds.size.width, bounds.size.height);
+        float grain_size = background.gradient_angle_or_pattern_height;
+        float roughness = background.colors[0].percentage;
+        float phase = background.colors[1].percentage;
+        float grain = mineral_noise(local / grain_size);
+        float field = mineral_noise(local / (grain_size * 12.0));
+        float sheen = pow(sin(uv.x * 3.0 + uv.y * 1.7 + phase) * 0.5 + 0.5, 5.0);
+        float4 mixed = mix(color0, color1, field * 0.7 + grain * 0.3);
+        color = background.color_space == 1 ? oklab_to_srgb(mixed) : mixed;
+        color.a *= min(1.0, 0.08 + grain * roughness * 0.80 + sheen * background.solid.h * 0.38);
+        break;
+    }
   }
 
   return color;
@@ -1304,6 +1427,8 @@ struct BlurParams {
   // Spacing between taps in pixels (gaussian passes only); >1 lets `tap_count` taps span very
   // large radii without truncating the gaussian.
   float tap_step;
+  uint corner_shape;
+  uint corner_shape_padding[3];
 };
 
 struct BlurVertexOutput {
@@ -1394,11 +1519,13 @@ fragment float4 blur_composite_fragment(
   // wrote (anchored at the origin, independent of viewport parity): 2 * the half-res texture size
   // maps screen pixel p to half-res texel p/2 at every window size, so it doesn't wobble on resize.
   float2 half_size = float2(float(source.get_width()), float(source.get_height()));
-  float2 uv = input.position.xy / (2.0 * half_size);
+  // Clip-only groups retain full resolution; blurred groups use the fixed 2:1 grid.
+  float source_scale = params.downsample > 0.5 ? 2.0 : 1.0;
+  float2 uv = input.position.xy / (source_scale * half_size);
   float4 blurred = source.sample(s, uv);
   // Backdrop clips to the rounded rect (the panel has a defined shape); content blur bleeds past
   // its bounds like CSS `filter: blur`, so its shape comes from the blurred group's own alpha.
-  float dist = quad_sdf(input.position.xy, params.bounds, params.corner_radii);
+  float dist = quad_sdf(input.position.xy, params.bounds, params.corner_radii, params.corner_shape);
   float coverage = params.clip_rounded > 0.5 ? saturate(0.5 - dist) : 1.0;
   // The blurred sample is premultiplied (blurring against the transparent surround scales rgb with
   // the fading alpha), so output premultiplied and use a premultiplied-blend pipeline. A backdrop's

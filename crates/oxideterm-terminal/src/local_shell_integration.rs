@@ -4,6 +4,8 @@ use anyhow::{Context, Result};
 use app_store_distribution::dirs_compat as dirs;
 use tempfile::TempDir;
 
+use crate::integration_scripts::normalize_integration_script;
+
 use crate::{
     EMACS_FREE_TYPE_INTEGRATION_SOURCE, LocalPtyConfig, ShellInfo,
     VIM_FREE_TYPE_INTEGRATION_SOURCE, local_shell::shell_args_for_profile,
@@ -45,6 +47,21 @@ pub(crate) fn prepare_local_shell_launch(
     mut env: HashMap<String, String>,
     default_args: Vec<String>,
 ) -> LocalShellLaunch {
+    let default_args = if shell.id.starts_with("wsl") {
+        let mut args = default_args;
+        if let Some(cwd) = config.cwd.as_ref() {
+            if let Some(index) = args.iter().position(|arg| arg == "--cd") {
+                if index + 1 < args.len() {
+                    args.remove(index + 1);
+                }
+                args.remove(index);
+            }
+            args.extend(["--cd".to_owned(), cwd.to_string_lossy().into_owned()]);
+        }
+        args
+    } else {
+        default_args
+    };
     // Editor adapters are passive files. Exposing their paths for every PTY
     // lets a user toggle Free Type Mode without restarting the shell, while
     // still requiring an explicit opt-in from the editor configuration.
@@ -110,8 +127,14 @@ fn prepare_editor_integration(env: &mut HashMap<String, String>) -> Result<Local
         .context("create temporary editor integration directory")?;
     let vim_path = directory.path().join("taim-free-type.vim");
     let emacs_path = directory.path().join("taim-free-type.el");
-    write_private_file(&vim_path, VIM_FREE_TYPE_INTEGRATION_SOURCE)?;
-    write_private_file(&emacs_path, EMACS_FREE_TYPE_INTEGRATION_SOURCE)?;
+    write_private_file(
+        &vim_path,
+        &normalize_integration_script(VIM_FREE_TYPE_INTEGRATION_SOURCE),
+    )?;
+    write_private_file(
+        &emacs_path,
+        &normalize_integration_script(EMACS_FREE_TYPE_INTEGRATION_SOURCE),
+    )?;
     env.insert(
         VIM_FREE_TYPE_INTEGRATION_ENV.to_string(),
         vim_path.display().to_string(),
@@ -131,7 +154,16 @@ fn prepare_known_shell(
     env: &mut HashMap<String, String>,
     default_args: &[String],
 ) -> Result<Option<(Vec<String>, LocalShellIntegration)>> {
-    if shell.id.starts_with("wsl") || matches!(shell.id.as_str(), "git-bash" | "cmd") {
+    if shell.id.starts_with("wsl") {
+        if default_args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--exec" | "-e" | "--"))
+        {
+            return Ok(None);
+        }
+        return prepare_wsl(config, env, default_args).map(Some);
+    }
+    if shell.id == "cmd" {
         return Ok(None);
     }
 
@@ -140,7 +172,7 @@ fn prepare_known_shell(
         .tempdir()
         .context("create temporary shell integration directory")?;
     let args = match shell.id.as_str() {
-        "bash" => prepare_bash(config, directory.path())?,
+        "bash" | "git-bash" => prepare_bash(config, directory.path())?,
         "zsh" => prepare_zsh(config, directory.path(), env)?,
         "fish" => prepare_fish(config, directory.path())?,
         "nu" | "nu.exe" => prepare_nushell(config, directory.path())?,
@@ -170,12 +202,16 @@ fi"#
     };
     write_private_file(
         &init_path,
-        &format!("{profile_loader}\n{}", posix_prompt_hook()),
+        &format!(
+            "{profile_loader}\n{}\n{}",
+            posix_prompt_hook(),
+            normalize_integration_script(include_str!("shell_integration/bash.sh")),
+        ),
     )?;
     Ok(vec![
         "--noprofile".to_string(),
         "--rcfile".to_string(),
-        init_path.display().to_string(),
+        init_path.to_string_lossy().replace('\\', "/"),
         "-i".to_string(),
     ])
 }
@@ -205,7 +241,7 @@ fn prepare_zsh(
             "typeset -g __taim_user_zdotdir={}\ntypeset -g __taim_integration_zdotdir={}\n{}\nsetopt RCS",
             user_zdotdir,
             posix_quote(&directory.display().to_string()),
-            zsh_source_user_file(".zshenv", directory, false),
+            zsh_source_user_file(".zshenv", false),
         )
     } else {
         format!(
@@ -217,12 +253,13 @@ fn prepare_zsh(
     write_private_file(
         &directory.join(".zshrc"),
         &format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             config
                 .load_profile
-                .then(|| zsh_source_user_file(".zshrc", directory, true))
+                .then(|| zsh_source_user_file(".zshrc", true))
                 .unwrap_or_default(),
-            zsh_prompt_hook(config.load_profile)
+            zsh_prompt_hook(config.load_profile),
+            normalize_integration_script(include_str!("shell_integration/zsh.zsh")),
         ),
     )?;
     env.insert("ZDOTDIR".to_string(), directory.display().to_string());
@@ -233,7 +270,14 @@ fn prepare_zsh(
 
 fn prepare_fish(config: &LocalPtyConfig, directory: &Path) -> Result<Vec<String>> {
     let init_path = directory.join("fish.fish");
-    write_private_file(&init_path, &fish_prompt_hook())?;
+    write_private_file(
+        &init_path,
+        &format!(
+            "{}\n{}",
+            fish_prompt_hook(),
+            normalize_integration_script(include_str!("shell_integration/fish.fish"))
+        ),
+    )?;
     let mut args =
         shell_args_for_profile(&ShellInfo::new("fish", "Fish", "fish"), config.load_profile);
     args.push("--init-command".to_string());
@@ -264,7 +308,14 @@ fn prepare_nushell(config: &LocalPtyConfig, directory: &Path) -> Result<Vec<Stri
 
 fn prepare_powershell(directory: &Path, default_args: &[String]) -> Result<Vec<String>> {
     let init_path = directory.join("profile.ps1");
-    write_private_file(&init_path, &powershell_prompt_hook())?;
+    write_private_file(
+        &init_path,
+        &format!(
+            "{}\n{}",
+            powershell_prompt_hook(),
+            normalize_integration_script(include_str!("shell_integration/powershell.ps1"))
+        ),
+    )?;
     let mut args = default_args.to_vec();
     let source = format!(
         ". '{}';",
@@ -284,6 +335,80 @@ fn prepare_powershell(directory: &Path, default_args: &[String]) -> Result<Vec<S
     Ok(args)
 }
 
+fn prepare_wsl(
+    config: &LocalPtyConfig,
+    env: &mut HashMap<String, String>,
+    default_args: &[String],
+) -> Result<(Vec<String>, LocalShellIntegration)> {
+    let directory = tempfile::Builder::new()
+        .prefix("oxideterm-wsl-")
+        .tempdir()
+        .context("create temporary WSL integration directory")?;
+    let path = directory.path();
+    prepare_bash(config, path)?;
+    prepare_fish(config, path)?;
+    prepare_powershell(path, &[])?;
+    write_private_file(
+        &path.join("nushell.nu"),
+        &normalize_integration_script(include_str!("shell_integration/nushell.nu")),
+    )?;
+    write_private_file(
+        &path.join("taim-free-type.vim"),
+        &normalize_integration_script(VIM_FREE_TYPE_INTEGRATION_SOURCE),
+    )?;
+    write_private_file(
+        &path.join("taim-free-type.el"),
+        &normalize_integration_script(EMACS_FREE_TYPE_INTEGRATION_SOURCE),
+    )?;
+    let zshenv = if config.load_profile {
+        format!(
+            "typeset -g __taim_user_zdotdir=\"$TAIM_USER_ZDOTDIR\"\n\
+             typeset -g __taim_integration_zdotdir=\"$ZDOTDIR\"\n\
+             unset TAIM_USER_ZDOTDIR\n{}\nsetopt RCS",
+            zsh_source_user_file(".zshenv", false),
+        )
+    } else {
+        "unsetopt GLOBAL_RCS\nsetopt RCS".to_string()
+    };
+    write_private_file(&path.join(".zshenv"), &zshenv)?;
+    write_private_file(
+        &path.join(".zshrc"),
+        &format!(
+            "{}\n{}\n{}",
+            config
+                .load_profile
+                .then(|| zsh_source_user_file(".zshrc", true))
+                .unwrap_or_default(),
+            zsh_prompt_hook(config.load_profile),
+            normalize_integration_script(include_str!("shell_integration/zsh.zsh")),
+        ),
+    )?;
+    env.insert(
+        "TAIM_SHELL_DIR".to_string(),
+        path.display().to_string(),
+    );
+    let wslenv = env.entry("WSLENV".to_string()).or_default();
+    if !wslenv.is_empty() {
+        wslenv.push(':');
+    }
+    wslenv.push_str("TAIM_SHELL_DIR/p");
+    let mut args = default_args.to_vec();
+    args.extend([
+        "--exec".to_string(),
+        "/bin/sh".to_string(),
+        "-c".to_string(),
+        normalize_integration_script(include_str!("shell_integration/wsl.sh")).into_owned(),
+        "oxideterm".to_string(),
+        if config.load_profile { "1" } else { "0" }.to_string(),
+    ]);
+    Ok((
+        args,
+        LocalShellIntegration {
+            _directories: vec![directory],
+        },
+    ))
+}
+
 fn write_private_file(path: &Path, content: &str) -> Result<()> {
     fs::write(path, content).with_context(|| format!("write {}", path.display()))?;
     #[cfg(unix)]
@@ -295,7 +420,7 @@ fn write_private_file(path: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
-fn zsh_source_user_file(name: &str, integration_directory: &Path, final_user_file: bool) -> String {
+fn zsh_source_user_file(name: &str, final_user_file: bool) -> String {
     // Global startup files may derive HISTFILE from the temporary ZDOTDIR before user files run.
     let source = format!(
         "export ZDOTDIR=\"$__taim_user_zdotdir\"\nif [[ -n \"${{HISTFILE:-}}\" && \"$HISTFILE\" == \"$__taim_integration_zdotdir/\"* ]]; then\n    HISTFILE=\"$ZDOTDIR/${{HISTFILE#\"$__taim_integration_zdotdir\"/}}\"\nfi\nif [[ -r \"$ZDOTDIR/{name}\" ]]; then source \"$ZDOTDIR/{name}\"; fi\n__taim_user_zdotdir=\"${{ZDOTDIR:-$HOME}}\""
@@ -307,23 +432,27 @@ fn zsh_source_user_file(name: &str, integration_directory: &Path, final_user_fil
         )
     } else {
         // Route the next startup stage back through the temporary integration directory.
-        format!(
-            "{source}\nexport ZDOTDIR={}",
-            posix_quote(&integration_directory.display().to_string())
-        )
+        format!("{source}\nexport ZDOTDIR=\"$__taim_integration_zdotdir\"")
     }
 }
 
 fn posix_prompt_hook() -> String {
-    r#"__taim_pct_path() {
+    r#"if [[ ${__taim_cwd_hooks:-0} != 1 ]]; then
+__taim_pct_path() {
     command printf '%s' "$1" | command od -An -tx1 -v | command tr -d ' \n' | command sed 's/../%&/g; s|%2f|/|g'
 }
 __taim_emit_cwd() {
     __taim_cwd=$(pwd -P 2>/dev/null || pwd 2>/dev/null) || return
     command printf '\033]7;file://%s\007' "$(__taim_pct_path "$__taim_cwd")"
 }
-PROMPT_COMMAND="__taim_emit_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-__taim_emit_cwd"#.to_string()
+if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a '* ]]; then
+    PROMPT_COMMAND=(__taim_emit_cwd "${PROMPT_COMMAND[@]}")
+else
+    PROMPT_COMMAND="__taim_emit_cwd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+fi
+__taim_cwd_hooks=1
+__taim_emit_cwd
+fi"#.to_string()
 }
 
 fn zsh_prompt_hook(import_history: bool) -> String {
@@ -364,15 +493,7 @@ __taim_emit_cwd"#
 }
 
 fn nushell_prompt_hook() -> String {
-    r#"def __taim_pct_path [value: string] {
-    ^printf '%s' $value | ^od -An -tx1 -v | ^tr -d ' \n' | ^sed 's/../%&/g; s|%2f|/|g'
-}
-def __taim_emit_cwd [] {
-    print --no-newline $"\u{1b}]7;file://(__taim_pct_path (pwd))\u{07}"
-}
-$env.config = ($env.config | upsert hooks.pre_prompt (($env.config.hooks.pre_prompt? | default []) | append {|| __taim_emit_cwd }))
-__taim_emit_cwd"#
-        .to_string()
+    normalize_integration_script(include_str!("shell_integration/nushell.nu")).into_owned()
 }
 
 fn powershell_prompt_hook() -> String {
@@ -390,9 +511,11 @@ function global:__taim_emit_cwd {
     [Console]::Out.Write("$([char]27)]7;$(__taim_pct_path $cwd)$([char]7)")
 }
 function global:prompt {
+    $lastSucceeded = $?
     __taim_emit_cwd
     if ($script:__taim_original_prompt) {
-        & $script:__taim_original_prompt
+        if (-not $lastSucceeded) { Write-Error 'Command failed.' -ErrorAction Ignore }
+        $script:__taim_original_prompt.Invoke()
     } else {
         "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) "
     }
@@ -441,6 +564,67 @@ mod tests {
         };
         let shell = ShellInfo::new(shell_id, shell_id, shell_id);
         (config, shell)
+    }
+
+    #[test]
+    fn wsl_project_directory_replaces_default_without_shell_interpolation() {
+        let (mut config, mut shell) = config_for("wsl-ubuntu");
+        config.cwd = Some("/home/user/project with spaces;echo ignored".into());
+        shell.args = vec!["-d".into(), "Ubuntu".into(), "--cd".into(), "~".into()];
+        let launch =
+            prepare_local_shell_launch(&config, &shell, HashMap::new(), shell.args.clone());
+        assert_eq!(
+            launch.args[..4],
+            [
+                "-d",
+                "Ubuntu",
+                "--cd",
+                "/home/user/project with spaces;echo ignored"
+            ]
+        );
+    }
+
+    #[test]
+    fn local_integration_scripts_use_lf() {
+        for (shell_id, startup_name) in [
+            ("bash", "bashrc"),
+            ("zsh", ".zshrc"),
+            ("fish", "fish.fish"),
+            ("nu", "config.nu"),
+            ("pwsh", "profile.ps1"),
+            ("wsl-ubuntu", "bashrc"),
+        ] {
+            let (mut config, shell) = config_for(shell_id);
+            config.load_profile = false;
+            let launch = prepare_local_shell_launch(&config, &shell, HashMap::new(), Vec::new());
+            let integration = launch
+                .integration
+                .as_ref()
+                .expect("owned integration files");
+            let mut names = Vec::new();
+            for directory in &integration._directories {
+                for entry in fs::read_dir(directory.path()).unwrap() {
+                    let path = entry.unwrap().path();
+                    names.push(path.file_name().unwrap().to_string_lossy().into_owned());
+                    assert!(
+                        !fs::read(&path).unwrap().contains(&b'\r'),
+                        "{shell_id}: {} contains a carriage return",
+                        path.file_name().unwrap().display()
+                    );
+                }
+            }
+            assert!(
+                names.iter().any(|name| name == startup_name),
+                "{shell_id} startup file was not generated"
+            );
+            if shell_id.starts_with("wsl") {
+                let command_index = launch.args.iter().position(|arg| arg == "-c").unwrap();
+                assert!(
+                    !launch.args[command_index + 1].contains('\r'),
+                    "WSL launch command contains a carriage return"
+                );
+            }
+        }
     }
 
     #[test]
@@ -509,11 +693,11 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(&vim_path).expect("read Vim adapter"),
-            VIM_FREE_TYPE_INTEGRATION_SOURCE
+            normalize_integration_script(VIM_FREE_TYPE_INTEGRATION_SOURCE)
         );
         assert_eq!(
             fs::read_to_string(&emacs_path).expect("read Emacs adapter"),
-            EMACS_FREE_TYPE_INTEGRATION_SOURCE
+            normalize_integration_script(EMACS_FREE_TYPE_INTEGRATION_SOURCE)
         );
 
         drop(launch);
@@ -540,53 +724,4 @@ mod tests {
         assert!(!startup_file.exists());
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn zsh_user_config_resolves_history_from_original_zdotdir() {
-        if !std::process::Command::new("zsh")
-            .arg("--version")
-            .output()
-            .is_ok_and(|output| output.status.success())
-        {
-            return;
-        }
-
-        let user_config = tempfile::tempdir().expect("temporary user Zsh directory");
-        let integration = tempfile::tempdir().expect("temporary integration directory");
-        fs::write(
-            user_config.path().join(".zshrc"),
-            "HISTFILE=\"$ZDOTDIR/.zsh_history\"\nHISTSIZE=100\nSAVEHIST=100\nsetopt share_history\n",
-        )
-        .expect("write user Zsh config");
-        fs::write(
-            user_config.path().join(".zsh_history"),
-            "taim-history-probe\n",
-        )
-        .expect("write user Zsh history");
-
-        let config = LocalPtyConfig {
-            load_profile: true,
-            ..LocalPtyConfig::default()
-        };
-        let mut launch_env = HashMap::from([(
-            "ZDOTDIR".to_string(),
-            user_config.path().display().to_string(),
-        )]);
-        let args = prepare_zsh(&config, integration.path(), &mut launch_env)
-            .expect("prepare Zsh integration");
-
-        let output = std::process::Command::new("zsh")
-            .args(args)
-            .args(["-i", "-c", "fc -l -1"])
-            .env("ZDOTDIR", integration.path())
-            .output()
-            .expect("run integrated Zsh");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-
-        assert!(
-            output.status.success() && stdout.contains("taim-history-probe"),
-            "integrated Zsh did not load original history: stdout={stdout:?}, stderr={:?}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
 }

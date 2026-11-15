@@ -218,13 +218,13 @@ impl WorkspaceApp {
             .when_some(row_action_menu, |surface, menu| {
                 let menu =
                     self.render_session_manager_row_action_menu(menu, window, has_background, cx);
-                let backdrop = self
-                    .workspace_context_menu_backdrop(menu, cx)
-                    .on_scroll_wheel(cx.listener(|this, _event, _window, cx| {
-                        // Pointer-positioned menus are stale as soon as their list scrolls.
-                        this.close_session_row_menus(cx);
-                        cx.stop_propagation();
-                    }));
+                let backdrop =
+                    self.workspace_context_menu_backdrop(menu, cx)
+                        .on_scroll(cx.listener(|this, _event, _window, cx| {
+                            // Pointer-positioned menus are stale as soon as their list scrolls.
+                            this.close_session_row_menus(cx);
+                            cx.stop_propagation();
+                        }));
                 surface.child(backdrop)
             })
             .when(view_mode_menu_open, |surface| {
@@ -265,6 +265,18 @@ impl WorkspaceApp {
                     .t("sessionManager.serial_profiles.confirm_delete")
                     .replace("{{name}}", name),
                 self.i18n.t("sessionManager.serial_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::BleProfile { name, .. } => (
+                self.i18n
+                    .t("sessionManager.ble_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                self.i18n.t("sessionManager.ble_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::LocalTerminalProfile { name, .. } => (
+                self.i18n
+                    .t("sessionManager.local_terminal_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                self.i18n.t("sessionManager.local_terminal_profiles.delete"),
             ),
             SessionManagerDeleteConfirm::TelnetProfile { name, .. } => (
                 self.i18n
@@ -337,6 +349,13 @@ impl WorkspaceApp {
             return false;
         }
         match key {
+            "escape" if input == SessionManagerInput::BatchTemplateName => {
+                // Esc on the rename input cancels the pending rename instead of
+                // only clearing focus.
+                self.cancel_batch_template_name(cx);
+                self.ime_marked_text = None;
+                true
+            }
             "escape" => {
                 self.session_manager.update(cx, |session_manager, cx| {
                     // Escape clears focus without copying any secret input draft.
@@ -348,6 +367,10 @@ impl WorkspaceApp {
             }
             "enter" if input == SessionManagerInput::GroupName => {
                 self.submit_session_group_editor(cx);
+                true
+            }
+            "enter" if input == SessionManagerInput::BatchTemplateName => {
+                self.commit_batch_template_name(cx);
                 true
             }
             "backspace" => {
@@ -382,6 +405,20 @@ impl WorkspaceApp {
                             .is_some_and(|dialog| {
                                 dialog.description.pop().is_some() || dialog.error.take().is_some()
                             }),
+                        SessionManagerInput::BatchPassword => {
+                            session_manager.batch_add.as_mut().is_some_and(|dialog| {
+                                dialog.password.pop().is_some() || dialog.error.take().is_some()
+                            })
+                        }
+                        SessionManagerInput::BatchKeyPath => {
+                            session_manager.batch_add.as_mut().is_some_and(|dialog| {
+                                dialog.key_path.pop().is_some() || dialog.error.take().is_some()
+                            })
+                        }
+                        SessionManagerInput::BatchTemplateName => session_manager
+                            .batch_add
+                            .as_mut()
+                            .is_some_and(|dialog| dialog.rename_draft.pop().is_some()),
                     };
                     if changed {
                         cx.notify();
@@ -429,11 +466,7 @@ impl WorkspaceApp {
         }
         self.set_main_window_active_tab(Some(tab_id), cx);
         self.active_surface = ActiveSurface::Terminal;
-        self.active_sidebar_section = SidebarSection::Connections;
         self.needs_active_pane_focus = false;
-        if self.sidebar_collapsed {
-            self.set_sidebar_collapsed_with_motion(false, cx);
-        }
         window.focus(&self.focus_handle, cx);
         self.reveal_active_tab(window, cx);
         self.persist_sidebar_settings(cx);

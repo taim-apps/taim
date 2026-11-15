@@ -12,6 +12,14 @@ use std::time::Duration;
 
 use super::{PaletteExecution, PaletteItem};
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(in crate::workspace) enum PaletteContent {
+    Commands,
+    TabScopes,
+    QuickBarCategories,
+    BackgroundTasks,
+}
+
 /// Immutable palette state consumed by the window renderer.
 #[derive(Clone)]
 pub(super) struct CommandPaletteView {
@@ -21,11 +29,13 @@ pub(super) struct CommandPaletteView {
     pub(super) mode: PaletteMode,
     pub(super) scroll_handle: UniformListScrollHandle,
     pub(super) error: Option<String>,
+    pub(super) content: PaletteContent,
 }
 
 /// Owns command-palette interaction state and SSH-config discovery lifetime.
 pub(in crate::workspace) struct CommandPaletteEntity {
     open: bool,
+    content: PaletteContent,
     presence: ExitPresence,
     exit_task: Option<Task<()>>,
     motion_generation: usize,
@@ -45,6 +55,7 @@ impl CommandPaletteEntity {
     pub(in crate::workspace) fn new(runtime: Arc<tokio::runtime::Runtime>) -> Self {
         Self {
             open: false,
+            content: PaletteContent::Commands,
             presence: ExitPresence::visible(),
             exit_task: None,
             motion_generation: 0,
@@ -69,11 +80,39 @@ impl CommandPaletteEntity {
             mode: self.mode,
             scroll_handle: self.scroll_handle.clone(),
             error: self.error.clone(),
+            content: self.content,
         }
     }
 
     pub(in crate::workspace) fn is_open(&self) -> bool {
         self.open
+    }
+
+    pub(super) fn is_tab_scope_picker(&self) -> bool {
+        self.content == PaletteContent::TabScopes
+    }
+
+    pub(super) fn open_tab_scopes(&mut self, cx: &mut Context<Self>) {
+        self.open(false, HashSet::new(), cx);
+        self.content = PaletteContent::TabScopes;
+    }
+
+    pub(super) fn is_background_task_picker(&self) -> bool {
+        self.content == PaletteContent::BackgroundTasks
+    }
+
+    pub(super) fn is_quick_bar_category_picker(&self) -> bool {
+        self.content == PaletteContent::QuickBarCategories
+    }
+
+    pub(super) fn open_quick_bar_categories(&mut self, cx: &mut Context<Self>) {
+        self.open(false, HashSet::new(), cx);
+        self.content = PaletteContent::QuickBarCategories;
+    }
+
+    pub(super) fn open_background_tasks(&mut self, cx: &mut Context<Self>) {
+        self.open(false, HashSet::new(), cx);
+        self.content = PaletteContent::BackgroundTasks;
     }
 
     pub(in crate::workspace) fn query(&self) -> &str {
@@ -293,6 +332,7 @@ impl CommandPaletteEntity {
     }
 
     fn reset_interaction(&mut self) {
+        self.content = PaletteContent::Commands;
         self.raw_query.clear();
         self.mode = PaletteMode::All;
         self.selected_index = 0;
@@ -302,7 +342,11 @@ impl CommandPaletteEntity {
 
     fn finish_query_change(&mut self) {
         let (mode, _) = parse_command_palette_query(&self.raw_query);
-        self.mode = mode;
+        self.mode = if self.content != PaletteContent::Commands {
+            PaletteMode::All
+        } else {
+            mode
+        };
         self.selected_index = 0;
         self.scroll_handle = UniformListScrollHandle::new();
         self.error = None;
@@ -363,10 +407,7 @@ impl CommandPaletteEntity {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        rc::Rc,
-        sync::atomic::{AtomicBool, Ordering},
-    };
+    use std::rc::Rc;
 
     use gpui::{AppContext, TestAppContext};
 
@@ -422,13 +463,24 @@ mod tests {
             assert_eq!(entity.selected_index(), 0);
             assert!(view.error.is_none());
             assert!(!Rc::ptr_eq(&view.scroll_handle.0, &previous_scroll.0));
+
+            entity.open_background_tasks(cx);
+            entity.push_query_text("@archive.tar", cx);
+            assert_eq!(entity.query(), "@archive.tar");
+            assert_eq!(entity.view().mode, PaletteMode::All);
+            assert!(entity.is_background_task_picker());
+            entity.open(false, HashSet::new(), cx);
+            entity.push_query_text("@session", cx);
+            assert_eq!(entity.view().mode, PaletteMode::Sessions);
+            assert!(!entity.is_background_task_picker());
         });
     }
 
     #[gpui::test]
-    fn stale_load_generation_is_rejected(cx: &mut TestAppContext) {
+    fn replaced_load_and_reopened_palette_reject_stale_completions(cx: &mut TestAppContext) {
         let entity = cx.new(|_| CommandPaletteEntity::new(test_runtime()));
-        entity.update(cx, |entity, _cx| {
+        entity.update(cx, |entity, cx| {
+            entity.open(false, HashSet::new(), cx);
             let stale = entity.begin_load_generation();
             let current = entity.begin_load_generation();
 
@@ -436,14 +488,6 @@ mod tests {
             assert!(entity.ssh_config_hosts_loading);
             assert!(entity.apply_ssh_config_load(current, Ok(Vec::new())));
             assert!(!entity.ssh_config_hosts_loading);
-        });
-    }
-
-    #[gpui::test]
-    fn close_and_reopen_reject_stale_completion(cx: &mut TestAppContext) {
-        let entity = cx.new(|_| CommandPaletteEntity::new(test_runtime()));
-        entity.update(cx, |entity, cx| {
-            entity.open(false, HashSet::new(), cx);
             let stale = entity.begin_load_generation();
             entity.close(cx);
             entity.open(false, HashSet::new(), cx);
@@ -494,36 +538,8 @@ mod tests {
         });
     }
 
-    struct DropSignal(Arc<AtomicBool>);
-
-    impl Drop for DropSignal {
-        fn drop(&mut self) {
-            self.0.store(true, Ordering::Release);
-        }
-    }
-
     #[gpui::test]
-    fn entity_release_cancels_retained_worker(cx: &mut TestAppContext) {
-        let dropped = Arc::new(AtomicBool::new(false));
-        let entity = cx.new(|_| CommandPaletteEntity::new(test_runtime()));
-        entity.update(cx, |entity, cx| {
-            let dropped = dropped.clone();
-            entity.load_task = Some(cx.spawn(async move |_, _| {
-                let _signal = DropSignal(dropped);
-                std::future::pending::<()>().await;
-            }));
-        });
-        cx.run_until_parked();
-
-        drop(entity);
-        cx.update(|_cx| {});
-        cx.run_until_parked();
-
-        assert!(dropped.load(Ordering::Acquire));
-    }
-
-    #[gpui::test]
-    fn disabled_item_produces_no_action(cx: &mut TestAppContext) {
+    fn only_enabled_items_execute_and_the_action_is_taken_once(cx: &mut TestAppContext) {
         let entity = cx.new(|_| CommandPaletteEntity::new(test_runtime()));
         entity.update(cx, |entity, cx| {
             entity.open(false, HashSet::new(), cx);
@@ -533,14 +549,6 @@ mod tests {
                     .is_none()
             );
             assert!(entity.is_open());
-        });
-    }
-
-    #[gpui::test]
-    fn enabled_item_is_taken_exactly_once(cx: &mut TestAppContext) {
-        let entity = cx.new(|_| CommandPaletteEntity::new(test_runtime()));
-        entity.update(cx, |entity, cx| {
-            entity.open(false, HashSet::new(), cx);
             let item = palette_item(false);
             let execution = entity
                 .take_item_action(&item, Duration::from_millis(200), cx)

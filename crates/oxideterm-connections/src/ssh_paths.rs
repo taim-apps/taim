@@ -19,16 +19,26 @@ pub(crate) fn default_ssh_dir() -> PathBuf {
         return authorized;
     }
 
-    dirs::home_dir()
+    user_ssh_dir()
+}
+
+pub(crate) fn user_ssh_dir() -> PathBuf {
+    local_home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(".ssh")
 }
 
 pub(crate) fn expand_home_path(value: &str) -> String {
     if let Some(rest) = value.strip_prefix("~/")
-        && let Some(home) = dirs::home_dir()
+        && let Some(home) = local_home_dir()
     {
         return home.join(rest).display().to_string();
     }
     value.to_string()
+}
+
+fn local_home_dir() -> Option<PathBuf> {
+    // Prefer the platform profile directory so Windows is not steered by a
+    // shell-provided HOME value from MSYS, Git Bash, or the packaging host.
+    dirs::home_dir().or_else(|| std::env::var_os("HOME").map(PathBuf::from))
 }

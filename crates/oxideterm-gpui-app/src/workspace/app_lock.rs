@@ -154,7 +154,24 @@ impl WorkspaceApp {
         self.close_terminal_command_overlays(cx);
         self.clear_workspace_tooltip("activity-app-lock", cx);
         self.clear_app_lock_input_state();
+        let was_locked = self.app_lock.locked;
+        let audit = oxideterm_audit::AuditOperation::begin(
+            oxideterm_audit::AuditCategory::Security,
+            "app_lock",
+            None,
+            None,
+        );
         self.app_lock.locked = true;
+        audit.finish(
+            if was_locked {
+                oxideterm_audit::AuditOutcome::Unchanged
+            } else {
+                oxideterm_audit::AuditOutcome::Succeeded
+            },
+            oxideterm_audit::AuditEvidence::Lifecycle,
+            None,
+            None,
+        );
         self.app_lock.error = None;
         self.refresh_app_lock_biometric_availability(cx);
         self.focus_app_lock_input(SettingsInput::AppLockCurrentPassword, window, cx);
@@ -296,11 +313,34 @@ impl WorkspaceApp {
         self.app_lock.error = None;
         let store = self.app_lock.store.clone();
         let runtime = self.forwarding_runtime.handle().clone();
+        let audit = oxideterm_audit::AuditOperation::begin(
+            oxideterm_audit::AuditCategory::Security,
+            match dialog {
+                AppLockDialog::Configure => "app_lock_setup",
+                AppLockDialog::Change => "app_lock_change",
+                AppLockDialog::Remove => "app_lock_remove",
+            },
+            None,
+            None,
+        );
         cx.spawn(async move |weak, cx| {
-            let task = runtime.spawn_blocking(move || match dialog {
-                AppLockDialog::Configure => store.set_password(new_password).map(|_| true),
-                AppLockDialog::Change => store.change_password(current_password, new_password),
-                AppLockDialog::Remove => store.remove_password(current_password),
+            let task = runtime.spawn_blocking(move || {
+                let result = match dialog {
+                    AppLockDialog::Configure => store.set_password(new_password).map(|_| true),
+                    AppLockDialog::Change => store.change_password(current_password, new_password),
+                    AppLockDialog::Remove => store.remove_password(current_password),
+                };
+                audit.finish(
+                    match &result {
+                        Ok(true) => oxideterm_audit::AuditOutcome::Succeeded,
+                        Ok(false) => oxideterm_audit::AuditOutcome::Denied,
+                        Err(_) => oxideterm_audit::AuditOutcome::Failed,
+                    },
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
+                result
             });
             let result = task
                 .await
@@ -317,8 +357,20 @@ impl WorkspaceApp {
                         this.app_lock.lock_after_configure = false;
                         this.clear_app_lock_input_state();
                         if should_lock {
+                            let lock_audit = oxideterm_audit::AuditOperation::begin(
+                                oxideterm_audit::AuditCategory::Security,
+                                "app_lock",
+                                None,
+                                None,
+                            );
                             this.suspend_public_mcp_runtime(cx);
                             this.app_lock.locked = true;
+                            lock_audit.finish(
+                                oxideterm_audit::AuditOutcome::Succeeded,
+                                oxideterm_audit::AuditEvidence::Lifecycle,
+                                None,
+                                None,
+                            );
                             this.focused_settings_input =
                                 Some(SettingsInput::AppLockCurrentPassword);
                             this.refresh_app_lock_biometric_availability(cx);
@@ -362,10 +414,29 @@ impl WorkspaceApp {
         let password = Zeroizing::new(std::mem::take(&mut self.app_lock.current_password));
         let store = self.app_lock.store.clone();
         let runtime = self.forwarding_runtime.handle().clone();
+        let audit = oxideterm_audit::AuditOperation::begin(
+            oxideterm_audit::AuditCategory::Security,
+            "app_unlock",
+            None,
+            Some("password"),
+        );
         self.app_lock.pending = true;
         self.app_lock.error = None;
         cx.spawn(async move |weak, cx| {
-            let task = runtime.spawn_blocking(move || store.verify_password(password));
+            let task = runtime.spawn_blocking(move || {
+                let result = store.verify_password(password);
+                audit.finish(
+                    match &result {
+                        Ok(true) => oxideterm_audit::AuditOutcome::Succeeded,
+                        Ok(false) => oxideterm_audit::AuditOutcome::Denied,
+                        Err(_) => oxideterm_audit::AuditOutcome::Failed,
+                    },
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
+                result
+            });
             let result = task
                 .await
                 .map_err(|error| error.to_string())
@@ -410,11 +481,32 @@ impl WorkspaceApp {
             .t("settings_view.general.app_lock_biometric_reason");
         let native_window_handle = app_lock_native_window_handle(window);
         let runtime = self.forwarding_runtime.handle().clone();
+        let audit = oxideterm_audit::AuditOperation::begin(
+            oxideterm_audit::AuditCategory::Security,
+            "app_unlock",
+            None,
+            Some("biometric"),
+        );
         self.app_lock.pending = true;
         self.app_lock.error = None;
         cx.spawn(async move |weak, cx| {
-            let task = runtime
-                .spawn_blocking(move || authenticate_biometric(&reason, native_window_handle));
+            let task = runtime.spawn_blocking(move || {
+                let result = authenticate_biometric(&reason, native_window_handle);
+                audit.finish(
+                    match &result {
+                        Ok(BiometricOutcome::Verified) => oxideterm_audit::AuditOutcome::Succeeded,
+                        Ok(BiometricOutcome::Canceled) => oxideterm_audit::AuditOutcome::Cancelled,
+                        Ok(BiometricOutcome::Failed | BiometricOutcome::Unavailable) => {
+                            oxideterm_audit::AuditOutcome::Denied
+                        }
+                        Err(_) => oxideterm_audit::AuditOutcome::Failed,
+                    },
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
+                result
+            });
             let result = task
                 .await
                 .map_err(|error| error.to_string())
@@ -636,48 +728,33 @@ impl WorkspaceApp {
 
         self.plain_settings_card(vec![
             self.card_title("settings_view.general.app_lock_title"),
-            div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(16.0))
-                .child(
+            oxideterm_gpui_settings_view::settings_row(
+                &self.tokens,
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(Self::render_lucide_icon(
+                        LucideIcon::Lock,
+                        16.0,
+                        rgb(self.tokens.ui.text),
+                    ))
+                    .child(
+                        div()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .child(self.i18n.t("settings_view.general.app_lock_label")),
+                    )
+                    .child(self.text_badge(status_label, status_color))
+                    .into_any_element(),
+                Some(
                     div()
-                        .flex_1()
-                        .min_w(px(240.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(Self::render_lucide_icon(
-                                    LucideIcon::Lock,
-                                    16.0,
-                                    rgb(self.tokens.ui.text),
-                                ))
-                                .child(
-                                    div()
-                                        .text_size(px(self.tokens.metrics.ui_text_sm))
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .child(self.i18n.t("settings_view.general.app_lock_label")),
-                                )
-                                .child(self.text_badge(status_label, status_color)),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(self.tokens.metrics.ui_text_xs))
-                                .text_color(rgb(self.tokens.ui.text_muted))
-                                .child(self.i18n.t("settings_view.general.app_lock_description")),
-                        ),
-                )
-                .child(actions)
-                .into_any_element(),
+                        .child(self.i18n.t("settings_view.general.app_lock_description"))
+                        .into_any_element(),
+                ),
+                actions.into_any_element(),
+            ),
             self.general_checkbox_row(
                 "settings_view.general.app_lock_show_sidebar_icon",
                 "settings_view.general.app_lock_show_sidebar_icon_hint",
@@ -858,6 +935,11 @@ impl WorkspaceApp {
         let titlebar_visible = self.window_titlebar_visible(window);
         let blocked = self.app_lock.retry_blocked();
         let can_submit = !self.app_lock.pending && !blocked;
+        let description_key = if self.knowledge_workspace.read(cx).app_quit_pending() {
+            "menu.unlock_to_finish_quit"
+        } else {
+            "settings_view.general.app_lock_locked_description"
+        };
         let card = oxideterm_gpui_ui::theme_card_surface_shadow(
             div()
                 .w(px(APP_LOCK_SCREEN_CARD_WIDTH))
@@ -894,14 +976,12 @@ impl WorkspaceApp {
                 )
                 .child(
                     div()
+                        .debug_selector(move || description_key.into())
                         .max_w(px(APP_LOCK_SCREEN_DESCRIPTION_WIDTH))
                         .text_center()
                         .text_size(px(self.tokens.metrics.ui_text_sm))
                         .text_color(rgb(self.tokens.ui.text_muted))
-                        .child(
-                            self.i18n
-                                .t("settings_view.general.app_lock_locked_description"),
-                        ),
+                        .child(self.i18n.t(description_key)),
                 )
                 .child(
                     div()
@@ -987,7 +1067,14 @@ impl WorkspaceApp {
             .track_focus(&self.focus_handle)
             .key_context("Workspace")
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_app_lock_key(event, window, cx);
+                if this.tab_host.read(cx).close_confirm() == Some(&TabCloseConfirm::ApplicationQuit)
+                {
+                    this.handle_tab_close_confirm_key(event, window, cx);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else {
+                    this.handle_app_lock_key(event, window, cx);
+                }
             }))
             .when(titlebar_visible, |root| {
                 root.child(self.render_title_bar(window, cx))
@@ -1001,6 +1088,10 @@ impl WorkspaceApp {
                     .justify_center()
                     .p(px(24.0))
                     .child(card),
+            )
+            .when(
+                self.tab_host.read(cx).close_confirm() == Some(&TabCloseConfirm::ApplicationQuit),
+                |root| root.child(self.render_tab_close_confirm_dialog(cx)),
             )
             .child(WorkspaceImeElement::new(
                 cx.entity(),

@@ -37,8 +37,8 @@ impl WorkspaceApp {
             .gap(px(6.0))
             .min_w_0()
             .px(px(12.0))
-            .pt(px(self.tokens.spacing.two + self.tokens.spacing.one / 2.0))
-            .pb(px(self.tokens.spacing.one / 2.0))
+            // A shorter footer lets the chat body lower the divider together with its controls.
+            .pt(px(self.tokens.spacing.one))
             .border_t_1()
             .border_color(rgba((self.tokens.ui.border << 8) | 0x33))
             .bg(self.context_sidebar_content_background(self.tokens.ui.bg))
@@ -79,146 +79,50 @@ impl WorkspaceApp {
         } else {
             self.i18n.t("ai.input.placeholder")
         };
-        let target = WorkspaceImeTarget::AiChatInput;
-        let focused = self.ai_entity.read(cx).chat_ui().input_focused;
-        let draft = self.ai_entity.read(cx).chat_ui().draft.clone();
-        let marked_range = self.ime_marked_virtual_range_for_target(target, cx);
-        let selected_range = self.ime_selected_range_for_target(target, cx);
-        let showing_placeholder = draft.is_empty() && marked_range.is_none();
-        let input_text = if showing_placeholder {
-            placeholder
-        } else {
-            // IME composition is a virtual replacement of the draft selection.
-            // Render that projection inline instead of appending marked text as
-            // another visual line below the editor.
-            self.ime_text_with_marked_text_for_target(target, cx)
-                .unwrap_or(draft)
-        };
-        let caret_offset = selected_range
-            .as_ref()
-            .filter(|range| range.start == range.end)
-            .map(|range| range.start);
-        let visual_lines = ai_input_visual_lines(
-            &input_text,
-            ai_input_soft_wrap_columns(self.ai_entity.read(cx).chat_ui().sidebar_width),
+        let input = self.render_ai_multiline_input(
+            WorkspaceImeTarget::AiChatInput,
+            placeholder,
+            enabled,
+            cx,
         );
-        let mut input = div()
-            .w_full()
-            .min_h(px(20.0))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .text_size(px(13.0))
-            .line_height(px(20.0))
-            .text_color(if showing_placeholder {
-                rgba((self.tokens.ui.text_muted << 8) | 0x4d)
-            } else {
-                rgb(self.tokens.ui.text)
-            })
-            .opacity(if enabled { 1.0 } else { 0.5 })
-            .cursor(CursorStyle::IBeam);
-        for (index, visual_line) in visual_lines.iter().enumerate() {
-            let is_last_line = index + 1 == visual_lines.len();
-            let line = visual_line.text;
-            let line_len = visual_line.utf16_len();
-            let line_range = visual_line.utf16_start..visual_line.utf16_end;
-            let line_marked_range = marked_range
-                .as_ref()
-                .and_then(|marked| ai_input_local_marked_range(marked, &line_range));
-            let line_selection = if showing_placeholder || marked_range.is_some() {
-                None
-            } else {
-                selected_range.as_ref().and_then(|selection| {
-                    let start = selection.start.max(line_range.start).min(line_range.end);
-                    let end = selection.end.max(line_range.start).min(line_range.end);
-                    (start < end).then_some(start - line_range.start..end - line_range.start)
-                })
-            };
-            let line_caret = if showing_placeholder || marked_range.is_some() {
-                None
-            } else {
-                caret_offset
-                    .filter(|offset| {
-                        *offset >= line_range.start
-                            && if is_last_line {
-                                *offset <= line_range.end
-                            } else {
-                                *offset < line_range.end
-                            }
-                    })
-                    .map(|offset| offset.saturating_sub(line_range.start).min(line_len))
-            };
-            input = input.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .when(focused && showing_placeholder && index == 0, |line| {
-                        line.child(text_caret(&self.tokens, self.input_caret.visible()))
-                    })
-                    .child(ai_input_line_segments(
-                        &self.tokens,
-                        line,
-                        line_selection,
-                        line_caret,
-                        self.input_caret.visible(),
-                        line_marked_range,
-                    ))
-                    .when(
-                        focused
-                            && is_last_line
-                            && !showing_placeholder
-                            && selected_range.is_none()
-                            && marked_range.is_none(),
-                        |line| {
-                            line.child(text_caret(&self.tokens, self.input_caret.visible()))
-                        },
-                    ),
-            );
-        }
-        let input = input
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    this.ai_entity.update(cx, |ai, _cx| {
-                        ai.focus_chat_input();
-                        ai.set_model_selector_search_focused(false);
-                    });
-                    this.ime_marked_text = None;
-window.focus(&this.focus_handle, cx);
-                    this.begin_ime_selection_from_mouse_down(target, event, window, cx);
-                    cx.stop_propagation();
-                }),
-            )
-            .on_mouse_move(
-                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
-                    this.update_ime_selection_drag_from_mouse_move(event, window, cx);
-                }),
-            );
-        let input = text_input_anchor_probe(
-            target.anchor_id(),
-            input,
-            Self::deferred_ai_text_input_anchor_update(cx.entity()),
-        );
-        let send_disabled = !enabled || !model_selected || self.ai_entity.read(cx).chat_ui().draft.trim().is_empty();
-        let action_focused = self.ai_entity.read(cx).chat_ui().footer_focus == Some(AiChatFooterAction::Submit)
+        let images_allowed = self.ai_entity.read(cx).chat_ui().images.is_empty()
+            || self.resolve_ai_stream_config(cx).is_ok_and(|config| {
+                config.execution_backend == AiExecutionBackend::Acp
+                    || oxideterm_ai::model_image_input(
+                        &config.provider_type,
+                        &config.model,
+                        config.image_input,
+                    ) != Some(false)
+            });
+        let send_disabled = !enabled
+            || !model_selected
+            || !images_allowed
+            || self.ai_entity.read(cx).chat_ui().image_import.is_some()
+            || (self.ai_entity.read(cx).chat_ui().draft.trim().is_empty()
+                && self.ai_entity.read(cx).chat_ui().images.is_empty());
+        let action_focused = self.ai_entity.read(cx).chat_ui().footer_focus
+            == Some(AiChatFooterAction::Submit)
             && (self.ai_entity.read(cx).chat_is_loading() || !send_disabled);
-        let can_supplement = self.ai_entity.read(cx).can_supplement_agent();
+        let can_supplement = self.ai_entity.read(cx).can_supplement_agent()
+            && self.ai_entity.read(cx).chat_ui().images.is_empty();
         let loading = self.ai_entity.read(cx).chat_is_loading();
         let action = ai_send_button(
             &self.tokens,
-            self.i18n.t(if self.ai_entity.read(cx).active_user_question().is_some() {
-                "ai.questions.answer"
-            } else if loading {
-                "ai.queue.enqueue"
-            } else {
-                "ai.input.send_btn"
-            }),
+            self.i18n.t(
+                if self.ai_entity.read(cx).active_user_question().is_some() {
+                    "ai.questions.answer"
+                } else if loading {
+                    "ai.queue.enqueue"
+                } else {
+                    "ai.input.send_btn"
+                },
+            ),
             send_disabled,
             action_focused,
         );
+        let focused = self.ai_entity.read(cx).chat_ui().input_focused;
         let frame = ai_chat_input_frame(&self.tokens, focused)
+            .children(self.render_ai_image_controls(cx))
             .child(ai_chat_input_editor(&self.tokens, input));
         let footer_leading = if self.ai_entity.read(cx).chat_is_loading() {
             div()
@@ -238,7 +142,13 @@ window.focus(&this.focus_handle, cx);
                     SelectableTextRole::PlainDocument,
                     "ai-input-footer",
                     "thinking",
-                    self.i18n.t(if self.ai_entity.read(cx).active_user_question().is_some() { "ai.questions.waiting" } else { "ai.input.thinking" }),
+                    self.i18n.t(
+                        if self.ai_entity.read(cx).active_user_question().is_some() {
+                            "ai.questions.waiting"
+                        } else {
+                            "ai.input.thinking"
+                        },
+                    ),
                     self.tokens.ui.accent,
                     cx,
                 )))
@@ -247,6 +157,13 @@ window.focus(&this.focus_handle, cx);
             self.render_ai_context_usage_indicator(cx)
                 .into_any_element()
         };
+        let footer_leading = div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.0))
+            .child(self.render_ai_image_add_button(enabled, cx))
+            .child(footer_leading);
         let footer_trailing = div()
             .min_w_0()
             .flex_1()
@@ -257,10 +174,20 @@ window.focus(&this.focus_handle, cx);
             .gap(px(6.0))
             .when(loading, |row| {
                 row.child(self.agent_control(
-                    "ai-stop-running-group".into(), self.i18n.t("ai.input.stop"),
-                    ai_stop_button(&self.tokens, self.i18n.t("ai.input.stop"),
-                        Self::render_lucide_icon(LucideIcon::StopCircle, 12.0, rgb(self.tokens.ui.error)), false),
-                    |this, _, cx| this.cancel_ai_chat_stream(cx), cx,
+                    "ai-stop-running-group".into(),
+                    self.i18n.t("ai.input.stop"),
+                    ai_stop_button(
+                        &self.tokens,
+                        self.i18n.t("ai.input.stop"),
+                        Self::render_lucide_icon(
+                            LucideIcon::StopCircle,
+                            12.0,
+                            rgb(self.tokens.ui.error),
+                        ),
+                        false,
+                    ),
+                    |this, _, cx| this.cancel_ai_chat_stream(cx),
+                    cx,
                 ))
             })
             .when(loading && !send_disabled, |row| {
@@ -280,14 +207,6 @@ window.focus(&this.focus_handle, cx);
                     |this, _, cx| this.interrupt_and_send_ai_chat_draft(cx),
                     cx,
                 ))
-            })
-            .when(!self.ai_entity.read(cx).chat_is_loading(), |row| {
-                row.child(
-                    div()
-                        .text_size(px(9.0))
-                        .text_color(rgba((self.tokens.ui.text_muted << 8) | 0x33))
-                        .child("SHIFT+ENTER"),
-                )
             })
             .child(action.on_mouse_down(
                 MouseButton::Left,
@@ -315,7 +234,13 @@ window.focus(&this.focus_handle, cx);
             &self.tokens,
             self.context_sidebar_content_background(self.tokens.ui.bg),
         )
+        // The toolbar owns the spacing above the composer.
+        .pt(px(0.0))
         .relative()
+        .can_drop(|drag, _, _| drag.is::<gpui::ExternalPaths>())
+        .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| {
+            this.import_ai_image_paths(paths.paths().to_vec(), cx);
+        }))
         .when_some(
             self.render_ai_acp_authentication_prompt(cx),
             |root, prompt| root.child(prompt),
@@ -335,6 +260,208 @@ window.focus(&this.focus_handle, cx);
         .into_any_element()
     }
 
+    pub(in crate::workspace) fn render_ai_multiline_input(
+        &self,
+        target: WorkspaceImeTarget,
+        placeholder: String,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let ai = self.ai_entity.read(cx);
+        let editing = target == WorkspaceImeTarget::AiMessageEdit;
+        let (focused, draft) = if editing {
+            (
+                ai.chat_ui().editing_message_focused,
+                ai.chat_ui().editing_message_draft.clone(),
+            )
+        } else {
+            (ai.chat_ui().input_focused, ai.chat_ui().draft.clone())
+        };
+        let marked_range = self.ime_marked_virtual_range_for_target(target, cx);
+        let selected_range = self.ime_selected_range_for_target(target, cx);
+        let showing_placeholder = draft.is_empty() && marked_range.is_none();
+        let input_text = if showing_placeholder {
+            placeholder
+        } else {
+            // IME composition is a virtual replacement of the draft selection.
+            // Render that projection inline instead of appending marked text as
+            // another visual line below the editor.
+            self.ime_text_with_marked_text_for_target(target, cx)
+                .unwrap_or(draft)
+        };
+        let caret_offset = selected_range
+            .as_ref()
+            .filter(|range| range.start == range.end)
+            .map(|range| range.start);
+        let wrap_width = self.ai_editor_text_width(target, cx);
+        let visual_lines = self.ai_editor_visual_lines(target, &input_text, cx);
+        let caret_line =
+            caret_offset.map(|offset| ai_input_line_index_for_offset(&visual_lines, offset));
+        if editing && focused {
+            let focus = marked_range
+                .as_ref()
+                .map(|range| range.end)
+                .or_else(|| self.ime_active_offset_for_target(target, cx))
+                .unwrap_or_else(|| input_text.encode_utf16().count());
+            let line = ai_input_line_index_for_offset(&visual_lines, focus);
+            let position = (focus, line, wrap_width.to_bits() as usize);
+            if ai
+                .chat_ui()
+                .editing_message_caret_position
+                .replace(Some(position))
+                != Some(position)
+            {
+                ai.chat_ui().editing_message_scroll.scroll_to_item(line);
+            }
+        }
+        let mut input = div()
+            .id(("ai-text-editor", target.anchor_id().0))
+            .w_full()
+            .min_h(px(20.0))
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .text_size(px(13.0))
+            .line_height(px(20.0))
+            .text_color(if showing_placeholder {
+                rgba((self.tokens.ui.text_muted << 8) | 0x4d)
+            } else {
+                rgb(self.tokens.ui.text)
+            })
+            .opacity(if enabled { 1.0 } else { 0.5 })
+            .cursor(CursorStyle::IBeam)
+            .when(editing, |input| {
+                input
+                    .max_h(px(240.0))
+                    .overflow_y_scroll()
+                    .track_scroll(&ai.chat_ui().editing_message_scroll)
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
+            });
+        for (index, visual_line) in visual_lines.iter().enumerate() {
+            let is_last_line = index + 1 == visual_lines.len();
+            let line = visual_line.text;
+            let line_len = visual_line.utf16_len();
+            let line_range = visual_line.utf16_start..visual_line.utf16_end;
+            let line_marked_range = marked_range
+                .as_ref()
+                .and_then(|marked| ai_input_local_marked_range(marked, &line_range));
+            let line_selection = if showing_placeholder || marked_range.is_some() {
+                None
+            } else {
+                selected_range.as_ref().and_then(|selection| {
+                    let start = selection.start.max(line_range.start).min(line_range.end);
+                    let end = selection.end.max(line_range.start).min(line_range.end);
+                    (start < end).then_some(start - line_range.start..end - line_range.start)
+                })
+            };
+            let line_caret = if showing_placeholder || marked_range.is_some() {
+                None
+            } else {
+                caret_offset
+                    .filter(|_| caret_line == Some(index))
+                    .map(|offset| offset.saturating_sub(line_range.start).min(line_len))
+            };
+            input = input.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .h(px(20.0))
+                    .flex_shrink_0()
+                    .flex()
+                    .items_center()
+                    .when(focused && showing_placeholder && index == 0, |line| {
+                        line.child(text_caret(&self.tokens, self.input_caret.visible()))
+                    })
+                    .child(ai_input_line_segments(
+                        &self.tokens,
+                        line,
+                        line_selection,
+                        line_caret,
+                        focused && self.input_caret.visible(),
+                        line_marked_range,
+                    ))
+                    .when(
+                        focused
+                            && is_last_line
+                            && !showing_placeholder
+                            && selected_range.is_none()
+                            && marked_range.is_none(),
+                        |line| line.child(text_caret(&self.tokens, self.input_caret.visible())),
+                    ),
+            );
+        }
+        let input = input
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    this.ai_entity.update(cx, |ai, _cx| {
+                        if editing {
+                            ai.focus_message_edit();
+                        } else {
+                            ai.focus_chat_input();
+                        }
+                        ai.set_model_selector_search_focused(false);
+                    });
+                    this.ime_marked_text = None;
+                    window.focus(&this.focus_handle, cx);
+                    this.begin_ime_selection_from_mouse_down(target, event, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                    this.update_ime_selection_drag_from_mouse_move(event, window, cx);
+                }),
+            );
+        text_input_anchor_probe(
+            target.anchor_id(),
+            input,
+            Self::deferred_ai_text_input_anchor_update(cx.entity()),
+        )
+        .into_any_element()
+    }
+
+    pub(in crate::workspace) fn ai_editor_text_width(
+        &self,
+        target: WorkspaceImeTarget,
+        cx: &App,
+    ) -> f32 {
+        let sidebar_width = self.ai_entity.read(cx).chat_ui().sidebar_width;
+        let text_width = if target == WorkspaceImeTarget::AiMessageEdit {
+            self.text_input_anchors
+                .bounds(target.anchor_id())
+                .map(|bounds| f32::from(bounds.size.width))
+                .unwrap_or(sidebar_width - AI_INPUT_SOFT_WRAP_CHROME_PX)
+        } else {
+            sidebar_width - AI_INPUT_SOFT_WRAP_CHROME_PX
+        };
+        text_width.max(1.0)
+    }
+
+    pub(in crate::workspace) fn ai_editor_visual_lines<'a>(
+        &self,
+        target: WorkspaceImeTarget,
+        text: &'a str,
+        cx: &App,
+    ) -> Vec<AiInputVisualLine<'a>> {
+        let width = self.ai_editor_text_width(target, cx);
+        if target == WorkspaceImeTarget::AiMessageEdit {
+            ai_input_measured_visual_lines(
+                text,
+                (width - self.tokens.metrics.form_caret_width).max(1.0),
+                gpui::font(oxideterm_gpui_ui::tauri_ui_font_family(
+                    &self.settings_store.settings().appearance.ui_font_family,
+                )),
+                &gpui::WindowTextSystem::new(cx.text_system().clone()),
+            )
+        } else {
+            ai_input_visual_lines(
+                text,
+                ai_input_soft_wrap_columns(width + AI_INPUT_SOFT_WRAP_CHROME_PX),
+            )
+        }
+    }
+
     fn render_ai_message_queue(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ai = self.ai_entity.read(cx);
         let conversation = ai.conversation_state().active_conversation_id.clone()?;
@@ -351,6 +478,7 @@ window.focus(&this.focus_handle, cx);
                     turn.id.clone(),
                     turn.content.to_string(),
                     turn.config.model.clone(),
+                    turn.images.len(),
                 )
             })
             .collect();
@@ -367,7 +495,7 @@ window.focus(&this.focus_handle, cx);
                     })
                     .replace("{{count}}", &rows.len().to_string()),
             ));
-        for (index, (id, text, model)) in rows.into_iter().enumerate() {
+        for (index, (id, text, model, image_count)) in rows.into_iter().enumerate() {
             let mut actions = div()
                 .flex()
                 .items_center()
@@ -379,7 +507,9 @@ window.focus(&this.focus_handle, cx);
                 ("up", "ai.queue.move_up"),
                 ("send", "ai.queue.send_now"),
             ] {
-                if (action == "up" && index == 0) || (action == "send" && loading && !can_steer) {
+                if (action == "up" && index == 0)
+                    || (action == "send" && loading && (!can_steer || image_count > 0))
+                {
                     continue;
                 }
                 let cid = conversation.clone();
@@ -419,7 +549,16 @@ window.focus(&this.focus_handle, cx);
                         div()
                             .text_size(px(self.tokens.metrics.ui_text_xs))
                             .text_color(rgb(self.tokens.ui.text_muted))
-                            .child(model),
+                            .child(if image_count == 0 {
+                                model
+                            } else {
+                                format!(
+                                    "{model} · {}",
+                                    self.i18n
+                                        .t("ai.images.count")
+                                        .replace("{{count}}", &image_count.to_string())
+                                )
+                            }),
                     )
                     .child(actions),
                 oxideterm_gpui_ui::motion::MotionDuration::Micro,
@@ -514,32 +653,27 @@ window.focus(&this.focus_handle, cx);
                             }),
                     )
                     .when(supported, |row| {
-                        row.child(
-                            self.workspace_toolbar_action_button(
-                                self.i18n.t("ai.acp.authenticate"),
-                                None,
-                                ToolbarButtonOptions {
-                                    button: ButtonOptions {
-                                        variant: ButtonVariant::Secondary,
-                                        size: ButtonSize::Sm,
-                                        radius: ButtonRadius::Md,
-                                        disabled: false,
-                                    },
-                                    height: Some(28.0),
-                                    font_size: Some(self.tokens.metrics.ui_text_xs),
-                                    ..ToolbarButtonOptions::default()
+                        row.child(self.workspace_toolbar_action_button(
+                            self.i18n.t("ai.acp.authenticate"),
+                            None,
+                            ToolbarButtonOptions {
+                                button: ButtonOptions {
+                                    variant: ButtonVariant::Secondary,
+                                    size: ButtonSize::Sm,
+                                    radius: ButtonRadius::Md,
+                                    disabled: false,
                                 },
-                                cx.listener(move |this, _event, _window, cx| {
-                                    this.acp_entity.update(cx, |entity, _cx| {
-                                        entity.authenticate(
-                                            &target_conversation_id,
-                                            method_id.clone(),
-                                        );
-                                    });
-                                    cx.stop_propagation();
-                                }),
-                            ),
-                        )
+                                height: Some(28.0),
+                                font_size: Some(self.tokens.metrics.ui_text_xs),
+                                ..ToolbarButtonOptions::default()
+                            },
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.acp_entity.update(cx, |entity, _cx| {
+                                    entity.authenticate(&target_conversation_id, method_id.clone());
+                                });
+                                cx.stop_propagation();
+                            }),
+                        ))
                     }),
             );
         }
@@ -621,17 +755,16 @@ window.focus(&this.focus_handle, cx);
 
     pub(in crate::workspace) fn render_ai_safety_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         // Tauri DropdownMenuContent uses w-64 and opens upward from the compact status bar.
-        let menu = div()
+        let menu = material_surface(&self.tokens, div(), MaterialRole::Popover)
             .w(px(256.0))
             .overflow_hidden()
             .rounded(px(self.tokens.radii.lg))
             .border_1()
             .border_color(rgb(self.tokens.ui.border))
-            .bg(rgb(self.tokens.ui.bg_elevated))
             .shadow_lg()
             // Safety mode dropdown follows the same menu wheel boundary as
             // Tauri DropdownMenuContent.
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .py(px(self.tokens.spacing.one))
             .child(
                 div()
@@ -838,7 +971,11 @@ window.focus(&this.focus_handle, cx);
         oxideterm_gpui_ui::confirm::confirm_dialog_with_focus_motion(
             &self.tokens,
             "ai-safety-confirm-motion",
-            self.ai_entity.read(cx).chat_ui().safety_confirm_presence.phase(),
+            self.ai_entity
+                .read(cx)
+                .chat_ui()
+                .safety_confirm_presence
+                .phase(),
             ConfirmDialogView {
                 variant: ConfirmDialogVariant::Danger,
                 title: div()
@@ -910,6 +1047,7 @@ window.focus(&this.focus_handle, cx);
         let active_tool_count = ai_active_tool_count(
             enabled,
             self.settings_store.settings().ai.skills.enabled,
+            self.ai_web_provider_id().is_ok(),
             &tool_policy,
             self.ai_entity.read(cx).mcp_registry(),
         );
@@ -957,18 +1095,11 @@ window.focus(&this.focus_handle, cx);
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let breakdown = self.ai_context_token_breakdown(cx);
         let acp_backend_active =
             self.settings_store.settings().ai.active_backend == AiActiveBackend::Acp;
-        let acp_usage = self.active_ai_acp_usage(cx);
-        let (total_tokens, max_tokens) = acp_usage
-            .or_else(|| (!acp_backend_active).then_some((breakdown.total, breakdown.max_tokens)))
-            .unwrap_or((0, 0));
-        let percentage = if max_tokens == 0 {
-            0.0
-        } else {
-            ((total_tokens as f32 / max_tokens as f32) * 100.0).min(100.0)
-        };
+        let counts = self.ai_context_message_usage_counts(cx);
+        let (total_tokens, max_tokens) = counts.unwrap_or((0, 0));
+        let percentage = ai_context_percentage(total_tokens, max_tokens);
         let usage = AiContextUsage {
             percentage,
             warning: percentage > 70.0,
@@ -977,25 +1108,27 @@ window.focus(&this.focus_handle, cx);
         let indicator = ai_context_usage_indicator(
             &self.tokens,
             usage,
-            if acp_backend_active && acp_usage.is_none() {
+            if acp_backend_active && counts.is_none() {
                 "—".to_string()
             } else {
                 ai_format_tokens(total_tokens)
             },
             !acp_backend_active,
         )
-        .when(!acp_backend_active, |indicator| indicator.on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _event, _window, cx| {
-                let next_open = !this.ai_entity.read(cx).chat_ui().context_popover_open;
-                this.close_ai_sidebar_popovers(cx);
-                this.ai_entity.update(cx, |ai, _cx| {
-                    ai.set_chat_popover_open(AiChatPopover::Context, next_open);
-                });
-                cx.stop_propagation();
-                cx.notify();
-            }),
-        ));
+        .when(!acp_backend_active, |indicator| {
+            indicator.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    let next_open = !this.ai_entity.read(cx).chat_ui().context_popover_open;
+                    this.close_ai_sidebar_popovers(cx);
+                    this.ai_entity.update(cx, |ai, _cx| {
+                        ai.set_chat_popover_open(AiChatPopover::Context, next_open);
+                    });
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+        });
         if acp_backend_active {
             return indicator.into_any_element();
         }
@@ -1012,13 +1145,13 @@ window.focus(&this.focus_handle, cx);
         if self.settings_store.settings().ai.active_backend != AiActiveBackend::Acp {
             return None;
         }
-        let usage = self
-            .ai_entity
-            .read(cx)
-            .conversation_state()
-            .active_conversation()
-            .and_then(ai_acp_session_state)?
-            .usage?;
+        let agent_id = self
+            .settings_store
+            .settings()
+            .ai
+            .active_acp_agent_id
+            .as_deref()?;
+        let usage = self.active_ai_acp_session_state(agent_id, cx)?.usage?;
         let used = usage.get("used")?.as_u64()?.try_into().ok()?;
         let size = usage.get("size")?.as_u64()?.try_into().ok()?;
         Some((used, size))
@@ -1188,7 +1321,9 @@ window.focus(&this.focus_handle, cx);
                     )),
             )
             .when(
-                self.ai_entity.read(cx).conversation_state()
+                self.ai_entity
+                    .read(cx)
+                    .conversation_state()
                     .active_conversation()
                     .is_some_and(|conversation| conversation.messages.len() >= 4),
                 |popover| {
@@ -1205,51 +1340,51 @@ window.focus(&this.focus_handle, cx);
                                 .px(px(12.0))
                                 .py(px(8.0))
                                 .child(
-                                div()
-                                    .w_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .gap(px(6.0))
-                                    .rounded_none()
-                                    .px(px(12.0))
-                                    .py(px(6.0))
-                                    .text_size(px(11.0))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(rgb(self.tokens.ui.text))
-                                    .cursor_pointer()
-                                    .hover(|style| {
-                                        style.bg(rgba((self.tokens.ui.border << 8) | 0x33))
-                                    })
-                                    .child(Self::render_lucide_icon(
-                                        LucideIcon::Archive,
-                                        12.0,
-                                        rgb(self.tokens.ui.text),
-                                    ))
-                                    // Popover command label mirrors Tauri select-none button text.
-                                    .child(self.render_display_text_with_role(
-                                        SelectableTextRole::NonSelectable,
-                                        "ai-context-popover-action",
-                                        "compress",
-                                        self.i18n.t("ai.context.compress_dialog"),
-                                        self.tokens.ui.text,
-                                        cx,
-                                    ))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(|this, _event, _window, cx| {
-                                            this.ai_entity.update(cx, |ai, _cx| {
-                                                ai.set_chat_popover_open(
-                                                    AiChatPopover::Context,
-                                                    false,
-                                                );
-                                            });
-                                            this.start_ai_compact_conversation(cx);
-                                            cx.stop_propagation();
-                                            cx.notify();
-                                        }),
-                                    ),
-                            ),
+                                    div()
+                                        .w_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap(px(6.0))
+                                        .rounded_none()
+                                        .px(px(12.0))
+                                        .py(px(6.0))
+                                        .text_size(px(11.0))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(rgb(self.tokens.ui.text))
+                                        .cursor_pointer()
+                                        .hover(|style| {
+                                            style.bg(rgba((self.tokens.ui.border << 8) | 0x33))
+                                        })
+                                        .child(Self::render_lucide_icon(
+                                            LucideIcon::Archive,
+                                            12.0,
+                                            rgb(self.tokens.ui.text),
+                                        ))
+                                        // Popover command label mirrors Tauri select-none button text.
+                                        .child(self.render_display_text_with_role(
+                                            SelectableTextRole::NonSelectable,
+                                            "ai-context-popover-action",
+                                            "compress",
+                                            self.i18n.t("ai.context.compress_dialog"),
+                                            self.tokens.ui.text,
+                                            cx,
+                                        ))
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(|this, _event, _window, cx| {
+                                                this.ai_entity.update(cx, |ai, _cx| {
+                                                    ai.set_chat_popover_open(
+                                                        AiChatPopover::Context,
+                                                        false,
+                                                    );
+                                                });
+                                                this.start_ai_compact_conversation(cx);
+                                                cx.stop_propagation();
+                                                cx.notify();
+                                            }),
+                                        ),
+                                ),
                         )
                 },
             );
@@ -1308,7 +1443,9 @@ window.focus(&this.focus_handle, cx);
         let model = config
             .as_ref()
             .map(|config| config.model.clone())
-            .unwrap_or_else(|| active_model_selection(settings.ai.active_model.as_deref()).unwrap_or_default());
+            .unwrap_or_else(|| {
+                active_model_selection(settings.ai.active_model.as_deref()).unwrap_or_default()
+            });
         let max_tokens = config
             .as_ref()
             .map(|config| self.ai_active_model_context_window(config))
@@ -1320,7 +1457,11 @@ window.focus(&this.focus_handle, cx);
                 &ai.chat_ui().message_signature_cache,
             )
         };
-        let conversation = self.ai_entity.read(cx).conversation_state().active_conversation();
+        let conversation = self
+            .ai_entity
+            .read(cx)
+            .conversation_state()
+            .active_conversation();
         if let Some(prepared) = self
             .ai_entity
             .read(cx)
@@ -1342,8 +1483,7 @@ window.focus(&this.focus_handle, cx);
                     && conversation.is_some_and(|conversation| {
                         conversation.messages.last().is_some_and(|message| {
                             message.role == AiChatRole::User
-                                || (message.role == AiChatRole::Assistant
-                                    && message.is_streaming)
+                                || (message.role == AiChatRole::Assistant && message.is_streaming)
                         })
                     })
                     && prepared.provider_id == provider_id
@@ -1365,7 +1505,12 @@ window.focus(&this.focus_handle, cx);
             request_configuration_fingerprint,
         };
         {
-            let cache = self.ai_entity.read(cx).chat_ui().context_token_cache.borrow();
+            let cache = self
+                .ai_entity
+                .read(cx)
+                .chat_ui()
+                .context_token_cache
+                .borrow();
             if cache.key.as_ref() == Some(&cache_key)
                 && let Some(cached) = cache.breakdown_without_draft.as_ref()
             {
@@ -1449,7 +1594,12 @@ window.focus(&this.focus_handle, cx);
                 max_tokens,
             }
         };
-        let mut cache = self.ai_entity.read(cx).chat_ui().context_token_cache.borrow_mut();
+        let mut cache = self
+            .ai_entity
+            .read(cx)
+            .chat_ui()
+            .context_token_cache
+            .borrow_mut();
         cache.key = Some(cache_key);
         cache.breakdown_without_draft = Some(breakdown_without_draft.clone());
         breakdown_without_draft
@@ -1462,6 +1612,7 @@ window.focus(&this.focus_handle, cx);
         std::hash::Hash::hash(&config.provider_id, &mut hasher);
         std::hash::Hash::hash(&config.provider_type, &mut hasher);
         std::hash::Hash::hash(&config.model, &mut hasher);
+        std::hash::Hash::hash(&config.omit_history_images, &mut hasher);
         std::hash::Hash::hash(&config.max_response_tokens, &mut hasher);
         std::hash::Hash::hash(&config.tool_policy.enabled, &mut hasher);
         ai_hash_text_shape(settings.ai.custom_system_prompt.trim(), &mut hasher);
@@ -1480,7 +1631,12 @@ window.focus(&this.focus_handle, cx);
         if settings.ai.skills.enabled {
             // Skill content hashes make catalog edits invalidate the prompt
             // without rebuilding the full catalog string on every repaint.
-            for skill in self.skill_registry.read().records().filter(|skill| skill.enabled) {
+            for skill in self
+                .skill_registry
+                .read()
+                .records()
+                .filter(|skill| skill.enabled)
+            {
                 ai_hash_text_shape(&skill.id, &mut hasher);
                 ai_hash_text_shape(&skill.content_hash, &mut hasher);
                 std::hash::Hash::hash(&skill.priority, &mut hasher);
@@ -1576,7 +1732,9 @@ window.focus(&this.focus_handle, cx);
                 oxideterm_gpui_ui::motion::MotionDuration::Micro,
             ));
         }
-        if self.ai_active_tab_has_split_panes(cx) && self.ai_entity.read(cx).chat_ui().include_context {
+        if self.ai_active_tab_has_split_panes(cx)
+            && self.ai_entity.read(cx).chat_ui().include_context
+        {
             chips = chips.child(oxideterm_gpui_ui::motion::fade_in(
                 &self.tokens,
                 "ai-split-context-enter",
@@ -1631,7 +1789,11 @@ window.focus(&this.focus_handle, cx);
                     self.i18n.t("ai.input.sftp_context"),
                     AiTone::Orange,
                     true,
-                    Self::render_lucide_icon(LucideIcon::FolderOpen, 12.0, rgb(self.tokens.ui.warning)),
+                    Self::render_lucide_icon(
+                        LucideIcon::FolderOpen,
+                        12.0,
+                        rgb(self.tokens.ui.warning),
+                    ),
                 ),
                 oxideterm_gpui_ui::motion::MotionDuration::Micro,
             ));
@@ -1711,7 +1873,11 @@ window.focus(&this.focus_handle, cx);
         items: &[AiAutocompleteCandidate],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let active_index = self.ai_entity.read(cx).chat_ui().autocomplete_index
+        let active_index = self
+            .ai_entity
+            .read(cx)
+            .chat_ui()
+            .autocomplete_index
             .min(items.len().saturating_sub(1));
         let mut popup = ai_autocomplete_popup(&self.tokens, "ai-chat-autocomplete");
         for (index, item) in items.iter().enumerate() {
@@ -1758,6 +1924,57 @@ window.focus(&this.focus_handle, cx);
     }
 }
 
+fn ai_context_counts_for_backend(
+    backend: AiActiveBackend,
+    acp_usage: Option<(usize, usize)>,
+    provider_estimate: impl FnOnce() -> (usize, usize),
+) -> Option<(usize, usize)> {
+    // ACP owns its history and model budget; the provider estimate cannot measure it.
+    match backend {
+        AiActiveBackend::Acp => acp_usage.filter(|(_, size)| *size > 0),
+        AiActiveBackend::Provider | AiActiveBackend::Backend => Some(provider_estimate()),
+    }
+}
+
+#[cfg(test)]
+mod context_usage_tests {
+    use super::*;
+
+    #[test]
+    fn acp_context_usage_does_not_fall_back_to_provider_history_estimates() {
+        for (reported, expected, danger) in [
+            (None, None, false),
+            (Some((12_000, 100_000)), Some((12_000, 100_000)), false),
+            (Some((90_000, 100_000)), Some((90_000, 100_000)), true),
+            (Some((900, 0)), None, false),
+        ] {
+            let counts =
+                ai_context_counts_for_backend(AiActiveBackend::Acp, reported, || (95_000, 100_000));
+            assert_eq!(counts, expected);
+            assert_eq!(
+                counts.is_some_and(|(used, size)| {
+                    ai_context_percentage(used, size) > AI_CONTEXT_DANGER_PERCENT
+                }),
+                danger,
+            );
+        }
+        assert_eq!(
+            ai_context_counts_for_backend(
+                AiActiveBackend::Provider,
+                Some((12_000, 100_000)),
+                || (95_000, 100_000),
+            ),
+            Some((95_000, 100_000)),
+        );
+        assert_eq!(
+            ai_context_counts_for_backend(AiActiveBackend::Acp, None, || {
+                panic!("ACP must not prepare a provider prompt")
+            }),
+            None,
+        );
+    }
+}
+
 pub(in crate::workspace) fn ai_input_line_segments(
     tokens: &oxideterm_theme::ThemeTokens,
     line: &str,
@@ -1781,11 +1998,7 @@ pub(in crate::workspace) fn ai_input_line_segments(
             Some(tokens.ui.text),
         )
     };
-    segments
-    .min_w_0()
-    .max_w_full()
-    .flex()
-    .items_center()
+    segments.min_w_0().max_w_full().flex().items_center()
 }
 
 pub(in crate::workspace) fn ai_input_local_marked_range(
@@ -1810,6 +2023,82 @@ impl AiInputVisualLine<'_> {
     pub(in crate::workspace) fn utf16_len(&self) -> usize {
         self.utf16_end.saturating_sub(self.utf16_start)
     }
+
+    pub(in crate::workspace) fn utf16_range(&self) -> std::ops::Range<usize> {
+        self.utf16_start..self.utf16_end
+    }
+}
+
+fn ai_input_measured_visual_lines<'a>(
+    input: &'a str,
+    width: f32,
+    font: gpui::Font,
+    text_system: &gpui::WindowTextSystem,
+) -> Vec<AiInputVisualLine<'a>> {
+    let mut lines = Vec::new();
+    let mut utf16_start = 0;
+    for text in input.split('\n') {
+        let shaped = text_system.shape_line(
+            text.to_owned().into(),
+            px(13.0),
+            &[gpui::TextRun {
+                len: text.len(),
+                font: font.clone(),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+                letter_spacing: None,
+            }],
+            None,
+        );
+        let mut byte_start = 0;
+        let mut segment_start = utf16_start;
+        let mut offset = utf16_start;
+        let mut start_x = px(0.0);
+        let mut previous_x = px(0.0);
+        let mut glyphs = shaped.runs.iter().flat_map(|run| &run.glyphs).peekable();
+        for (byte, ch) in text.char_indices() {
+            // Walk shaped glyphs once; repeated x_for_index calls are quadratic for long lines.
+            let end = byte + ch.len_utf8();
+            while glyphs.peek().is_some_and(|glyph| glyph.index < end) {
+                glyphs.next();
+            }
+            let end_x = glyphs
+                .peek()
+                .map(|glyph| glyph.position.x)
+                .unwrap_or(shaped.width);
+            if byte > byte_start && end_x - start_x > px(width) {
+                lines.push(AiInputVisualLine {
+                    text: &text[byte_start..byte],
+                    utf16_start: segment_start,
+                    utf16_end: offset,
+                });
+                byte_start = byte;
+                segment_start = offset;
+                start_x = previous_x;
+            }
+            offset += ch.len_utf16();
+            previous_x = end_x;
+        }
+        lines.push(AiInputVisualLine {
+            text: &text[byte_start..],
+            utf16_start: segment_start,
+            utf16_end: offset,
+        });
+        utf16_start = offset + 1;
+    }
+    lines
+}
+
+pub(in crate::workspace) fn ai_input_line_index_for_offset(
+    lines: &[AiInputVisualLine<'_>],
+    offset: usize,
+) -> usize {
+    lines
+        .iter()
+        .rposition(|line| line.utf16_start <= offset)
+        .unwrap_or(0)
 }
 
 pub(in crate::workspace) const AI_INPUT_SOFT_WRAP_CHROME_PX: f32 = 56.0;
@@ -1953,8 +2242,8 @@ pub(in crate::workspace) fn ai_conversation_token_fingerprint(
     for message in &conversation.messages {
         // Streaming already invalidates the changed row in this shared cache,
         // so long conversations are not rehashed during unrelated repaints.
-        let signature = signature_cache
-            .signature_for(&message.id, || ai_chat_message_base_signature(message));
+        let signature =
+            signature_cache.signature_for(&message.id, || ai_chat_message_base_signature(message));
         std::hash::Hash::hash(&signature, &mut hasher);
     }
     std::hash::Hasher::finish(&hasher)
@@ -1971,8 +2260,52 @@ pub(in crate::workspace) fn ai_hash_text_shape(
 
 #[cfg(test)]
 mod input_render_tests {
-    use super::{ai_input_has_selected_model, ai_input_local_marked_range};
+    use super::{
+        ai_input_has_selected_model, ai_input_line_index_for_offset,
+        ai_input_local_marked_range, ai_input_measured_visual_lines, ai_input_visual_lines,
+    };
     use oxideterm_settings::AiActiveBackend;
+    #[gpui::test]
+    fn history_editor_wraps_measured_text_without_losing_unicode_or_empty_lines(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let system = gpui::WindowTextSystem::new(cx.update(|cx| cx.text_system().clone()));
+        let font = gpui::font("Arial");
+        let text = "W中😀\n\nZ";
+        let narrow = ai_input_measured_visual_lines(text, 1.0, font.clone(), &system);
+        assert_eq!(
+            narrow
+                .iter()
+                .map(|line| (line.text, line.utf16_range()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("W", 0..1),
+                ("中", 1..2),
+                ("😀", 2..4),
+                ("", 5..5),
+                ("Z", 6..7)
+            ]
+        );
+        let wide = ai_input_measured_visual_lines(text, 1000.0, font, &system);
+        assert_eq!(
+            wide.iter()
+                .map(|line| (line.text, line.utf16_range()))
+                .collect::<Vec<_>>(),
+            vec![("W中😀", 0..4), ("", 5..5), ("Z", 6..7)]
+        );
+    }
+
+    #[test]
+    fn caret_belongs_to_next_soft_row_but_previous_hard_line_end() {
+        let lines = ai_input_visual_lines("abcdefghijklmnop\nZ", 12);
+        for (offset, row) in [(0, 0), (11, 0), (12, 1), (16, 1), (17, 2), (18, 2)] {
+            assert_eq!(
+                ai_input_line_index_for_offset(&lines, offset),
+                row,
+                "{offset}"
+            );
+        }
+    }
 
     #[test]
     fn marked_range_is_projected_once_across_visual_lines() {

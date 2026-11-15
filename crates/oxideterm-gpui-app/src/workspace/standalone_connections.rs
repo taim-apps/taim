@@ -1,7 +1,9 @@
 use super::*;
 use oxideterm_connections::SavedUpstreamProxyPolicy;
 mod persistence;
-use crate::workspace::new_connection::MoshConnectionOptions;
+use crate::workspace::new_connection::{
+    BleOpenRequest, BleStandaloneTarget, BleTraceTarget, MoshConnectionOptions,
+};
 use oxideterm_remote_desktop::{
     RemoteDesktopConnectionProfile, RemoteDesktopProviderManifest, RemoteDesktopSecret,
 };
@@ -13,8 +15,25 @@ pub(super) enum StandaloneConnectionKind {
     Mosh,
     Telnet,
     Serial,
+    Ble,
     Rdp,
     Vnc,
+}
+
+/// Device identity carried by a BLE session record.
+///
+/// A BLE peripheral handle is assigned by the OS at scan time and cannot be
+/// restored, so the record keeps the discovery clues the resolver matches
+/// against instead of the runtime id.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct BleConnectionClues {
+    pub adapter_mac: Option<String>,
+    pub device_mac: Option<String>,
+    pub device_name: Option<String>,
+    /// Platform-local identity for the cache-based direct connect; sync and
+    /// restarts carry it as host-local metadata.
+    pub platform_identifier: Option<String>,
+    pub service_uuid: String,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -44,6 +63,15 @@ pub(super) enum StandaloneConnectionLaunch {
         upstream_proxy: SavedUpstreamProxyPolicy,
         terminal_options: ConnectionTerminalOptions,
     },
+    Ble {
+        clues: BleConnectionClues,
+        terminal_options: ConnectionTerminalOptions,
+    },
+    SavedBle {
+        profile_id: String,
+        clues: BleConnectionClues,
+        terminal_options: ConnectionTerminalOptions,
+    },
     MoshPreflight {
         // The pending record owns zeroizing SSH authentication until retry or removal.
         config: SshConfig,
@@ -71,6 +99,7 @@ pub(super) enum StandaloneConnectionLaunch {
 }
 
 pub(super) struct StandaloneConnectionRecord {
+    pending_ble: Option<super::new_connection::BlePendingOpen>,
     pub(super) id: StandaloneConnectionId,
     attempt_id: String,
     pub(super) kind: StandaloneConnectionKind,
@@ -89,6 +118,11 @@ enum StandaloneReconnectPlan {
     Telnet {
         config: TelnetSessionConfig,
         upstream_proxy: SavedUpstreamProxyPolicy,
+        terminal_options: ConnectionTerminalOptions,
+        saved_profile_id: Option<String>,
+    },
+    Ble {
+        clues: BleConnectionClues,
         terminal_options: ConnectionTerminalOptions,
         saved_profile_id: Option<String>,
     },
@@ -211,6 +245,62 @@ impl WorkspaceApp {
                         );
                     }
                 }),
+            StandaloneReconnectPlan::Ble {
+                clues,
+                terminal_options,
+                saved_profile_id,
+            } => {
+                // BLE never mounts a terminal directly: the resolver must scan
+                // and match the device again, and it reports through the same
+                // trace card as a saved-profile open.
+                let saved_profile = saved_profile_id.as_deref().and_then(|id| {
+                    self.connection_store
+                        .ble_profiles()
+                        .iter()
+                        .find(|p| p.id == id)
+                });
+                let runtime_options = saved_profile
+                    .map(|profile| {
+                        crate::workspace::new_connection::terminal_serial_runtime_options_from_ble_profile(profile)
+                    })
+                    .unwrap_or_default();
+                let mtu = saved_profile.and_then(|profile| profile.mtu);
+                self.start_ble_open_flow(
+                    BleOpenRequest {
+                        target: BleTraceTarget {
+                            node_id: connection_id.to_string(),
+                            label: title.clone(),
+                            endpoint: clues
+                                .device_name
+                                .clone()
+                                .or_else(|| clues.device_mac.clone()),
+                        },
+                        adapter_guard: None,
+                        selected_device: None,
+                        adapter_mac: clues.adapter_mac,
+                        device_mac: clues.device_mac,
+                        device_name: clues.device_name,
+                        platform_identifier: clues.platform_identifier,
+                        service_uuid: clues.service_uuid,
+                        title: format!("BLE {title}"),
+                        terminal_options,
+                        runtime_options,
+                        mtu,
+                        // Saved profiles carry the user's preference; unsaved
+                        // clues fall back to the lower-latency default.
+                        write_without_response: saved_profile
+                            .map(|profile| profile.write_without_response)
+                            .unwrap_or(true),
+                        profile_id: saved_profile_id,
+                        form_id: None,
+                        standalone: BleStandaloneTarget::Reconnect {
+                            attempt_id: connection_attempt_id.clone(),
+                        },
+                    },
+                    cx,
+                );
+                Ok(())
+            }
             StandaloneReconnectPlan::MoshPreflight {
                 config,
                 mut options,
@@ -395,8 +485,49 @@ impl WorkspaceApp {
                     config: current_profile.map_or_else(
                         || config.clone(),
                         |profile| TelnetSessionConfig {
+                            line_endings: new_connection::terminal_telnet_line_endings_from_profile(
+                                profile,
+                            ),
                             host: profile.host.clone(),
                             port: profile.port,
+                        },
+                    ),
+                    terminal_options: current_profile.map_or_else(
+                        || terminal_options.clone(),
+                        |profile| profile.terminal.clone(),
+                    ),
+                    saved_profile_id: Some(profile_id.clone()),
+                }
+            }
+            StandaloneConnectionLaunch::Ble {
+                clues,
+                terminal_options,
+            } => StandaloneReconnectPlan::Ble {
+                clues: clues.clone(),
+                terminal_options: terminal_options.clone(),
+                saved_profile_id: None,
+            },
+            StandaloneConnectionLaunch::SavedBle {
+                profile_id,
+                clues,
+                terminal_options,
+            } => {
+                // A saved profile stays authoritative so edits (renamed device,
+                // changed service) apply on the next reconnect.
+                let current_profile = self
+                    .connection_store
+                    .ble_profiles()
+                    .iter()
+                    .find(|profile| profile.id == *profile_id);
+                StandaloneReconnectPlan::Ble {
+                    clues: current_profile.map_or_else(
+                        || clues.clone(),
+                        |profile| BleConnectionClues {
+                            adapter_mac: profile.adapter_mac.clone(),
+                            device_mac: profile.device_mac.clone(),
+                            device_name: profile.device_name.clone(),
+                            platform_identifier: profile.platform_identifier.clone(),
+                            service_uuid: profile.service_uuid.clone(),
                         },
                     ),
                     terminal_options: current_profile.map_or_else(
@@ -460,7 +591,7 @@ mod tests {
     }
 
     #[test]
-    fn releasing_surface_keeps_connection_record_for_fresh_binding() {
+    fn reconnect_rejects_stale_and_cancelled_attempts_before_binding_a_fresh_surface() {
         let first_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(41));
         let next_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(73));
         let mut registry = StandaloneConnectionRegistry::default();
@@ -480,54 +611,143 @@ mod tests {
         assert_eq!(disconnected.readiness, ActiveSessionReadiness::Disconnected);
 
         let next_attempt_id = registry.begin_reconnect(&connection_id).unwrap();
-        assert!(registry.bind_surface_for_attempt(&next_attempt_id, next_surface));
+        registry.mark_attempt_error(&connection_id);
+        assert!(registry.is_connecting_attempt(&next_attempt_id));
+        assert_eq!(
+            registry.record(&connection_id).unwrap().readiness,
+            ActiveSessionReadiness::Connecting
+        );
+
+        registry.mark_disconnected(&connection_id);
+        registry.mark_attempt_error(&next_attempt_id);
+        let cancelled = registry.record(&connection_id).unwrap();
+        assert_eq!(cancelled.readiness, ActiveSessionReadiness::Disconnected);
+        assert!(!registry.is_connecting_attempt(&next_attempt_id));
+
+        let fresh_attempt_id = registry.begin_reconnect(&connection_id).unwrap();
+        assert!(!registry.bind_surface_for_attempt(&next_attempt_id, next_surface));
+        assert!(registry.bind_surface_for_attempt(&fresh_attempt_id, next_surface));
         let rebound = registry.record(&connection_id).expect("record must remain");
         assert_eq!(rebound.surface, Some(next_surface));
         assert_ne!(rebound.surface, Some(first_surface));
     }
 
-    #[test]
-    fn cancelled_pending_connection_rejects_late_failure_state() {
-        let surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(19));
-        let mut registry = StandaloneConnectionRegistry::default();
-        let connection_id = registry.insert(
-            StandaloneConnectionKind::Serial,
-            "Pending serial".to_string(),
-            serial_launch(),
-            surface,
-        );
-        registry.release_surface(surface);
-        registry.record_mut(&connection_id).unwrap().readiness = ActiveSessionReadiness::Connecting;
-
-        registry.mark_disconnected(&connection_id);
-        registry.mark_attempt_error(&connection_id);
-
-        let cancelled = registry.record(&connection_id).unwrap();
-        assert_eq!(cancelled.readiness, ActiveSessionReadiness::Disconnected);
-        assert!(!registry.is_connecting_attempt(&connection_id));
+    fn saved_ble_launch(profile_id: &str) -> StandaloneConnectionLaunch {
+        StandaloneConnectionLaunch::SavedBle {
+            profile_id: profile_id.to_string(),
+            clues: BleConnectionClues {
+                adapter_mac: None,
+                device_mac: Some("AA:BB:CC:DD:EE:FF".to_string()),
+                device_name: Some("test-nus".to_string()),
+                platform_identifier: None,
+                service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            },
+            terminal_options: ConnectionTerminalOptions::default(),
+        }
     }
 
     #[test]
-    fn stale_attempt_cannot_complete_after_a_new_reconnect_starts() {
-        let first_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(5));
+    fn released_saved_ble_record_revives_latest_released_row() {
         let mut registry = StandaloneConnectionRegistry::default();
-        let connection_id = registry.insert(
-            StandaloneConnectionKind::Serial,
-            "Serial generation".to_string(),
-            serial_launch(),
-            first_surface,
+        let released_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(11));
+        let released_id = registry.insert(
+            StandaloneConnectionKind::Ble,
+            "BLE released".to_string(),
+            saved_ble_launch("profile-1"),
+            released_surface,
         );
-        let stale_attempt_id = connection_id.clone();
-        registry.release_surface(first_surface);
-        let current_attempt_id = registry.begin_reconnect(&connection_id).unwrap();
-
-        registry.mark_attempt_error(&stale_attempt_id);
-
-        assert!(registry.is_connecting_attempt(&current_attempt_id));
+        registry.release_surface(released_surface);
         assert_eq!(
-            registry.record(&connection_id).unwrap().readiness,
-            ActiveSessionReadiness::Connecting
+            registry.released_saved_ble_record("profile-1").as_deref(),
+            Some(released_id.as_str())
         );
+
+        // A newer open row for the same profile must not shadow the released
+        // row: a surface-bound row is a live session, not a revival target.
+        let open_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(12));
+        registry.insert(
+            StandaloneConnectionKind::Ble,
+            "BLE open".to_string(),
+            saved_ble_launch("profile-1"),
+            open_surface,
+        );
+        assert_eq!(
+            registry.released_saved_ble_record("profile-1").as_deref(),
+            Some(released_id.as_str())
+        );
+
+        // An in-flight reconnect is not a candidate until it settles.
+        let attempt_id = registry.begin_reconnect(&released_id).unwrap();
+        assert_eq!(registry.released_saved_ble_record("profile-1"), None);
+
+        // A failed attempt leaves an Error row the next open revives.
+        registry.mark_attempt_error(&attempt_id);
+        assert_eq!(
+            registry.released_saved_ble_record("profile-1").as_deref(),
+            Some(released_id.as_str())
+        );
+
+        // With two released rows for the profile the most recently inserted
+        // one wins, so reopening never stacks onto the stale first row.
+        let second_surface = StandaloneConnectionSurface::Terminal(TerminalSessionId(13));
+        let second_id = registry.insert(
+            StandaloneConnectionKind::Ble,
+            "BLE released second".to_string(),
+            saved_ble_launch("profile-1"),
+            second_surface,
+        );
+        registry.release_surface(second_surface);
+        assert_eq!(
+            registry.released_saved_ble_record("profile-1").as_deref(),
+            Some(second_id.as_str())
+        );
+
+        // Profiles without a released row never revive another profile's row.
+        assert_eq!(registry.released_saved_ble_record("profile-2"), None);
+    }
+
+    #[test]
+    fn ble_pending_open_is_cancelled_on_disconnect_retry_and_remove() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let mut registry = StandaloneConnectionRegistry::default();
+        let id = registry.insert(
+            StandaloneConnectionKind::Serial,
+            "Pending".into(),
+            serial_launch(),
+            StandaloneConnectionSurface::Terminal(TerminalSessionId(41)),
+        );
+        for action in ["disconnect", "retry", "remove"] {
+            let attempt = registry.begin_reconnect(&id).unwrap();
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            registry.set_ble_pending(
+                &attempt,
+                super::super::new_connection::BlePendingOpen {
+                    cancellation: cancellation.clone(),
+                    _worker: runtime.spawn(std::future::pending()),
+                },
+            );
+            match action {
+                "disconnect" => registry.mark_disconnected(&id),
+                "retry" => {
+                    registry.begin_reconnect(&id).unwrap();
+                }
+                "remove" => {
+                    registry.remove(&id);
+                }
+                _ => unreachable!(),
+            }
+            assert!(cancellation.is_cancelled(), "{action}");
+            assert!(!registry.is_connecting_attempt(&attempt), "{action}");
+            assert!(
+                !registry.bind_surface_for_attempt(
+                    &attempt,
+                    StandaloneConnectionSurface::Terminal(TerminalSessionId(73))
+                ),
+                "{action}"
+            );
+        }
     }
 }
 
@@ -542,6 +762,33 @@ impl StandaloneConnectionRegistry {
 
     pub(super) fn record_mut(&mut self, id: &str) -> Option<&mut StandaloneConnectionRecord> {
         self.records.iter_mut().find(|record| record.id == id)
+    }
+
+    pub(super) fn set_telnet_line_endings(
+        &mut self,
+        session_id: TerminalSessionId,
+        input: Option<oxideterm_terminal::SerialLineEnding>,
+        output: Option<oxideterm_terminal::SerialLineEnding>,
+    ) {
+        // Only this surface's launch defaults change; sibling live sessions retain theirs.
+        let Some(record) = self.records.iter_mut().find(|record| {
+            record.surface == Some(StandaloneConnectionSurface::Terminal(session_id))
+        }) else {
+            return;
+        };
+        match &mut record.launch {
+            StandaloneConnectionLaunch::Telnet { config, .. }
+            | StandaloneConnectionLaunch::SavedTelnet { config, .. } => {
+                if let Some(value) = input {
+                    config.line_endings.input = value;
+                }
+                if let Some(value) = output {
+                    config.line_endings.output = value;
+                }
+            }
+            _ => return,
+        }
+        self.persist();
     }
 
     pub(super) fn connection_id_for_surface(
@@ -563,6 +810,7 @@ impl StandaloneConnectionRegistry {
     ) -> StandaloneConnectionId {
         let id = uuid::Uuid::new_v4().to_string();
         self.records.push(StandaloneConnectionRecord {
+            pending_ble: None,
             id: id.clone(),
             attempt_id: id.clone(),
             kind,
@@ -583,6 +831,7 @@ impl StandaloneConnectionRegistry {
     ) -> StandaloneConnectionId {
         let id = uuid::Uuid::new_v4().to_string();
         self.records.push(StandaloneConnectionRecord {
+            pending_ble: None,
             id: id.clone(),
             attempt_id: id.clone(),
             kind,
@@ -600,6 +849,9 @@ impl StandaloneConnectionRegistry {
         attempt_id: &str,
         surface: StandaloneConnectionSurface,
     ) -> bool {
+        if !self.is_connecting_attempt(attempt_id) {
+            return false;
+        }
         let Some(record) = self
             .records
             .iter_mut()
@@ -608,6 +860,7 @@ impl StandaloneConnectionRegistry {
             return false;
         };
         record.surface = Some(surface);
+        record.pending_ble = None;
         record.readiness = ActiveSessionReadiness::Connecting;
         true
     }
@@ -636,11 +889,13 @@ impl StandaloneConnectionRegistry {
             }
             record.surface = None;
             record.readiness = ActiveSessionReadiness::Error;
+            record.pending_ble = None;
         }
     }
 
     pub(super) fn mark_disconnected(&mut self, id: &str) {
         if let Some(record) = self.record_mut(id) {
+            record.pending_ble = None;
             record.surface = None;
             record.readiness = ActiveSessionReadiness::Disconnected;
         }
@@ -654,13 +909,66 @@ impl StandaloneConnectionRegistry {
         })
     }
 
+    pub(super) fn set_ble_pending(
+        &mut self,
+        attempt_id: &str,
+        task: super::new_connection::BlePendingOpen,
+    ) {
+        if !self.is_connecting_attempt(attempt_id) {
+            return;
+        }
+        if let Some(record) = self
+            .records
+            .iter_mut()
+            .find(|record| record.attempt_id == attempt_id)
+        {
+            record.pending_ble = Some(task);
+        }
+    }
+
+    pub(super) fn cancel_attempt(&mut self, attempt_id: &str) {
+        if let Some(record) = self
+            .records
+            .iter_mut()
+            .find(|record| record.attempt_id == attempt_id)
+        {
+            record.pending_ble = None;
+            record.readiness = ActiveSessionReadiness::Disconnected;
+        }
+    }
+
     pub(super) fn begin_reconnect(&mut self, id: &str) -> Option<String> {
         let record = self.record_mut(id)?;
+        record.pending_ble = None;
         let attempt_id = uuid::Uuid::new_v4().to_string();
         record.attempt_id = attempt_id.clone();
         record.surface = None;
         record.readiness = ActiveSessionReadiness::Connecting;
         Some(attempt_id)
+    }
+
+    /// Record id of a saved BLE profile whose terminal surface is gone
+    /// (Disconnected/Error) and whose resolver is not running. A session
+    /// manager open of that profile revives this row instead of stacking a
+    /// second row for the same device.
+    pub(super) fn released_saved_ble_record(&self, profile_id: &str) -> Option<String> {
+        self.records.iter().rev().find_map(|record| {
+            let matches_profile = matches!(
+                &record.launch,
+                StandaloneConnectionLaunch::SavedBle { profile_id: id, .. } if id == profile_id
+            );
+            if matches_profile
+                && record.surface.is_none()
+                && matches!(
+                    record.readiness,
+                    ActiveSessionReadiness::Disconnected | ActiveSessionReadiness::Error
+                )
+            {
+                Some(record.id.clone())
+            } else {
+                None
+            }
+        })
     }
 
     pub(super) fn remove_attempt(&mut self, attempt_id: &str) {
@@ -676,7 +984,8 @@ impl StandaloneConnectionRegistry {
 
     pub(super) fn remove(&mut self, id: &str) -> Option<StandaloneConnectionRecord> {
         let index = self.records.iter().position(|record| record.id == id)?;
-        let record = self.records.remove(index);
+        let mut record = self.records.remove(index);
+        record.pending_ble = None;
         self.persist();
         Some(record)
     }
@@ -723,6 +1032,21 @@ impl StandaloneConnectionRegistry {
                         // Saving transfers retry credentials to the protected store.
                         upstream_proxy: profile.upstream_proxy.clone(),
                         terminal_options: profile.terminal.clone(),
+                    };
+                }
+            }
+            StandaloneConnectionKind::Ble => {
+                // Saving an ad-hoc BLE session keeps the discovered identity as
+                // a fallback for when the profile is deleted or unreadable.
+                if let StandaloneConnectionLaunch::Ble {
+                    clues,
+                    terminal_options,
+                } = &record.launch
+                {
+                    record.launch = StandaloneConnectionLaunch::SavedBle {
+                        profile_id,
+                        clues: clues.clone(),
+                        terminal_options: terminal_options.clone(),
                     };
                 }
             }

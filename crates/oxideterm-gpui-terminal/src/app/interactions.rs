@@ -6,7 +6,7 @@ use std::{
 
 use gpui::{
     ClipboardItem, Context, KeyDownEvent, KeyUpEvent, Modifiers, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, ScrollWheelEvent, TouchPhase, px,
+    MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, TouchPhase, px,
 };
 use oxideterm_terminal::{
     TermMode, TerminalEditorApplication, TerminalEditorClipboardOperation, TerminalRow,
@@ -20,9 +20,8 @@ use zeroize::Zeroizing;
 use super::{
     FreeTypeDragAction, FreeTypeDragState, HorizontalScrollbarDrag, HorizontalScrollbarGeometry,
     PendingTerminalEditorClipboard, ScrollbarDrag, ScrollbarGeometry, SelectionHighlightCache,
-    SmoothScrollAnimation, TerminalContextMenu, TerminalKeybindings, TerminalPane,
-    TerminalPaneEvent, TerminalShortcut, TmuxSeparatorDirection, TmuxSeparatorDrag,
-    command_mark_ui_available,
+    SmoothScrollAnimation, TerminalContextAction, TerminalContextMenu, TerminalKeybindings,
+    TerminalPane, TerminalPaneEvent, TerminalShortcut, TmuxSeparatorDirection, TmuxSeparatorDrag,
 };
 use crate::command_facts::TerminalAutosuggestInputState;
 use crate::terminal_ui::*;
@@ -82,6 +81,7 @@ impl TerminalPane {
     }
 
     pub(crate) fn handle_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        self.clear_terminal_hover(cx);
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
 
@@ -118,6 +118,19 @@ impl TerminalPane {
             }
         }
 
+        if self.paste_editor.is_some() {
+            return false;
+        }
+        if key == "enter"
+            && !modifiers.platform
+            && !modifiers.control
+            && !modifiers.alt
+            && !modifiers.shift
+            && self.can_reconnect_ssh()
+        {
+            self.request_context_action(TerminalContextAction::Reconnect, false, cx);
+            return true;
+        }
         if self.pending_paste.is_some() && !modifiers.platform && !modifiers.control {
             match key {
                 "enter" => {
@@ -174,7 +187,7 @@ impl TerminalPane {
             return true;
         }
 
-        if self.handle_terminal_autosuggest_key(key, modifiers, cx) {
+        if self.handle_terminal_autosuggest_key(&event.keystroke, cx) {
             return true;
         }
 
@@ -200,6 +213,7 @@ impl TerminalPane {
 
         if key == "end" && modifiers.platform {
             self.pending_search_reveal = false;
+            self.search_navigation_needs_viewport_anchor = true;
             let snapshot = {
                 let mut terminal = self.terminal.lock();
                 terminal.scroll_to_bottom();
@@ -213,6 +227,7 @@ impl TerminalPane {
 
         if key == "home" && modifiers.platform {
             self.pending_search_reveal = false;
+            self.search_navigation_needs_viewport_anchor = true;
             let snapshot = {
                 let mut terminal = self.terminal.lock();
                 terminal.scroll_to_top();
@@ -225,6 +240,9 @@ impl TerminalPane {
         }
 
         let mode = self.terminal.lock().mode();
+        if !mode.contains(TermMode::WIN32_INPUT) {
+            self.win32_pressed_keys.clear();
+        }
         if self.handle_editor_free_type_clipboard_shortcut(event, mode, cx) {
             return true;
         }
@@ -310,7 +328,44 @@ impl TerminalPane {
             self.settings.delete_sequence,
             key_event_type,
         ) {
-            self.send_user_protocol_bytes(sequence.as_bytes(), cx);
+            if mode.contains(TermMode::WIN32_INPUT)
+                && sequence.starts_with("\x1b[")
+                && sequence.ends_with('_')
+            {
+                let legacy_mode = mode & !TermMode::WIN32_INPUT;
+                let semantic_sequence = configurable_key_escape_sequence(
+                    &event.keystroke,
+                    &legacy_mode,
+                    false,
+                    self.settings.backspace_sequence,
+                    self.settings.delete_sequence,
+                    key_event_type,
+                );
+                let semantic_bytes = semantic_sequence
+                    .as_deref()
+                    .unwrap_or(if event.keystroke.key == "enter" {
+                        "\n"
+                    } else {
+                        ""
+                    })
+                    .as_bytes();
+                let secret_entry = self.input_answers_privilege_prompt(semantic_bytes);
+                if self.send_user_encoded_key_without_broadcast(
+                    semantic_bytes,
+                    Some((&event.keystroke.key, sequence.as_bytes())),
+                    cx,
+                ) && !secret_entry
+                {
+                    // Other panes can use SSH or a different keyboard protocol.
+                    self.broadcast_user_input(
+                        super::TerminalBroadcastInputKind::Protocol,
+                        semantic_bytes,
+                        cx,
+                    );
+                }
+            } else {
+                self.send_user_protocol_bytes(sequence.as_bytes(), cx);
+            }
             return true;
         }
 
@@ -319,40 +374,70 @@ impl TerminalPane {
 
     fn handle_terminal_autosuggest_key(
         &mut self,
-        key: &str,
-        modifiers: Modifiers,
+        keystroke: &gpui::Keystroke,
         cx: &mut Context<Self>,
     ) -> bool {
-        if modifiers.platform || modifiers.control {
-            return false;
-        }
+        let key = keystroke.key.as_str();
+        let modifiers = keystroke.modifiers;
         let candidates = self.terminal_autosuggest_candidates();
         if candidates.is_empty() {
             self.autosuggest_selected_index = None;
             return false;
         }
+        let bindings = cx.try_global::<TerminalKeybindings>();
+        let selection = bindings
+            .and_then(|bindings| bindings.resolve(keystroke))
+            .or_else(|| {
+                (bindings.is_none()
+                    && modifiers.alt
+                    && !modifiers.shift
+                    && !modifiers.control
+                    && !modifiers.platform)
+                    .then(|| match key {
+                        "up" => Some(TerminalShortcut::SuggestPrevious),
+                        "down" => Some(TerminalShortcut::SuggestNext),
+                        _ => None,
+                    })
+                    .flatten()
+            });
+        match selection {
+            Some(TerminalShortcut::SuggestNext) => {
+                self.autosuggest_selected_index = Some(
+                    self.autosuggest_selected_index
+                        .map(|i| (i + 1) % candidates.len())
+                        .unwrap_or(0),
+                );
+            }
+            Some(TerminalShortcut::SuggestPrevious) => {
+                self.autosuggest_selected_index = Some(
+                    self.autosuggest_selected_index
+                        .and_then(|i| i.checked_sub(1))
+                        .unwrap_or(candidates.len() - 1),
+                );
+            }
+            _ => {
+                return self.handle_terminal_autosuggest_action(key, modifiers, &candidates, cx);
+            }
+        }
+        self.autosuggest_scroll
+            .scroll_to_item(self.autosuggest_selected_index.unwrap_or(0));
+        cx.notify();
+        true
+    }
 
+    fn handle_terminal_autosuggest_action(
+        &mut self,
+        key: &str,
+        modifiers: Modifiers,
+        candidates: &[crate::command_facts::TerminalAutosuggestCandidate],
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if modifiers.platform || modifiers.control {
+            return false;
+        }
         match key {
             "escape" if !modifiers.alt => {
                 self.dismiss_terminal_autosuggest(cx);
-                true
-            }
-            "down" if modifiers.alt && !modifiers.shift => {
-                self.autosuggest_selected_index = Some(
-                    self.autosuggest_selected_index
-                        .map(|index| (index + 1) % candidates.len())
-                        .unwrap_or(0),
-                );
-                cx.notify();
-                true
-            }
-            "up" if modifiers.alt && !modifiers.shift => {
-                self.autosuggest_selected_index = Some(
-                    self.autosuggest_selected_index
-                        .map(|index| index.checked_sub(1).unwrap_or(candidates.len() - 1))
-                        .unwrap_or(candidates.len() - 1),
-                );
-                cx.notify();
                 true
             }
             "down" | "up" if !modifiers.alt => {
@@ -369,13 +454,8 @@ impl TerminalPane {
                     self.autosuggest_selected_index = None;
                     return false;
                 };
-                let removed_from_shared_history = self.command_history.remove(&candidate.command);
-                self.command_fact_ledger
-                    .remove_autosuggest_command(&candidate.command);
-                if removed_from_shared_history {
-                    self.autosuggest_selected_index = None;
-                    cx.notify();
-                }
+                let command = Zeroizing::new(candidate.command.clone());
+                self.remove_terminal_autosuggest_command(&command, cx);
                 true
             }
             "enter" if !modifiers.shift && !modifiers.alt => {
@@ -388,13 +468,21 @@ impl TerminalPane {
                     return false;
                 };
                 let command = Zeroizing::new(candidate.command.clone());
-                self.fill_terminal_autosuggest_command(&command, true, cx)
+                self.fill_terminal_autosuggest_command(&command, true, cx);
+                // Failed validation must not turn suggestion acceptance into a plain Enter.
+                self.autosuggest_selected_index = None;
+                cx.notify();
+                true
             }
             _ => false,
         }
     }
 
     pub fn handle_unfocused_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        if self.paste_editor.is_some() {
+            // Unhandled editor characters must reach its platform input handler, not the PTY.
+            return false;
+        }
         if self.focused {
             // Focused printable input is committed by the platform input
             // handler after keydown; forwarding it here would duplicate text.
@@ -437,6 +525,15 @@ impl TerminalPane {
 
     pub(crate) fn handle_key_up(&mut self, event: &KeyUpEvent, cx: &mut Context<Self>) {
         let mode = self.terminal.lock().mode();
+        if mode.contains(TermMode::WIN32_INPUT) {
+            // Modifiers may have changed since key-down. The delivered key identity,
+            // not the current chord, determines whether ConPTY needs a release.
+            if !self.win32_pressed_keys.remove(&event.keystroke.key) {
+                return;
+            }
+        } else {
+            self.win32_pressed_keys.clear();
+        }
         if let Some(sequence) = configurable_key_escape_sequence(
             &event.keystroke,
             &mode,
@@ -449,7 +546,8 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn handle_scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
+    pub(crate) fn handle_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
+        self.clear_terminal_hover(cx);
         // Terminal menu payloads include row-local command marks and target
         // points; any scroll makes that semantic snapshot stale.
         if self.context_menu.take().is_some() {
@@ -469,9 +567,10 @@ impl TerminalPane {
             return;
         };
         self.pending_search_reveal = false;
+        self.search_navigation_needs_viewport_anchor = true;
 
         if mouse_mode(mode, event.modifiers.shift) {
-            self.clear_smooth_scroll_remainder();
+            self.clear_smooth_scroll_animation();
             let rows = scroll_delta.rows;
             if rows == 0 {
                 return;
@@ -489,7 +588,7 @@ impl TerminalPane {
         if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL)
             && !event.modifiers.shift
         {
-            self.clear_smooth_scroll_remainder();
+            self.clear_smooth_scroll_animation();
             if scroll_delta.rows == 0 {
                 return;
             }
@@ -506,13 +605,21 @@ impl TerminalPane {
             return;
         }
 
-        let previous_offset = self.snapshot.display_offset;
-        let snapshot_was_dirty = self.snapshot_dirty;
+        let previous_offset = self.visible_scroll_offset();
         let snapshot_started = self.preferences.show_performance_overlay.then(Instant::now);
         let snapshot = {
+            let folded_offset = self.folding_active().then(|| {
+                let offset = previous_offset
+                    .saturating_add_signed(terminal_scroll_delta(scroll_delta.rows) as isize)
+                    .min(self.visible_scroll_history());
+                self.physical_scroll_offset(offset)
+            });
             let mut terminal = self.terminal.lock();
             let delta = terminal_scroll_delta(scroll_delta.rows);
-            if self.snapshot_dirty {
+            if let Some(offset) = folded_offset {
+                terminal.scroll_to_display_offset(offset);
+                terminal.snapshot()
+            } else if self.snapshot_dirty {
                 terminal.scroll_lines(delta);
                 terminal.snapshot()
             } else {
@@ -530,24 +637,24 @@ impl TerminalPane {
             self.render_stats.scroll_snapshot_count =
                 self.render_stats.scroll_snapshot_count.saturating_add(1);
         }
-        if snapshot.display_offset == previous_offset {
-            if snapshot_was_dirty {
-                self.snapshot = self.stamp_snapshot(snapshot);
-                self.snapshot_dirty = false;
-            }
-            let had_remainder = self.clear_smooth_scroll_remainder();
-            if snapshot_was_dirty || had_remainder {
-                cx.notify();
-            }
+        let next_offset = self.command_folding.offset(&snapshot);
+        if next_offset == previous_offset {
+            // The backend may have consumed output damage even when scrolling was clamped.
+            self.snapshot = self.stamp_snapshot(snapshot);
+            self.snapshot_dirty = false;
+            self.refresh_command_folding();
+            self.clear_smooth_scroll_remainder();
+            cx.notify();
             return;
         }
-        let applied_rows = if snapshot.display_offset >= previous_offset {
-            (snapshot.display_offset - previous_offset) as f32
+        let applied_rows = if next_offset >= previous_offset {
+            (next_offset - previous_offset) as f32
         } else {
-            -((previous_offset - snapshot.display_offset) as f32)
+            -((previous_offset - next_offset) as f32)
         };
         self.snapshot_dirty = false;
         self.snapshot = self.stamp_snapshot(snapshot);
+        self.refresh_command_folding();
         if scroll_delta.animate_rows {
             self.start_smooth_scroll_row_animation(applied_rows);
         }
@@ -557,11 +664,7 @@ impl TerminalPane {
         }
     }
 
-    fn handle_horizontal_scroll(
-        &mut self,
-        event: &ScrollWheelEvent,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    fn handle_horizontal_scroll(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
         let max_scroll = self.terminal_horizontal_scroll_limit();
         if max_scroll <= px(0.0) {
             return false;
@@ -588,13 +691,18 @@ impl TerminalPane {
     }
 
     pub(super) fn clear_smooth_scroll_remainder(&mut self) -> bool {
-        let had_remainder = f32::from(self.scroll_input_remainder_px).abs() > f32::EPSILON
-            || f32::from(self.smooth_scroll_offset_px).abs() > f32::EPSILON
-            || self.smooth_scroll_animation.is_some();
+        let had_remainder = f32::from(self.scroll_input_remainder_px).abs() > f32::EPSILON;
         self.scroll_input_remainder_px = px(0.0);
+        self.clear_smooth_scroll_animation() || had_remainder
+    }
+
+    fn clear_smooth_scroll_animation(&mut self) -> bool {
+        // Application mouse and alternate-scroll input must accumulate sub-row touchpad deltas.
+        let had_animation = f32::from(self.smooth_scroll_offset_px).abs() > f32::EPSILON
+            || self.smooth_scroll_animation.is_some();
         self.smooth_scroll_offset_px = px(0.0);
         self.smooth_scroll_animation = None;
-        had_remainder
+        had_animation
     }
 
     fn start_smooth_scroll_row_animation(&mut self, applied_rows: f32) {
@@ -612,8 +720,8 @@ impl TerminalPane {
 
     pub(super) fn clamp_smooth_scroll_remainder_to_bounds(&mut self) -> bool {
         let remainder = f32::from(self.smooth_scroll_offset_px);
-        let at_bottom = self.snapshot.display_offset == 0;
-        let at_top = self.snapshot.display_offset >= self.snapshot.scrollback_lines;
+        let at_bottom = self.visible_scroll_offset() == 0;
+        let at_top = self.visible_scroll_offset() >= self.visible_scroll_history();
         if (at_bottom && remainder < 0.0) || (at_top && remainder > 0.0) {
             return self.clear_smooth_scroll_remainder();
         }
@@ -622,7 +730,7 @@ impl TerminalPane {
 
     fn determine_scroll_delta(
         &mut self,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         scroll_multiplier: f32,
     ) -> Option<TerminalWheelScrollDelta> {
         match event.touch_phase {
@@ -1066,7 +1174,7 @@ impl TerminalPane {
             self.snapshot.rows,
         );
         let logical_col = self
-            .snapshot
+            .displayed_snapshot()
             .lines
             .get(row)
             .map(visual_line_for_row)
@@ -1085,10 +1193,16 @@ impl TerminalPane {
         TerminalPoint { row, col }
     }
 
-    fn link_at_position(&self, position: gpui::Point<Pixels>) -> Option<TerminalLinkRange> {
+    pub(super) fn link_at_position(
+        &self,
+        position: gpui::Point<Pixels>,
+    ) -> Option<TerminalLinkRange> {
+        if self.command_gutter_contains(position) {
+            return None;
+        }
         let point = self.terminal_point_for_position(position);
         let cell = self
-            .snapshot
+            .displayed_snapshot()
             .lines
             .get(point.row)
             .and_then(|row| row.cells.get(point.col))?;
@@ -1096,7 +1210,7 @@ impl TerminalPane {
         // Pointer hover needs links only for the row under the cursor. Scanning the full
         // viewport here repeats URL and path detection for every mouse-move event.
         display_link_ranges_for_rows_with_path_detection(
-            &self.snapshot,
+            self.displayed_snapshot(),
             point.row..point.row.saturating_add(1),
             self.settings.detect_file_paths_as_links,
         )
@@ -1111,7 +1225,7 @@ impl TerminalPane {
 
     fn scrollbar_geometry(&self) -> Option<ScrollbarGeometry> {
         terminal_scrollbar_for_viewport_display_offset(
-            &self.snapshot,
+            self.displayed_snapshot(),
             &self.metrics,
             self.snapshot.rows,
             self.smooth_scroll_display_offset(),
@@ -1183,12 +1297,14 @@ impl TerminalPane {
         };
 
         self.pending_search_reveal = false;
+        self.search_navigation_needs_viewport_anchor = true;
 
         let available = (geometry.track_height - geometry.height).max(px(1.0));
         let y = (position.y - geometry.y - thumb_offset_y).clamp(px(0.0), available);
         let scroll_fraction = y / available;
-        let history = self.snapshot.scrollback_lines;
+        let history = self.visible_scroll_history();
         let offset = ((1.0 - scroll_fraction) * history as f32).round() as usize;
+        let offset = self.physical_scroll_offset(offset);
         let snapshot = {
             let mut terminal = self.terminal.lock();
             terminal.scroll_to_display_offset(offset);
@@ -1206,7 +1322,7 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) {
         let point = self.terminal_point_for_position(position);
-        let Some(point) = grid_point_for_viewport_point(&self.snapshot, point) else {
+        let Some(point) = self.physical_grid_point(point) else {
             return;
         };
         self.set_selection(Some(TerminalSelection {
@@ -1222,7 +1338,8 @@ impl TerminalPane {
 
     fn select_word(&mut self, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let point = self.terminal_point_for_position(position);
-        if let Some(selection) = word_selection_at_point(&self.snapshot, point) {
+        if let Some(selection) = word_selection_at_point(self.displayed_snapshot(), point) {
+            let selection = self.physical_selection(selection);
             self.set_selection(Some(selection));
             self.selecting = false;
             cx.notify();
@@ -1237,10 +1354,11 @@ impl TerminalPane {
         cx: &mut Context<Self>,
     ) -> bool {
         let point = self.terminal_point_for_position(position);
-        let Some(selection) = matching_pair_selection_at_point(&self.snapshot, point) else {
+        let Some(selection) = matching_pair_selection_at_point(self.displayed_snapshot(), point)
+        else {
             return false;
         };
-
+        let selection = self.physical_selection(selection);
         self.set_selection(Some(selection));
         self.selecting = false;
         cx.notify();
@@ -1249,7 +1367,8 @@ impl TerminalPane {
 
     fn select_line(&mut self, position: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let point = self.terminal_point_for_position(position);
-        if let Some(selection) = line_selection_at_point(&self.snapshot, point) {
+        if let Some(selection) = line_selection_at_point(self.displayed_snapshot(), point) {
+            let selection = self.physical_selection(selection);
             self.set_selection(Some(selection));
             self.selecting = false;
             cx.notify();
@@ -1264,8 +1383,9 @@ impl TerminalPane {
         }
 
         let point = self.terminal_point_for_position(position);
+        let point = self.physical_grid_point(point);
         if let Some(selection) = &mut self.selection {
-            if let Some(point) = grid_point_for_viewport_point(&self.snapshot, point) {
+            if let Some(point) = point {
                 selection.head = point;
             }
         }
@@ -1325,20 +1445,22 @@ impl TerminalPane {
             return;
         }
 
-        let current_offset = self.snapshot.display_offset;
+        let current_offset = self.visible_scroll_offset();
         let target_offset = if delta_rows > 0 {
             current_offset.saturating_add(delta_rows as usize)
         } else {
             current_offset.saturating_sub(delta_rows.unsigned_abs() as usize)
         }
-        .min(self.snapshot.scrollback_lines);
+        .min(self.visible_scroll_history());
 
         if target_offset == current_offset {
             return;
         }
 
         self.pending_search_reveal = false;
+        self.search_navigation_needs_viewport_anchor = true;
 
+        let target_offset = self.physical_scroll_offset(target_offset);
         let snapshot = {
             let mut terminal = self.terminal.lock();
             terminal.scroll_to_display_offset(target_offset);
@@ -1346,6 +1468,7 @@ impl TerminalPane {
         };
         self.clear_smooth_scroll_remainder();
         self.snapshot = self.stamp_snapshot(snapshot);
+        self.refresh_command_folding();
         self.update_selection(position, cx);
         self.schedule_selection_autoscroll(cx);
     }
@@ -1359,15 +1482,33 @@ impl TerminalPane {
 
     fn apply_scroll_action(&mut self, action: TerminalScrollAction, cx: &mut Context<Self>) {
         self.pending_search_reveal = false;
+        self.search_navigation_needs_viewport_anchor = true;
+        let folded_offset = self.folding_active().then(|| {
+            let current = self.visible_scroll_offset();
+            let page = self.snapshot.rows.saturating_sub(1).max(1);
+            let target = match action {
+                TerminalScrollAction::PageUp => current.saturating_add(page),
+                TerminalScrollAction::PageDown => current.saturating_sub(page),
+                TerminalScrollAction::LineUp => current.saturating_add(1),
+                TerminalScrollAction::LineDown => current.saturating_sub(1),
+                TerminalScrollAction::Top => self.visible_scroll_history(),
+                TerminalScrollAction::Bottom => 0,
+            };
+            self.physical_scroll_offset(target.min(self.visible_scroll_history()))
+        });
         let snapshot = {
             let mut terminal = self.terminal.lock();
-            match action {
-                TerminalScrollAction::PageUp => terminal.page_up(),
-                TerminalScrollAction::PageDown => terminal.page_down(),
-                TerminalScrollAction::LineUp => terminal.scroll_lines(1),
-                TerminalScrollAction::LineDown => terminal.scroll_lines(-1),
-                TerminalScrollAction::Top => terminal.scroll_to_top(),
-                TerminalScrollAction::Bottom => terminal.scroll_to_bottom(),
+            if let Some(offset) = folded_offset {
+                terminal.scroll_to_display_offset(offset);
+            } else {
+                match action {
+                    TerminalScrollAction::PageUp => terminal.page_up(),
+                    TerminalScrollAction::PageDown => terminal.page_down(),
+                    TerminalScrollAction::LineUp => terminal.scroll_lines(1),
+                    TerminalScrollAction::LineDown => terminal.scroll_lines(-1),
+                    TerminalScrollAction::Top => terminal.scroll_to_top(),
+                    TerminalScrollAction::Bottom => terminal.scroll_to_bottom(),
+                }
             }
             terminal.snapshot()
         };
@@ -1389,15 +1530,39 @@ impl TerminalPane {
             .selected_search_match
             .unwrap_or(0)
             .min(matches.len() - 1);
-        self.selected_search_match = Some(if forward {
-            (current + 1) % matches.len()
-        } else if current == 0 {
-            matches.len() - 1
-        } else {
-            current - 1
-        });
+        self.selected_search_match =
+            if std::mem::take(&mut self.search_navigation_needs_viewport_anchor) {
+                let snapshot = self.terminal.lock().snapshot();
+                self.snapshot = self.stamp_snapshot(snapshot);
+                self.nearest_search_match(&matches)
+            } else {
+                Some(if forward {
+                    (current + 1) % matches.len()
+                } else if current == 0 {
+                    matches.len() - 1
+                } else {
+                    current - 1
+                })
+            };
         let selected = matches[self.selected_search_match.unwrap()].clone();
         self.scroll_to_search_match(&selected, cx);
+    }
+
+    pub(super) fn nearest_search_match(&self, matches: &[TerminalSearchMatch]) -> Option<usize> {
+        let origin = self.snapshot.scrollback_lines as i64;
+        let top = self.displayed_absolute_line(0) as i64 - origin;
+        let bottom =
+            self.displayed_absolute_line(self.snapshot.rows.saturating_sub(1)) as i64 - origin;
+        matches
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, hit)| {
+                let start = i64::from(hit.line);
+                let end = i64::from(hit.ranges.last().map_or(hit.line, |range| range.line));
+                // Every visible match has zero distance; buffer order breaks ties.
+                (top - end).max(start - bottom).max(0)
+            })
+            .map(|(index, _)| index)
     }
 
     pub(super) fn scroll_to_selected_search_match(&mut self, cx: &mut Context<Self>) {
@@ -1417,19 +1582,18 @@ impl TerminalPane {
         search_match: &TerminalSearchMatch,
         cx: &mut Context<Self>,
     ) {
-        let desired_row = (self.snapshot.rows / 3).max(1) as i32;
-        let target_offset = desired_row.saturating_sub(search_match.line).max(0) as usize;
-        let snapshot = {
-            let mut terminal = self.terminal.lock();
-            terminal.scroll_to_display_offset(target_offset);
-            terminal.snapshot()
-        };
-        self.clear_smooth_scroll_remainder();
+        // Search reads the live buffer, which can be ahead of the painted frame.
+        // Refresh its history origin before translating relative result lines.
+        let snapshot = self.terminal.lock().snapshot();
         self.snapshot = self.stamp_snapshot(snapshot);
-        cx.notify();
+        self.expand_folds_for_search(search_match);
+        let line =
+            (self.snapshot.scrollback_lines as i64 + i64::from(search_match.line)).max(0) as usize;
+        self.scroll_to_absolute_line(line, cx);
     }
 
     pub(crate) fn handle_mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.clear_terminal_hover(cx);
         if self.tmux_selection_pending {
             self.pending_tmux_mouse
                 .push_back(DeferredTmuxMouse::Down(event.clone()));
@@ -1453,6 +1617,26 @@ impl TerminalPane {
             return;
         }
 
+        if event.button == MouseButton::Left && self.command_gutter_contains(event.position) {
+            self.set_selection(None);
+            self.selecting = false;
+            self.selection_autoscroll_position = None;
+            self.selected_command_mark_id = self
+                .command_mark_id_at_absolute_line(self.absolute_line_for_position(event.position));
+            cx.notify();
+            return;
+        }
+
+        if event.button == MouseButton::Left
+            && terminal_link_activation_allowed(
+                event.modifiers,
+                self.settings.open_links_with_modifier,
+            )
+            && self.activate_interactive_trigger(event, cx)
+        {
+            return;
+        }
+
         if event.button == MouseButton::Left
             && terminal_link_activation_allowed(
                 event.modifiers,
@@ -1462,7 +1646,16 @@ impl TerminalPane {
         {
             match link.kind {
                 TerminalLinkKind::Url => cx.open_url(&link.target),
+                TerminalLinkKind::Trigger => {}
                 TerminalLinkKind::Path => {
+                    let path = link.target.trim_matches(['\'', '"', '`']);
+                    if oxideterm_environment::archive::is_archive_path(path) {
+                        self.archive_path_requested = Some(Zeroizing::new(path.to_string()));
+                        self.context_action_requested =
+                            Some(TerminalContextAction::PreviewArchiveCommand);
+                        cx.emit(TerminalPaneEvent::ContextActionRequested);
+                        return;
+                    }
                     if let Ok(base_dir) = env::current_dir()
                         && let Some(url) = path_link_to_file_url(&link.target, &base_dir)
                     {
@@ -1545,15 +1738,13 @@ impl TerminalPane {
         if selected_tmux_pane && !mouse_mode(mode, event.modifiers.shift) {
             return;
         }
-        if event.button == MouseButton::Middle
-            && self.settings.middle_click_paste
-            && !mouse_tracking_active(mode)
+        if (event.button == MouseButton::Middle && self.settings.middle_click_paste)
+            || (event.button == MouseButton::Right
+                && self.right_click_paste_requested(event.modifiers))
         {
-            return;
-        }
-        if event.button == MouseButton::Right
-            && right_click_paste_requested(self.settings.right_click_paste, mode, event.modifiers)
-        {
+            // Keep the entire gesture local, including release after modifier changes.
+            self.mouse_paste_button = Some(event.button);
+            self.last_mouse_report_point = None;
             return;
         }
 
@@ -1611,8 +1802,7 @@ impl TerminalPane {
 
         let reference_line = self.absolute_line_for_position(event.position);
         let terminal_mode = self.terminal.lock().mode();
-        let command_mark_ui_visible =
-            command_mark_ui_available(self.settings.command_marks_enabled, terminal_mode);
+        let command_mark_ui_visible = self.command_actions_available(terminal_mode);
         let command_mark_id = command_mark_ui_visible
             .then(|| self.command_mark_id_at_absolute_line(reference_line))
             .flatten();
@@ -1628,7 +1818,8 @@ impl TerminalPane {
         self.context_menu = Some(TerminalContextMenu {
             x: f32::from(event.position.x - bounds.origin.x),
             y: f32::from(event.position.y - bounds.origin.y),
-            modem_submenu_open: false,
+            serial_transfer_menu: false,
+            trigger: None,
             target: self.terminal_point_for_position(event.position),
             has_selection: self.selected_text_snapshot().is_some(),
             reference_line: navigation_line,
@@ -1651,6 +1842,12 @@ impl TerminalPane {
             self.pending_tmux_mouse
                 .push_back(DeferredTmuxMouse::Move(event.clone()));
             return;
+        }
+        if let Some(button) = self.mouse_paste_button {
+            if event.pressed_button == Some(button) {
+                return;
+            }
+            self.mouse_paste_button = None;
         }
         if let Some(drag) = self.horizontal_scrollbar_drag
             && event.pressed_button == Some(MouseButton::Left)
@@ -1690,11 +1887,39 @@ impl TerminalPane {
             && self.scrollbar_drag.is_none()
             && self.horizontal_scrollbar_drag.is_none()
             && !mouse_mode(mode, event.modifiers.shift);
-        let hovered_link = can_hover_terminal_content
+        let mut hovered_link = can_hover_terminal_content
             .then(|| self.link_at_position(event.position))
             .flatten();
-        let can_hover_command_marks = can_hover_terminal_content
-            && command_mark_ui_available(self.settings.command_marks_enabled, mode);
+        if can_hover_terminal_content
+            && event.pressed_button.is_none()
+            && self.context_menu.is_none()
+            && !self.snapshot_dirty
+        {
+            if let Some(link) = hovered_link.as_ref() {
+                if link.kind == TerminalLinkKind::Path
+                    && oxideterm_environment::archive::is_archive_path(
+                        link.target.trim_matches(['\'', '"', '`']),
+                    )
+                {
+                    self.update_archive_hover(link, event.position, cx);
+                } else {
+                    self.clear_terminal_hover(cx);
+                }
+            } else if self.update_interactive_trigger_hover(event.position, cx) {
+                hovered_link = self
+                    .interactive_trigger_hover
+                    .as_ref()
+                    .and_then(|hover| hover.link.clone());
+            } else if self.preferences.timestamp_hover {
+                self.update_timestamp_hover(event.position, cx);
+            } else {
+                self.clear_terminal_hover(cx);
+            }
+        } else {
+            self.clear_terminal_hover(cx);
+        }
+        let can_hover_command_marks =
+            can_hover_terminal_content && self.command_actions_available(mode);
         let hovered_command_mark_id = can_hover_command_marks
             .then(|| {
                 let absolute_line = self.absolute_line_for_position(event.position);
@@ -1721,6 +1946,9 @@ impl TerminalPane {
         }
 
         if mouse_mode(mode, event.modifiers.shift) {
+            if self.command_gutter_contains(event.position) {
+                return;
+            }
             let point = self.tmux_local_point(self.terminal_point_for_position(event.position));
             if self.last_mouse_report_point == Some(point) {
                 return;
@@ -1763,23 +1991,26 @@ impl TerminalPane {
             return;
         }
 
-        let mode = self.terminal.lock().mode();
-        if event.button == MouseButton::Middle
-            && self.settings.middle_click_paste
-            && !mouse_tracking_active(mode)
-        {
+        if self.mouse_paste_button == Some(event.button) {
+            self.mouse_paste_button = None;
             self.last_mouse_report_point = None;
             self.paste_from_clipboard(cx);
             return;
         }
-        if event.button == MouseButton::Right
-            && right_click_paste_requested(self.settings.right_click_paste, mode, event.modifiers)
+        if event.button == MouseButton::Right && self.context_menu.is_some() {
+            return;
+        }
+        if event.button == MouseButton::Left
+            && self.command_gutter_contains(event.position)
+            && self.last_mouse_report_point.is_none()
         {
-            self.last_mouse_report_point = None;
-            self.paste_from_clipboard(cx);
+            if self.selecting {
+                self.finish_selection(event.position, cx);
+            }
             return;
         }
 
+        let mode = self.terminal.lock().mode();
         if mouse_mode(mode, event.modifiers.shift) {
             let point = self.tmux_local_point(self.terminal_point_for_position(event.position));
             self.last_mouse_report_point = None;
@@ -1832,7 +2063,7 @@ impl TerminalPane {
         }
 
         let target = self.terminal_point_for_position(event.position);
-        let Some(point) = grid_point_for_viewport_point(&self.snapshot, target) else {
+        let Some(point) = self.physical_grid_point(target) else {
             return false;
         };
         if !selection_contains_grid_point(selection, point) {
@@ -1925,6 +2156,9 @@ impl TerminalPane {
         selection: TerminalSelection,
         cx: &mut Context<Self>,
     ) -> bool {
+        let Some(target) = self.physical_terminal_point(target) else {
+            return false;
+        };
         if !self.terminal_accepts_input() {
             return false;
         }
@@ -1977,6 +2211,9 @@ impl TerminalPane {
         }
 
         let target = self.terminal_point_for_position(position);
+        let Some(target) = self.physical_terminal_point(target) else {
+            return false;
+        };
         let input_state = self.input_tracker.tracked_state();
         if input_state.is_none()
             && let Some(range) = history_search_command_range(&self.snapshot)
@@ -2100,6 +2337,7 @@ impl TerminalPane {
         text: &str,
         replace_current_command: bool,
     ) -> Option<Vec<u8>> {
+        let target = self.physical_terminal_point(target)?;
         if !self.terminal_accepts_input() {
             return None;
         }
@@ -2168,7 +2406,7 @@ impl TerminalPane {
         mode: TermMode,
         cx: &mut Context<Self>,
     ) {
-        if !command_mark_ui_available(self.settings.command_marks_enabled, mode) {
+        if !self.command_actions_available(mode) {
             return;
         }
         let absolute_line = self.absolute_line_for_position(position);
@@ -2187,8 +2425,8 @@ impl TerminalPane {
         }
     }
 
-    pub(crate) fn right_click_paste_requested(&self, mode: TermMode, modifiers: Modifiers) -> bool {
-        right_click_paste_requested(self.settings.right_click_paste, mode, modifiers)
+    pub(crate) fn right_click_paste_requested(&self, modifiers: Modifiers) -> bool {
+        right_click_paste_requested(self.settings.right_click_paste, modifiers)
     }
 }
 
@@ -2196,10 +2434,10 @@ fn mouse_tracking_active(mode: TermMode) -> bool {
     mode.intersects(TermMode::MOUSE_MODE)
 }
 
-fn right_click_paste_requested(enabled: bool, mode: TermMode, modifiers: Modifiers) -> bool {
-    // Shift remains the local escape hatch for the context menu. Applications
-    // that requested mouse tracking continue to own unmodified right clicks.
-    enabled && !modifiers.shift && !mouse_tracking_active(mode)
+fn right_click_paste_requested(enabled: bool, modifiers: Modifiers) -> bool {
+    // Explicit paste preferences take priority over application mouse tracking;
+    // Shift keeps the context menu available.
+    enabled && !modifiers.shift
 }
 
 fn terminal_selection_autoscroll_delta_rows(
@@ -3004,11 +3242,108 @@ fn free_type_selection_move_bytes(
     Some(bytes)
 }
 
+pub(super) fn terminal_prompt_input(
+    snapshot: &TerminalSnapshot,
+    start: oxideterm_terminal::TerminalCommandPosition,
+) -> Option<Zeroizing<String>> {
+    if snapshot.display_offset != 0
+        || snapshot.cursor_shape == oxideterm_terminal::TerminalCursorShape::Hidden
+    {
+        return None;
+    }
+    let first_row = start.line.checked_sub(snapshot.scrollback_lines)?;
+    let last_row = snapshot.cursor_row;
+    if first_row > last_row
+        || start.column >= snapshot.cols
+        || (first_row == last_row && snapshot.cursor_col < start.column)
+    {
+        return None;
+    }
+    let cursor_row = snapshot.lines.get(last_row)?;
+    // Text beyond the cursor can be a suffix, a completion menu, or shell ghost text.
+    // Without a shell buffer protocol none is safe to treat as an editable whole line.
+    if cursor_row.wrapped
+        || cursor_row
+            .cells
+            .get(snapshot.cursor_col..)?
+            .iter()
+            .any(|cell| cell.ch != ' ' || !cell.zerowidth().is_empty())
+    {
+        return None;
+    }
+    let mut text = Zeroizing::new(String::new());
+    for index in first_row..=last_row {
+        let row = snapshot.lines.get(index)?;
+        if !row.active_input || (index < last_row && !row.wrapped) {
+            return None;
+        }
+        if index < last_row
+            && row.cells.last().is_some_and(|cell| cell.ch == ' ')
+            && snapshot
+                .lines
+                .get(index + 1)?
+                .cells
+                .first()
+                .is_some_and(|cell| cell.wide)
+        {
+            // The paint snapshot cannot distinguish a wide-wrap spacer from a typed space.
+            return None;
+        }
+        let begin = if index == first_row { start.column } else { 0 };
+        let end = if index == last_row {
+            snapshot.cursor_col
+        } else {
+            snapshot.cols
+        };
+        let mut column = begin;
+        while column < end {
+            let cell = row.cells.get(column)?;
+            if cell.ch.is_control() || (cell.wide && column + 1 >= end) {
+                return None;
+            }
+            text.push(cell.ch);
+            text.push_str(cell.zerowidth());
+            column += if cell.wide { 2 } else { 1 };
+        }
+    }
+    (text.chars().count() <= TERMINAL_FREE_TYPE_MAX_CURSOR_STEPS).then_some(text)
+}
+
+pub(super) fn terminal_autosuggest_edit_bytes(
+    state: &TerminalAutosuggestInputState,
+    command: &str,
+    execute: bool,
+    mode: TermMode,
+) -> Option<Zeroizing<Vec<u8>>> {
+    if !state.is_cursor_at_end || state.cursor_index != state.value.len() {
+        return None;
+    }
+    let mut bytes = if let Some(suffix) = command.strip_prefix(&state.value) {
+        Zeroizing::new(suffix.as_bytes().to_vec())
+    } else {
+        if !free_type_selected_text_can_be_command_input(command) {
+            return None;
+        }
+        // Reuse the terminal's bounded line-editing protocol; never assume Ctrl+U
+        // is bound to whole-line replacement in the remote shell.
+        let mut bytes = Zeroizing::new(free_type_current_command_delete_bytes(state, mode)?);
+        bytes.extend_from_slice(command.as_bytes());
+        bytes
+    };
+    if execute {
+        bytes.push(b'\r');
+    }
+    Some(bytes)
+}
+
 fn free_type_current_command_delete_bytes(
     input_state: &TerminalAutosuggestInputState,
     mode: TermMode,
 ) -> Option<Vec<u8>> {
-    let delete_count = command_cursor_step_count(&input_state.value);
+    // ZLE may erase one scalar while Readline erases a whole grapheme. At the
+    // command end, scalar-count backspaces clear both: extra deletes stop at
+    // the line boundary rather than leaving a combining character's base.
+    let delete_count = input_state.value.chars().count();
     if delete_count > TERMINAL_FREE_TYPE_MAX_CURSOR_STEPS {
         return None;
     }
@@ -3251,13 +3586,13 @@ mod tests {
     use gpui::{AppContext, IntoElement, Render, ScrollDelta, TestAppContext, Window, div, point};
     #[cfg(unix)]
     use oxideterm_terminal::{
-        GraphicsOptions, LocalPtyConfig, ShellInfo, TerminalEncoding, TerminalEvent,
-        TerminalSession, VIM_FREE_TYPE_INTEGRATION_SOURCE,
+        GraphicsOptions, LocalPtyConfig, ShellInfo, TerminalEditorClipboardOperation,
+        TerminalEncoding, TerminalSession, VIM_FREE_TYPE_INTEGRATION_SOURCE,
     };
     use oxideterm_terminal::{TerminalAttrs, TerminalCell, TerminalColor, TerminalCursorShape};
     use oxideterm_terminal::{
-        TerminalEditorApplication, TerminalEditorCapabilities, TerminalEditorClipboardOperation,
-        TerminalEditorIntegrationEvent, TerminalEditorMode, TerminalEditorSelection,
+        TerminalEditorApplication, TerminalEditorCapabilities, TerminalEditorIntegrationEvent,
+        TerminalEditorMode, TerminalEditorSelection, TerminalEvent,
     };
 
     struct TerminalScrollTestRoot;
@@ -3268,15 +3603,56 @@ mod tests {
         }
     }
 
+    #[test]
+    fn autosuggest_fill_preserves_prefixes_and_replaces_fuzzy_queries_without_executing() {
+        for (query, candidate, expected) in [
+            ("git", "git status", b" status".as_slice()),
+            ("gts", "git status", b"\x08\x08\x08git status".as_slice()),
+            ("设置", "echo 设置", "\u{8}\u{8}echo 设置".as_bytes()),
+            ("e\u{301}", "echo", b"\x08\x08echo".as_slice()),
+        ] {
+            let state = TerminalAutosuggestInputState {
+                value: query.into(),
+                cursor_index: query.len(),
+                is_cursor_at_end: true,
+            };
+            let bytes =
+                terminal_autosuggest_edit_bytes(&state, candidate, false, TermMode::empty())
+                    .unwrap();
+            assert_eq!(bytes.as_slice(), expected);
+            let mut tracker = super::super::TerminalInputTracker::default();
+            tracker.apply_bytes(query.as_bytes());
+            assert_eq!(tracker.apply_bytes(&bytes), None);
+            assert_eq!(tracker.state().value, candidate);
+            let execute =
+                terminal_autosuggest_edit_bytes(&state, candidate, true, TermMode::empty())
+                    .unwrap();
+            tracker.reset();
+            tracker.apply_bytes(query.as_bytes());
+            assert_eq!(tracker.apply_bytes(&execute).as_deref(), Some(candidate));
+        }
+        let mid_line = TerminalAutosuggestInputState {
+            value: "gts".into(),
+            cursor_index: 1,
+            is_cursor_at_end: false,
+        };
+        assert!(
+            terminal_autosuggest_edit_bytes(&mid_line, "git status", true, TermMode::empty())
+                .is_none()
+        );
+    }
+
     #[gpui::test]
-    fn plain_arrows_remain_owned_by_shell_when_history_suggestions_are_visible(
+    fn history_suggestions_recover_after_navigation_without_stale_execution(
         cx: &mut TestAppContext,
     ) {
         let (_, cx) = cx.add_window_view(|_window, _cx| TerminalScrollTestRoot);
         let pane = cx.update(|window, cx| {
             let mut preferences = TerminalUiPreferences::default();
-            preferences.command_history =
-                SharedTerminalCommandHistory::from_commands(vec!["ls -la".to_string()]);
+            preferences.command_history = SharedTerminalCommandHistory::from_commands(vec![
+                "ls -la".to_string(),
+                "git status".into(),
+            ]);
             cx.new(|cx| {
                 TerminalPane::new_recording_playback(
                     DEFAULT_COLS,
@@ -3295,19 +3671,242 @@ mod tests {
             pane.autosuggest_prompt_active = true;
             pane.observe_autosuggest_input_bytes(b"ls", cx);
 
-            assert!(pane.handle_terminal_autosuggest_key(
-                "down",
-                Modifiers {
-                    alt: true,
-                    ..Modifiers::default()
-                },
-                cx,
-            ));
+            assert!(
+                pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("alt-down").unwrap(),
+                    cx,
+                )
+            );
             assert_eq!(pane.autosuggest_selected_index, Some(0));
 
-            assert!(!pane.handle_terminal_autosuggest_key("up", Modifiers::default(), cx));
+            assert!(
+                !pane.handle_terminal_autosuggest_key(&gpui::Keystroke::parse("up").unwrap(), cx)
+            );
             assert_eq!(pane.autosuggest_selected_index, None);
             assert_eq!(pane.autosuggest_dismissed_query.as_deref(), Some("ls"));
+            pane.handle_terminal_event(
+                TerminalEvent::ShellIntegration(oxideterm_terminal::ShellIntegrationEvent {
+                    kind: oxideterm_terminal::ShellIntegrationEventKind::CommandStart,
+                    source: oxideterm_terminal::ShellIntegrationSource::Osc133,
+                    line: 0,
+                    col: 2,
+                    sequence: "B".into(),
+                    raw: "133;B".into(),
+                    command: None,
+                    exit_code: None,
+                }),
+                cx,
+            );
+            pane.observe_autosuggest_input_bytes(b"\x1b[A\x15git", cx);
+            assert!(pane.input_tracker.tracked_state().is_none());
+            pane.terminal.lock().feed_recording_output(b"$ gi");
+            let snapshot = pane.terminal.lock().snapshot();
+            pane.snapshot = pane.stamp_snapshot(snapshot);
+            pane.recover_terminal_autosuggest_input();
+            assert_eq!(pane.input_tracker.state().value, "gi");
+            pane.terminal.lock().feed_recording_output(b"t");
+            let snapshot = pane.terminal.lock().snapshot();
+            pane.snapshot = pane.stamp_snapshot(snapshot);
+            pane.recover_terminal_autosuggest_input();
+            assert_eq!(pane.input_tracker.state().value, "git");
+            assert!(
+                pane.input_tracker.tracked_state().is_none(),
+                "screen recovery must not authorize unrelated command editing"
+            );
+            assert_eq!(
+                pane.terminal_autosuggest_candidates()
+                    .iter()
+                    .map(|c| c.command.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["git status"]
+            );
+            assert_eq!(pane.autosuggest_selected_index, None);
+            assert!(
+                !pane
+                    .handle_terminal_autosuggest_key(&gpui::Keystroke::parse("enter").unwrap(), cx)
+            );
+
+            let attempted = Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
+            let writes = attempted.clone();
+            pane.set_plugin_input_interceptor(Some(Arc::new(move |bytes, _session_id| {
+                writes.lock().unwrap().push(bytes.to_vec());
+                super::super::TerminalInputInterceptorResult::Suppress
+            })));
+            assert!(
+                pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("alt-down").unwrap(),
+                    cx
+                )
+            );
+            pane.recover_terminal_autosuggest_input();
+            assert_eq!(pane.autosuggest_selected_index, Some(0));
+            // The live emulator has a newer line than the selected suggestion's snapshot.
+            pane.terminal
+                .lock()
+                .feed_recording_output(b"\r\x1b[2K$ echo safe");
+            assert!(
+                pane.handle_terminal_autosuggest_key(&gpui::Keystroke::parse("enter").unwrap(), cx)
+            );
+            assert!(
+                attempted.lock().unwrap().is_empty(),
+                "stale selection must send neither replacement nor Enter"
+            );
+
+            pane.terminal
+                .lock()
+                .feed_recording_output(b"\r\x1b[2K$ git");
+            assert!(
+                pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("alt-down").unwrap(),
+                    cx
+                )
+            );
+            assert!(
+                pane.handle_terminal_autosuggest_key(&gpui::Keystroke::parse("enter").unwrap(), cx)
+            );
+            assert_eq!(*attempted.lock().unwrap(), vec![b" status\r".to_vec()]);
+
+            pane.observe_autosuggest_input_bytes(b" status", cx);
+            pane.terminal.lock().feed_recording_output(b" st");
+            let snapshot = pane.terminal.lock().snapshot();
+            pane.snapshot = pane.stamp_snapshot(snapshot);
+            pane.recover_terminal_autosuggest_input();
+            assert_eq!(
+                pane.input_tracker.state().value,
+                "git status",
+                "partial echo must not overwrite newer user input"
+            );
+            assert!(!pane.fill_terminal_autosuggest_command("git status --short", true, cx));
+            assert_eq!(*attempted.lock().unwrap(), vec![b" status\r".to_vec()]);
+
+            // Search/completion interfaces are not a shell command buffer, even on the same row.
+            for sequence in [b"\x12git".as_slice(), b"\tgit".as_slice()] {
+                pane.input_tracker.reset();
+                pane.observe_autosuggest_input_bytes(sequence, cx);
+                pane.recover_terminal_autosuggest_input();
+                assert!(pane.input_tracker.tracked_state().is_none());
+            }
+            pane.observe_autosuggest_input_bytes(b"\x03git", cx);
+            assert_eq!(pane.input_tracker.tracked_state().unwrap().value, "git");
+        });
+    }
+
+    #[gpui::test]
+    fn autosuggest_selection_uses_only_configured_keys_and_requires_candidates(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, cx) = cx.add_window_view(|_, _| TerminalScrollTestRoot);
+        let pane = cx.update(|window, cx| {
+            cx.set_global(TerminalKeybindings {
+                bindings: vec![
+                    (
+                        gpui::KeyBinding::new("up", gpui::NoAction {}, None),
+                        TerminalShortcut::SuggestPrevious,
+                    ),
+                    (
+                        gpui::KeyBinding::new("ctrl-n", gpui::NoAction {}, None),
+                        TerminalShortcut::SuggestNext,
+                    ),
+                ],
+                normalize: |key| Some(key.clone()),
+            });
+            let mut preferences = TerminalUiPreferences::default();
+            preferences.command_history = SharedTerminalCommandHistory::from_commands(vec![
+                "git status".into(),
+                "git diff".into(),
+            ]);
+            cx.new(|cx| {
+                TerminalPane::new_recording_playback(40, 2, preferences, window, cx).unwrap()
+            })
+        });
+        pane.update(cx, |pane, cx| {
+            pane.test_accepts_input = true;
+            pane.autosuggest_prompt_active = true;
+            pane.snapshot.lines[0].active_input = true;
+            assert!(
+                !pane.handle_terminal_autosuggest_key(&gpui::Keystroke::parse("up").unwrap(), cx)
+            );
+            pane.observe_autosuggest_input_bytes(b"git", cx);
+            assert!(
+                !pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("alt-down").unwrap(),
+                    cx
+                )
+            );
+            assert!(
+                pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("ctrl-n").unwrap(),
+                    cx
+                )
+            );
+            assert_eq!(pane.autosuggest_selected_index, Some(0));
+            assert!(
+                pane.handle_terminal_autosuggest_key(&gpui::Keystroke::parse("up").unwrap(), cx)
+            );
+            assert_eq!(pane.autosuggest_selected_index, Some(1));
+            cx.global_mut::<TerminalKeybindings>().bindings.clear();
+            assert!(
+                !pane.handle_terminal_autosuggest_key(
+                    &gpui::Keystroke::parse("alt-up").unwrap(),
+                    cx
+                )
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn prompt_recovery_preserves_unicode_and_rejects_ambiguous_cursor_positions(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, cx) = cx.add_window_view(|_, _| TerminalScrollTestRoot);
+        let pane = cx.update(|window, cx| {
+            cx.new(|cx| {
+                TerminalPane::new_recording_playback(
+                    12,
+                    3,
+                    TerminalUiPreferences::default(),
+                    window,
+                    cx,
+                )
+                .unwrap()
+            })
+        });
+        pane.update(cx, |pane, _| {
+            for (output, expected) in [
+                ("$ ", Some("")),
+                ("$ abcd", Some("abcd")),
+                ("$ 设置", Some("设置")),
+                ("$ e\u{301}", Some("e\u{301}")),
+                ("$ abcdefghijkl", Some("abcdefghijkl")),
+                ("$ abc\u{1b}[D", None),
+                ("$ abc\u{1b}[5D", None),
+                ("$ abc\u{1b}[?25l", None),
+                ("$ abc\u{1b}[2;1H", None),
+                ("$ 123456789设置", None),
+            ] {
+                let mut terminal = pane.terminal.lock();
+                terminal.feed_recording_output(b"\x1b[?25h\x1b[2J\x1b[3J\x1b[H");
+                terminal.feed_recording_output(output.as_bytes());
+                let snapshot = terminal.snapshot();
+                let recovered = terminal_prompt_input(
+                    &snapshot,
+                    oxideterm_terminal::TerminalCommandPosition { line: 0, column: 2 },
+                );
+                assert_eq!(
+                    recovered.as_ref().map(|text| text.as_str()),
+                    expected,
+                    "{output:?}: cursor=({}, {}), history={}, shape={:?}, active={:?}",
+                    snapshot.cursor_row,
+                    snapshot.cursor_col,
+                    snapshot.scrollback_lines,
+                    snapshot.cursor_shape,
+                    snapshot
+                        .lines
+                        .iter()
+                        .map(|row| row.active_input)
+                        .collect::<Vec<_>>()
+                );
+            }
         });
     }
 
@@ -3443,6 +4042,161 @@ mod tests {
     }
 
     #[gpui::test]
+    fn search_reset_cancels_pending_work_and_clears_invalid_patterns(cx: &mut TestAppContext) {
+        let (pane, cx) = cx.add_window_view(|window, cx| {
+            TerminalPane::new_recording_playback(20, 3, Default::default(), window, cx).unwrap()
+        });
+        pane.update(cx, |pane, cx| {
+            pane.feed_recording_output(b"needle", cx);
+            pane.set_search_query(Some("needle".into()), None, cx);
+            pane.reset_recording_playback(20, 3, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(TERMINAL_SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        pane.update(cx, |pane, cx| {
+            assert_eq!(pane.search_status().query, None);
+            assert_eq!(pane.current_search_matches().as_ref(), &[]);
+            pane.set_search_query_with_options(
+                Some("[".into()),
+                oxideterm_terminal::TerminalSearchOptions {
+                    regex: true,
+                    ..Default::default()
+                },
+                None,
+                cx,
+            );
+            assert!(pane.search_status().invalid_regex);
+            pane.clear_buffer(cx);
+            assert_eq!(pane.search_status().query, None);
+            assert!(!pane.search_status().invalid_regex);
+            pane.feed_recording_output(b"needle", cx);
+            pane.set_search_query(Some("needle".into()), None, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(TERMINAL_SEARCH_DEBOUNCE);
+        cx.run_until_parked();
+        pane.read_with(cx, |pane, _| {
+            assert_eq!(
+                pane.current_search_matches()
+                    .iter()
+                    .map(|hit| (hit.line, hit.start_col, hit.end_col))
+                    .collect::<Vec<_>>(),
+                vec![(0, 0, 6)]
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn clamped_scroll_keeps_output_received_before_the_next_frame(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| TerminalScrollTestRoot);
+        let pane = cx.update(|window, cx| {
+            cx.new(|cx| {
+                TerminalPane::new_recording_playback(20, 3, Default::default(), window, cx).unwrap()
+            })
+        });
+        pane.update(cx, |pane, cx| {
+            let snapshot = {
+                let mut terminal = pane.terminal.lock();
+                terminal.feed_recording_output(b"old0\r\nold1\r\nold2");
+                let previous = terminal.snapshot();
+                terminal.snapshot_incremental(&previous)
+            };
+            pane.snapshot = pane.stamp_snapshot(snapshot);
+            pane.snapshot_dirty = false;
+            // Output can reach the backend before the pane processes its activity event.
+            pane.terminal
+                .lock()
+                .feed_recording_output(b"\x1b[H\x1b[Jprompt> ");
+            pane.handle_scroll(
+                &ScrollEvent {
+                    delta: ScrollDelta::Lines(point(0.0, -1.0)),
+                    ..Default::default()
+                },
+                cx,
+            );
+            assert_eq!(pane.snapshot.display_offset, 0);
+            assert_eq!(pane.visible_text_snapshot().trim_end(), "prompt>");
+            let snapshot = pane.terminal.lock().snapshot_incremental(&pane.snapshot);
+            pane.snapshot = pane.stamp_snapshot(snapshot);
+            assert_eq!(pane.visible_text_snapshot().trim_end(), "prompt>");
+        });
+    }
+
+    #[gpui::test]
+    fn search_initially_selects_match_nearest_viewport(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, _| TerminalScrollTestRoot);
+        for (offset, expected_index, expected_text) in [
+            (0, 2, "needle 18"),
+            (8, 1, "needle 10"),
+            (12, 1, "needle 10"),
+            (17, 0, "needle 0"),
+        ] {
+            let pane = cx.update(|window, cx| {
+                cx.new(|cx| {
+                    TerminalPane::new_recording_playback(
+                        20,
+                        3,
+                        TerminalUiPreferences::default(),
+                        window,
+                        cx,
+                    )
+                    .unwrap()
+                })
+            });
+            pane.update(cx, |pane, cx| {
+                let output = (0..20)
+                    .map(|row| {
+                        if [0, 10, 18].contains(&row) {
+                            format!("needle {row}")
+                        } else {
+                            format!("row {row}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\r\n");
+                pane.terminal
+                    .lock()
+                    .feed_recording_output(output.as_bytes());
+                pane.terminal.lock().scroll_to_display_offset(offset);
+                let snapshot = pane.terminal.lock().snapshot();
+                pane.snapshot = pane.stamp_snapshot(snapshot);
+                pane.tick(cx);
+                pane.set_search_query(Some("needle".into()), None, cx);
+            });
+            cx.run_until_parked();
+            cx.executor().advance_clock(TERMINAL_SEARCH_DEBOUNCE);
+            cx.run_until_parked();
+            pane.read_with(cx, |pane, _| {
+                assert_eq!(
+                    pane.search_status().active_match,
+                    Some(expected_index),
+                    "offset={offset}"
+                );
+                assert!(
+                    pane.visible_text_snapshot().contains(expected_text),
+                    "offset={offset}"
+                );
+            });
+            pane.update(cx, |pane, cx| {
+                pane.select_next_search_result(true, cx);
+                pane.apply_scroll_action(TerminalScrollAction::Top, cx);
+                pane.select_next_search_result(true, cx);
+                assert_eq!(pane.search_status().active_match, Some(0));
+                assert!(pane.visible_text_snapshot().contains("needle 0"));
+                pane.select_next_search_result(true, cx);
+                assert_eq!(pane.search_status().active_match, Some(1));
+                pane.apply_scroll_action(TerminalScrollAction::Bottom, cx);
+                pane.select_next_search_result(false, cx);
+                assert_eq!(pane.search_status().active_match, Some(2));
+                assert!(pane.visible_text_snapshot().contains("needle 18"));
+                pane.select_next_search_result(false, cx);
+                assert_eq!(pane.search_status().active_match, Some(1));
+            });
+        }
+    }
+
+    #[gpui::test]
     fn search_refresh_preserves_manual_scroll(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, _| TerminalScrollTestRoot);
         for pending in [false, true] {
@@ -3491,7 +4245,7 @@ mod tests {
                 let offset = pane.update(cx, |pane, cx| {
                     match input {
                         "wheel" => pane.handle_scroll(
-                            &ScrollWheelEvent {
+                            &ScrollEvent {
                                 delta: ScrollDelta::Lines(point(0.0, -2.0)),
                                 ..Default::default()
                             },
@@ -3521,9 +4275,16 @@ mod tests {
                         pane.snapshot.display_offset, offset,
                         "{input}, pending={pending}"
                     );
+                    let expected = if input == "wheel" { 0 } else { 1 };
                     pane.select_next_search_result(true, cx);
-                    assert_eq!(pane.search_status().active_match, Some(1));
-                    assert!(pane.visible_text_snapshot().contains("needle 10"));
+                    assert_eq!(pane.search_status().active_match, Some(expected));
+                    assert!(pane.visible_text_snapshot().contains(if expected == 0 {
+                        "needle 0"
+                    } else {
+                        "needle 10"
+                    }));
+                    pane.select_next_search_result(true, cx);
+                    assert_eq!(pane.search_status().active_match, Some(1 - expected));
                 });
                 let output_offset = pane.update(cx, |pane, cx| {
                     pane.terminal.lock().feed_recording_output(b"\r\nneedle 20");
@@ -3537,8 +4298,13 @@ mod tests {
                     assert_eq!(pane.search_status().match_count, 3);
                     assert_eq!(pane.snapshot.display_offset, output_offset);
                     pane.select_next_search_result(false, cx);
-                    assert_eq!(pane.search_status().active_match, Some(0));
-                    assert!(pane.visible_text_snapshot().contains("needle 0"));
+                    let expected = if input == "wheel" { 0 } else { 2 };
+                    assert_eq!(pane.search_status().active_match, Some(expected));
+                    assert!(pane.visible_text_snapshot().contains(if expected == 0 {
+                        "needle 0"
+                    } else {
+                        "needle 20"
+                    }));
                     pane.tick(cx);
                     pane.set_search_query(Some("row 5".into()), None, cx);
                 });
@@ -3554,45 +4320,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn selection_follows_output_into_scrollback(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_window, _cx| TerminalScrollTestRoot);
-        let pane = cx.update(|window, cx| {
-            cx.new(|cx| {
-                TerminalPane::new_recording_playback(
-                    20,
-                    3,
-                    TerminalUiPreferences::default(),
-                    window,
-                    cx,
-                )
-                .unwrap()
-            })
-        });
-        pane.update(cx, |pane, _cx| {
-            pane.terminal
-                .lock()
-                .feed_recording_output(b"selected\r\nsecond\r\nthird");
-            let snapshot = pane.terminal.lock().snapshot();
-            pane.snapshot = pane.stamp_snapshot(snapshot);
-            pane.set_selection(Some(TerminalSelection {
-                anchor: TerminalGridPoint { line: 0, col: 0 },
-                head: TerminalGridPoint { line: 0, col: 7 },
-                mode: TerminalSelectionMode::Simple,
-            }));
-            pane.terminal.lock().feed_recording_output(b"\r\nfourth");
-            let snapshot = pane.terminal.lock().snapshot();
-            pane.snapshot = pane.stamp_snapshot(snapshot);
-            assert_eq!(pane.selected_text_snapshot().as_deref(), Some("selected"));
-            assert_eq!(pane.selection.unwrap().anchor.line, -1);
-        });
-    }
+    fn selections_keep_their_direction_and_corners_while_output_scrolls(cx: &mut TestAppContext) {
+        use TerminalSelectionMode::{Block, Simple};
 
-    #[gpui::test]
-    fn reversed_selections_keep_their_corners_while_output_scrolls(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_window, _cx| TerminalScrollTestRoot);
-        for (mode, expected) in [
-            (TerminalSelectionMode::Simple, "bcde\nfghi"),
-            (TerminalSelectionMode::Block, "bcd\nghi"),
+        for (mode, anchor, head, shifted_anchor, shifted_head, expected) in [
+            (Simple, (0, 0), (0, 4), (-1, 0), (-1, 4), "abcde"),
+            (Simple, (1, 3), (0, 1), (0, 3), (-1, 1), "bcde\nfghi"),
+            (Block, (1, 3), (0, 1), (0, 3), (-1, 1), "bcd\nghi"),
         ] {
             let pane = cx.update(|window, cx| {
                 cx.new(|cx| {
@@ -3613,8 +4348,14 @@ mod tests {
                 let snapshot = pane.terminal.lock().snapshot();
                 pane.snapshot = pane.stamp_snapshot(snapshot);
                 pane.set_selection(Some(TerminalSelection {
-                    anchor: TerminalGridPoint { line: 1, col: 3 },
-                    head: TerminalGridPoint { line: 0, col: 1 },
+                    anchor: TerminalGridPoint {
+                        line: anchor.0,
+                        col: anchor.1,
+                    },
+                    head: TerminalGridPoint {
+                        line: head.0,
+                        col: head.1,
+                    },
                     mode,
                 }));
                 pane.terminal.lock().feed_recording_output(b"\r\npqrst");
@@ -3622,11 +4363,17 @@ mod tests {
                 pane.snapshot = pane.stamp_snapshot(snapshot);
                 assert_eq!(
                     pane.selection.unwrap().anchor,
-                    TerminalGridPoint { line: 0, col: 3 }
+                    TerminalGridPoint {
+                        line: shifted_anchor.0,
+                        col: shifted_anchor.1,
+                    }
                 );
                 assert_eq!(
                     pane.selection.unwrap().head,
-                    TerminalGridPoint { line: -1, col: 1 }
+                    TerminalGridPoint {
+                        line: shifted_head.0,
+                        col: shifted_head.1,
+                    }
                 );
                 assert_eq!(pane.selected_text_snapshot().as_deref(), Some(expected));
             });
@@ -3909,7 +4656,7 @@ mod tests {
 
             let scroll_delta = pane
                 .determine_scroll_delta(
-                    &ScrollWheelEvent {
+                    &ScrollEvent {
                         delta: ScrollDelta::Pixels(point(px(0.0), event_offset)),
                         touch_phase: TouchPhase::Started,
                         ..Default::default()
@@ -3941,29 +4688,15 @@ mod tests {
     }
 
     #[test]
-    fn right_click_paste_preserves_context_menu_and_remote_mouse_ownership() {
-        assert!(right_click_paste_requested(
-            true,
-            TermMode::NONE,
-            Modifiers::default()
-        ));
-        assert!(!right_click_paste_requested(
-            false,
-            TermMode::NONE,
-            Modifiers::default()
-        ));
+    fn right_click_paste_is_opt_in_and_preserves_shift_context_menu() {
+        assert!(right_click_paste_requested(true, Modifiers::default()));
+        assert!(!right_click_paste_requested(false, Modifiers::default()));
         assert!(!right_click_paste_requested(
             true,
-            TermMode::NONE,
             Modifiers {
                 shift: true,
                 ..Modifiers::default()
             }
-        ));
-        assert!(!right_click_paste_requested(
-            true,
-            TermMode::MOUSE_MODE,
-            Modifiers::default()
         ));
     }
 
@@ -4484,6 +5217,18 @@ mod tests {
         .ok_or_else(|| "Free Type move bytes were not generated".to_string())?;
         submit_real_pty_command(session, move_command, &move_bytes)?;
         wait_for_real_pty_text(session, "OT_MOVE:efabcd")?;
+        for (index, query) in ["gts", "设置", "e\u{301}"].into_iter().enumerate() {
+            let state = TerminalAutosuggestInputState {
+                value: query.into(),
+                cursor_index: query.len(),
+                is_cursor_at_end: true,
+            };
+            let command = format!("printf 'OT_FUZZY_%s\\n' {index}");
+            let edit = terminal_autosuggest_edit_bytes(&state, &command, false, session.mode())
+                .ok_or("suggestion edit bytes were not generated")?;
+            submit_real_pty_command(session, query, &edit)?;
+            wait_for_real_pty_text(session, &format!("OT_FUZZY_{index}"))?;
+        }
         if case.mode_name == "emacs" && matches!(case.shell_id, "bash" | "zsh") {
             validate_history_search_click_in_real_pty(session)?;
         }
@@ -5046,27 +5791,39 @@ mod tests {
     }
 
     #[test]
-    fn free_type_cursor_delta_uses_tracked_command_range_when_target_row_is_unmarked() {
-        let snapshot = test_snapshot_with_cursor(
-            vec![test_row("$ abc", false), test_row("def", true)],
-            1,
-            2,
-            6,
-        );
+    fn free_type_tracked_cursor_delta_handles_wrapped_and_unmarked_target_rows() {
         let input_state = TerminalAutosuggestInputState {
             value: "abcdef".to_string(),
             cursor_index: 6,
             is_cursor_at_end: true,
         };
-
-        assert_eq!(
-            active_input_cursor_delta(
-                &snapshot,
-                TerminalPoint { row: 0, col: 3 },
-                Some(&input_state)
+        for (rows, cursor_col, width, targets) in [
+            (
+                vec![test_row("$ abc", false), test_row("def", true)],
+                2,
+                6,
+                vec![(0, 3, -5)],
             ),
-            Some(-5)
-        );
+            (
+                vec![test_row("$ ab", true), test_row("cdef", true)],
+                4,
+                5,
+                vec![(0, 2, -6), (0, 4, -5), (1, 2, -2)],
+            ),
+        ] {
+            let snapshot = test_snapshot_with_cursor(rows, 1, cursor_col, width);
+            for (row, col, expected) in targets {
+                assert_eq!(
+                    active_input_cursor_delta(
+                        &snapshot,
+                        TerminalPoint { row, col },
+                        Some(&input_state)
+                    ),
+                    Some(expected),
+                    "width={width}, target=({row}, {col})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -5153,46 +5910,6 @@ mod tests {
     }
 
     #[test]
-    fn free_type_cursor_delta_maps_tracked_command_across_wrapped_rows() {
-        let snapshot = test_snapshot_with_cursor(
-            vec![test_row("$ ab", true), test_row("cdef", true)],
-            1,
-            4,
-            5,
-        );
-        let input_state = TerminalAutosuggestInputState {
-            value: "abcdef".to_string(),
-            cursor_index: 6,
-            is_cursor_at_end: true,
-        };
-
-        assert_eq!(
-            active_input_cursor_delta(
-                &snapshot,
-                TerminalPoint { row: 0, col: 2 },
-                Some(&input_state)
-            ),
-            Some(-6)
-        );
-        assert_eq!(
-            active_input_cursor_delta(
-                &snapshot,
-                TerminalPoint { row: 0, col: 4 },
-                Some(&input_state)
-            ),
-            Some(-5)
-        );
-        assert_eq!(
-            active_input_cursor_delta(
-                &snapshot,
-                TerminalPoint { row: 1, col: 2 },
-                Some(&input_state)
-            ),
-            Some(-2)
-        );
-    }
-
-    #[test]
     fn free_type_cursor_move_combines_boundary_keys_with_arrow_fallbacks() {
         let input_state = TerminalAutosuggestInputState {
             value: "abcdef".to_string(),
@@ -5227,7 +5944,7 @@ mod tests {
     }
 
     #[test]
-    fn free_type_command_edit_bytes_insert_and_replace_command() {
+    fn free_type_command_edits_and_selection_deletes_preserve_shell_sequences() {
         let snapshot = test_snapshot_with_cursor(vec![test_row("$ abc", true)], 0, 5, 20);
         let input_state = TerminalAutosuggestInputState {
             value: "abc".to_string(),
@@ -5235,56 +5952,58 @@ mod tests {
             is_cursor_at_end: true,
         };
 
-        assert_eq!(
-            free_type_command_edit_bytes(
-                &snapshot,
-                TerminalPoint { row: 0, col: 3 },
-                &input_state,
-                "XYZ",
-                false,
-                TermMode::default(),
-            )
-            .as_deref(),
-            Some(b"\x1b[D\x1b[DXYZ".as_slice())
-        );
-        assert_eq!(
-            free_type_command_edit_bytes(
-                &snapshot,
-                TerminalPoint { row: 0, col: 3 },
-                &input_state,
-                "XYZ",
-                true,
-                TermMode::default(),
-            )
-            .as_deref(),
-            Some(b"\x08\x08\x08XYZ".as_slice())
-        );
-    }
-
-    #[test]
-    fn free_type_selection_delete_bytes_targets_command_selection() {
-        let snapshot = test_snapshot_with_cursor(vec![test_row("$ abc", true)], 0, 5, 20);
-        let selection = TerminalSelection {
-            anchor: TerminalGridPoint { line: 0, col: 3 },
-            head: TerminalGridPoint { line: 0, col: 3 },
-            mode: TerminalSelectionMode::Semantic,
-        };
-        let input_state = TerminalAutosuggestInputState {
-            value: "abc".to_string(),
-            cursor_index: 3,
-            is_cursor_at_end: true,
-        };
-
-        assert_eq!(
-            free_type_selection_delete_bytes(
-                &snapshot,
-                selection,
-                &input_state,
-                TermMode::default()
-            )
-            .as_deref(),
-            Some(b"\x1b[D\x08".as_slice())
-        );
+        for (replace, expected) in [
+            (false, b"\x1b[D\x1b[DXYZ".as_slice()),
+            (true, b"\x08\x08\x08XYZ".as_slice()),
+        ] {
+            assert_eq!(
+                free_type_command_edit_bytes(
+                    &snapshot,
+                    TerminalPoint { row: 0, col: 3 },
+                    &input_state,
+                    "XYZ",
+                    replace,
+                    TermMode::default(),
+                )
+                .as_deref(),
+                Some(expected),
+                "replace={replace}"
+            );
+        }
+        for (mode, start, end, expected) in [
+            (
+                TerminalSelectionMode::Semantic,
+                3,
+                3,
+                b"\x1b[D\x08".as_slice(),
+            ),
+            (
+                TerminalSelectionMode::Lines,
+                0,
+                5,
+                b"\x08\x08\x08".as_slice(),
+            ),
+        ] {
+            let selection = TerminalSelection {
+                anchor: TerminalGridPoint {
+                    line: 0,
+                    col: start,
+                },
+                head: TerminalGridPoint { line: 0, col: end },
+                mode,
+            };
+            assert_eq!(
+                free_type_selection_delete_bytes(
+                    &snapshot,
+                    selection,
+                    &input_state,
+                    TermMode::default()
+                )
+                .as_deref(),
+                Some(expected),
+                "selection mode={mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -5397,32 +6116,6 @@ mod tests {
         assert_eq!(
             bytes,
             ["👩‍💻".as_bytes(), b"\x1b[D\x1b[D\x1b[D\x08".as_slice()].concat()
-        );
-    }
-
-    #[test]
-    fn free_type_selection_delete_bytes_clamps_line_selection_to_command() {
-        let snapshot = test_snapshot_with_cursor(vec![test_row("$ abc", true)], 0, 5, 20);
-        let selection = TerminalSelection {
-            anchor: TerminalGridPoint { line: 0, col: 0 },
-            head: TerminalGridPoint { line: 0, col: 5 },
-            mode: TerminalSelectionMode::Lines,
-        };
-        let input_state = TerminalAutosuggestInputState {
-            value: "abc".to_string(),
-            cursor_index: 3,
-            is_cursor_at_end: true,
-        };
-
-        assert_eq!(
-            free_type_selection_delete_bytes(
-                &snapshot,
-                selection,
-                &input_state,
-                TermMode::default()
-            )
-            .as_deref(),
-            Some(b"\x08\x08\x08".as_slice())
         );
     }
 

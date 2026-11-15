@@ -133,6 +133,40 @@ fn upload_diff_items_mark_local_changes_and_remote_overwrites() {
 }
 
 #[test]
+fn upload_diff_items_track_ble_profile_revision_changes() {
+    let snapshot = test_snapshot(
+        SyncScope::default(),
+        StructuredLocalState {
+            ble_profiles: Some("ble-local-2".to_string()),
+            ..StructuredLocalState::default()
+        },
+    );
+    let state = CloudSyncPersistedState {
+        last_check_at: Some("2026-06-12T00:00:00Z".to_string()),
+        last_synced_structured_state: Some(StructuredLocalState {
+            ble_profiles: Some("ble-local-1".to_string()),
+            ..StructuredLocalState::default()
+        }),
+        remote_section_revisions: Some(StructuredSectionRevisions {
+            ble_profiles: Some("ble-remote".to_string()),
+            ..StructuredSectionRevisions::default()
+        }),
+        ..CloudSyncPersistedState::default()
+    };
+
+    let items = cloud_sync_upload_diff_items(&snapshot, &state);
+
+    let ble = items
+        .iter()
+        .find(|item| {
+            item.label == CloudSyncDiffLabel::Key("plugin.cloud_sync.settings.sync_ble_profiles")
+        })
+        .expect("BLE profiles diff item");
+    assert_eq!(ble.local_status, CloudSyncLocalDiffStatus::Modified);
+    assert_eq!(ble.remote_status, CloudSyncRemoteDiffStatus::Overwrites);
+}
+
+#[test]
 fn upload_diff_items_show_scope_exclusions_that_remove_remote_sections() {
     let mut scope = SyncScope::default();
     scope.sync_sensitive_credentials = false;
@@ -163,93 +197,53 @@ fn upload_diff_items_show_scope_exclusions_that_remove_remote_sections() {
 }
 
 #[test]
-fn apply_field_diff_items_show_changed_quick_command_fields() {
-    let preview = structured_preview(
-        QuickCommandsSnapshot {
-            version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
-            categories: Vec::new(),
-            commands: vec![quick_command("cmd-1", "Deploy", "deploy --prod")],
-            updated_at: 2,
-        },
-        None,
-    );
-
+fn apply_field_diff_items_show_remote_command_and_preserve_local_notes() {
+    let snapshot = |command, updated_at| QuickCommandsSnapshot {
+        version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
+        categories: Vec::new(),
+        commands: vec![command],
+        updated_at,
+    };
     let selection = CloudSyncPreviewSelection {
         import_quick_commands: true,
         ..CloudSyncPreviewSelection::default()
     };
-    let local = CloudSyncLocalFieldDiffSnapshot {
-        quick_commands: Some(QuickCommandsSnapshot {
-            version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
-            categories: Vec::new(),
-            commands: vec![quick_command("cmd-1", "Deploy", "deploy --staging")],
-            updated_at: 1,
-        }),
-        ..CloudSyncLocalFieldDiffSnapshot::default()
-    };
-
-    let items = cloud_sync_apply_field_diff_items(&preview, &selection, &local);
-
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].status, CloudSyncFieldDiffStatus::Modified);
-    assert!(items[0].fields.iter().any(|field| {
-        field.label_key == "plugin.cloud_sync.diff_fields.command"
-            && field.before.as_deref() == Some("deploy --staging")
-            && field.after.as_deref() == Some("deploy --prod")
-    }));
-}
-
-#[test]
-fn apply_field_diff_items_show_effective_field_merge_result() {
-    let base_command = quick_command("cmd-1", "Deploy", "deploy --old");
-    let mut local_command = base_command.clone();
-    local_command.description = Some("local note".to_string());
-    let mut remote_command = base_command.clone();
-    remote_command.command = "deploy --prod".to_string();
-    let preview = structured_preview(
-        QuickCommandsSnapshot {
-            version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
-            categories: Vec::new(),
-            commands: vec![remote_command],
-            updated_at: 2,
-        },
-        Some(QuickCommandsSnapshot {
-            version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
-            categories: Vec::new(),
-            commands: vec![base_command],
-            updated_at: 1,
-        }),
-    );
-
-    let selection = CloudSyncPreviewSelection {
-        import_quick_commands: true,
-        ..CloudSyncPreviewSelection::default()
-    };
-    let local = CloudSyncLocalFieldDiffSnapshot {
-        quick_commands: Some(QuickCommandsSnapshot {
-            version: oxideterm_quick_commands::QUICK_COMMANDS_SCHEMA_VERSION,
-            categories: Vec::new(),
-            commands: vec![local_command],
-            updated_at: 3,
-        }),
-        ..CloudSyncLocalFieldDiffSnapshot::default()
-    };
-
-    let items = cloud_sync_apply_field_diff_items(&preview, &selection, &local);
-
-    assert_eq!(items.len(), 1);
-    assert!(items[0].fields.iter().any(|field| {
-        field.label_key == "plugin.cloud_sync.diff_fields.command"
-            && field.before.as_deref() == Some("deploy --old")
-            && field.after.as_deref() == Some("deploy --prod")
-            && field.merge_outcome == Some(CloudSyncFieldMergeOutcome::Remote)
-    }));
-    assert!(items[0].fields.iter().any(|field| {
-        field.label_key == "plugin.cloud_sync.diff_fields.description"
-            && field.before.as_deref() == Some("local note")
-            && field.after.as_deref() == Some("local note")
-            && field.merge_outcome == Some(CloudSyncFieldMergeOutcome::Local)
-    }));
+    for (base_text, local_text, local_note, local_updated_at) in [
+        (None, "deploy --staging", None, 1),
+        (Some("deploy --old"), "deploy --old", Some("local note"), 3),
+    ] {
+        let mut local_command = quick_command("cmd-1", "Deploy", local_text);
+        local_command.description = local_note.map(str::to_string);
+        let preview = structured_preview(
+            snapshot(quick_command("cmd-1", "Deploy", "deploy --prod"), 2),
+            base_text.map(|text| snapshot(quick_command("cmd-1", "Deploy", text), 1)),
+        );
+        let local = CloudSyncLocalFieldDiffSnapshot {
+            quick_commands: Some(snapshot(local_command, local_updated_at)),
+            ..CloudSyncLocalFieldDiffSnapshot::default()
+        };
+        let items = cloud_sync_apply_field_diff_items(&preview, &selection, &local);
+        assert_eq!(items.len(), 1, "base: {base_text:?}");
+        assert_eq!(items[0].status, CloudSyncFieldDiffStatus::Modified);
+        assert!(
+            items[0].fields.iter().any(|field| {
+                field.label_key == "plugin.cloud_sync.diff_fields.command"
+                    && field.before.as_deref() == Some(local_text)
+                    && field.after.as_deref() == Some("deploy --prod")
+                    && (base_text.is_none()
+                        || field.merge_outcome == Some(CloudSyncFieldMergeOutcome::Remote))
+            }),
+            "base: {base_text:?}"
+        );
+        if let Some(note) = local_note {
+            assert!(items[0].fields.iter().any(|field| {
+                field.label_key == "plugin.cloud_sync.diff_fields.description"
+                    && field.before.as_deref() == Some(note)
+                    && field.after.as_deref() == Some(note)
+                    && field.merge_outcome == Some(CloudSyncFieldMergeOutcome::Local)
+            }));
+        }
+    }
 }
 
 #[test]
@@ -303,6 +297,7 @@ fn structured_preview(
             serde_json::to_string(&remote_quick_commands).expect("remote quick commands"),
         ),
         serial_profiles_snapshot: None,
+        ble_profiles_snapshot: None,
         telnet_profiles_snapshot: None,
         mosh_profiles_snapshot: None,
         standalone_sftp_profiles_snapshot: None,
@@ -312,6 +307,7 @@ fn structured_preview(
         base_quick_commands_snapshot_json: base_quick_commands
             .map(|snapshot| serde_json::to_string(&snapshot).expect("base quick commands")),
         base_serial_profiles_snapshot: None,
+        base_ble_profiles_snapshot: None,
         base_telnet_profiles_snapshot: None,
         base_mosh_profiles_snapshot: None,
         base_standalone_sftp_profiles_snapshot: None,
@@ -354,4 +350,83 @@ fn quick_command(id: &str, name: &str, command: &str) -> QuickCommand {
         created_at: 1,
         updated_at: 1,
     }
+}
+
+#[test]
+fn plugin_profiles_appear_in_upload_selection_and_field_diffs_without_secret_references() {
+    let before: SavedConnectionsSyncSnapshot = serde_json::from_value(serde_json::json!({
+        "revision":"before", "exportedAt":"2026-10-19T00:00:00Z", "records":[],
+        "pluginProfiles":[{
+            "id":"custom", "plugin_id":"missing.provider", "type_id":"new-type", "name":"Device", "group":null,
+            "config":{"future/options":{"enabled":true}}, "credential_refs":{"auth/token":"private-local-reference"},
+            "created_at":"2026-10-19T00:00:00Z", "updated_at":"2026-10-19T00:00:00Z", "last_used_at":null
+        }]
+    })).unwrap();
+    let mut after = before.clone();
+    after.plugin_profiles[0]
+        .config
+        .insert("root/host".into(), serde_json::json!("device.local"));
+    let mut changes = Vec::new();
+    push_upload_connection_field_diffs(&mut changes, Some(&before), &after);
+    assert_eq!(changes[0].item_key, "custom");
+    assert_eq!(changes[0].status, CloudSyncFieldDiffStatus::Modified);
+    assert_eq!(
+        changes[0]
+            .fields
+            .iter()
+            .map(|f| f.label_key)
+            .collect::<Vec<_>>(),
+        vec!["plugin.cloud_sync.diff_fields.plugin_configuration"]
+    );
+    let displayed: serde_json::Value =
+        serde_json::from_str(changes[0].fields[0].after.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        displayed,
+        serde_json::json!({"pluginId":"missing.provider","typeId":"new-type","config":{"future/options":{"enabled":true},"root/host":"device.local"}})
+    );
+    let local = CloudSyncLocalFieldDiffSnapshot {
+        connections: Some(after),
+        ..Default::default()
+    };
+    let mut selection = crate::selection::CloudSyncUploadSelection::from_scope_and_local_snapshot(
+        &SyncScope::default(),
+        &local,
+    );
+    assert_eq!(selection.connection_item_ids, ["custom".to_owned()].into());
+    selection.selected_connection_ids = Some(BTreeSet::new());
+    assert_eq!(
+        selection.item_filter().connection_ids,
+        Some(BTreeSet::new())
+    );
+}
+
+#[test]
+fn local_profile_icon_change_appears_in_sync_preview() {
+    let before: SavedConnectionsSyncSnapshot = serde_json::from_value(serde_json::json!({
+        "revision": "before", "exportedAt": "2026-09-23T00:00:00Z", "records": [],
+        "localTerminalProfiles": [{
+            "id": "project", "name": "Project", "icon": "terminal",
+            "created_at": "2026-09-23T00:00:00Z", "updated_at": "2026-09-23T00:00:00Z"
+        }]
+    }))
+    .unwrap();
+    let mut after = before.clone();
+    after.local_terminal_profiles[0].icon = Some("debian".into());
+    let mut changes = Vec::new();
+    push_upload_connection_field_diffs(&mut changes, Some(&before), &after);
+    assert_eq!(
+        changes,
+        vec![CloudSyncFieldDiffItem {
+            section_label_key: "plugin.cloud_sync.settings.sync_connections",
+            item_key: "project".into(),
+            item_name: "Project".into(),
+            status: CloudSyncFieldDiffStatus::Modified,
+            fields: vec![CloudSyncFieldDiffField {
+                label_key: "sessionManager.edit_properties.icon",
+                before: Some("terminal".into()),
+                after: Some("debian".into()),
+                merge_outcome: None,
+            }],
+        }]
+    );
 }

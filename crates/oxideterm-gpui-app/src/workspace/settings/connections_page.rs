@@ -2,8 +2,6 @@ use super::*;
 
 use app_store_distribution::dirs_compat;
 
-pub(in crate::workspace) const CONNECTION_IDLE_TIMEOUT_CONTROL_WIDTH: f32 = 320.0; // Keep the standalone idle-timeout select from expanding into side panels.
-pub(in crate::workspace) const CONNECTION_RESPONSIVE_FIELD_BASIS: f32 = 240.0; // Preferred field width before a settings row redistributes space.
 pub(in crate::workspace) const CONNECTION_IMPORT_SOURCE_BASIS: f32 = 220.0; // Match the desktop source column while allowing narrow panes to wrap.
 pub(in crate::workspace) const CONNECTION_IMPORT_PATH_BASIS: f32 = 420.0; // Give localized path actions room before they move below the source picker.
 pub(in crate::workspace) const CONNECTION_IMPORT_PREVIEW_ACTIONS_BASIS: f32 = 420.0; // Keep preview controls together until the toolbar wraps.
@@ -624,6 +622,7 @@ impl WorkspaceApp {
             3 => self.settings_ssh_section(0, cx),
             4 => self.ssh_config_import_section(cx),
             5 => self.connection_importers_section(cx),
+            6 => self.settings_known_hosts_section(cx),
             _ => div().into_any_element(),
         }
     }
@@ -717,8 +716,8 @@ impl WorkspaceApp {
             .w_full()
             .min_w_0()
             .flex()
-            .flex_wrap()
-            .gap(px(32.0))
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_card_gap))
             .child(self.connection_labeled_input(
                 "settings_view.connections.default_username",
                 SettingsInput::ConnectionDefaultUsername,
@@ -744,23 +743,17 @@ impl WorkspaceApp {
         placeholder: String,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .min_w_0()
-            .max_w_full()
-            .flex_1()
-            .flex_basis(px(CONNECTION_RESPONSIVE_FIELD_BASIS))
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t(label_key)),
-            )
-            .child(self.settings_text_input_control_fill(input, value, placeholder, cx))
-            .into_any_element()
+        let width = if input == SettingsInput::ConnectionDefaultPort {
+            self.tokens.metrics.settings_number_input_width
+        } else {
+            self.tokens.metrics.settings_select_width
+        };
+        self.setting_row(
+            label_key,
+            "",
+            self.settings_text_input_control(input, value, placeholder, width, cx),
+            cx,
+        )
     }
 
     pub(in crate::workspace) fn connection_idle_timeout_control(
@@ -775,7 +768,7 @@ impl WorkspaceApp {
             select_id,
             value,
             false,
-            Some(CONNECTION_IDLE_TIMEOUT_CONTROL_WIDTH),
+            Some(self.tokens.metrics.settings_select_width),
             cx,
         );
 
@@ -800,68 +793,88 @@ impl WorkspaceApp {
             .allow_proxy_command;
         self.connection_section(
             "settings_view.connections.ssh_config.title",
-            "settings_view.connections.ssh_config.description",
+            "",
             vec![
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(self.ssh_config_source_description())
+                    .into_any_element(),
                 self.setting_row(
                     "settings_view.connections.ssh_config.auto_load",
                     "settings_view.connections.ssh_config.auto_load_hint",
-                    checkbox(&self.tokens, String::new(), auto_load_hosts)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.edit_settings(
-                                    |settings| {
-                                        set_ssh_config_auto_load_hosts(settings, !auto_load_hosts)
-                                    },
-                                    cx,
-                                );
-                                this.refresh_session_manager_ssh_config_hosts(cx);
-                                if this.command_palette.read(cx).is_open() {
-                                    this.load_command_palette_ssh_config_hosts(cx);
-                                }
-                            }),
-                        )
-                        .into_any_element(),
+                    checkbox(
+                        &self.tokens,
+                        "ssh-config-auto-load",
+                        String::new(),
+                        auto_load_hosts,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.edit_settings(
+                                |settings| {
+                                    set_ssh_config_auto_load_hosts(settings, !auto_load_hosts)
+                                },
+                                cx,
+                            );
+                            this.refresh_session_manager_ssh_config_hosts(cx);
+                            if this.command_palette.read(cx).is_open() {
+                                this.load_command_palette_ssh_config_hosts(cx);
+                            }
+                        }),
+                    )
+                    .into_any_element(),
                     cx,
                 ),
                 self.setting_row(
                     "settings_view.connections.ssh_config.auto_sync",
                     "settings_view.connections.ssh_config.auto_sync_hint",
-                    checkbox(&self.tokens, String::new(), auto_sync_hosts)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.edit_settings(
-                                    |settings| {
-                                        set_ssh_config_auto_sync_hosts(settings, !auto_sync_hosts)
-                                    },
-                                    cx,
-                                );
-                                this.sync_ssh_config_sync_service();
-                            }),
-                        )
-                        .into_any_element(),
+                    checkbox(
+                        &self.tokens,
+                        "ssh-config-auto-sync",
+                        String::new(),
+                        auto_sync_hosts,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.edit_settings(
+                                |settings| {
+                                    set_ssh_config_auto_sync_hosts(settings, !auto_sync_hosts)
+                                },
+                                cx,
+                            );
+                            this.sync_ssh_config_sync_service();
+                        }),
+                    )
+                    .into_any_element(),
                     cx,
                 ),
                 self.setting_row(
                     "settings_view.connections.ssh_config.allow_proxy_command",
                     "settings_view.connections.ssh_config.allow_proxy_command_hint",
-                    checkbox(&self.tokens, String::new(), allow_proxy_command)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.edit_settings(
-                                    |settings| {
-                                        set_ssh_config_allow_proxy_command(
-                                            settings,
-                                            !allow_proxy_command,
-                                        )
-                                    },
-                                    cx,
-                                );
-                            }),
-                        )
-                        .into_any_element(),
+                    checkbox(
+                        &self.tokens,
+                        "ssh-config-allow-proxy-command",
+                        String::new(),
+                        allow_proxy_command,
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.edit_settings(
+                                |settings| {
+                                    set_ssh_config_allow_proxy_command(
+                                        settings,
+                                        !allow_proxy_command,
+                                    )
+                                },
+                                cx,
+                            );
+                        }),
+                    )
+                    .into_any_element(),
                     cx,
                 ),
                 div()
@@ -999,8 +1012,7 @@ impl WorkspaceApp {
                     ))
                     .child(dialog_description(
                         &self.tokens,
-                        self.i18n
-                            .t("settings_view.connections.ssh_config.description"),
+                        self.ssh_config_source_description(),
                     )),
             )
             .child(body)
@@ -1318,6 +1330,17 @@ impl WorkspaceApp {
                     .t("settings_view.connections.ssh_config.already_imported"),
             )
             .into_any_element()
+    }
+
+    fn ssh_config_source_description(&self) -> String {
+        self.i18n
+            .t("settings_view.connections.ssh_config.description")
+            .replace(
+                "{{path}}",
+                &oxideterm_connections::default_ssh_config_path()
+                    .display()
+                    .to_string(),
+            )
     }
 
     pub(in crate::workspace) fn ssh_config_empty_state(&self) -> AnyElement {
@@ -2500,12 +2523,16 @@ impl WorkspaceApp {
         let form = dialog_content(&self.tokens)
             .w(px(520.0))
             .max_w(relative(0.92))
+            .max_h(relative(0.90))
+            .flex()
+            .flex_col()
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                 cx.stop_propagation();
             })
             .child(
                 dialog_header(&self.tokens)
+                    .flex_shrink_0()
                     .child(dialog_title(&self.tokens, self.i18n.t(title_key)))
                     .when(!description_key.is_empty(), |header| {
                         header.child(dialog_description(
@@ -2516,6 +2543,11 @@ impl WorkspaceApp {
             )
             .child(
                 div()
+                    .id("managed-key-dialog-scroll")
+                    .min_h(px(0.0))
+                    .selectable_overflow_y_scrollbar(
+                        &self.selectable_text_scroll_handle("managed-key-dialog-scroll"),
+                    )
                     .px(px(24.0))
                     .py(px(18.0))
                     .flex()
@@ -2525,6 +2557,7 @@ impl WorkspaceApp {
             )
             .child(
                 dialog_footer(&self.tokens)
+                    .flex_shrink_0()
                     .child(self.standard_footer_action_button(
                         self.i18n.t("common.actions.cancel"),
                         ButtonVariant::Outline,
@@ -2535,14 +2568,17 @@ impl WorkspaceApp {
                         },
                         cx,
                     ))
-                    .child(self.standard_footer_action_button(
-                        confirm_label,
-                        ButtonVariant::Default,
-                        ConfirmDialogAction::Confirm,
-                        !can_confirm,
-                        confirm,
-                        cx,
-                    )),
+                    .child(
+                        self.standard_footer_action_button(
+                            confirm_label,
+                            ButtonVariant::Default,
+                            ConfirmDialogAction::Confirm,
+                            !can_confirm,
+                            confirm,
+                            cx,
+                        )
+                        .debug_selector(|| "managed-key-confirm".into()),
+                    ),
             );
         settings_dialog_transition(
             &self.tokens,
@@ -2693,7 +2729,7 @@ impl WorkspaceApp {
                     .text_color(rgb(self.tokens.ui.text))
                     .child(self.i18n.t("modals.managed_key.paste.private_key")),
             )
-            .child(control)
+            .child(self.settings_multiline_input_viewport(target, control.into_any_element()))
             .into_any_element()
     }
 
@@ -3345,6 +3381,117 @@ mod settings_connection_entity_tests {
     use gpui::{AppContext, TestAppContext};
 
     use super::*;
+
+    #[gpui::test]
+    fn managed_key_long_paste_keeps_import_visible(cx: &mut TestAppContext) {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_KEY_LAYOUT_TEST_DIR";
+        if std::env::var_os(fixture_key).is_none() {
+            // Isolate settings and key storage from the maintainer's profile.
+            let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+            let child = directory.path().join(executable.file_name().unwrap());
+            std::fs::hard_link(&executable, &child).unwrap();
+            std::fs::write(directory.path().join("portable"), []).unwrap();
+            let output = std::process::Command::new(child)
+                .args([cx.test_function_name().unwrap(), "--nocapture"])
+                .env(fixture_key, directory.path())
+                .env_remove("APPIMAGE")
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        let mut store = SettingsStore::load_default().unwrap();
+        store.settings_mut().onboarding_completed = true;
+        store.settings_mut().onboarding_disclaimer_accepted = true;
+        store.settings_mut().ssh_config.auto_load_hosts = false;
+        store.save().unwrap();
+        cx.executor().allow_parking();
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            crate::workspace::window_shell::WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+        let input = SettingsInput::ManagedKeyPastePrivateKey;
+        let text = format!("{}\n", "synthetic-text-".repeat(12)).repeat(50);
+        workspace.update_in(cx, |this, window, cx| {
+            this.open_settings(window, cx);
+            this.open_managed_key_paste_dialog(cx);
+            this.settings_workspace.update(cx, |settings, cx| {
+                settings.focus_settings_entity_input(input, cx);
+            });
+            window.focus(&this.focus_handle, cx);
+        });
+        cx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone())));
+        workspace.update(cx, |this, cx| {
+            assert!(this.paste_active_text_input(cx));
+            assert_eq!(
+                this.settings_workspace
+                    .read(cx)
+                    .settings_entity_input_value(input),
+                Some(text.as_str())
+            );
+        });
+        cx.run_until_parked();
+        for height in [600.0, 420.0] {
+            cx.simulate_resize(gpui::size(px(800.0), px(height)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let button = cx.debug_bounds("managed-key-confirm").unwrap();
+            assert!(
+                button.top() >= px(0.0) && button.bottom() <= px(height),
+                "{button:?}"
+            );
+            let anchor = workspace.read_with(cx, |this, _| {
+                this.text_input_anchors
+                    .get(WorkspaceImeTarget::Settings(input).anchor_id())
+                    .unwrap()
+                    .bounds
+            });
+            // A physical line has exactly one line box even when its text is wide.
+            assert!(anchor.size.height >= px(50.0 * input.textarea_line_height()));
+            let scroll = workspace.read_with(cx, |this, _| {
+                this.selectable_text_scroll_handle(format!(
+                    "multiline-input-{}",
+                    WorkspaceImeTarget::Settings(input).anchor_id().0
+                ))
+            });
+            assert!(
+                scroll.max_offset().x > px(0.0),
+                "long lines must be horizontally reachable"
+            );
+            assert!(
+                scroll.max_offset().y > px(0.0),
+                "later lines must be vertically reachable"
+            );
+            scroll.set_offset(point(px(-80.0), px(-100.0)));
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            let scrolled = workspace.read_with(cx, |this, _| {
+                this.text_input_anchors
+                    .get(WorkspaceImeTarget::Settings(input).anchor_id())
+                    .unwrap()
+                    .bounds
+            });
+            assert_eq!(scrolled.origin, anchor.origin + scroll.offset());
+            scroll.set_offset(point(px(0.0), px(0.0)));
+        }
+        let button = cx.debug_bounds("managed-key-confirm").unwrap();
+        cx.simulate_click(button.center(), gpui::Modifiers::default());
+        workspace.read_with(cx, |this, cx| {
+            // Clicking consumed the draft through the actual import handler.
+            assert_eq!(
+                this.settings_workspace
+                    .read(cx)
+                    .settings_entity_input_value(input),
+                Some("")
+            );
+        });
+    }
 
     #[gpui::test]
     fn managed_key_paste_request_moves_secrets_out_of_entity(cx: &mut TestAppContext) {

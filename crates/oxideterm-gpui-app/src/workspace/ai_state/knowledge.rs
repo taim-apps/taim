@@ -23,6 +23,25 @@ pub(in crate::workspace) enum KnowledgeEmbeddingSource {
         persisted: Option<(String, u64)>,
     },
 }
+
+fn knowledge_audit(target: &str, action: &str) -> oxideterm_audit::AuditOperation {
+    let context = oxideterm_audit::AuditContext::current_request()
+        .or_else(oxideterm_audit::AuditContext::current)
+        .map(|mut context| {
+            if context.source == oxideterm_audit::AuditSource::Application {
+                context.source = oxideterm_audit::AuditSource::User;
+            }
+            context.target = Some(oxideterm_audit::redact(target));
+            context
+        });
+    oxideterm_audit::AuditOperation::in_context(
+        context.as_ref(),
+        oxideterm_audit::AuditCategory::File,
+        action,
+        None,
+    )
+}
+
 pub(in crate::workspace) enum KnowledgeExternalSyncOutcome {
     NoEdit,
     NoChanges,
@@ -30,11 +49,19 @@ pub(in crate::workspace) enum KnowledgeExternalSyncOutcome {
     Failed,
 }
 
+struct KnowledgeCollectionStats {
+    key: (String, u64),
+    value: oxideterm_ai::RagStatsResponse,
+}
+
 /// Page-local Knowledge state whose lifetime follows the AI workspace entity.
 ///
 /// The type intentionally has no `Debug` implementation because drafts and
 /// external-edit metadata can describe user-owned document content.
 pub(in crate::workspace) struct KnowledgePageState {
+    stats_request: Option<(String, u64)>,
+    stats: Option<KnowledgeCollectionStats>,
+    stats_task: Option<Task<()>>,
     pub(super) selected_collection_id: Option<String>,
     pub(super) document_page: usize,
     pub(super) create_dialog_open: bool,
@@ -62,6 +89,9 @@ pub(in crate::workspace) struct KnowledgePageState {
 impl Default for KnowledgePageState {
     fn default() -> Self {
         Self {
+            stats_request: None,
+            stats: None,
+            stats_task: None,
             selected_collection_id: None,
             document_page: 0,
             create_dialog_open: false,
@@ -99,6 +129,56 @@ impl KnowledgePageState {
 }
 
 impl AiWorkspaceEntity {
+    pub(in crate::workspace) fn knowledge_stats_cache_key(&self) -> Option<&(String, u64)> {
+        self.knowledge_page.stats.as_ref().map(|stats| &stats.key)
+    }
+
+    pub(in crate::workspace) fn request_knowledge_collection_stats(
+        &mut self,
+        collection_id: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<oxideterm_ai::RagStatsResponse> {
+        let store = self.rag_store();
+        let key = (collection_id.to_owned(), store.collection_stats_revision());
+        self.knowledge_page.stats_request = Some(key.clone());
+        if let Some(stats) = &self.knowledge_page.stats
+            && stats.key == key
+        {
+            return Some(stats.value.clone());
+        }
+        // One worker at a time, even when selection or data changes during a read.
+        // Only the most recently requested collection/revision can publish its result.
+        if self.knowledge_page.stats_task.is_none() {
+            let task = cx.spawn(async move |entity, cx| {
+                let read_store = store.clone();
+                let collection = key.0.clone();
+                let value = cx
+                    .background_executor()
+                    .spawn(async move {
+                        oxideterm_ai::rag_get_collection_stats(&read_store, &collection).ok()
+                    })
+                    .await;
+                let _ = entity.update(cx, |entity, cx| {
+                    let current = entity.knowledge_page.stats_request.as_ref() == Some(&key)
+                        && store.collection_stats_revision() == key.1;
+                    let loaded = value.is_some();
+                    if current {
+                        entity.knowledge_page.stats =
+                            value.map(|value| KnowledgeCollectionStats { key, value });
+                    }
+                    entity.knowledge_page.stats_task = None;
+                    // A failed read can retry on the next user-driven render without a retry loop.
+                    if loaded || !current {
+                        entity.emit_knowledge_page_changed(cx);
+                    }
+                });
+            });
+            // Dropping the entity cancels delivery; the worker owns no UI or document content.
+            self.knowledge_page.stats_task = Some(task);
+        }
+        None
+    }
+
     fn emit_knowledge_page_changed(&self, cx: &mut Context<Self>) {
         cx.emit(AiWorkspaceEvent::KnowledgePageChanged);
         cx.notify();
@@ -355,6 +435,9 @@ impl AiWorkspaceEntity {
             self.knowledge_page.new_collection_connection_id = None;
             self.knowledge_page.create_presence.reopen();
             self.knowledge_page.create_exit_task = None;
+            if self.focused_settings_input == Some(SettingsInput::KnowledgeCollectionName) {
+                self.clear_focused_settings_input();
+            }
         }
     }
 
@@ -442,11 +525,19 @@ impl AiWorkspaceEntity {
             Some(connection_id) => oxideterm_ai::RagDocScopeRequest::Connection { connection_id },
             None => oxideterm_ai::RagDocScopeRequest::Global,
         };
+        let mut audit = knowledge_audit("new_collection", "knowledge_collection_create");
         match oxideterm_ai::rag_create_collection(
             &store,
             oxideterm_ai::RagCreateCollectionRequest { name, scope },
         ) {
             Ok(collection) => {
+                audit.summary(&collection.id);
+                audit.finish(
+                    oxideterm_audit::AuditOutcome::Succeeded,
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
                 self.select_knowledge_collection(collection.id);
                 self.knowledge_page.new_collection_name.clear();
                 self.knowledge_page.new_collection_connection_id = None;
@@ -454,6 +545,12 @@ impl AiWorkspaceEntity {
                 true
             }
             Err(_) => {
+                audit.finish(
+                    oxideterm_audit::AuditOutcome::Failed,
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
                 self.knowledge_page.error = Some(error_message);
                 false
             }
@@ -473,6 +570,7 @@ impl AiWorkspaceEntity {
         if title.is_empty() {
             return None;
         }
+        let mut audit = knowledge_audit(&collection_id, "knowledge_document_create");
         match oxideterm_ai::rag_create_blank_document(
             &store,
             oxideterm_ai::RagCreateBlankDocumentRequest {
@@ -482,11 +580,24 @@ impl AiWorkspaceEntity {
             },
         ) {
             Ok(document) => {
+                audit.summary(&document.id);
+                audit.finish(
+                    oxideterm_audit::AuditOutcome::Succeeded,
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
                 self.knowledge_page.new_document_title.clear();
                 self.knowledge_page.new_document_error = None;
                 Some((document, self.knowledge_page.new_document_open_in_workspace))
             }
             Err(_) => {
+                audit.finish(
+                    oxideterm_audit::AuditOutcome::Failed,
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
                 self.knowledge_page.new_document_error = Some(error_message);
                 None
             }
@@ -498,10 +609,23 @@ impl AiWorkspaceEntity {
         collection_id: &str,
         error_message: String,
     ) -> bool {
+        let audit = knowledge_audit(collection_id, "knowledge_collection_delete");
         if oxideterm_ai::rag_delete_collection(&self.rag_store(), collection_id).is_err() {
+            audit.finish(
+                oxideterm_audit::AuditOutcome::Failed,
+                oxideterm_audit::AuditEvidence::Protocol,
+                None,
+                None,
+            );
             self.knowledge_page.error = Some(error_message);
             return false;
         }
+        audit.finish(
+            oxideterm_audit::AuditOutcome::Succeeded,
+            oxideterm_audit::AuditEvidence::Protocol,
+            None,
+            None,
+        );
         if self.knowledge_page.selected_collection_id.as_deref() == Some(collection_id) {
             self.knowledge_page.selected_collection_id = None;
         }
@@ -515,10 +639,23 @@ impl AiWorkspaceEntity {
         document_id: &str,
         error_message: String,
     ) -> bool {
+        let audit = knowledge_audit(document_id, "knowledge_document_delete");
         if oxideterm_ai::rag_remove_document(&self.rag_store(), document_id).is_err() {
+            audit.finish(
+                oxideterm_audit::AuditOutcome::Failed,
+                oxideterm_audit::AuditEvidence::Protocol,
+                None,
+                None,
+            );
             self.knowledge_page.error = Some(error_message);
             return false;
         }
+        audit.finish(
+            oxideterm_audit::AuditOutcome::Succeeded,
+            oxideterm_audit::AuditEvidence::Protocol,
+            None,
+            None,
+        );
         if self
             .knowledge_page
             .external_edit
@@ -668,6 +805,8 @@ impl AiWorkspaceEntity {
             return false;
         }
         let store = self.rag_store();
+        let audit_context = oxideterm_audit::AuditContext::current_request()
+            .or_else(oxideterm_audit::AuditContext::current);
         let task = cx.spawn(async move |entity, cx| {
             let Some(paths) = paths.await.filter(|paths| !paths.is_empty()) else {
                 let _ = entity.update(cx, |entity, _cx| {
@@ -676,17 +815,32 @@ impl AiWorkspaceEntity {
                 return;
             };
             let total = paths.len();
+            let mut audit = audit_context.as_ref().map(|context| {
+                let mut context = context.clone();
+                if context.source == oxideterm_audit::AuditSource::Application {
+                    context.source = oxideterm_audit::AuditSource::User;
+                }
+                context.target = Some(oxideterm_audit::redact(&collection_id));
+                context.operation(
+                    oxideterm_audit::AuditCategory::File,
+                    "knowledge_import",
+                    None,
+                )
+            });
             let _ = entity.update(cx, |entity, cx| {
                 entity.knowledge_page.import_progress = Some((0, total));
                 entity.knowledge_page.error = None;
                 entity.emit_knowledge_page_changed(cx);
             });
             let mut failed = false;
+            let mut imported = 0usize;
             for (index, path) in paths.iter().enumerate() {
                 if oxideterm_settings_model::import_knowledge_file(&store, &collection_id, path)
                     .is_err()
                 {
                     failed = true;
+                } else {
+                    imported += 1;
                 }
                 let current = index + 1;
                 let _ = entity.update(cx, |entity, cx| {
@@ -696,6 +850,25 @@ impl AiWorkspaceEntity {
                 if failed {
                     break;
                 }
+            }
+            if let Some(audit) = audit.as_mut() {
+                audit.summary(&format!("files={imported}/{total}"));
+            }
+            if let Some(audit) = audit {
+                audit.finish(
+                    if failed {
+                        if imported > 0 {
+                            oxideterm_audit::AuditOutcome::Partial
+                        } else {
+                            oxideterm_audit::AuditOutcome::Failed
+                        }
+                    } else {
+                        oxideterm_audit::AuditOutcome::Succeeded
+                    },
+                    oxideterm_audit::AuditEvidence::Protocol,
+                    None,
+                    None,
+                );
             }
             let _ = entity.update(cx, |entity, cx| {
                 entity.knowledge_page.import_progress = None;

@@ -1,6 +1,26 @@
+#[derive(Serialize, Deserialize)]
 enum SavedConnectionsStoreFileCheckpoint {
     Missing,
     Present(Vec<u8>),
+}
+
+fn audit_configuration_snapshot<T>(
+    kind: &'static str,
+    build: impl FnOnce() -> Result<T>,
+    count: impl FnOnce(&T) -> usize,
+) -> Result<T> {
+    let mut audit = oxideterm_audit::AuditOperation::in_context(
+        oxideterm_audit::AuditContext::current_request().as_ref(),
+        oxideterm_audit::AuditCategory::Configuration,
+        "configuration_snapshot_create",
+        Some(kind),
+    );
+    let result = build();
+    if let Ok(snapshot) = &result {
+        audit.summary(&format!("{kind}:records={}", count(snapshot)));
+    }
+    audit.result(&result);
+    result
 }
 
 /// Opaque rollback state for the complete connection store.
@@ -10,6 +30,7 @@ enum SavedConnectionsStoreFileCheckpoint {
 /// It deliberately does not read or copy keychain secrets, so operations that
 /// create new keychain entries must separately track those entries for cleanup.
 #[must_use = "connection store checkpoints should be restored or deliberately discarded"]
+#[derive(Serialize, Deserialize)]
 pub struct ConnectionStoreCheckpoint {
     store_path: PathBuf,
     original_data: ConnectionStoreData,
@@ -67,6 +88,7 @@ impl fmt::Debug for PreparedSavedConnectionsSync {
 /// Failed keychain deletions remain pending so callers can retry without
 /// rolling back already committed connection data.
 #[must_use = "committed sync cleanup should be finalized"]
+#[derive(Serialize, Deserialize)]
 pub struct SavedConnectionsSyncCleanup {
     store_path: PathBuf,
     outcome: ApplySavedConnectionsSyncOutcome,
@@ -138,39 +160,73 @@ impl ConnectionStore {
     }
 
     pub fn export_saved_connections_snapshot(&self) -> Result<SavedConnectionsSyncSnapshot> {
-        build_saved_connections_sync_snapshot(&self.data)
+        audit_configuration_snapshot("saved_connections", || build_saved_connections_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn export_serial_profiles_snapshot(&self) -> Result<SerialProfilesSyncSnapshot> {
-        build_serial_profiles_sync_snapshot(&self.data)
+        audit_configuration_snapshot("serial_profiles", || build_serial_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
+    }
+
+    pub fn export_ble_profiles_snapshot(&self) -> Result<BleProfilesSyncSnapshot> {
+        audit_configuration_snapshot("ble_profiles", || build_ble_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn export_telnet_profiles_snapshot(&self) -> Result<TelnetProfilesSyncSnapshot> {
-        build_telnet_profiles_sync_snapshot(&self.data)
+        audit_configuration_snapshot("telnet_profiles", || build_telnet_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn export_mosh_profiles_snapshot(&self) -> Result<MoshProfilesSyncSnapshot> {
-        build_mosh_profiles_sync_snapshot(&self.data)
+        audit_configuration_snapshot("mosh_profiles", || build_mosh_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn export_standalone_sftp_profiles_snapshot(
         &self,
     ) -> Result<StandaloneSftpProfilesSyncSnapshot> {
-        build_standalone_sftp_profiles_sync_snapshot(&self.data)
+        audit_configuration_snapshot("sftp_profiles", || build_standalone_sftp_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn export_remote_desktop_profiles_snapshot(
         &self,
     ) -> Result<RemoteDesktopProfilesSyncSnapshot> {
-        build_remote_desktop_profiles_sync_snapshot(&self.data)
+        audit_configuration_snapshot("remote_desktop_profiles", || build_remote_desktop_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
     pub fn local_sync_metadata(&self) -> Result<LocalSyncMetadata> {
-        let snapshot = self.export_saved_connections_snapshot()?;
+        let snapshot = build_saved_connections_sync_snapshot(&self.data)?;
         let saved_connections_updated_at = snapshot
             .records
             .iter()
             .map(|record| record.updated_at.clone())
+            .chain(
+                snapshot
+                    .local_terminal_profiles
+                    .iter()
+                    .map(|p| p.updated_at.to_rfc3339()),
+            )
+            .chain(
+                snapshot
+                    .local_terminal_tombstones
+                    .iter()
+                    .map(|p| p.deleted_at.to_rfc3339()),
+            )
+            .chain(
+                snapshot
+                    .plugin_profiles
+                    .iter()
+                    .map(|p| p.updated_at.to_rfc3339()),
+            )
+            .chain(
+                snapshot
+                    .plugin_tombstones
+                    .iter()
+                    .map(|p| p.deleted_at.to_rfc3339()),
+            )
+            .chain(
+                snapshot
+                    .totp_credentials
+                    .iter()
+                    .map(|p| p.updated_at.to_rfc3339()),
+            )
             .max()
             .unwrap_or_else(|| snapshot.exported_at.clone());
 
@@ -185,6 +241,13 @@ impl ConnectionStore {
         snapshot: SavedConnectionsSyncSnapshot,
         strategy: SavedConnectionsConflictStrategy,
     ) -> Result<ApplySavedConnectionsSyncOutcome> {
+        let mut audit = oxideterm_audit::AuditOperation::begin(
+            oxideterm_audit::AuditCategory::Configuration,
+            "configuration_snapshot_apply",
+            None,
+            Some("saved_connections"),
+        );
+        let audit_result = (|| {
         let prepared = self.prepare_saved_connections_snapshot(snapshot, strategy)?;
         let mut cleanup = self.commit_prepared_saved_connections_snapshot(prepared)?;
         let outcome = cleanup.outcome().clone();
@@ -194,6 +257,29 @@ impl ConnectionStore {
         // commit/finalize API so failed cleanup remains available for retry.
         let _ = self.finalize_saved_connections_sync_cleanup(&mut cleanup);
         Ok(outcome)
+        })();
+        let outcome = match &audit_result {
+                Ok(outcome) => {
+                    audit.summary(&format!(
+                        "saved_connections:applied={},deleted={}",
+                        outcome.result.applied,
+                        outcome.deleted_connection_ids.len(),
+                    ));
+                    if outcome.result.applied == 0 && outcome.deleted_connection_ids.is_empty() {
+                        oxideterm_audit::AuditOutcome::Unchanged
+                    } else {
+                        oxideterm_audit::AuditOutcome::Succeeded
+                    }
+                }
+                Err(_) => oxideterm_audit::AuditOutcome::Failed,
+            };
+        audit.finish(
+            outcome,
+            oxideterm_audit::AuditEvidence::Protocol,
+            None,
+            None,
+        );
+        audit_result
     }
 
     pub fn prepare_saved_connections_snapshot(
@@ -329,6 +415,35 @@ impl ConnectionStore {
                 self.add_connection(next_connection);
                 result.applied += 1;
             }
+            self.apply_local_terminal_profiles(
+                snapshot.local_terminal_profiles,
+                snapshot.local_terminal_tombstones,
+                strategy,
+                &mut result,
+            )?;
+            let old_plugin_refs = self
+                .data
+                .plugin_profiles
+                .iter()
+                .flat_map(|p| p.credential_refs.values().flatten().cloned())
+                .collect::<HashSet<_>>();
+            self.apply_plugin_profiles(
+                snapshot.plugin_profiles,
+                snapshot.plugin_tombstones,
+                strategy,
+                &mut result,
+            )?;
+            let next_plugin_refs = self
+                .data
+                .plugin_profiles
+                .iter()
+                .flat_map(|p| p.credential_refs.values().flatten().cloned())
+                .collect::<HashSet<_>>();
+            keychain_ids_to_delete.extend(old_plugin_refs.difference(&next_plugin_refs).cloned());
+            result.applied += self.merge_totp_credentials(
+                snapshot.totp_credentials,
+                strategy == SavedConnectionsConflictStrategy::Replace,
+            )?;
             self.normalize();
             if result.applied > 0 {
                 self.save()?;
@@ -400,9 +515,12 @@ impl ConnectionStore {
         pending_privilege_keychain_ids.append(&mut self.data.pending_privilege_keychain_cleanup);
         pending_privilege_keychain_ids.sort();
         pending_privilege_keychain_ids.dedup();
+        let active_privilege_ids = collect_active_privilege_keychain_ids(&self.data);
         let mut failed_privilege_keychain_ids = Vec::new();
         for keychain_id in pending_privilege_keychain_ids {
-            if self.privilege_keychain.delete(&keychain_id).is_err() {
+            if !active_privilege_ids.contains(&keychain_id)
+                && self.privilege_keychain.delete(&keychain_id).is_err()
+            {
                 failed_privilege_keychain_ids.push(keychain_id);
             }
         }
@@ -455,7 +573,44 @@ impl ConnectionStore {
             profile.validate()?;
         }
         let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .serial_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.serial_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.serial_profiles.len();
+        self.data.serial_profiles.retain(|profile| {
+            !self
+                .data
+                .serial_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.serial_profiles.len() != record_count;
         for profile in snapshot.records {
+            // A deletion that postdates the incoming record suppresses it; a
+            // record re-created after the deletion keeps its newer timestamp
+            // and must survive.
+            if self
+                .data
+                .serial_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
             if let Some(existing) = self
                 .data
                 .serial_profiles
@@ -471,7 +626,76 @@ impl ConnectionStore {
                 applied += 1;
             }
         }
-        if applied > 0 {
+        changed |= applied > 0;
+        if changed {
+            self.normalize();
+            self.save()?;
+        }
+        Ok(applied)
+    }
+
+    pub fn apply_ble_profiles_snapshot(
+        &mut self,
+        snapshot: BleProfilesSyncSnapshot,
+    ) -> Result<usize> {
+        // Validate the complete batch before mutating store data so a bad late
+        // record cannot leave earlier profiles applied in memory.
+        for profile in &snapshot.records {
+            profile.validate()?;
+        }
+        let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .ble_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.ble_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.ble_profiles.len();
+        self.data.ble_profiles.retain(|profile| {
+            !self
+                .data
+                .ble_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.ble_profiles.len() != record_count;
+        for profile in snapshot.records {
+            if self
+                .data
+                .ble_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
+            if let Some(existing) = self
+                .data
+                .ble_profiles
+                .iter_mut()
+                .find(|existing| existing.id == profile.id)
+            {
+                if profile.updated_at >= existing.updated_at {
+                    *existing = profile;
+                    applied += 1;
+                }
+            } else {
+                self.data.ble_profiles.push(profile);
+                applied += 1;
+            }
+        }
+        changed |= applied > 0;
+        if changed {
             self.normalize();
             self.save()?;
         }
@@ -487,7 +711,41 @@ impl ConnectionStore {
             profile.validate()?;
         }
         let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .telnet_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.telnet_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.telnet_profiles.len();
+        self.data.telnet_profiles.retain(|profile| {
+            !self
+                .data
+                .telnet_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.telnet_profiles.len() != record_count;
         for mut profile in snapshot.records {
+            if self
+                .data
+                .telnet_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
             profile.upstream_proxy = portable_upstream_proxy(&profile.upstream_proxy);
             if let Some(existing) = self
                 .data
@@ -508,7 +766,8 @@ impl ConnectionStore {
                 applied += 1;
             }
         }
-        if applied > 0 {
+        changed |= applied > 0;
+        if changed {
             self.normalize();
             self.save()?;
         }
@@ -524,7 +783,41 @@ impl ConnectionStore {
             profile.validate()?;
         }
         let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .remote_desktop_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.remote_desktop_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.remote_desktop_profiles.len();
+        self.data.remote_desktop_profiles.retain(|profile| {
+            !self
+                .data
+                .remote_desktop_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.remote_desktop_profiles.len() != record_count;
         for mut profile in snapshot.records {
+            if self
+                .data
+                .remote_desktop_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
             // Protected-store references are device-local and cannot be imported as credentials.
             profile.credential_ref = None;
             profile.upstream_proxy = portable_upstream_proxy(&profile.upstream_proxy);
@@ -549,7 +842,8 @@ impl ConnectionStore {
                 applied += 1;
             }
         }
-        if applied > 0 {
+        changed |= applied > 0;
+        if changed {
             self.normalize();
             self.save()?;
         }
@@ -565,7 +859,41 @@ impl ConnectionStore {
             profile.validate()?;
         }
         let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .mosh_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.mosh_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.mosh_profiles.len();
+        self.data.mosh_profiles.retain(|profile| {
+            !self
+                .data
+                .mosh_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.mosh_profiles.len() != record_count;
         for mut profile in snapshot.records {
+            if self
+                .data
+                .mosh_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
             if let Some(existing) = self
                 .data
                 .mosh_profiles
@@ -586,7 +914,8 @@ impl ConnectionStore {
                 applied += 1;
             }
         }
-        if applied > 0 {
+        changed |= applied > 0;
+        if changed {
             self.normalize();
             self.save()?;
         }
@@ -604,7 +933,41 @@ impl ConnectionStore {
         }
         // Treat every incoming snapshot as portable metadata, even when it came from a .taim file.
         let mut applied = 0usize;
+        let mut changed = false;
+        for tombstone in snapshot.tombstones {
+            if let Some(local) = self
+                .data
+                .standalone_sftp_tombstones
+                .iter_mut()
+                .find(|t| t.id == tombstone.id)
+            {
+                if tombstone.deleted_at > local.deleted_at {
+                    local.deleted_at = tombstone.deleted_at;
+                    changed = true;
+                }
+            } else {
+                self.data.standalone_sftp_tombstones.push(tombstone);
+                changed = true;
+            }
+        }
+        let record_count = self.data.standalone_sftp_profiles.len();
+        self.data.standalone_sftp_profiles.retain(|profile| {
+            !self
+                .data
+                .standalone_sftp_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+        });
+        changed |= self.data.standalone_sftp_profiles.len() != record_count;
         for mut profile in snapshot.records {
+            if self
+                .data
+                .standalone_sftp_tombstones
+                .iter()
+                .any(|t| t.id == profile.id && t.deleted_at >= profile.updated_at)
+            {
+                continue;
+            }
             if profile.transfer_mode == StandaloneSftpTransferMode::LocalRemote {
                 profile.secondary_endpoint = None;
             }
@@ -629,7 +992,8 @@ impl ConnectionStore {
         if let Some(ftp) = snapshot.ftp {
             applied += self.apply_ftp_profiles_snapshot(ftp)?;
         }
-        if applied > 0 {
+        changed |= applied > 0;
+        if changed {
             self.normalize();
             self.save()?;
         }
@@ -719,25 +1083,45 @@ fn build_saved_connections_sync_snapshot(
     );
     records.sort_by(|left, right| left.id.cmp(&right.id));
 
-    let revision = sha256_hex(
-        &records
-            .iter()
-            // The exported record includes updated_at, so the snapshot revision must change with it.
-            .map(|record| {
-                (
-                    &record.id,
-                    &record.revision,
-                    &record.updated_at,
-                    record.deleted,
-                )
-            })
-            .collect::<Vec<_>>(),
-    )?;
-
+    let mut local_terminal_profiles = data.local_terminal_profiles.clone();
+    local_terminal_profiles.sort_by(|a, b| a.id.cmp(&b.id));
+    for profile in &mut local_terminal_profiles {
+        profile.last_used_at = None;
+    }
+    let mut local_terminal_tombstones =
+        active_connection_tombstones(&data.local_terminal_tombstones);
+    local_terminal_tombstones.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut totp_credentials = data
+        .totp_credentials
+        .iter()
+        .map(crate::totp::TotpCredential::portable)
+        .collect::<Vec<_>>();
+    totp_credentials.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut plugin_profiles = data
+        .plugin_profiles
+        .iter()
+        .map(PluginConnectionProfile::portable)
+        .collect::<Vec<_>>();
+    plugin_profiles.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut plugin_tombstones = active_connection_tombstones(&data.plugin_tombstones);
+    plugin_tombstones.sort_by(|a, b| a.id.cmp(&b.id));
+    let revision = sha256_hex(&(
+        &records,
+        &local_terminal_profiles,
+        &local_terminal_tombstones,
+        &totp_credentials,
+        &plugin_profiles,
+        &plugin_tombstones,
+    ))?;
     Ok(SavedConnectionsSyncSnapshot {
+        plugin_profiles,
+        plugin_tombstones,
+        totp_credentials,
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        local_terminal_profiles,
+        local_terminal_tombstones,
     })
 }
 
@@ -746,17 +1130,44 @@ fn build_serial_profiles_sync_snapshot(
 ) -> Result<SerialProfilesSyncSnapshot> {
     let mut records = data.serial_profiles.clone();
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let revision = sha256_hex(
-        &records
+    let mut tombstones = data.serial_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
             .iter()
             .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
             .collect::<Vec<_>>(),
-    )?;
+        &tombstones,
+    ))?;
 
     Ok(SerialProfilesSyncSnapshot {
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        tombstones,
+    })
+}
+
+fn build_ble_profiles_sync_snapshot(
+    data: &ConnectionStoreData,
+) -> Result<BleProfilesSyncSnapshot> {
+    let mut records = data.ble_profiles.clone();
+    records.sort_by(|left, right| left.id.cmp(&right.id));
+    let mut tombstones = data.ble_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
+            .iter()
+            .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
+            .collect::<Vec<_>>(),
+        &tombstones,
+    ))?;
+
+    Ok(BleProfilesSyncSnapshot {
+        revision,
+        exported_at: Utc::now().to_rfc3339(),
+        records,
+        tombstones,
     })
 }
 
@@ -768,17 +1179,21 @@ fn build_telnet_profiles_sync_snapshot(
         profile.upstream_proxy = portable_upstream_proxy(&profile.upstream_proxy);
     }
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let revision = sha256_hex(
-        &records
+    let mut tombstones = data.telnet_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
             .iter()
             .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
             .collect::<Vec<_>>(),
-    )?;
+        &tombstones,
+    ))?;
 
     Ok(TelnetProfilesSyncSnapshot {
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        tombstones,
     })
 }
 
@@ -793,16 +1208,20 @@ fn build_mosh_profiles_sync_snapshot(
         }
     }
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let revision = sha256_hex(
-        &records
+    let mut tombstones = data.mosh_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
             .iter()
             .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
             .collect::<Vec<_>>(),
-    )?;
+        &tombstones,
+    ))?;
     Ok(MoshProfilesSyncSnapshot {
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        tombstones,
     })
 }
 
@@ -814,12 +1233,15 @@ fn build_standalone_sftp_profiles_sync_snapshot(
         make_standalone_sftp_profile_portable(profile);
     }
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let revision = sha256_hex(
-        &records
+    let mut tombstones = data.standalone_sftp_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
             .iter()
             .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
             .collect::<Vec<_>>(),
-    )?;
+        &tombstones,
+    ))?;
     let ftp = if data.ftp_profiles.is_empty() && data.ftp_tombstones.is_empty() {
         None
     } else {
@@ -834,6 +1256,7 @@ fn build_standalone_sftp_profiles_sync_snapshot(
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        tombstones,
         ftp,
     })
 }
@@ -1143,17 +1566,21 @@ fn build_remote_desktop_profiles_sync_snapshot(
         profile.upstream_proxy = portable_upstream_proxy(&profile.upstream_proxy);
     }
     records.sort_by(|left, right| left.id.cmp(&right.id));
-    let revision = sha256_hex(
-        &records
+    let mut tombstones = data.remote_desktop_tombstones.clone();
+    tombstones.sort_by(|left, right| left.id.cmp(&right.id));
+    let revision = sha256_hex(&(
+        records
             .iter()
             .map(|profile| (&profile.id, profile.updated_at.to_rfc3339()))
             .collect::<Vec<_>>(),
-    )?;
+        &tombstones,
+    ))?;
 
     Ok(RemoteDesktopProfilesSyncSnapshot {
         revision,
         exported_at: Utc::now().to_rfc3339(),
         records,
+        tombstones,
     })
 }
 
@@ -1309,6 +1736,7 @@ fn build_synced_proxy_chain(
                 preserve_local_auth_secret(&mut auth, existing_auth);
             }
             SavedProxyHop {
+                totp_credential_id: hop.totp_credential_id.clone(),
                 host: hop.host.clone(),
                 port: hop.port,
                 username: hop.username.clone(),
@@ -1432,6 +1860,7 @@ mod mosh_tests {
     fn mosh_snapshot_strips_device_local_credential_references() {
         let mut profile = password_profile(Some("local-keychain-entry"));
         profile.proxy_chain.push(SavedProxyHop {
+            totp_credential_id: None,
             host: "jump.example.test".to_string(),
             port: 22,
             username: "jump".to_string(),
@@ -1477,6 +1906,7 @@ mod mosh_tests {
         let mut store = ConnectionStore::load(&path).expect("store must load");
         let mut local = password_profile(Some("local-keychain-entry"));
         local.proxy_chain.push(SavedProxyHop {
+            totp_credential_id: None,
             host: "jump.example.test".to_string(),
             port: 22,
             username: "jump".to_string(),
@@ -1514,6 +1944,7 @@ mod mosh_tests {
                 revision: "remote-revision".to_string(),
                 exported_at: Utc::now().to_rfc3339(),
                 records: vec![incoming],
+                tombstones: Vec::new(),
             })
             .expect("snapshot must apply");
 

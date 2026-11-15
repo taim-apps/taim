@@ -14,104 +14,58 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .px(px(32.0))
-            .pt(px(32.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(20.0))
+            .gap(px(24.0))
             .child(
                 div()
                     .flex()
-                    .flex_col()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(20.0))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .child(
-                                div()
-                                    .text_size(px(30.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(rgb(self.tokens.ui.text_heading))
-                                    .child(self.i18n.t("onboarding.welcome")),
-                            )
-                            .child(
-                                div()
-                                    .w(px(3.0))
-                                    .h(px(21.0))
-                                    .rounded(px(2.0))
-                                    .bg(rgba((self.tokens.ui.text << 8) | 0x66)),
-                            ),
+                        gpui::svg()
+                            .path("icons/oxide-mark.svg")
+                            .w(px(48.0))
+                            .h(px(64.0))
+                            .flex_shrink_0()
+                            .text_color(rgb(self.tokens.ui.text_heading)),
                     )
                     .child(
                         div()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .text_color(rgb(self.tokens.ui.text_muted))
-                            .child(self.i18n.t("onboarding.subtitle")),
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                div()
+                                    .text_size(px(38.0))
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(rgb(self.tokens.ui.text_heading))
+                                    .child("Taim"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                                    .text_color(rgb(self.tokens.ui.text_muted))
+                                    .child(self.i18n.t("onboarding.subtitle")),
+                            ),
                     ),
             )
-            .child(self.onboarding_info_card(None, "onboarding.project_intro", None, false, cx))
-            .child(div().grid().grid_cols(2).gap(px(8.0)).children([
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(self.i18n.t("onboarding.project_intro")),
+            )
+            .child(div().grid().grid_cols(2).gap(px(12.0)).children([
                 self.onboarding_feature_tile(LucideIcon::Zap, "highlight_performance", cx),
                 self.onboarding_feature_tile(LucideIcon::Lock, "highlight_security_arch", cx),
                 self.onboarding_feature_tile(LucideIcon::Cpu, "highlight_crossplatform", cx),
                 self.onboarding_feature_tile(LucideIcon::Puzzle, "highlight_extensible", cx),
             ]))
-            .child(self.onboarding_language_picker(cx))
+            .child(self.language_select_row(self.settings_store.settings().general.language, cx))
             .into_any_element()
-    }
-
-    pub(in crate::workspace) fn onboarding_language_picker(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let selected = self.settings_store.settings().general.language;
-        let mut grid = div().grid().grid_cols(4).gap(px(6.0));
-        for (language, label) in ONBOARDING_LANGUAGES {
-            let is_selected = language == selected;
-            grid = grid.child(
-                div()
-                    .px(px(12.0))
-                    .py(px(8.0))
-                    .rounded(px(self.tokens.radii.sm))
-                    .border_1()
-                    .border_color(if is_selected {
-                        rgb(self.tokens.ui.accent)
-                    } else {
-                        rgb(self.tokens.ui.border)
-                    })
-                    .bg(if is_selected {
-                        rgb(self.tokens.ui.accent)
-                    } else {
-                        rgb(self.tokens.ui.bg_card)
-                    })
-                    .text_color(if is_selected {
-                        rgb(self.tokens.ui.accent_text)
-                    } else {
-                        rgb(self.tokens.ui.text)
-                    })
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .cursor(CursorStyle::PointingHand)
-                    .child(label)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
-                            this.edit_settings(|settings| settings.general.language = language, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
-            );
-        }
-        self.onboarding_section(
-            LucideIcon::Home,
-            "onboarding.select_language",
-            None,
-            grid.into_any_element(),
-        )
     }
 
     pub(in crate::workspace) fn render_onboarding_disclaimer(
@@ -119,9 +73,9 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .p(px(24.0))
+            .rounded(px(self.tokens.radii.lg))
+            .bg(rgb(self.tokens.ui.bg_card))
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -165,14 +119,13 @@ impl WorkspaceApp {
             ))
             .child(
                 div()
-                    .rounded(px(self.tokens.radii.md))
-                    .border_1()
+                    .border_t_1()
                     .border_color(rgb(self.tokens.ui.border))
-                    .bg(rgb(self.tokens.ui.bg_card))
-                    .p(px(12.0))
+                    .pt(px(16.0))
                     .cursor(CursorStyle::PointingHand)
                     .child(checkbox::checkbox(
                         &self.tokens,
+                        "onboarding-disclaimer-accept",
                         self.i18n.t("onboarding.disclaimer_accept"),
                         self.onboarding.disclaimer_accepted,
                     ))
@@ -189,172 +142,46 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn render_onboarding_appearance(
         &self,
+        wide: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let settings = self.settings_store.settings();
-        div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
-            .flex()
-            .flex_col()
-            .gap(px(20.0))
-            .child(self.onboarding_step_heading(
-                LucideIcon::Monitor,
-                "onboarding.appearance_title",
-                "onboarding.appearance_desc",
-            ))
-            .child(self.onboarding_theme_picker(cx))
-            .child(div().h(px(1.0)).bg(rgb(self.tokens.ui.border)))
-            .child(self.onboarding_font_picker(cx))
-            .child(div().h(px(1.0)).bg(rgb(self.tokens.ui.border)))
-            .child(self.onboarding_animation_picker(cx))
-            .child(self.onboarding_radius_picker(cx))
-            .child(self.onboarding_info_card(
-                Some((LucideIcon::Image, self.tokens.ui.accent)),
-                "onboarding.background_image_title",
-                Some("onboarding.background_image_hint"),
-                true,
-                cx,
-            ))
-            .child(self.onboarding_tip(
-                "onboarding.tip_settings",
-                &[("shortcut", platform_cmd(", "))],
-            ))
-            .child(
-                div()
-                    .rounded(px(self.tokens.radii.md))
-                    .border_1()
-                    .border_color(rgb(self.tokens.ui.border))
-                    .bg(rgb(theme_by_id(&settings.terminal.theme)
-                        .terminal
-                        .background))
-                    .p(px(16.0))
-                    .font_family(SharedString::from(
-                        settings
-                            .terminal
-                            .font_family
-                            .terminal_family_name(&settings.terminal.custom_font_family),
-                    ))
-                    .text_size(px(settings.terminal.font_size as f32))
-                    .text_color(rgb(theme_by_id(&settings.terminal.theme)
-                        .terminal
-                        .foreground))
-                    .child("ABCDEFG abcdefg 0123456789")
-                    .child(
-                        div()
-                            .text_color(rgb(theme_by_id(&settings.terminal.theme).terminal.green))
-                            .child("天地玄黄 The quick brown fox"),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    pub(in crate::workspace) fn onboarding_theme_picker(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let selected_theme = self.settings_store.settings().terminal.theme.clone();
-        let mut grid = div().grid().grid_cols(4).gap(px(8.0));
-        for theme_id in ONBOARDING_THEME_IDS {
-            let selected = selected_theme == theme_id;
-            let terminal_theme = theme_by_id(theme_id).terminal;
-            let card_radius = self.tokens.radii.md;
-            grid = grid.child(
-                div()
-                    .w_full()
-                    .h(px(ONBOARDING_THEME_CARD_HEIGHT))
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .rounded(px(self.tokens.radii.md))
-                    .border_2()
-                    .border_color(if selected {
-                        rgb(self.tokens.ui.accent)
-                    } else {
-                        rgb(self.tokens.ui.border)
-                    })
-                    .cursor(CursorStyle::PointingHand)
-                    .child(
-                        // GPUI does not always clip child backgrounds to the parent radius, so
-                        // each painted segment carries the matching Tauri card corner radius.
-                        div()
-                            .h(px(ONBOARDING_THEME_PREVIEW_HEIGHT))
-                            .w_full()
-                            .flex()
-                            .flex_col()
-                            .rounded_t(px(card_radius))
-                            .p(px(10.0))
-                            .bg(rgb(terminal_theme.background))
-                            .child(div().flex().gap(px(6.0)).mb(px(6.0)).children([
-                                traffic_dot(terminal_theme.red),
-                                traffic_dot(terminal_theme.yellow),
-                                traffic_dot(terminal_theme.green),
-                            ]))
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(3.0))
-                                    .font_family(SharedString::from(
-                                        FontFamily::Jetbrains.terminal_family_name(""),
-                                    ))
-                                    .text_size(px(10.0))
-                                    .text_color(rgb(terminal_theme.foreground))
-                                    .child(
-                                        div()
-                                            .text_color(rgb(terminal_theme.green))
-                                            .child("$ echo \"hi\""),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(46.0))
-                                            .h(px(2.0))
-                                            .rounded(px(1.0))
-                                            .bg(rgb(terminal_theme.blue)),
-                                    )
-                                    .child(
-                                        div()
-                                            .w(px(64.0))
-                                            .h(px(2.0))
-                                            .rounded(px(1.0))
-                                            .bg(rgb(terminal_theme.bright_black)),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .h(px(32.0))
-                            .w_full()
-                            .flex()
-                            .items_center()
-                            .px(px(10.0))
-                            .border_t_1()
-                            .border_color(rgb(self.tokens.ui.border))
-                            .rounded_b(px(card_radius))
-                            .bg(rgb(self.tokens.ui.bg_card))
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(self.tokens.ui.text))
-                            .child(format_theme_label(theme_id)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
-                            this.edit_settings(
-                                |settings| settings.terminal.theme = theme_id.to_string(),
-                                cx,
-                            );
-                            cx.stop_propagation();
-                        }),
-                    ),
-            );
-        }
-        self.onboarding_section(
-            LucideIcon::Monitor,
-            "onboarding.select_theme",
-            Some("onboarding.theme_hint"),
-            grid.into_any_element(),
+        let background_settings = self.background_settings_for_controls(cx);
+        self.onboarding_columns(
+            wide,
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(20.0))
+                .child(self.onboarding_step_heading(
+                    LucideIcon::Monitor,
+                    "onboarding.appearance_title",
+                    "onboarding.appearance_desc",
+                ))
+                .children(self.appearance_theme_controls(settings, cx))
+                .child(self.onboarding_font_picker(cx))
+                .child(self.onboarding_animation_picker(cx))
+                .child(self.onboarding_radius_picker(cx))
+                .into_any_element(),
+            div()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(24.0))
+                .child(self.appearance_theme_preview(settings, cx))
+                .child(
+                    div()
+                        .id("onboarding-background-gallery")
+                        .max_h(px(260.0))
+                        .overflow_y_scroll()
+                        .child(self.appearance_background_image_slot(&background_settings, cx)),
+                )
+                .child(self.onboarding_tip(
+                    "onboarding.tip_settings",
+                    &[("shortcut", platform_cmd(","))],
+                ))
+                .into_any_element(),
         )
     }
 
@@ -366,8 +193,14 @@ impl WorkspaceApp {
         let mut grid = div().grid().grid_cols(2).gap(px(8.0));
         for (family, label, bundled) in ONBOARDING_FONT_OPTIONS {
             let selected = settings.terminal.font_family == family;
+            let label = if family == FontFamily::Custom {
+                self.i18n.t("settings_view.terminal.custom_font")
+            } else {
+                label.trim_end_matches(" (Subset)").to_string()
+            };
             grid = grid.child(
                 div()
+                    .min_w_0()
                     .rounded(px(self.tokens.radii.md))
                     .border_1()
                     .border_color(if selected {
@@ -388,6 +221,9 @@ impl WorkspaceApp {
                     .cursor(CursorStyle::PointingHand)
                     .child(
                         div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
                             .font_family(SharedString::from(family.terminal_family_name("")))
                             .text_size(px(self.tokens.metrics.ui_text_sm))
                             .text_color(rgb(self.tokens.ui.text))
@@ -423,18 +259,19 @@ impl WorkspaceApp {
                 .flex_col()
                 .gap(px(12.0))
                 .child(grid)
-                .when(
-                    settings.terminal.font_family == FontFamily::Custom,
-                    |content| {
-                        content.child(self.settings_text_input_control(
+                .child(oxideterm_gpui_ui::motion::auto_height(
+                    &self.tokens,
+                    "onboarding-custom-font",
+                    (settings.terminal.font_family == FontFamily::Custom).then(|| {
+                        self.settings_text_input_control(
                             SettingsInput::TerminalCustomFontFamily,
                             settings.terminal.custom_font_family.clone(),
                             "'Sarasa Fixed SC', 'Fira Code', monospace".to_string(),
                             SETTINGS_TERMINAL_CUSTOM_FONT_INPUT_WIDTH,
                             cx,
-                        ))
-                    },
-                )
+                        )
+                    }),
+                ))
                 .child(
                     div()
                         .flex()
@@ -506,23 +343,64 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected_speed = self.settings_store.settings().appearance.animation_speed;
-        let mut options = div().grid().grid_cols(4).gap(px(8.0));
-        for &speed in animation_options() {
-            options = options.child(self.onboarding_appearance_option(
-                animation_label(speed, &self.i18n),
-                speed == selected_speed,
-                move |this, cx| {
-                    this.edit_settings(|settings| settings.appearance.animation_speed = speed, cx);
-                },
-                cx,
-            ));
-        }
+        use oxideterm_gpui_ui::{
+            SegmentedControlOptions, segmented_control, segmented_control_item,
+        };
+        let speeds = animation_options();
+        let selected = self.settings_store.settings().appearance.animation_speed;
+        let active = speeds
+            .iter()
+            .position(|speed| *speed == selected)
+            .unwrap_or(0);
+        let previous = self
+            .segmented_control_user_previous_index(ONBOARDING_ANIMATION_MOTION_ID, active)
+            .unwrap_or(active);
+        let items = speeds
+            .iter()
+            .enumerate()
+            .map(|(index, &speed)| {
+                segmented_control_item(
+                    &self.tokens,
+                    animation_label(speed, &self.i18n),
+                    index == active,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        if index != active {
+                            this.edit_settings(
+                                |settings| settings.appearance.animation_speed = speed,
+                                cx,
+                            );
+                            this.begin_user_segmented_control_transition_from(
+                                ONBOARDING_ANIMATION_MOTION_ID,
+                                active,
+                                index,
+                                cx,
+                            );
+                        }
+                        cx.stop_propagation();
+                    }),
+                )
+                .into_any_element()
+            })
+            .collect();
         self.onboarding_section(
             LucideIcon::Activity,
             "settings_view.appearance.animation",
             Some("onboarding.animation_hint"),
-            options.into_any_element(),
+            segmented_control(
+                &self.tokens,
+                ONBOARDING_ANIMATION_MOTION_ID,
+                SegmentedControlOptions::new(active, previous, speeds.len())
+                    .underline(400.0)
+                    .user_transition_active(self.segmented_control_user_transition_active(
+                        ONBOARDING_ANIMATION_MOTION_ID,
+                        active,
+                    )),
+                items,
+            )
+            .into_any_element(),
         )
     }
 
@@ -558,14 +436,12 @@ impl WorkspaceApp {
             (LucideIcon::Network, "workflow_forwarding"),
             (LucideIcon::FileCode, "workflow_ide"),
         ];
-        let mut list = div().flex().flex_col();
+        let mut list = div().flex().flex_col().gap(px(20.0));
         for (index, (icon, key)) in workflows.into_iter().enumerate() {
-            list = list.child(self.onboarding_timeline_item(index + 1, icon, key, index < 4));
+            list = list.child(self.onboarding_timeline_item(index + 1, icon, key));
         }
         div()
-            .px(px(24.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -581,8 +457,8 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn render_onboarding_features(
         &self,
-        _window: &Window,
-        _cx: &mut Context<Self>,
+        wide: bool,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let mod_key = if cfg!(target_os = "macos") {
             "⌘K"
@@ -591,32 +467,35 @@ impl WorkspaceApp {
         };
         let features = [
             (LucideIcon::Terminal, "cmd_palette", Some(mod_key), true),
+            (LucideIcon::MessageSquare, "quick_commands", None, false),
+            (LucideIcon::Activity, "host_tools", None, false),
+            (LucideIcon::Cloud, "cloud_sync", None, false),
+            (LucideIcon::Monitor, "remote_desktop", None, false),
+            (LucideIcon::Puzzle, "plugin_system", None, false),
             (LucideIcon::Bot, "ai_chat", None, false),
             (LucideIcon::FolderOpen, "sftp", None, false),
             (LucideIcon::FileCode, "remote_ide", None, false),
             (LucideIcon::HardDrive, "local_file_manager", None, false),
             (LucideIcon::Network, "port_forwarding", None, false),
             (LucideIcon::Cable, "serial_console", None, false),
-            (LucideIcon::Monitor, "remote_desktop", None, false),
-            (LucideIcon::Activity, "host_tools", None, false),
             (LucideIcon::RefreshCw, "reconnect", None, false),
-            (LucideIcon::Cloud, "cloud_sync", None, false),
             (LucideIcon::FileArchive, "portable_oxide", None, false),
-            (LucideIcon::MessageSquare, "quick_commands", None, false),
             (LucideIcon::BookOpen, "knowledge_base", None, false),
             (LucideIcon::Download, "external_import", None, false),
-            (LucideIcon::Puzzle, "plugin_system", None, false),
             (LucideIcon::ArrowUpDown, "multiplexing", None, false),
             (LucideIcon::Shield, "security", None, false),
         ];
-        let mut grid = div().grid().grid_cols(2).gap(px(10.0));
-        for (icon, key, badge, highlight) in features {
-            grid = grid.child(self.onboarding_feature_card(icon, key, badge, highlight));
-        }
+        let feature_grid = |items: &[(LucideIcon, &str, Option<&str>, bool)]| {
+            div()
+                .grid()
+                .grid_cols(if wide { 2 } else { 1 })
+                .gap(px(16.0))
+                .children(items.iter().map(|&(icon, key, badge, highlight)| {
+                    self.onboarding_feature_card(icon, key, badge, highlight)
+                }))
+        };
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -625,7 +504,33 @@ impl WorkspaceApp {
                 "onboarding.features",
                 "onboarding.features_desc",
             ))
-            .child(grid)
+            .child(feature_grid(&features[..6]))
+            .child(self.onboarding_button(
+                self.i18n.t(if self.onboarding.features_expanded {
+                    "onboarding.less_features"
+                } else {
+                    "onboarding.more_features"
+                }),
+                Some(if self.onboarding.features_expanded {
+                    LucideIcon::ArrowUp
+                } else {
+                    LucideIcon::ChevronDown
+                }),
+                ButtonVariant::Ghost,
+                false,
+                |this, _, cx| {
+                    this.onboarding.features_expanded = !this.onboarding.features_expanded;
+                    cx.notify();
+                },
+                cx,
+            ))
+            .child(oxideterm_gpui_ui::motion::auto_height(
+                &self.tokens,
+                "onboarding-more-features",
+                self.onboarding
+                    .features_expanded
+                    .then(|| feature_grid(&features[6..]).into_any_element()),
+            ))
             .into_any_element()
     }
 
@@ -634,9 +539,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -645,13 +548,7 @@ impl WorkspaceApp {
                 "onboarding.ai_tools_title",
                 "onboarding.ai_tools_desc",
             ))
-            .child(self.onboarding_info_card(
-                Some((LucideIcon::Bot, self.tokens.ui.accent_secondary)),
-                "onboarding.ai_tools_taim_copilot",
-                Some("onboarding.ai_tools_taim_copilot_desc"),
-                false,
-                cx,
-            ))
+            .child(self.render_onboarding_ai_setup(cx))
             .child(self.onboarding_capability_grid(
                 "onboarding.ai_tools_capabilities",
                 &[
@@ -664,7 +561,6 @@ impl WorkspaceApp {
             .child(self.onboarding_capability_list(
                 "onboarding.ai_tools_privacy",
                 &[
-                    (LucideIcon::Lock, "ai_tools_privacy_local"),
                     (LucideIcon::Key, "ai_tools_privacy_keys"),
                     (LucideIcon::Shield, "ai_tools_privacy_context"),
                 ],
@@ -674,26 +570,13 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn render_onboarding_ai_setup(
         &self,
-        _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let shortcut = if cfg!(target_os = "macos") {
-            "⌘K"
-        } else {
-            "Ctrl+K"
-        };
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.onboarding_step_heading(
-                LucideIcon::Settings,
-                "onboarding.ai_setup_title",
-                "onboarding.ai_setup_desc",
-            ))
             .child(self.onboarding_toggle_card(
                 "onboarding.ai_tools_enable",
                 "onboarding.ai_tools_enable_hint",
@@ -720,15 +603,6 @@ impl WorkspaceApp {
                     }
                 },
                 cx,
-            ))
-            .child(self.onboarding_info_card_with_text(
-                Some((LucideIcon::Terminal, self.tokens.ui.accent)),
-                self.i18n.t("onboarding.ai_tools_cmd_palette"),
-                self.onboarding_i18n_with(
-                    "onboarding.ai_tools_cmd_palette_desc",
-                    &[("shortcut", shortcut.to_string())],
-                ),
-                true,
             ))
             .child(self.onboarding_tip("onboarding.ai_tools_later_hint", &[]))
             .into_any_element()
@@ -767,9 +641,7 @@ impl WorkspaceApp {
             .unwrap_or_default();
 
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(16.0))
@@ -777,13 +649,6 @@ impl WorkspaceApp {
                 LucideIcon::Terminal,
                 "onboarding.cli_step_title",
                 "onboarding.cli_step_desc",
-            ))
-            .child(self.onboarding_info_card(
-                Some((LucideIcon::Terminal, self.tokens.ui.accent)),
-                "onboarding.cli_step_what",
-                Some("onboarding.cli_step_what_text"),
-                false,
-                cx,
             ))
             .child(self.onboarding_capability_grid(
                 "onboarding.cli_step_capabilities",
@@ -873,15 +738,14 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn render_onboarding_quick_start(
         &self,
+        wide: bool,
         _window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let is_mac = cfg!(target_os = "macos");
         let mod_key = if is_mac { "⌘" } else { "Ctrl" };
         div()
-            .px(px(32.0))
-            .pt(px(24.0))
-            .pb(px(24.0))
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(20.0))
@@ -890,9 +754,9 @@ impl WorkspaceApp {
                 "onboarding.quick_start",
                 "onboarding.quick_start_desc",
             ))
-            .child(self.onboarding_quick_start_actions_grid(cx))
+            .child(self.onboarding_quick_start_actions_grid(wide, cx))
             .child(div().h(px(1.0)).bg(rgb(self.tokens.ui.border)))
-            .child(self.onboarding_shortcut_grid(mod_key, is_mac))
+            .child(self.onboarding_shortcut_grid(mod_key, is_mac, wide))
             .child(self.onboarding_tip(
                 "onboarding.tip_shortcuts",
                 &[("shortcut", if is_mac { "⌘/" } else { "Ctrl+/" }.to_string())],
@@ -904,15 +768,16 @@ impl WorkspaceApp {
         &self,
         mod_key: &str,
         is_mac: bool,
+        wide: bool,
     ) -> AnyElement {
         let copy = if is_mac { "⌘⇧C" } else { "Ctrl+Shift+C" };
         let split_right = if is_mac { "⌘E" } else { "Ctrl+E" };
         let split_down = if is_mac { "⌘D" } else { "Ctrl+D" };
         let close_tab = if is_mac { "⌘W" } else { "Ctrl+W" };
-        let groups: [(&str, [(&str, &str); 4]); 3] = [
+        let groups: [(&str, &[(&str, &str)]); 3] = [
             (
                 "shortcuts_navigation",
-                [
+                &[
                     ("shortcut_command_palette", "K"),
                     ("shortcut_new_connection", "N"),
                     ("shortcut_new_tab", "T"),
@@ -921,7 +786,7 @@ impl WorkspaceApp {
             ),
             (
                 "shortcuts_terminal",
-                [
+                &[
                     (
                         "shortcut_ai_chat",
                         if is_mac { "⌘⇧A" } else { "Ctrl+Shift+A" },
@@ -933,18 +798,19 @@ impl WorkspaceApp {
             ),
             (
                 "shortcuts_window",
-                [
+                &[
                     ("shortcut_close_tab", close_tab),
                     (
                         "shortcut_zoom",
                         if is_mac { "⌘=/⌘-" } else { "Ctrl+=/Ctrl+-" },
                     ),
-                    ("shortcut_command_palette", "K"),
-                    ("shortcut_new_connection", "N"),
                 ],
             ),
         ];
-        let mut grid = div().grid().grid_cols(3).gap(px(16.0));
+        let mut grid = div()
+            .grid()
+            .grid_cols(if wide { 3 } else { 1 })
+            .gap(px(20.0));
         for (title, rows) in groups {
             let mut column = div().flex().flex_col().gap(px(8.0)).child(
                 div()
@@ -1006,12 +872,13 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn onboarding_quick_start_actions_grid(
         &self,
+        wide: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // Four primary actions stay readable across all shipped locales in two columns.
         // App Store builds omit the local-terminal card to avoid showing a button
         // that would complete onboarding without opening anything.
-        let mut grid = div().grid().grid_cols(2).gap(px(12.0));
+        let mut grid = div().grid().grid_cols(if wide { 2 } else { 1 }).gap(px(12.0));
         #[cfg(not(feature = "app-store-distribution"))]
         {
             grid = grid.child(self.onboarding_action_card(
@@ -1118,18 +985,19 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .min_h(px(132.0))
+            .min_h(px(88.0))
             .rounded(px(self.tokens.radii.md))
             .border_1()
             .border_color(rgb(self.tokens.ui.border))
             .bg(rgb(self.tokens.ui.bg_card))
             .px(px(16.0))
-            .py(px(20.0))
+            .py(px(16.0))
             .flex()
-            .flex_col()
             .items_center()
-            .justify_center()
             .gap(px(12.0))
+            .when(!disabled, |card| {
+                card.hover(|style| style.bg(rgb(self.tokens.ui.bg_hover)))
+            })
             .opacity(if disabled {
                 ONBOARDING_DISABLED_OPACITY
             } else {
@@ -1142,7 +1010,8 @@ impl WorkspaceApp {
             })
             .child(
                 div()
-                    .h(px(32.0))
+                    .size(px(36.0))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1158,10 +1027,10 @@ impl WorkspaceApp {
             )
             .child(
                 div()
-                    .text_align(gpui::TextAlign::Center)
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
-                    .items_center()
                     .gap(px(6.0))
                     .child(
                         div()
@@ -1177,6 +1046,11 @@ impl WorkspaceApp {
                             .child(detail),
                     ),
             )
+            .child(Self::render_lucide_icon(
+                LucideIcon::ChevronRight,
+                16.0,
+                rgb(self.tokens.ui.text_muted),
+            ))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _event, window, cx| {

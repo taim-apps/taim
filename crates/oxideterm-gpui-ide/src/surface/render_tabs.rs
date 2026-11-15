@@ -14,11 +14,14 @@ fn tab_scroll_viewport(scroll_handle: &ScrollHandle) -> gpui::Stateful<gpui::Div
 
 impl IdeSurface {
     fn render_editor_area(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.sync_tab_render_caches(cx);
         let editor_content = div()
+            .debug_selector(|| "ide-editor-content".into())
             .relative()
             .flex_1()
             .min_h_0()
             .child(match self.active_editor() {
+                Some(_) if self.is_markdown_preview() => self.render_markdown_preview(cx),
                 Some(editor) => editor.into_any_element(),
                 None if self
                     .workspace
@@ -27,10 +30,22 @@ impl IdeSurface {
                 {
                     self.render_loading_file()
                 }
+                None if let Some(error) = self
+                    .workspace
+                    .active_tab()
+                    .and_then(|tab| self.file_open_errors.get(&tab)) =>
+                {
+                    oxideterm_gpui_ui::error_state(
+                        &self.tokens,
+                        self.icon("lucide/triangle-alert.svg", 32.0, self.tokens.ui.warning),
+                        self.file_error_message(error),
+                        None,
+                        None,
+                    )
+                    .debug_selector(|| "ide-file-open-error".into())
+                    .into_any_element()
+                }
                 None => self.render_empty_editor(cx),
-            })
-            .when(self.editor_search.open, |this| {
-                this.child(self.render_editor_search_bar(cx))
             });
 
         div()
@@ -206,11 +221,25 @@ impl IdeSurface {
             .border_b_1()
             .border_color(rgb(self.tokens.ui.border))
             .bg(self.ide_bg(self.tokens.ui.bg, IDE_BG_HALF_ALPHA))
-            .child(scroll_viewport)
+            .flex()
+            .items_center()
             .child(
-                Scrollbar::new(&self.tab_scroll_handle)
-                    .id("ide-tabs-horizontal-scrollbar")
-                    .axis(ScrollbarAxis::Horizontal),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(scroll_viewport)
+                    .child(
+                        Scrollbar::new(&self.tab_scroll_handle)
+                            .id("ide-tabs-horizontal-scrollbar")
+                            .axis(ScrollbarAxis::Horizontal),
+                    ),
+            )
+            .when(
+                self.active_markdown_tab().is_some() && self.active_editor().is_some(),
+                |row| row.child(self.render_markdown_toggle(cx)),
             )
             .into_any_element()
     }
@@ -340,6 +369,9 @@ impl IdeSurface {
         cx: &mut Context<Self>,
     ) {
         self.tab_context_menu = None;
+        if !self.workspace.file_tree().selection().contains(&location) {
+            let _ = self.workspace.select_tree_entry(Some(location.clone()));
+        }
         self.tree_context_menu = Some(TreeContextMenu {
             location,
             is_directory,
@@ -366,6 +398,7 @@ impl IdeSurface {
             .min(f32::from(viewport.height) - IDE_TREE_CONTEXT_MENU_MAX_HEIGHT - 8.0)
             .max(8.0);
         let remote_disabled = !self.remote_actions_ready();
+        let multiple = self.workspace.file_tree().selection().len() > 1;
         let paste_disabled = remote_disabled || self.tree_clipboard.is_none();
 
         let popup = div()
@@ -428,7 +461,7 @@ impl IdeSurface {
                 self.labels.context_rename.clone(),
                 Some("F2"),
                 false,
-                remote_disabled,
+                remote_disabled || multiple,
                 cx.listener({
                     let location = menu.location.clone();
                     let name = menu.name.clone();
@@ -532,7 +565,15 @@ impl IdeSurface {
                 false,
                 false,
                 cx.listener({
-                    let path = location_path(menu.location);
+                    let path = self
+                        .workspace
+                        .file_tree()
+                        .selection()
+                        .iter()
+                        .cloned()
+                        .map(location_path)
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     move |this, _event, _window, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
                         this.tree_context_menu = None;

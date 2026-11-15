@@ -12,13 +12,14 @@ struct SftpPaneRenderSnapshot {
 }
 
 struct SftpSurfaceRenderSnapshot {
-    init_error: Option<String>,
+    init_error: Option<SftpViewError>,
     pane_split_ratio: f32,
     active_pane: SftpPane,
     drag_over_pane: Option<SftpPane>,
     focused_input: Option<SftpInput>,
     dialog_open: bool,
     context_menu: Option<SftpContextMenu>,
+    bookmark_menu: Option<SftpBookmarkMenu>,
     local: SftpPaneRenderSnapshot,
     remote: SftpPaneRenderSnapshot,
 }
@@ -33,6 +34,7 @@ impl SftpWorkspaceEntity {
             focused_input: self.focused_input,
             dialog_open: self.dialog.is_some(),
             context_menu: self.context_menu.clone(),
+            bookmark_menu: self.bookmark_menu,
             local: SftpPaneRenderSnapshot {
                 path: self.local_path.clone(),
                 filter: self.local_filter.clone(),
@@ -80,6 +82,7 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let ui = self.sftp_ui_metrics();
         self.sftp_presentation_request.as_ref()?;
         let theme = self.tokens.ui;
         let choice = |preference, icon, title_key, description_key, cx: &mut Context<Self>| {
@@ -98,20 +101,20 @@ impl WorkspaceApp {
                 .child(Self::render_lucide_icon(icon, 20.0, rgb(theme.accent)))
                 .child(
                     div()
-                        .text_size(px(SFTP_TEXT_SM))
+                        .text_size(px(ui.text_sm))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(theme.text))
                         .child(self.i18n.t(title_key)),
                 )
                 .child(
                     div()
-                        .text_size(px(SFTP_TEXT_XS))
+                        .text_size(px(ui.text_xs))
                         .text_color(rgb(theme.text_muted))
                         .child(self.i18n.t(description_key)),
                 )
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
+                    self.sftp_listener(cx, move |this, _event, _window, cx| {
                         this.choose_sftp_presentation(preference, cx);
                         cx.stop_propagation();
                     }),
@@ -121,7 +124,7 @@ impl WorkspaceApp {
             dismissible_dialog_backdrop()
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         this.sftp_presentation_request = None;
                         cx.stop_propagation();
                         cx.notify();
@@ -144,14 +147,14 @@ impl WorkspaceApp {
                         })
                         .child(
                             div()
-                                .text_size(px(18.0))
+                                .text_size(px(ui.size(18.0)))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(theme.text))
                                 .child(self.i18n.t("sftp.presentation.title")),
                         )
                         .child(
                             div()
-                                .text_size(px(SFTP_TEXT_SM))
+                                .text_size(px(ui.text_sm))
                                 .text_color(rgb(theme.text_muted))
                                 .child(self.i18n.t("sftp.presentation.description")),
                         )
@@ -176,7 +179,7 @@ impl WorkspaceApp {
                         )
                         .child(
                             div()
-                                .text_size(px(SFTP_TEXT_XS))
+                                .text_size(px(ui.text_xs))
                                 .text_color(rgb(theme.text_muted))
                                 .child(self.i18n.t("sftp.presentation.remember_hint")),
                         ),
@@ -190,6 +193,8 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
+        let _scope = self.enter_sftp_surface(SftpSurfaceId::Sidebar);
         let theme = self.tokens.ui;
         if self
             .active_tab(cx)
@@ -204,7 +209,7 @@ impl WorkspaceApp {
                 .justify_center()
                 .gap_2()
                 .px_4()
-                .text_size(px(SFTP_TEXT_XS))
+                .text_size(px(ui.text_xs))
                 .text_color(rgb(theme.text_muted))
                 .child(self.i18n.t("sftp.sidebar.active_tab_notice"))
                 .into_any_element();
@@ -219,7 +224,7 @@ impl WorkspaceApp {
                 .justify_center()
                 .gap_2()
                 .px_4()
-                .text_size(px(SFTP_TEXT_XS))
+                .text_size(px(ui.text_xs))
                 .text_color(rgb(theme.text_muted))
                 .child(Self::render_lucide_icon(
                     LucideIcon::FolderOpen,
@@ -230,7 +235,7 @@ impl WorkspaceApp {
                 .child(self.render_sftp_icon_button(
                     LucideIcon::X,
                     self.i18n.t("sftp.preview.close"),
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         if let Some(node) = this.embedded_sftp_node_id.clone() {
                             this.close_embedded_sftp_for_node(&node, cx);
                         }
@@ -244,10 +249,10 @@ impl WorkspaceApp {
             &self.tokens,
             oxideterm_gpui_ui::motion::MotionDuration::Micro,
         );
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.schedule_context_menu_exit(context_menu_exit_delay, cx);
         });
-        let snapshot = self.sftp_view.read(cx).surface_render_snapshot();
+        let snapshot = self.sftp_view().read(cx).surface_render_snapshot();
         let dialog_open = snapshot.dialog_open;
         let context_menu = snapshot.context_menu.clone();
         let node_title = self
@@ -288,7 +293,7 @@ impl WorkspaceApp {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(SFTP_TEXT_XS))
+                                    .text_size(px(ui.text_xs))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .child(node_title),
                             )
@@ -303,7 +308,7 @@ impl WorkspaceApp {
                                 } else {
                                     "sftp.sidebar.pin"
                                 }),
-                                cx.listener(|this, _event, _window, cx| {
+                                self.sftp_listener(cx, |this, _event, _window, cx| {
                                     this.embedded_sftp_pinned = !this.embedded_sftp_pinned;
                                     this.activate_embedded_sftp_sidebar_if_visible(cx);
                                     cx.notify();
@@ -318,11 +323,15 @@ impl WorkspaceApp {
                                 "sftp.toolbar.go_up",
                                 cx,
                             ))
+                            .child(self.render_sftp_tree_mode_button(cx))
                             .child(self.render_sftp_refresh_button(SftpPane::Remote, cx))
+                            .child(self.render_sftp_terminal_directory_button(cx))
+                            .child(self.render_sftp_sync_terminal_directory_button(cx))
+                            .child(self.render_sftp_bookmarks_button(cx))
                             .child(self.render_sftp_icon_button(
                                 LucideIcon::Upload,
                                 self.i18n.t("sftp.context.upload"),
-                                cx.listener(|this, _event, _window, cx| {
+                                self.sftp_listener(cx, |this, _event, _window, cx| {
                                     this.browse_sftp_upload_files(cx);
                                     cx.stop_propagation();
                                 }),
@@ -331,34 +340,38 @@ impl WorkspaceApp {
                             .child(self.render_sftp_icon_button(
                                 LucideIcon::MoreVertical,
                                 self.i18n.t("sftp.sidebar.actions"),
-                                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
-                                    this.sftp_view.update(cx, |sftp, cx| {
-                                        let selected_file = sftp
-                                            .remote_last_selected
-                                            .as_ref()
-                                            .and_then(|name| {
-                                                sftp.remote_files
-                                                    .iter()
-                                                    .find(|file| &file.name == name)
-                                            })
-                                            .cloned();
-                                        sftp.open_context_menu(
-                                            SftpPane::Remote,
-                                            selected_file,
-                                            f32::from(event.position.x),
-                                            f32::from(event.position.y),
-                                            cx,
-                                        );
-                                    });
-                                    cx.stop_propagation();
-                                }),
+                                self.sftp_listener(
+                                    cx,
+                                    move |this, event: &MouseDownEvent, _window, cx| {
+                                        this.sftp_view().update(cx, |sftp, cx| {
+                                            let selected_file = sftp
+                                                .remote_last_selected
+                                                .as_ref()
+                                                .and_then(|name| {
+                                                    sftp.remote_files
+                                                        .iter()
+                                                        .find(|file| &file.name == name)
+                                                })
+                                                .cloned();
+                                            sftp.open_context_menu(
+                                                SftpPane::Remote,
+                                                selected_file,
+                                                f32::from(event.position.x),
+                                                f32::from(event.position.y),
+                                                cx,
+                                            );
+                                        });
+                                        cx.stop_propagation();
+                                    },
+                                ),
                                 cx.entity(),
                             ))
                             .child(self.render_sftp_icon_button(
                                 LucideIcon::ExternalLink,
                                 self.i18n.t("sftp.sidebar.open_tab"),
-                                cx.listener(move |this, _event, _window, cx| {
-                                    let current_path = this.sftp_view.read(cx).remote_path.clone();
+                                self.sftp_listener(cx, move |this, _event, _window, cx| {
+                                    let current_path =
+                                        this.sftp_view().read(cx).remote_path.clone();
                                     this.open_sftp_tab_surface(
                                         open_node_id.clone(),
                                         Some(current_path),
@@ -373,7 +386,7 @@ impl WorkspaceApp {
                             .child(self.render_sftp_icon_button(
                                 LucideIcon::X,
                                 self.i18n.t("sftp.preview.close"),
-                                cx.listener(move |this, _event, _window, cx| {
+                                self.sftp_listener(cx, move |this, _event, _window, cx| {
                                     this.close_embedded_sftp_for_node(&close_node_id, cx);
                                     cx.stop_propagation();
                                 }),
@@ -405,14 +418,22 @@ impl WorkspaceApp {
             // sidebar without being clipped by the sidebar scroll region.
             root = root.child(self.render_sftp_context_menu(menu, window, false, cx));
         }
+        if !dialog_open && let Some(menu) = snapshot.bookmark_menu {
+            root = root.child(self.render_sftp_bookmark_menu(menu, window, false, cx));
+        }
         if !dialog_open
             && snapshot.focused_input == Some(SftpInput::RemotePath)
-            && let Some(completion) =
-                self.render_path_completion_overlay(PathCompletionOwner::SftpRemote, cx)
+            && let Some(completion) = self.render_path_completion_overlay(
+                PathCompletionOwner::SftpRemote(self.sftp_surface_id()),
+                cx,
+            )
         {
             root = root.child(completion);
         }
-        root.into_any_element()
+        root.capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.focus_sftp_surface(SftpSurfaceId::Sidebar, cx);
+        }))
+        .into_any_element()
     }
 
     fn render_sftp_sidebar_path_bar(
@@ -423,13 +444,14 @@ impl WorkspaceApp {
         focused_input: Option<SftpInput>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let focused = focused_input == Some(SftpInput::RemotePath);
         let mut path_bar = div()
             .id("sftp-sidebar-path-input")
             .w_full()
             .min_w(px(0.0))
-            .h(px(24.0))
+            .h(px(ui.size(24.0)))
             .flex()
             .items_center()
             .gap_1()
@@ -466,12 +488,12 @@ impl WorkspaceApp {
                         .hover(move |button| button.bg(rgb(theme.bg_hover)))
                         .child(Self::render_lucide_icon(
                             LucideIcon::CornerDownLeft,
-                            SFTP_ICON_SM,
+                            ui.size(SFTP_ICON_SM),
                             rgb(theme.text),
                         ))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.commit_sftp_path_input(SftpPane::Remote, cx);
                                 cx.stop_propagation();
                             }),
@@ -484,13 +506,13 @@ impl WorkspaceApp {
                     div()
                         .min_w(px(0.0))
                         .truncate()
-                        .text_size(px(SFTP_TEXT_10))
+                        .text_size(px(ui.text_small))
                         .text_color(rgb(theme.text_muted))
                         .child(path.to_string()),
                 )
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|this, _event, window, cx| {
+                    self.sftp_listener(cx, |this, _event, window, cx| {
                         window.focus(&this.focus_handle, cx);
                         this.start_sftp_path_edit(SftpPane::Remote, cx);
                         cx.stop_propagation();
@@ -518,16 +540,27 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let _scope = self.enter_sftp_surface(SftpSurfaceId::Tab(tab_id));
         let theme = self.tokens.ui;
         let Some(remote_id) = self.sftp_remote_id_for_tab(tab_id) else {
             return self.render_empty_workspace(f32::from(window.viewport_size().width), cx);
         };
+        if self.sftp_view().read(cx).remote_load_pending
+            && !self.sftp_view().read(cx).remote_load_inflight
+        {
+            self.request_visible_sftp_remote_load(
+                SftpSurfaceId::Tab(tab_id),
+                remote_id.clone(),
+                self.sftp_view().read(cx).worker_sender(),
+                cx,
+            );
+        }
         let has_background = self.background_surface_active("sftp");
         let context_menu_exit_delay = oxideterm_gpui_ui::motion::duration(
             &self.tokens,
             oxideterm_gpui_ui::motion::MotionDuration::Micro,
         );
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.schedule_context_menu_exit(context_menu_exit_delay, cx);
         });
         let SftpSurfaceRenderSnapshot {
@@ -538,9 +571,10 @@ impl WorkspaceApp {
             focused_input,
             dialog_open,
             context_menu,
+            bookmark_menu,
             local,
             remote,
-        } = self.sftp_view.read(cx).surface_render_snapshot();
+        } = self.sftp_view().read(cx).surface_render_snapshot();
         let queue_height = self.sftp_queue_height_for_window(window, cx);
         let local_active = active_pane == SftpPane::Local;
         let remote_active = active_pane == SftpPane::Remote;
@@ -594,6 +628,7 @@ impl WorkspaceApp {
             _ => remote_title,
         };
 
+        let surface = self.sftp_view().clone();
         let mut root = div()
             .id("sftp-view")
             .size_full()
@@ -605,10 +640,10 @@ impl WorkspaceApp {
             .bg(sftp_bg(theme.bg, has_background))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _event, window, cx| {
+                self.sftp_listener(cx, |this, _event, window, cx| {
                     window.focus(&this.focus_handle, cx);
                     let menu_changed = this
-                        .sftp_view
+                        .sftp_view()
                         .update(cx, |sftp, _cx| sftp.clear_context_menu_immediately());
                     if menu_changed {
                         // Ordinary pane clicks already repaint through their
@@ -692,15 +727,18 @@ impl WorkspaceApp {
                             .occlude()
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                    if event.click_count >= 2 {
-                                        this.reset_sftp_pane_split(cx);
-                                    } else {
-                                        this.start_sftp_pane_resize(event, cx);
-                                    }
-                                    window.prevent_default();
-                                    cx.stop_propagation();
-                                }),
+                                self.sftp_listener(
+                                    cx,
+                                    |this, event: &MouseDownEvent, window, cx| {
+                                        if event.click_count >= 2 {
+                                            this.reset_sftp_pane_split(cx);
+                                        } else {
+                                            this.start_sftp_pane_resize(event, cx);
+                                        }
+                                        window.prevent_default();
+                                        cx.stop_propagation();
+                                    },
+                                ),
                             ),
                     ),
             )
@@ -719,7 +757,7 @@ impl WorkspaceApp {
                     .occlude()
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        self.sftp_listener(cx, |this, event: &MouseDownEvent, window, cx| {
                             if event.click_count >= 2 {
                                 this.reset_sftp_queue_height(window, cx);
                             } else {
@@ -734,10 +772,17 @@ impl WorkspaceApp {
         if !dialog_open && let Some(menu) = context_menu {
             root = root.child(self.render_sftp_context_menu(menu, window, has_background, cx));
         }
+        if !dialog_open && let Some(menu) = bookmark_menu {
+            root = root.child(self.render_sftp_bookmark_menu(menu, window, has_background, cx));
+        }
         if !dialog_open {
             let completion_owner = match focused_input {
-                Some(SftpInput::LocalPath) => Some(PathCompletionOwner::SftpLocal),
-                Some(SftpInput::RemotePath) => Some(PathCompletionOwner::SftpRemote),
+                Some(SftpInput::LocalPath) => {
+                    Some(PathCompletionOwner::SftpLocal(self.sftp_surface_id()))
+                }
+                Some(SftpInput::RemotePath) => {
+                    Some(PathCompletionOwner::SftpRemote(self.sftp_surface_id()))
+                }
                 _ => None,
             };
             if let Some(owner) = completion_owner
@@ -747,7 +792,25 @@ impl WorkspaceApp {
             }
         }
 
-        root.into_any_element()
+        let root =
+            root.capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                this.focus_sftp_surface(SftpSurfaceId::Tab(tab_id), cx);
+            }));
+        div()
+            .size_full()
+            .child(root)
+            .on_children_prepainted(move |bounds, _, cx| {
+                let Some(bounds) = bounds.first() else {
+                    return;
+                };
+                surface.update(cx, |sftp, cx| {
+                    if sftp.surface_size != Some(bounds.size) {
+                        sftp.surface_size = Some(bounds.size);
+                        cx.notify();
+                    }
+                });
+            })
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -806,9 +869,9 @@ impl WorkspaceApp {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _event, window, cx| {
+                self.sftp_listener(cx, move |this, _event, window, cx| {
                     window.focus(&this.focus_handle, cx);
-                    this.sftp_view.update(cx, |sftp, cx| {
+                    this.sftp_view().update(cx, |sftp, cx| {
                         if sftp.active_pane != pane {
                             sftp.active_pane = pane;
                             cx.notify();
@@ -857,6 +920,7 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let input = if pane == SftpPane::Local {
             SftpInput::LocalPath
@@ -864,7 +928,7 @@ impl WorkspaceApp {
             SftpInput::RemotePath
         };
         let mut header = div()
-            .h(px(SFTP_PANE_HEADER_HEIGHT))
+            .h(px(ui.size(SFTP_PANE_HEADER_HEIGHT)))
             .flex()
             .flex_row()
             .items_center()
@@ -884,7 +948,7 @@ impl WorkspaceApp {
             .child(
                 div()
                     .min_w(px(SFTP_PANE_HEADER_TITLE_MIN_WIDTH))
-                    .text_size(px(SFTP_TEXT_XS))
+                    .text_size(px(ui.text_xs))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(theme.text_muted))
                     .child(self.render_display_text_with_role(
@@ -910,7 +974,7 @@ impl WorkspaceApp {
             .child(self.render_sftp_icon_button(
                 LucideIcon::Pencil,
                 self.i18n.t("sftp.preview.edit"),
-                cx.listener(move |this, _event, _window, cx| {
+                self.sftp_listener(cx, move |this, _event, _window, cx| {
                     this.start_sftp_path_edit(pane, cx);
                     cx.stop_propagation();
                 }),
@@ -922,8 +986,8 @@ impl WorkspaceApp {
                 .child(self.render_sftp_icon_button(
                     LucideIcon::HardDrive,
                     self.i18n.t("sftp.toolbar.show_drives"),
-                    cx.listener(|this, _event, _window, cx| {
-                        this.sftp_view.update(cx, |sftp, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
+                        this.sftp_view().update(cx, |sftp, cx| {
                             sftp.drives_scroll = ScrollHandle::new();
                             sftp.set_dialog(SftpDialog::Drives);
                             cx.notify();
@@ -935,7 +999,7 @@ impl WorkspaceApp {
                 .child(self.render_sftp_icon_button(
                     LucideIcon::FolderOpen,
                     self.i18n.t("sftp.toolbar.browse_folder"),
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         this.browse_sftp_local_folder(cx);
                         cx.stop_propagation();
                     }),
@@ -959,6 +1023,21 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_sftp_refresh_button(pane, cx));
+
+        if pane == SftpPane::Remote
+            && matches!(
+                self.sftp_view().read(cx).current_remote_id,
+                Some(SftpRemoteId::Node(_))
+            )
+        {
+            header = header
+                .child(self.render_sftp_terminal_directory_button(cx))
+                .child(self.render_sftp_sync_terminal_directory_button(cx));
+        }
+
+        if pane == SftpPane::Remote {
+            header = header.child(self.render_sftp_bookmarks_button(cx));
+        }
 
         if selected_count > 0 {
             let label = match transfer_direction {
@@ -999,13 +1078,14 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let focused = focused_input == Some(input);
         let value = if editing { path_input } else { path };
         let path_bar = div()
             .flex_1()
             .min_w(px(0.0))
-            .h(px(24.0))
+            .h(px(ui.size(24.0)))
             .flex()
             .flex_row()
             .items_center()
@@ -1041,12 +1121,12 @@ impl WorkspaceApp {
                         .hover(move |button| button.bg(rgb(theme.bg_hover)))
                         .child(Self::render_lucide_icon(
                             LucideIcon::CornerDownLeft,
-                            SFTP_ICON_SM,
+                            ui.size(SFTP_ICON_SM),
                             rgb(theme.text),
                         ))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
+                            self.sftp_listener(cx, move |this, _event, _window, cx| {
                                 this.commit_sftp_path_input(pane, cx);
                                 cx.stop_propagation();
                             }),
@@ -1058,8 +1138,8 @@ impl WorkspaceApp {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _window, cx| {
-                    this.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_listener(cx, move |this, event: &MouseDownEvent, _window, cx| {
+                    this.sftp_view().update(cx, |sftp, cx| {
                         let mut changed = false;
                         if sftp.active_pane != pane {
                             sftp.active_pane = pane;
@@ -1111,13 +1191,14 @@ impl WorkspaceApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let pane_is_remote = pane == SftpPane::Remote
             || (pane == SftpPane::Local && self.sftp_pair_primary_remote_id(cx).is_some());
         let segments = sftp_path_segments(path, pane_is_remote);
         let scroll_handle = match pane {
-            SftpPane::Local => self.sftp_view.read(cx).local_path_scroll.clone(),
-            SftpPane::Remote => self.sftp_view.read(cx).remote_path_scroll.clone(),
+            SftpPane::Local => self.sftp_view().read(cx).local_path_scroll.clone(),
+            SftpPane::Remote => self.sftp_view().read(cx).remote_path_scroll.clone(),
         };
         let mut inner = div()
             .flex_none()
@@ -1129,7 +1210,7 @@ impl WorkspaceApp {
             if index > 0 {
                 inner = inner.child(Self::render_lucide_icon(
                     LucideIcon::ChevronRight,
-                    SFTP_ICON_MD,
+                    ui.size(SFTP_ICON_MD),
                     rgb(theme.text_muted),
                 ));
             }
@@ -1147,7 +1228,7 @@ impl WorkspaceApp {
             inner = inner.child(
                 div()
                     .max_w(px(120.0))
-                    .h(px(20.0))
+                    .h(px(ui.size(20.0)))
                     .px(px(SFTP_BREADCRUMB_SEGMENT_PADDING))
                     .flex()
                     .flex_row()
@@ -1174,7 +1255,7 @@ impl WorkspaceApp {
                                 (SftpPane::Local, true) => LucideIcon::HardDrive,
                                 (SftpPane::Local, false) => LucideIcon::Home,
                             },
-                            SFTP_ICON_MD,
+                            ui.size(SFTP_ICON_MD),
                             rgb(theme.text_muted),
                         ))
                     })
@@ -1192,7 +1273,7 @@ impl WorkspaceApp {
                     ))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
+                        self.sftp_listener(cx, move |this, _event, _window, cx| {
                             this.set_sftp_path(pane, full_path.clone(), cx);
                             cx.stop_propagation();
                         }),
@@ -1212,9 +1293,9 @@ impl WorkspaceApp {
             .items_center()
             .overflow_hidden()
             .track_scroll(&scroll_handle)
-            .text_size(px(SFTP_TEXT_SM))
-            .on_scroll_wheel(
-                cx.listener(move |this, event: &ScrollWheelEvent, _window, cx| {
+            .text_size(px(ui.text_sm))
+            .on_scroll(
+                self.sftp_listener(cx, move |this, event: &ScrollEvent, _window, cx| {
                     this.handle_sftp_breadcrumb_scroll(pane, event, cx);
                 }),
             )
@@ -1233,8 +1314,9 @@ impl WorkspaceApp {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         div()
-            .h(px(25.0))
+            .h(px(ui.size(25.0)))
             .flex()
             .flex_row()
             .items_center()
@@ -1243,7 +1325,7 @@ impl WorkspaceApp {
             .bg(sftp_panel_bg(self.tokens.ui.bg_panel, has_background, 0xff))
             .border_b_1()
             .border_color(sftp_border(self.tokens.ui.border, has_background))
-            .text_size(px(SFTP_TEXT_XS))
+            .text_size(px(ui.text_xs))
             .text_color(rgb(self.tokens.ui.text_muted))
             .child(self.render_sftp_sort_header(
                 pane,
@@ -1260,7 +1342,7 @@ impl WorkspaceApp {
                 sort_field,
                 sort_direction,
                 self.i18n.t("sftp.file_list.col_size"),
-                Some(SFTP_SIZE_COL),
+                Some(ui.size(SFTP_SIZE_COL)),
                 cx,
             ))
             .child(self.render_sftp_sort_header(
@@ -1269,7 +1351,7 @@ impl WorkspaceApp {
                 sort_field,
                 sort_direction,
                 self.i18n.t("sftp.file_list.col_modified"),
-                Some(SFTP_MODIFIED_COL),
+                Some(ui.size(SFTP_MODIFIED_COL)),
                 cx,
             ))
             .into_any_element()
@@ -1285,6 +1367,7 @@ impl WorkspaceApp {
         width: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let field_key = match field {
             SftpSortField::Name => "name",
@@ -1339,13 +1422,13 @@ impl WorkspaceApp {
                 };
                 header.child(Self::render_lucide_icon(
                     icon,
-                    SFTP_ICON_SM,
+                    ui.size(SFTP_ICON_SM),
                     rgb(theme.accent),
                 ))
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
+                self.sftp_listener(cx, move |this, _event, _window, cx| {
                     this.toggle_sftp_sort(pane, field, cx);
                     cx.stop_propagation();
                 }),
@@ -1361,6 +1444,7 @@ impl WorkspaceApp {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let input = if pane == SftpPane::Local {
             SftpInput::LocalFilter
         } else {
@@ -1369,7 +1453,7 @@ impl WorkspaceApp {
         let focused = focused_input == Some(input);
         let theme = self.tokens.ui;
         div()
-            .h(px(30.0))
+            .h(px(ui.size(30.0)))
             .flex()
             .flex_row()
             .items_center()
@@ -1385,7 +1469,7 @@ impl WorkspaceApp {
             .border_color(sftp_border(theme.border, has_background))
             .child(Self::render_lucide_icon(
                 LucideIcon::Search,
-                SFTP_ICON_SM,
+                ui.size(SFTP_ICON_SM),
                 rgb(theme.text_muted),
             ))
             .child(self.render_sftp_inline_text(
@@ -1399,15 +1483,15 @@ impl WorkspaceApp {
             .when(!filter.is_empty(), |row| {
                 row.child(
                     div()
-                        .text_size(px(SFTP_TEXT_XS))
+                        .text_size(px(ui.text_xs))
                         .text_color(rgb(theme.text_muted))
                         .hover(move |x| x.text_color(rgb(theme.text)))
                         .cursor_pointer()
                         .child("×")
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.sftp_view.update(cx, |sftp, cx| {
+                            self.sftp_listener(cx, move |this, _event, _window, cx| {
+                                this.sftp_view().update(cx, |sftp, cx| {
                                     sftp.input_value_mut(input).clear();
                                     cx.notify();
                                 });
@@ -1418,8 +1502,8 @@ impl WorkspaceApp {
             })
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
-                    this.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_listener(cx, move |this, _event, _window, cx| {
+                    this.sftp_view().update(cx, |sftp, cx| {
                         let mut changed = false;
                         if sftp.active_pane != pane {
                             sftp.active_pane = pane;
@@ -1448,34 +1532,36 @@ impl WorkspaceApp {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let target = WorkspaceImeTarget::Sftp(input);
-        let control = text_input(
-            &self.tokens,
-            TextInputView {
-                value,
-                placeholder: self.i18n.t(placeholder_key),
-                focused,
-                caret_visible: self.input_caret.visible(),
-                secret: false,
-                selected_all: false,
-                selected_range: self.ime_selected_range_for_target(target, cx),
-                marked_text: self.marked_text_for_target(target, cx),
-            },
-        )
-        .flex_1()
-        .min_w(px(0.0))
-        .h_full()
-        .px(px(0.0))
-        .border_0()
-        .bg(rgba(0x00000000))
-        .text_size(px(SFTP_TEXT_XS));
+        let ui = self.sftp_ui_metrics();
+        let target = WorkspaceImeTarget::Sftp(self.sftp_surface_id(), input);
+        let control = self
+            .workspace_text_input(
+                target,
+                TextInputView {
+                    value,
+                    placeholder: self.i18n.t(placeholder_key),
+                    focused,
+                    caret_visible: self.input_caret.visible(),
+                    secret: false,
+                    selected_all: false,
+                    selected_range: self.ime_selected_range_for_target(target, cx),
+                    marked_text: self.marked_text_for_target(target, cx),
+                },
+            )
+            .flex_1()
+            .min_w(px(0.0))
+            .h_full()
+            .px(px(0.0))
+            .border_0()
+            .bg(rgba(0x00000000))
+            .text_size(px(ui.text_xs));
 
         // Path completion reads the same frame-local anchor stored by the shared IME primitive.
         self.text_input_with_workspace_ime(
             target,
             control,
             move |this, cx| {
-                this.sftp_view.update(cx, |sftp, cx| {
+                this.sftp_view().update(cx, |sftp, cx| {
                     if let Some(pane) = pane {
                         sftp.active_pane = pane;
                     }

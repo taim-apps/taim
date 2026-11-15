@@ -6,6 +6,7 @@ impl WorkspaceApp {
         _has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let drives = local_drives();
         let drive_count = drives.len();
@@ -61,7 +62,7 @@ impl WorkspaceApp {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .text_size(px(SFTP_TEXT_SM))
+                                            .text_size(px(ui.text_sm))
                                             .font_weight(gpui::FontWeight::MEDIUM)
                                             .text_color(rgb(theme.text))
                                             .child(drive.name)
@@ -71,7 +72,7 @@ impl WorkspaceApp {
                                                         .rounded(px(self.tokens.radii.xs))
                                                         .px(px(4.0))
                                                         .py(px(2.0))
-                                                        .text_size(px(SFTP_TEXT_10))
+                                                        .text_size(px(ui.text_small))
                                                         .bg(rgba(
                                                             (SFTP_YELLOW << 8)
                                                                 | SFTP_READONLY_BADGE_BG_ALPHA,
@@ -86,14 +87,14 @@ impl WorkspaceApp {
                                     .child(
                                         div()
                                             .mt(px(2.0))
-                                            .text_size(px(SFTP_TEXT_XS))
+                                            .text_size(px(ui.text_xs))
                                             .text_color(rgb(theme.text_muted))
                                             .child(path.clone()),
                                     )
                                     .child(
                                         div()
                                             .mt(px(2.0))
-                                            .text_size(px(SFTP_TEXT_10))
+                                            .text_size(px(ui.text_small))
                                             .text_color(rgb(theme.text_muted))
                                             .child(format!(
                                                 "{} {} / {}",
@@ -105,11 +106,16 @@ impl WorkspaceApp {
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(move |this, _event, _window, cx| {
-                                    this.sftp_view.update(cx, |sftp_view, cx| {
+                                self.sftp_listener(cx, move |this, _event, _window, cx| {
+                                    this.sftp_view().update(cx, |sftp_view, cx| {
                                         // Drive selection is committed navigation, so refresh the
                                         // file list and reset selection state through one path.
-                                        sftp_view.apply_local_path(path.clone());
+                                        let audit = oxideterm_audit::AuditOperation::in_context(
+                                            crate::workspace::file_manager::local_file_audit_context(oxideterm_audit::AuditSource::User).as_ref(),
+                                            oxideterm_audit::AuditCategory::File, "file_browse", Some(&path),
+                                        );
+                                        let result = sftp_view.apply_local_path(path.clone());
+                                        audit.result(&result);
                                         cx.notify();
                                     });
                                     this.close_sftp_dialog(cx);
@@ -127,6 +133,7 @@ impl WorkspaceApp {
         _has_background: bool,
         cx: &App,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         div()
             .px(px(16.0))
@@ -135,11 +142,11 @@ impl WorkspaceApp {
                 div()
                     .id("sftp-drives-scroll")
                     .max_h(px(128.0))
-                    .selectable_overflow_y_scroll(&self.sftp_view.read(cx).drives_scroll)
+                    .selectable_overflow_y_scroll(&self.sftp_view().read(cx).drives_scroll)
                     .rounded(px(self.tokens.radii.sm))
                     .bg(rgb(theme.bg_sunken))
                     .p(px(8.0))
-                    .text_size(px(SFTP_TEXT_XS))
+                    .text_size(px(ui.text_xs))
                     .text_color(rgb(theme.text_muted))
                     .children(files.into_iter().map(|file| div().child(file))),
             )
@@ -151,9 +158,10 @@ impl WorkspaceApp {
         placeholder_key: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let (focused, dialog_value) = {
-            let sftp_view = self.sftp_view.read(cx);
+            let sftp_view = self.sftp_view().read(cx);
             (
                 sftp_view.focused_input == Some(SftpInput::DialogValue),
                 sftp_view.dialog_value.clone(),
@@ -164,7 +172,7 @@ impl WorkspaceApp {
             .py(px(12.0))
             .child(
                 div()
-                    .h(px(36.0))
+                    .h(px(ui.size(36.0)))
                     .w_full()
                     .rounded(px(self.tokens.radii.md))
                     .border_1()
@@ -187,8 +195,8 @@ impl WorkspaceApp {
                     ))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _event, _window, cx| {
-                            this.sftp_view.update(cx, |sftp_view, cx| {
+                        self.sftp_listener(cx, |this, _event, _window, cx| {
+                            this.sftp_view().update(cx, |sftp_view, cx| {
                                 sftp_view.focused_input = Some(SftpInput::DialogValue);
                                 cx.notify();
                             });

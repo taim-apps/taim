@@ -7,9 +7,8 @@ use gpui::{
     prelude::*,
 };
 use oxideterm_editor_core::utf16::replace_utf16;
-use oxideterm_gpui_markdown::{
-    MarkdownOptions, MarkdownVirtualListScrollHandle, highlight, markdown_virtual_with_code_actions,
-};
+use oxideterm_gpui_editor::{EditorContextMenuLabels, TextEditorView};
+use oxideterm_gpui_markdown::{MarkdownOptions, MarkdownVirtualListScrollHandle, highlight};
 use oxideterm_gpui_ui::{
     button::{ButtonRadius, ButtonVariant, IconButtonOptions, ToolbarButtonOptions},
     context_menu::{ContextMenuActionableStyle, context_menu_event_boundary},
@@ -19,7 +18,7 @@ use oxideterm_gpui_ui::{
     },
     scroll::ScrollableElement,
     surface::{color_for_background, color_with_background_scaled_alpha},
-    text_input::{TextInputView, text_input},
+    text_input::TextInputView,
 };
 use oxideterm_local_files::{
     BOOKMARKS_FILENAME as FILE_MANAGER_BOOKMARKS_FILENAME, LocalArchiveEntry, LocalArchiveInfo,
@@ -31,15 +30,40 @@ use oxideterm_preview::{
     AudioPreviewBackend, AudioPreviewCommand, AudioPreviewState, RodioAudioPreviewBackend,
     font_family_name_from_bytes,
 };
+use oxideterm_settings::{
+    FILE_MANAGER_SIDEBAR_DEFAULT_WIDTH, FILE_MANAGER_SIDEBAR_MAX_WIDTH,
+    FILE_MANAGER_SIDEBAR_MIN_WIDTH,
+};
 
 mod actions;
 mod dialogs;
 mod helpers;
+mod layout;
 mod render;
 
 use self::actions::{open_path_external, reveal_path_external};
 use self::helpers::*;
+use self::layout::FileManagerBookmarksResize;
 use super::sftp::native_video::{SharedSftpNativeVideoSurface, sftp_native_video_element};
+
+pub(in crate::workspace) fn local_file_audit_context(
+    source: oxideterm_audit::AuditSource,
+) -> Option<oxideterm_audit::AuditContext> {
+    let request = oxideterm_audit::AuditContext::current_request();
+    let is_scoped = request.is_some();
+    let mut context = request.or_else(oxideterm_audit::AuditContext::current)?;
+    if !is_scoped {
+        context.source = source;
+    }
+    context.target = Some(oxideterm_audit::redact("local"));
+    context.protocol = Some("local".into());
+    context.session_id = None;
+    context.consumer_id = None;
+    context.transport_id = None;
+    context.node_id = None;
+    context.connection_id = None;
+    Some(context)
+}
 
 const FILE_MANAGER_HEADER_HEIGHT: f32 = 40.0; // Tauri h-10.
 const FILE_MANAGER_HEADER_GAP: f32 = 6.0;
@@ -58,8 +82,6 @@ const FILE_MANAGER_PREVIEW_CODE_OVERSCAN: usize = 20; // Tauri VirtualTextPrevie
 const FILE_MANAGER_PREVIEW_CODE_WRAP_COLUMNS: usize = 96; // Virtual rows pre-wrap long `whitespace-pre` lines.
 const FILE_MANAGER_PREVIEW_STREAM_CHUNK_SIZE: u64 = 128 * 1024; // Tauri VirtualTextPreview CHUNK_SIZE.
 const FILE_MANAGER_PREVIEW_CODE_GUTTER_ALPHA: u32 = 0x4d; // Tauri CodeHighlight line-number opacity 30%.
-const FILE_MANAGER_SIDEBAR_WIDTH: f32 = 184.0; // Compact favorites rail keeps file content visually dominant.
-const FILE_MANAGER_SIDEBAR_HIDDEN_WIDTH: f32 = 0.0; // Hidden favorites return all horizontal space to file content.
 const FILE_MANAGER_SIDEBAR_ROW_HEIGHT: f32 = 30.0;
 const FILE_MANAGER_SIDEBAR_SECTION_HEADER_HEIGHT: f32 = 28.0;
 const FILE_MANAGER_SIDEBAR_SECTION_GAP: f32 = 10.0;
@@ -243,12 +265,6 @@ pub(super) enum FileManagerOperationEvent {
     Finished(Result<(), String>),
 }
 
-pub(super) struct FileManagerRotatedPreviewImage {
-    pub(super) path: String,
-    pub(super) rotation: i32,
-    pub(super) image: Arc<RenderImage>,
-}
-
 struct FileManagerSortedFilesCache {
     source_revision: u64,
     filter: String,
@@ -325,19 +341,25 @@ pub(super) struct FileManagerState {
     pub(super) drives: Vec<LocalDrive>,
     pub(super) bookmarks_path: PathBuf,
     pub(super) bookmarks_visible: bool,
+    bookmarks_surface_size: Option<(gpui::WindowId, gpui::Size<Pixels>)>,
+    bookmarks_motion: oxideterm_gpui_ui::motion::SidebarMotion,
+    bookmarks_resize: Option<FileManagerBookmarksResize>,
+    bookmarks_resize_activation: Option<Subscription>,
+    bookmarks_resize_close: Option<Subscription>,
     pub(super) list_scroll: UniformListScrollHandle,
     // Preview payloads can contain large text or archive listings. Share the
     // immutable payload across render snapshots instead of cloning its contents.
     pub(super) preview: Option<Arc<LocalPreview>>,
+    pub(super) preview_plugin: Option<Entity<super::plugin_preview::PluginFilePreview>>,
+    pub(super) preview_editor: Option<Entity<TextEditorView>>,
     pub(super) preview_metadata: Option<LocalPreviewMetadata>,
     pub(super) preview_show_metadata: bool,
     pub(super) preview_markdown_source: bool,
     pub(super) preview_image_zoom: f32,
     pub(super) preview_image_rotation: i32,
-    pub(super) preview_rotated_image_cache: RefCell<Option<FileManagerRotatedPreviewImage>>,
-    pub(super) preview_retired_images: RefCell<Vec<Arc<RenderImage>>>,
     pub(super) preview_code_scroll: UniformListScrollHandle,
     pub(super) preview_markdown_scroll: MarkdownVirtualListScrollHandle,
+    pub(super) preview_markdown_cache: MarkdownPreviewCache<LocalPreview>,
     pub(in crate::workspace) preview_document_scroll: ScrollHandle,
     pub(in crate::workspace) preview_metadata_scroll: ScrollHandle,
     pub(super) preview_archive_list_state: ListState,
@@ -396,17 +418,25 @@ impl Default for FileManagerState {
             drives: local_drives(),
             bookmarks_path: default_file_manager_bookmarks_path(),
             bookmarks_visible: true,
+            bookmarks_surface_size: None,
+            bookmarks_motion: oxideterm_gpui_ui::motion::SidebarMotion::new(
+                FILE_MANAGER_SIDEBAR_DEFAULT_WIDTH as f32,
+            ),
+            bookmarks_resize: None,
+            bookmarks_resize_activation: None,
+            bookmarks_resize_close: None,
             list_scroll: UniformListScrollHandle::new(),
             preview: None,
+            preview_plugin: None,
+            preview_editor: None,
             preview_metadata: None,
             preview_show_metadata: true,
             preview_markdown_source: false,
             preview_image_zoom: 1.0,
             preview_image_rotation: 0,
-            preview_rotated_image_cache: RefCell::new(None),
-            preview_retired_images: RefCell::new(Vec::new()),
             preview_code_scroll: UniformListScrollHandle::new(),
             preview_markdown_scroll: MarkdownVirtualListScrollHandle::new(),
+            preview_markdown_cache: MarkdownPreviewCache::default(),
             preview_document_scroll: ScrollHandle::new(),
             preview_metadata_scroll: ScrollHandle::new(),
             // Archive previews can contain thousands of entries. Keep the file
@@ -451,10 +481,13 @@ impl FileManagerState {
         self.focused_dialog_footer_action = None;
         self.dialog_value.clear();
         self.preview = None;
+        self.preview_plugin = None;
+        self.preview_editor = None;
         self.preview_metadata = None;
         self.preview_markdown_source = false;
         self.preview_code_scroll = UniformListScrollHandle::new();
         self.preview_markdown_scroll = MarkdownVirtualListScrollHandle::new();
+        self.preview_markdown_cache = MarkdownPreviewCache::default();
         self.preview_document_scroll = ScrollHandle::new();
         self.preview_metadata_scroll = ScrollHandle::new();
         self.preview_stream = FileManagerPreviewStreamState::default();
@@ -510,12 +543,30 @@ impl FileManagerState {
         if self.folder_picker_task.is_some() {
             return;
         }
+        let audit_context = local_file_audit_context(oxideterm_audit::AuditSource::User);
         self.folder_picker_task = Some(cx.spawn(async move |entity, cx| {
             let selected_path = selection.await;
             let _ = entity.update(cx, |file_manager, cx| {
                 file_manager.folder_picker_task = None;
                 if let Some(path) = selected_path {
-                    file_manager.set_path(path.to_string_lossy().to_string());
+                    let path = path.to_string_lossy().to_string();
+                    let audit = oxideterm_audit::AuditOperation::in_context(
+                        audit_context.as_ref(),
+                        oxideterm_audit::AuditCategory::File,
+                        "file_browse",
+                        Some(&path),
+                    );
+                    file_manager.set_path(path);
+                    audit.finish(
+                        if file_manager.error.is_none() {
+                            oxideterm_audit::AuditOutcome::Succeeded
+                        } else {
+                            oxideterm_audit::AuditOutcome::Failed
+                        },
+                        oxideterm_audit::AuditEvidence::Protocol,
+                        None,
+                        None,
+                    );
                 }
                 cx.notify();
             });
@@ -981,6 +1032,66 @@ mod tests {
     use gpui::TestAppContext;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    #[test]
+    fn markdown_preview_cache_tracks_payload_options_and_release() {
+        let mut cache = MarkdownPreviewCache::default();
+        let mut scroll = MarkdownVirtualListScrollHandle::new();
+        let owner = Arc::new(LocalPreview::Markdown {
+            content: "'quoted'".into(),
+        });
+        let text = |document: &MarkdownDocument| {
+            let mut fragments = Vec::new();
+            oxideterm_gpui_markdown::render::visit_selectable_text(
+                document,
+                &MarkdownOptions::default(),
+                &mut |_, text| fragments.push(text.to_owned()),
+            );
+            fragments.join("\n")
+        };
+        let document = cache.document(&owner, "'quoted'", true, &mut scroll);
+        let reused = cache.document(&owner, "'quoted'", true, &mut scroll);
+        assert!(Arc::ptr_eq(&document.blocks, &reused.blocks));
+        assert_eq!(text(&document), "‘quoted’");
+        let plain = cache.document(&owner, "'quoted'", false, &mut scroll);
+        assert_eq!(text(&plain), "'quoted'");
+        let blocks = Arc::downgrade(&plain.blocks);
+        drop(plain);
+        cache.release(&mut scroll);
+        assert!(blocks.upgrade().is_none());
+        let resumed = cache.document(&owner, "'quoted'", false, &mut scroll);
+        assert_eq!(text(&resumed), "'quoted'");
+        let next = Arc::new(LocalPreview::Markdown {
+            content: "# Replacement".into(),
+        });
+        let replacement = cache.document(&next, "# Replacement", false, &mut scroll);
+        assert_eq!(text(&replacement), "Replacement");
+        assert_eq!(text(&resumed), "'quoted'");
+    }
+
+    #[gpui::test]
+    fn markdown_preview_cache_releases_on_close(cx: &mut TestAppContext) {
+        let manager = cx.new(|_| FileManagerState::default());
+        manager.update(cx, |state, cx| {
+            let owner = Arc::new(LocalPreview::Markdown {
+                content: "# Local".into(),
+            });
+            let document = state.preview_markdown_cache.document(
+                &owner,
+                "# Local",
+                true,
+                &mut state.preview_markdown_scroll,
+            );
+            let blocks = Arc::downgrade(&document.blocks);
+            drop(document);
+            state.preview = Some(owner);
+            state.close_dialog(cx);
+            assert!(
+                blocks.upgrade().is_none(),
+                "closed local preview retained its parsed document"
+            );
+        });
+    }
+
     fn cache_entry(name: &str) -> LocalFileEntry {
         LocalFileEntry {
             name: name.to_string(),
@@ -1024,22 +1135,26 @@ mod tests {
         let refreshed_rows = state.sorted_file_rows();
         assert!(!Arc::ptr_eq(&filtered, &refreshed));
         assert!(!Arc::ptr_eq(&filtered_rows, &refreshed_rows));
-        assert_eq!(refreshed.len(), 2);
-    }
-
-    #[test]
-    fn file_row_selection_is_owned_by_file_manager_entity() {
-        let mut state = FileManagerState::default();
-        let visible = vec![cache_entry("alpha"), cache_entry("beta")];
-
-        state.select_entry("alpha".to_string(), gpui::Modifiers::default(), &visible);
-
-        assert_eq!(state.selected, HashSet::from(["alpha".to_string()]));
-        assert_eq!(state.last_selected.as_deref(), Some("alpha"));
+        assert_eq!(
+            refreshed
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["beta", "beta-2"]
+        );
+        assert_eq!(
+            refreshed_rows
+                .iter()
+                .map(|row| row.display_name.as_ref())
+                .collect::<Vec<_>>(),
+            vec!["beta", "beta-2"]
+        );
     }
 
     #[gpui::test]
-    fn file_activation_emits_typed_workspace_intent(cx: &mut TestAppContext) {
+    fn selecting_and_opening_a_file_preserves_selection_and_emits_its_identity(
+        cx: &mut TestAppContext,
+    ) {
         let file_manager = cx.new(|_| FileManagerState::default());
         let observed = Arc::new(AtomicBool::new(false));
         let observed_event = observed.clone();
@@ -1058,7 +1173,11 @@ mod tests {
         });
 
         file_manager.update(cx, |file_manager, cx| {
+            let visible = vec![cache_entry("alpha"), cache_entry("beta")];
+            file_manager.select_entry("alpha".to_string(), gpui::Modifiers::default(), &visible);
             file_manager.activate_entry(cache_entry("alpha"), cx);
+            assert_eq!(file_manager.selected, HashSet::from(["alpha".to_string()]));
+            assert_eq!(file_manager.last_selected.as_deref(), Some("alpha"));
         });
 
         assert!(observed.load(Ordering::Acquire));

@@ -192,6 +192,7 @@ pub(super) fn oxide_export_has_selected_content(dialog: &OxideExportDialogState)
         || dialog.include_telnet_profiles
         || dialog.include_mosh_profiles
         || dialog.include_remote_desktop_profiles
+        || dialog.include_ble_profiles
         || (dialog.include_plugin_settings
             && oxide_export_selected_plugin_setting_count(dialog) > 0)
         || dialog.include_portable_secrets
@@ -356,6 +357,7 @@ pub(super) fn oxide_settings_field_label(field: &str, i18n: &oxideterm_i18n::I18
         "rightClickPaste" => i18n.t("settings_view.terminal.right_click_paste"),
         "openLinksWithModifier" => i18n.t("settings_view.terminal.open_links_with_modifier"),
         "detectFilePathsAsLinks" => i18n.t("settings_view.terminal.detect_file_paths_as_links"),
+        "timestampHover" => i18n.t("settings_view.terminal.timestamp_hover"),
         "selectionRequiresShift" => i18n.t("settings_view.terminal.selection_requires_shift"),
         "freeTypeCursorPositioning" => i18n.t("settings_view.terminal.free_type_mode"),
         "backspaceSequence" => i18n.t("settings_view.terminal.backspace_sequence"),

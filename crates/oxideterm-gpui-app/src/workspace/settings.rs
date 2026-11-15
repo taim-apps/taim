@@ -19,9 +19,9 @@ use oxideterm_settings_model::{
     SETTINGS_SECTION_HEADER_ITEM_COUNT, SemanticClass, SemanticRuleContext, SemanticRuleDefinition,
     SemanticSchemeDocument, SettingsDynamicSectionCounts, SettingsInputDraftApply,
     TERMINAL_THEME_COLOR_FIELDS, ThemeColorField, ThemeEditorSection, ThemeEditorState,
-    UI_THEME_COLOR_FIELDS, add_custom_semantic_rule, ai_add_acp_agent, ai_add_acp_agent_preset,
-    ai_delete_acp_agent, ai_mcp_configs, ai_mcp_server_signature, ai_mcp_transport_label,
-    ai_model_context_window_panels,
+    ThemeTarget, UI_THEME_COLOR_FIELDS, add_custom_semantic_rule, ai_add_acp_agent,
+    ai_add_acp_agent_preset, ai_delete_acp_agent, ai_mcp_configs, ai_mcp_server_signature,
+    ai_mcp_transport_label, ai_model_context_window_panels,
     ai_model_context_window_row as ai_model_context_window_row_model, ai_provider_card_signature,
     ai_provider_model_chip_rows, ai_provider_model_row_signature, ai_provider_views,
     ai_tool_auto_approve_total_count, ai_tool_auto_approved_count, ai_tool_policy_groups,
@@ -83,9 +83,9 @@ use oxideterm_ai::{
 use oxideterm_connections::{
     ConnectionImportApplyRequest, ConnectionImportDuplicateStrategy, ConnectionImportPreview,
     ConnectionImportSource, ImportedConnectionAuthType, LOCAL_SHELL_PRIVILEGE_CONNECTION_ID,
-    ManagedSshKeyInfo, ManagedSshKeyOrigin, ManagedSshKeyUsage, SavePrivilegeCredentialRequest,
-    SecretString, SshConfigHost, apply_connection_import, list_available_ssh_keys,
-    list_ssh_config_hosts, preview_connection_import,
+    ManagedSshKeyInfo, ManagedSshKeyOrigin, ManagedSshKeyUsage, SSH_COMMON_PRIVILEGE_SCOPE_ID,
+    SavePrivilegeCredentialRequest, SecretString, SshConfigHost, apply_connection_import,
+    list_available_ssh_keys, list_ssh_config_hosts, preview_connection_import,
 };
 use oxideterm_gpui_platform::vibrancy::{NativeVibrancyMode, VibrancySupport, available_modes};
 use oxideterm_gpui_settings_view::*;
@@ -113,8 +113,8 @@ use oxideterm_gpui_ui::{
     slider::{SliderView, slider, slider_pointer_percent},
     stack::vertical_stack,
     text_input::{
-        TextInputContentAlign, TextInputView, text_caret, text_input, text_input_anchor_probe,
-        text_input_value_segments, text_input_with_content_align,
+        TextInputContentAlign, TextInputView, text_caret, text_input_anchor_probe,
+        text_input_value_segments,
     },
 };
 use oxideterm_i18n::I18n;
@@ -178,7 +178,7 @@ pub(in crate::workspace) fn settings_dialog_inert_overlay(backdrop: Div) -> Div 
             .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                 cx.stop_propagation();
             })
-            .on_scroll_wheel(|_event, _window, cx| cx.stop_propagation()),
+            .on_scroll(|_event, _window, cx| cx.stop_propagation()),
     )
 }
 
@@ -197,11 +197,13 @@ pub(in crate::workspace) const APPEARANCE_UI_FONT_SIZE_MAX: f32 = 20.0;
 
 mod ai_page;
 mod appearance;
+mod background;
 mod cards;
 mod cli_companion;
 mod connections_page;
 mod controls;
 mod entity;
+mod known_hosts;
 pub(in crate::workspace) use entity::{
     BackgroundGalleryOperationResult, CliCompanionOperation, CliCompanionSnapshot,
     ConnectionImportSnapshot, DataDirectoryConfirm, DataDirectoryOperationResult,
@@ -218,6 +220,7 @@ mod highlight;
 mod ide_page;
 mod local_terminal;
 use local_terminal::application_semantic_scheme_label;
+pub(in crate::workspace) use local_terminal::expand_local_terminal_cwd;
 mod navigation_editor;
 mod network_page;
 mod pages;
@@ -230,6 +233,7 @@ mod surface;
 mod terminal_controls;
 mod terminal_display;
 mod terminal_triggers;
+mod totp_credentials_page;
 pub(in crate::workspace) use terminal_triggers::TerminalTriggersSettingsState;
 mod update;
 mod update_ui;
@@ -249,7 +253,7 @@ use pages::settings_keybinding_scope_matches;
 pub(in crate::workspace) use remote_shell_integration::{
     RemoteShellIntegrationAction, RemoteShellIntegrationCardSnapshot,
     RemoteShellIntegrationConfirmSnapshot, RemoteShellIntegrationConfirmSource,
-    RemoteShellIntegrationGateOutcome, RemoteShellIntegrationNotice,
+    RemoteShellIntegrationFailure, RemoteShellIntegrationGateOutcome, RemoteShellIntegrationNotice,
     RemoteShellIntegrationRuntimeState,
 };
 pub(in crate::workspace) use update::{

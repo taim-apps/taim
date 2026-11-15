@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
+use crate::workspace::new_connection::form_state::terminal_serial_line_ending_from_profile;
 use crate::workspace::{
     WorkspaceNotificationKind, WorkspaceNotificationScope, WorkspaceNotificationSeverity,
     new_connection::terminal_serial_runtime_options_from_profile,
@@ -124,7 +125,7 @@ fn rdp_proxy_policy_from_form(
     })
 }
 
-fn saved_profile_notes(notes: &str) -> Option<String> {
+pub(in crate::workspace) fn saved_profile_notes(notes: &str) -> Option<String> {
     let notes = notes.trim();
     (!notes.is_empty()).then(|| notes.to_string())
 }
@@ -216,6 +217,7 @@ fn saved_standalone_sftp_proxy_hop_from_form(
         hop.gssapi_delegate_credentials,
     );
     Ok(SavedProxyHop {
+        totp_credential_id: hop.totp_credential_id.clone(),
         host,
         port,
         username,
@@ -553,6 +555,7 @@ fn runtime_mosh_auth_from_saved(
 }
 
 fn runtime_mosh_config_from_saved(
+    store: &ConnectionStore,
     profile: &oxideterm_connections::MoshProfile,
     mut secrets: SavedMoshProfileRuntimeSecrets,
     auth_override: Option<AuthMethod>,
@@ -568,6 +571,7 @@ fn runtime_mosh_config_from_saved(
         .zip(secrets.proxy_chain)
         .map(|(hop, secret)| {
             Some(ProxyHopConfig {
+                totp: store.totp_binding(hop.totp_credential_id.as_deref()),
                 host: hop.host.clone(),
                 port: hop.port,
                 username: hop.username.clone(),
@@ -958,6 +962,7 @@ impl WorkspaceApp {
                 let embedded_hops = config.proxy_chain.unwrap_or_default().into_iter();
                 embedded_hops
                     .chain(std::iter::once(ProxyHopConfig {
+                        totp: config.totp,
                         host: config.host,
                         port: config.port,
                         username: config.username,
@@ -1020,14 +1025,10 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (transport, local_shell_id, drill_down_parent_id, mode) = {
+        let (transport, drill_down_parent_id, mode) = {
             let state = self.connection_form_state(cx);
             (
                 state.form.as_ref().map(|form| form.transport),
-                state
-                    .form
-                    .as_ref()
-                    .and_then(|form| form.local_shell_id.clone()),
                 state.drill_down_parent_node_id.clone(),
                 state.mode(),
             )
@@ -1062,40 +1063,7 @@ impl WorkspaceApp {
             && drill_down_parent_id.is_none()
             && mode == NewConnectionFormMode::NewConnection
         {
-            // The modal is only another launch surface; the terminal tab owns the local PTY.
-            #[cfg(not(feature = "app-store-distribution"))]
-            {
-                let selected_shell = self.resolved_local_shell(local_shell_id.as_deref());
-                self.close_new_connection_form(window, cx);
-                if let Some(shell) = selected_shell {
-                    let mut terminal_config = self.local_terminal_config();
-                    terminal_config.shell = Some(shell.clone());
-                    self.edit_settings(
-                        |settings| {
-                            let recent = &mut settings.local_terminal.recent_shell_ids;
-                            recent.retain(|id| id != &shell.id);
-                            recent.insert(0, shell.id.clone());
-                            recent.truncate(5);
-                        },
-                        cx,
-                    );
-                    let _ = self.create_local_terminal_tab_with_config(
-                        terminal_config,
-                        shell.label,
-                        window,
-                        cx,
-                    );
-                } else {
-                    let _ = self.create_local_terminal_tab(window, cx);
-                }
-            }
-            #[cfg(feature = "app-store-distribution")]
-            {
-                // App Store builds do not expose local terminals; close the modal
-                // so the Local Terminal transport option does not strand the user.
-                let _ = (local_shell_id, action);
-                self.close_new_connection_form(window, cx);
-            }
+            self.submit_local_terminal_form(action, window, cx);
             return;
         }
         if transport == Some(NewConnectionTransport::Serial)
@@ -1110,6 +1078,13 @@ impl WorkspaceApp {
             && mode == NewConnectionFormMode::NewConnection
         {
             self.submit_telnet_connection_form(action, window, cx);
+            return;
+        }
+        if transport == Some(NewConnectionTransport::Ble)
+            && drill_down_parent_id.is_none()
+            && mode == NewConnectionFormMode::NewConnection
+        {
+            self.submit_ble_connection_form(action, window, cx);
             return;
         }
         if transport == Some(NewConnectionTransport::Mosh)
@@ -1348,11 +1323,16 @@ impl WorkspaceApp {
                     dedicated_new_terminal_connection: connection
                         .options
                         .dedicated_new_terminal_connection,
+                    open_sftp_on_connect: connection.options.open_sftp_on_connect,
                     ssh_channel_strategy: connection.options.ssh_channel_strategy,
                 },
             }
         } else {
-            SshConnectionIntent::ConnectSaved(connection.id.clone())
+            SshConnectionIntent::ConnectSaved {
+                id: connection.id.clone(),
+                auth_save_target: None,
+                open_sftp_on_connect: connection.options.open_sftp_on_connect,
+            }
         };
         self.update_connection_form_state(cx, |state| {
             if let Some(form) = state.form.as_mut() {
@@ -1665,6 +1645,8 @@ impl WorkspaceApp {
                 let should_save_profile =
                     editing_profile_id.is_some() || action != NewConnectionSubmitAction::Connect;
                 let save_request = should_save_profile.then(|| SaveTelnetProfileRequest {
+                    input_line_ending: Some(form.telnet_input_line_ending),
+                    output_line_ending: Some(form.telnet_output_line_ending),
                     upstream_proxy: Some(upstream_proxy.clone()),
                     id: editing_profile_id,
                     name: telnet_profile_name_or_endpoint(&form.telnet_profile_name, &host, port),
@@ -1678,7 +1660,18 @@ impl WorkspaceApp {
                     terminal: form.terminal.clone(),
                     connect_on_open: existing_connect_on_open,
                 });
-                let config = TelnetSessionConfig { host, port };
+                let config = TelnetSessionConfig {
+                    host,
+                    port,
+                    line_endings: oxideterm_terminal::TelnetLineEndings {
+                        input: terminal_serial_line_ending_from_profile(
+                            form.telnet_input_line_ending,
+                        ),
+                        output: terminal_serial_line_ending_from_profile(
+                            form.telnet_output_line_ending,
+                        ),
+                    },
+                };
                 let terminal_options = form.terminal.clone();
                 form.pending = true;
                 form.error = None;
@@ -1881,8 +1874,12 @@ impl WorkspaceApp {
                         return None;
                     }
                 };
-                let proxy_chain =
-                    proxy_chain_from_form(form, RuntimeSecretHandoff::Move, saved_proxy_hop_auth);
+                let proxy_chain = proxy_chain_from_form(
+                    &this.connection_store,
+                    form,
+                    RuntimeSecretHandoff::Move,
+                    saved_proxy_hop_auth,
+                );
                 let auth = runtime_mosh_auth_from_form(form);
                 let config = SshConfig {
                     host,
@@ -2037,8 +2034,12 @@ impl WorkspaceApp {
             return;
         }
 
-        let Some(config) = runtime_mosh_config_from_saved(&profile, runtime_secrets, auth_override)
-        else {
+        let Some(config) = runtime_mosh_config_from_saved(
+            &self.connection_store,
+            &profile,
+            runtime_secrets,
+            auth_override,
+        ) else {
             self.update_connection_form_state(cx, |state| {
                 if let Some(form) = state.form.as_mut() {
                     form.pending = false;
@@ -2684,6 +2685,18 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.open_saved_connection_with_sftp(id, false, window, cx);
+    }
+
+    /// `open_sftp_on_connect_override` is the Ctrl-click escape hatch; saved
+    /// connections otherwise follow their own per-connection setting.
+    pub(crate) fn open_saved_connection_with_sftp(
+        &mut self,
+        id: &str,
+        open_sftp_on_connect_override: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(conn) = saved_connection_for_open(&self.connection_store, id) else {
             // Saved rows can outlive an external store update. Report the
             // stale reference without exposing its identifier or connection data.
@@ -2701,12 +2714,28 @@ impl WorkspaceApp {
             cx.notify();
             return;
         };
-        let Some(config) = ssh_config_from_saved_connection(
+        let config = ssh_config_from_saved_connection(
             &self.connection_store,
             self.settings_store.settings(),
             &conn,
-        ) else {
+        );
+        let open_sftp_on_connect =
+            open_sftp_on_connect_override || conn.options.open_sftp_on_connect;
+        if saved_connection_requires_credentials(config.as_ref()) {
             if self.try_reuse_active_saved_connection_terminal(id, &conn, window, cx) {
+                if open_sftp_on_connect
+                    && let Some(node_id) = self.indexed_saved_ssh_node_for_connection(id, &conn)
+                    && let Some(session_id) = self
+                        .workspace_runtime
+                        .read(cx)
+                        .ssh_terminal_session_ids_for_node(&node_id)
+                        .first()
+                        .copied()
+                {
+                    self.maybe_open_sftp_after_terminal_open(
+                        &node_id, session_id, true, window, cx,
+                    );
+                }
                 return;
             }
             self.open_saved_connection_prompt(
@@ -2719,10 +2748,26 @@ impl WorkspaceApp {
                 window,
                 cx,
             );
+            if open_sftp_on_connect {
+                self.update_connection_form_state(cx, |state| {
+                    if let Some(form) = state.form.as_mut() {
+                        form.open_sftp_on_connect = true;
+                    }
+                });
+            }
             return;
-        };
+        }
+        let config = config.expect("credential form handles unavailable configurations");
         let title = conn.name.clone();
-        self.start_saved_connection_flow(id.to_string(), config, title, window, cx);
+        self.start_saved_connection_flow(
+            id.to_string(),
+            config,
+            title,
+            None,
+            open_sftp_on_connect,
+            window,
+            cx,
+        );
     }
 
     pub(in crate::workspace) fn open_saved_connection_prompt(
@@ -2738,6 +2783,7 @@ impl WorkspaceApp {
         };
         self.prepare_modal_interaction_boundary(cx);
         let mut form = form_from_saved_connection(&conn, error);
+        form.save_password = false;
         restore_legacy_jump_host_in_form(&mut form, &conn, &self.connection_store);
         self.update_connection_form_state(cx, |state| {
             state.replace_with_new_form(form);
@@ -2840,9 +2886,18 @@ impl WorkspaceApp {
         else {
             return;
         };
+        let auth_save_target = self
+            .connection_form_state(cx)
+            .form
+            .as_ref()
+            .filter(|form| form.save_password && action != SavedConnectionPromptAction::Test)
+            .and_then(|_| self.connection_store.get(&id))
+            .map(super::super::password_prompt::SavedAuthSaveTarget::new);
         let secret_handoff = match action {
             SavedConnectionPromptAction::Test => RuntimeSecretHandoff::CopyForTest,
-            SavedConnectionPromptAction::Connect => RuntimeSecretHandoff::Move,
+            SavedConnectionPromptAction::Connect | SavedConnectionPromptAction::Tunnel => {
+                RuntimeSecretHandoff::Move
+            }
         };
         let Some((mut config, title)) = self.build_new_connection_config(secret_handoff, cx) else {
             return;
@@ -2874,14 +2929,43 @@ impl WorkspaceApp {
         }
 
         match action {
+            SavedConnectionPromptAction::Tunnel => {
+                let mut groups = self.update_connection_form_state(cx, |state| {
+                    let groups = std::mem::take(&mut state.tunnel_start_groups);
+                    state.clear();
+                    groups
+                });
+                if let Some((owner, ids)) = groups.pop_front()
+                    && owner == id
+                {
+                    if let Some(node) = self.connect_ssh_tunnels_with_config(owner, ids, config, cx)
+                    {
+                        self.arm_saved_auth_save(&node, auth_save_target);
+                    }
+                    self.start_tunnel_groups(groups, false, window, cx);
+                }
+            }
             SavedConnectionPromptAction::Connect => {
+                let open_sftp_on_connect = self
+                    .connection_form_state(cx)
+                    .form
+                    .as_ref()
+                    .is_some_and(|form| form.open_sftp_on_connect);
                 self.update_connection_form_state(cx, |state| {
                     if let Some(form) = state.form.as_mut() {
                         form.pending = true;
                         form.error = Some(self.i18n.t("ssh.form.checking_host_key"));
                     }
                 });
-                self.start_saved_connection_flow(id, config, title, window, cx);
+                self.start_saved_connection_flow(
+                    id,
+                    config,
+                    title,
+                    auth_save_target,
+                    open_sftp_on_connect,
+                    window,
+                    cx,
+                );
             }
             SavedConnectionPromptAction::Test => {
                 self.start_ssh_test_flow(config, title, cx);
@@ -2991,7 +3075,15 @@ impl WorkspaceApp {
                                 // Drop the stale failed runtime node before
                                 // materializing the edited connection again.
                                 self.remove_inactive_session_tree_node(&node_id, window, cx);
-                                self.start_saved_connection_flow(id, config, title, window, cx);
+                                self.start_saved_connection_flow(
+                                    id,
+                                    config,
+                                    title,
+                                    None,
+                                    conn.options.open_sftp_on_connect,
+                                    window,
+                                    cx,
+                                );
                             } else {
                                 self.open_saved_connection_prompt(
                                     &id,
@@ -3142,6 +3234,8 @@ impl WorkspaceApp {
         id: String,
         mut config: SshConfig,
         title: String,
+        auth_save_target: Option<super::super::password_prompt::SavedAuthSaveTarget>,
+        open_sftp_on_connect: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -3165,7 +3259,11 @@ impl WorkspaceApp {
             self.start_proxy_session_tree_connect(
                 config,
                 title,
-                SshConnectionIntent::ConnectSaved(id),
+                SshConnectionIntent::ConnectSaved {
+                    id,
+                    auth_save_target,
+                    open_sftp_on_connect,
+                },
                 None,
                 window,
                 cx,
@@ -3173,7 +3271,16 @@ impl WorkspaceApp {
             cx.notify();
             return;
         }
-        self.start_ssh_preflight(config, title, SshConnectionIntent::ConnectSaved(id), cx);
+        self.start_ssh_preflight(
+            config,
+            title,
+            SshConnectionIntent::ConnectSaved {
+                id,
+                auth_save_target,
+                open_sftp_on_connect,
+            },
+            cx,
+        );
         cx.notify();
     }
 
@@ -3354,7 +3461,9 @@ impl WorkspaceApp {
                 return;
             }
         };
-        let Some(config) = runtime_mosh_config_from_saved(&profile, runtime_secrets, None) else {
+        let Some(config) =
+            runtime_mosh_config_from_saved(&self.connection_store, &profile, runtime_secrets, None)
+        else {
             if let Some(connection_attempt_id) = runtime_connection_attempt_id.as_deref() {
                 self.standalone_connections
                     .mark_attempt_error(connection_attempt_id);
@@ -3428,6 +3537,29 @@ impl WorkspaceApp {
             }
         }
         let tx = self.ssh_worker_sender(cx);
+        if matches!(intent, SshConnectionIntent::Mosh(_))
+            && self.plugin_entity.read(cx).mosh_executable().is_none()
+        {
+            let host = config.host.clone();
+            let port = config.port;
+            let upstream_proxy = config.upstream_proxy.take();
+            let _ = tx.send(SshConnectionWorkerResult::Preflight {
+                config,
+                upstream_proxy,
+                title,
+                intent,
+                host,
+                port,
+                status: HostKeyStatus::Error {
+                    message: self.plugin_requirement_message(
+                        "com.oxideterm.terminal.mosh",
+                        "Mosh",
+                        cx,
+                    ),
+                },
+            });
+            return;
+        }
         let host = config.host.clone();
         let port = config.port;
         let connect_timeout_seconds = config.timeout_secs;
@@ -3499,12 +3631,45 @@ fn saved_connection_for_open(store: &ConnectionStore, id: &str) -> Option<SavedC
     store.get(id).cloned()
 }
 
+fn saved_connection_requires_credentials(config: Option<&SshConfig>) -> bool {
+    config.is_none_or(|config| matches!(config.auth, AuthMethod::Password { prompt: true, .. }))
+}
+
 #[cfg(test)]
 mod saved_connection_open_tests {
     use super::*;
 
+    #[test]
+    fn missing_credentials_open_the_authentication_form_without_blocking_configured_methods() {
+        assert!(saved_connection_requires_credentials(None));
+        for (auth, requires_form) in [
+            (AuthMethod::password_prompt(), true),
+            (AuthMethod::password("fixture-password"), false),
+            (AuthMethod::password(""), false),
+            (AuthMethod::key("fixture-key", None), false),
+            (AuthMethod::Agent, false),
+            (AuthMethod::KeyboardInteractive, false),
+            (
+                AuthMethod::kerberos_preferred(AuthMethod::password_prompt(), None, false),
+                false,
+            ),
+        ] {
+            let config = SshConfig {
+                auth,
+                ..SshConfig::default()
+            };
+            assert_eq!(
+                saved_connection_requires_credentials(Some(&config)),
+                requires_form,
+                "auth={:?}",
+                config.auth
+            );
+        }
+    }
+
     fn password_proxy_hop(auth: SavedAuth) -> SavedProxyHop {
         SavedProxyHop {
+            totp_credential_id: None,
             host: "jump.example.com".to_string(),
             port: 22,
             username: "ops".to_string(),
@@ -3585,6 +3750,8 @@ mod saved_connection_open_tests {
 
     #[test]
     fn saved_mosh_proxy_chain_becomes_bootstrap_route() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::load(directory.path().join("connections.json")).unwrap();
         let mut profile = oxideterm_connections::MoshProfile::new(
             "Mosh through jump",
             "target.example.com",
@@ -3600,6 +3767,7 @@ mod saved_connection_open_tests {
         })];
 
         let config = runtime_mosh_config_from_saved(
+            &store,
             &profile,
             SavedMoshProfileRuntimeSecrets {
                 auth: None,

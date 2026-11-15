@@ -18,6 +18,7 @@ pub enum ConnectionTransport {
     Mosh,
     Telnet,
     Serial,
+    Ble,
     Rdp,
     Vnc,
     WslGraphics,
@@ -39,7 +40,9 @@ pub fn transport_default_port(transport: ConnectionTransport) -> Option<&'static
         ConnectionTransport::Telnet => Some(TELNET_DEFAULT_PORT_TEXT),
         ConnectionTransport::Rdp => Some(RDP_DEFAULT_PORT_TEXT),
         ConnectionTransport::Vnc => Some(VNC_DEFAULT_PORT_TEXT),
-        ConnectionTransport::Serial | ConnectionTransport::WslGraphics => None,
+        ConnectionTransport::Serial
+        | ConnectionTransport::Ble
+        | ConnectionTransport::WslGraphics => None,
     }
 }
 
@@ -104,10 +107,10 @@ pub fn transport_username_transition(
 }
 
 pub fn transport_is_persistable(transport: ConnectionTransport) -> bool {
-    // One-shot local surfaces are launch targets, not saved connection assets.
+    // WSL graphics and BLE discovery is a launch surface without saved connection metadata.
     !matches!(
         transport,
-        ConnectionTransport::LocalTerminal | ConnectionTransport::WslGraphics
+        ConnectionTransport::WslGraphics | ConnectionTransport::Ble
     )
 }
 
@@ -165,9 +168,7 @@ mod tests {
             ),
             Some(TransportUsernameTransition::Clear)
         );
-        assert!(!transport_is_persistable(
-            ConnectionTransport::LocalTerminal
-        ));
+        assert!(transport_is_persistable(ConnectionTransport::LocalTerminal));
         assert_eq!(
             transport_default_port(ConnectionTransport::LocalTerminal),
             None

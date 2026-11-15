@@ -1,6 +1,7 @@
 use std::{collections::HashMap, sync::Arc};
 
 use crate::workspace::ai_state::agents::ManagedEmbeddingRuntime;
+use crate::workspace::ai_state::AiPendingChatStream;
 use crate::workspace::ai_state::{AiChatPopover, AiWorkspaceEntity, AiWorkspaceVisibility};
 use crate::workspace::ime::WorkspaceImeTarget;
 use crate::workspace::*;
@@ -58,7 +59,7 @@ use oxideterm_gpui_ui::{
     context_menu::{ContextMenuActionableStyle, context_menu_action, context_menu_actionable_row},
     modal::overlay_content_boundary,
     text_input::{
-        text_caret, text_input, text_input_anchor_probe, text_input_value_segments_with_color,
+        text_caret, text_input_anchor_probe, text_input_value_segments_with_color,
         text_input_value_segments_with_marked_range,
     },
 };
@@ -142,15 +143,6 @@ pub(in crate::workspace) enum AiHeaderAction {
     Settings,
 }
 
-pub(in crate::workspace) struct AiPendingChatStream {
-    pub(super) launch_id: Option<String>,
-    pub(super) conversation_id: String,
-    pub(super) config: AiChatStreamConfig,
-    pub(super) request_content: Option<String>,
-    pub(super) task_system_prompt: Option<String>,
-    pub(super) rag_system_prompt: Option<String>,
-}
-
 impl WorkspaceApp {
     fn render_ai_menu_action(
         &self,
@@ -194,6 +186,7 @@ impl WorkspaceApp {
 
 include!("ai/render.rs");
 include!("ai/input.rs");
+include!("ai/images.rs");
 include!("ai/model_selector.rs");
 include!("ai/actions.rs");
 include!("ai/helpers.rs");

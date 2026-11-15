@@ -9,7 +9,7 @@ impl WorkspaceApp {
     ) -> bool {
         let key = event.keystroke.key.as_str();
         if matches!(
-            self.sftp_view.read(cx).dialog,
+            self.sftp_view().read(cx).dialog,
             Some(SftpDialog::Editor { .. })
         ) {
             if crate::keybindings::keystroke_matches_action(
@@ -33,7 +33,7 @@ impl WorkspaceApp {
             return true;
         }
         let (dialog, focused_input) = {
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             (sftp.dialog.clone(), sftp.focused_input)
         };
         if dialog.is_some() && focused_input.is_none() {
@@ -45,8 +45,12 @@ impl WorkspaceApp {
                     &self.settings_store.settings().keybindings.overrides,
                 )
             {
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     sftp.preview_markdown_source_mode = !sftp.preview_markdown_source_mode;
+                    if sftp.preview_markdown_source_mode {
+                        sftp.preview_markdown_cache
+                            .release(&mut sftp.preview_markdown_scroll);
+                    }
                     cx.notify();
                 });
                 cx.notify();
@@ -101,7 +105,7 @@ impl WorkspaceApp {
                         SftpInput::LocalPath => self.cancel_sftp_path_edit(SftpPane::Local, cx),
                         SftpInput::RemotePath => self.cancel_sftp_path_edit(SftpPane::Remote, cx),
                         _ => {
-                            self.sftp_view.update(cx, |sftp, cx| {
+                            self.sftp_view().update(cx, |sftp, cx| {
                                 sftp.focused_input = None;
                                 cx.notify();
                             });
@@ -141,11 +145,12 @@ impl WorkspaceApp {
             }
             return false;
         }
-        let active_pane = self.sftp_view.read(cx).active_pane;
+        let active_pane = self.sftp_view().read(cx).active_pane;
         let overrides = &self.settings_store.settings().keybindings.overrides;
         let action = [
             ("sftp.selectAll", "selectAll"),
             ("sftp.editPath", "editPath"),
+            ("sftp.revealTerminalDirectory", "revealTerminalDirectory"),
             ("sftp.open", "enter"),
             ("sftp.preview", "space"),
             ("sftp.upload", "right"),
@@ -171,24 +176,28 @@ impl WorkspaceApp {
             }
         });
         match command {
+            "revealTerminalDirectory" => {
+                self.reveal_sftp_terminal_directory(cx);
+                true
+            }
             "selectAll" => {
                 self.select_all_sftp_files(active_pane, cx);
-                self.sftp_view
+                self.sftp_view()
                     .update(cx, |sftp, cx| sftp.dismiss_context_menu(cx));
                 cx.notify();
                 true
             }
             "editPath" => {
                 self.start_sftp_path_edit(active_pane, cx);
-                self.sftp_view
+                self.sftp_view()
                     .update(cx, |sftp, cx| sftp.dismiss_context_menu(cx));
                 cx.notify();
                 true
             }
             "escape" => {
-                self.sftp_view
+                self.sftp_view()
                     .update(cx, |sftp, cx| sftp.dismiss_context_menu(cx));
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     sftp.focused_input = None;
                     cx.notify();
                 });
@@ -200,7 +209,11 @@ impl WorkspaceApp {
                     // Tauri SFTP only opens directories on Enter; file quick-look is
                     // intentionally bound to Space and double-click.
                     if file.file_type == SftpFileType::Directory {
-                        self.open_or_preview_sftp_file(active_pane, &file, cx);
+                        if active_pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+                            self.toggle_sftp_tree_directory(file.path, cx);
+                        } else {
+                            self.open_or_preview_sftp_file(active_pane, &file, cx);
+                        }
                         cx.notify();
                         return true;
                     }
@@ -222,7 +235,7 @@ impl WorkspaceApp {
             }
             "right" | "arrowright" => {
                 if active_pane == SftpPane::Local
-                    && !self.sftp_view.read(cx).local_selected.is_empty()
+                    && !self.sftp_view().read(cx).local_selected.is_empty()
                 {
                     self.queue_sftp_transfers(SftpPane::Local, SftpTransferDirection::Upload, cx);
                     cx.notify();
@@ -232,7 +245,7 @@ impl WorkspaceApp {
             }
             "left" | "arrowleft" => {
                 if active_pane == SftpPane::Remote
-                    && !self.sftp_view.read(cx).remote_selected.is_empty()
+                    && !self.sftp_selected_names(active_pane, cx).is_empty()
                 {
                     self.queue_sftp_transfers(
                         SftpPane::Remote,
@@ -247,10 +260,18 @@ impl WorkspaceApp {
             "delete" | "backspace" => {
                 let files = self.sftp_selected_names(active_pane, cx);
                 if !files.is_empty() {
-                    self.sftp_view.update(cx, |sftp, cx| {
+                    let paths = if active_pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+                        self.single_selected_sftp_file(active_pane, cx)
+                            .map(|file| vec![file.path])
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    self.sftp_view().update(cx, |sftp, cx| {
                         sftp.set_dialog(SftpDialog::Delete {
                             pane: active_pane,
                             files,
+                            paths,
                         });
                         cx.notify();
                     });
@@ -261,8 +282,10 @@ impl WorkspaceApp {
             }
             "f2" | "F2" => {
                 if let Some(file) = self.single_selected_sftp_file(active_pane, cx) {
-                    self.sftp_view.update(cx, |sftp, cx| {
-                        sftp.open_rename_dialog(active_pane, file.name, cx);
+                    let path = (active_pane == SftpPane::Remote && self.sftp_tree_mode(cx))
+                        .then_some(file.path);
+                    self.sftp_view().update(cx, |sftp, cx| {
+                        sftp.open_rename_dialog(active_pane, file.name, path, cx);
                     });
                     cx.notify();
                     return true;
@@ -294,23 +317,44 @@ impl WorkspaceApp {
         match pane {
             SftpPane::Local => {
                 if self.sftp_pair_primary_remote_id(cx).is_some() {
-                    self.sftp_view.update(cx, |sftp, cx| {
+                    self.sftp_view().update(cx, |sftp, cx| {
                         sftp.apply_pair_primary_path(path);
                         cx.notify();
                     });
                     self.request_sftp_pair_primary_load(cx);
                     return;
                 }
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     if let Some(remote_id) = sftp.current_remote_id.clone() {
                         sftp.local_path_by_remote.insert(remote_id, path.clone());
                     }
-                    sftp.apply_local_path(path);
+                    let audit = oxideterm_audit::AuditOperation::in_context(
+                        crate::workspace::file_manager::local_file_audit_context(
+                            oxideterm_audit::AuditSource::User,
+                        )
+                        .as_ref(),
+                        oxideterm_audit::AuditCategory::File,
+                        "file_browse",
+                        Some(&path),
+                    );
+                    let result = sftp.apply_local_path(path);
+                    audit.result(&result);
                     cx.notify();
                 });
             }
             SftpPane::Remote => {
-                self.sftp_view.update(cx, |sftp, cx| {
+                let request = oxideterm_audit::AuditContext::current_request().or_else(|| {
+                    oxideterm_audit::AuditContext::current().map(|mut context| {
+                        context.source = oxideterm_audit::AuditSource::User;
+                        context
+                    })
+                });
+                self.sftp_view().update(cx, |sftp, cx| {
+                    sftp.remote_browse_request = sftp
+                        .current_remote_id
+                        .clone()
+                        .zip(request)
+                        .map(|(remote_id, context)| (remote_id, path.clone(), context));
                     sftp.apply_remote_path(path);
                     cx.notify();
                 });
@@ -323,7 +367,7 @@ impl WorkspaceApp {
         // Tauri's editable SFTP path input cancels on DOM blur unless the Go
         // button takes focus. Native does not model that button focus target
         // yet, so Tab/Escape restore the current committed path explicitly.
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.cancel_path_edit(pane);
             cx.notify();
         });
@@ -339,7 +383,7 @@ impl WorkspaceApp {
             SftpInput::LocalPath => self.cancel_sftp_path_edit(SftpPane::Local, cx),
             SftpInput::RemotePath => self.cancel_sftp_path_edit(SftpPane::Remote, cx),
             SftpInput::LocalFilter | SftpInput::RemoteFilter | SftpInput::DialogValue => {
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     sftp.focused_input = None;
                     cx.notify();
                 });
@@ -354,7 +398,7 @@ impl WorkspaceApp {
         pane: SftpPane,
         cx: &mut Context<Self>,
     ) {
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.start_path_edit(pane);
             cx.notify();
         });
@@ -377,14 +421,14 @@ impl WorkspaceApp {
     }
 
     fn refresh_sftp_local_path_completion(&mut self, cx: &mut Context<Self>) {
-        let path_input = self.sftp_view.read(cx).local_path_input.clone();
+        let path_input = self.sftp_view().read(cx).local_path_input.clone();
         let Some(request) = local_path_completion_request(&path_input) else {
-            self.sftp_view
+            self.sftp_view()
                 .update(cx, |sftp, _cx| sftp.local_path_completion.dismiss());
             return;
         };
         let request = self
-            .sftp_view
+            .sftp_view()
             .update(cx, |sftp, _cx| sftp.local_path_completion.request(request));
         let Some((generation, parent_path)) = request else {
             return;
@@ -394,7 +438,7 @@ impl WorkspaceApp {
             .into_iter()
             .map(sftp_path_completion_candidate)
             .collect();
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.local_path_completion
                 .apply_entries(generation, &parent_path, entries);
             cx.notify();
@@ -402,21 +446,21 @@ impl WorkspaceApp {
     }
 
     fn refresh_sftp_remote_path_completion(&mut self, cx: &mut Context<Self>) {
-        let path_input = self.sftp_view.read(cx).remote_path_input.clone();
+        let path_input = self.sftp_view().read(cx).remote_path_input.clone();
         let Some(request) = remote_path_completion_request(&path_input) else {
-            self.sftp_view
+            self.sftp_view()
                 .update(cx, |sftp, _cx| sftp.remote_path_completion.dismiss());
             return;
         };
         let request = self
-            .sftp_view
+            .sftp_view()
             .update(cx, |sftp, _cx| sftp.remote_path_completion.request(request));
         let Some((generation, parent_path)) = request else {
             return;
         };
 
         let current_entries = {
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             (parent_path == sftp.remote_path && !sftp.remote_loading).then(|| {
                 sftp.remote_files
                     .iter()
@@ -426,7 +470,7 @@ impl WorkspaceApp {
             })
         };
         if let Some(entries) = current_entries {
-            self.sftp_view.update(cx, |sftp, cx| {
+            self.sftp_view().update(cx, |sftp, cx| {
                 sftp.remote_path_completion
                     .apply_entries(generation, &parent_path, entries);
                 cx.notify();
@@ -434,8 +478,8 @@ impl WorkspaceApp {
             return;
         }
 
-        let Some(remote_id) = self.sftp_view.read(cx).current_remote_id.clone() else {
-            self.sftp_view.update(cx, |sftp, cx| {
+        let Some(remote_id) = self.sftp_view().read(cx).current_remote_id.clone() else {
+            self.sftp_view().update(cx, |sftp, cx| {
                 sftp.remote_path_completion
                     .apply_entries(generation, &parent_path, Vec::new());
                 cx.notify();
@@ -445,7 +489,7 @@ impl WorkspaceApp {
         let Some(backend) = self.sftp_remote_backend(&remote_id) else {
             return;
         };
-        let tx = self.sftp_view.read(cx).worker_sender();
+        let tx = self.sftp_view().read(cx).worker_sender();
         let runtime = self.forwarding_runtime.clone();
         runtime.spawn(async move {
             // Completion borrows a short-lived channel from the selected remote owner.
@@ -468,14 +512,14 @@ impl WorkspaceApp {
     }
 
     fn refresh_sftp_pair_primary_path_completion(&mut self, cx: &mut Context<Self>) {
-        let path_input = self.sftp_view.read(cx).local_path_input.clone();
+        let path_input = self.sftp_view().read(cx).local_path_input.clone();
         let Some(request) = remote_path_completion_request(&path_input) else {
-            self.sftp_view
+            self.sftp_view()
                 .update(cx, |sftp, _cx| sftp.local_path_completion.dismiss());
             return;
         };
         let request = self
-            .sftp_view
+            .sftp_view()
             .update(cx, |sftp, _cx| sftp.local_path_completion.request(request));
         let Some((generation, parent_path)) = request else {
             return;
@@ -486,7 +530,7 @@ impl WorkspaceApp {
         let Some(backend) = self.sftp_remote_backend(&remote_id) else {
             return;
         };
-        let tx = self.sftp_view.read(cx).worker_sender();
+        let tx = self.sftp_view().read(cx).worker_sender();
         self.forwarding_runtime.spawn(async move {
             let result = load_remote_sftp_completion_listing(backend, &parent_path)
                 .await
@@ -513,7 +557,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let Some((candidate, parent_path)) = ({
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             let state = match pane {
                 SftpPane::Local => &sftp.local_path_completion,
                 SftpPane::Remote => &sftp.remote_path_completion,
@@ -540,7 +584,7 @@ impl WorkspaceApp {
         self.set_sftp_path(pane, parent_path.clone(), cx);
         match pane {
             SftpPane::Local => {
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     if sftp
                         .local_files
                         .iter()
@@ -554,7 +598,7 @@ impl WorkspaceApp {
             }
             SftpPane::Remote => {
                 // The parent listing arrives asynchronously; apply selection with that result.
-                self.sftp_view.update(cx, |sftp, _cx| {
+                self.sftp_view().update(cx, |sftp, _cx| {
                     sftp.remote_path_completion_pending_selection =
                         Some((parent_path, candidate.name));
                 });
@@ -580,7 +624,7 @@ impl WorkspaceApp {
             SftpPane::Remote
         };
         let is_visible = {
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             match pane {
                 SftpPane::Local => sftp.local_path_completion.is_visible(),
                 SftpPane::Remote => sftp.remote_path_completion.is_visible(),
@@ -590,7 +634,7 @@ impl WorkspaceApp {
             return false;
         }
         match event.keystroke.key.as_str() {
-            "up" | "arrowup" => self.sftp_view.update(cx, |sftp, cx| {
+            "up" | "arrowup" => self.sftp_view().update(cx, |sftp, cx| {
                 let changed = match pane {
                     SftpPane::Local => sftp.local_path_completion.move_selection(-1),
                     SftpPane::Remote => sftp.remote_path_completion.move_selection(-1),
@@ -600,7 +644,7 @@ impl WorkspaceApp {
                 }
                 changed
             }),
-            "down" | "arrowdown" => self.sftp_view.update(cx, |sftp, cx| {
+            "down" | "arrowdown" => self.sftp_view().update(cx, |sftp, cx| {
                 let changed = match pane {
                     SftpPane::Local => sftp.local_path_completion.move_selection(1),
                     SftpPane::Remote => sftp.remote_path_completion.move_selection(1),
@@ -612,17 +656,24 @@ impl WorkspaceApp {
             }),
             "enter" | "tab" => {
                 let index = {
-                    let sftp = self.sftp_view.read(cx);
+                    let sftp = self.sftp_view().read(cx);
                     match pane {
-                        SftpPane::Local => sftp.local_path_completion.selected_index(),
-                        SftpPane::Remote => sftp.remote_path_completion.selected_index(),
+                        SftpPane::Local => sftp
+                            .local_path_completion
+                            .acceptance_index(&event.keystroke.key),
+                        SftpPane::Remote => sftp
+                            .remote_path_completion
+                            .acceptance_index(&event.keystroke.key),
                     }
+                };
+                let Some(index) = index else {
+                    return false;
                 };
                 self.accept_sftp_path_completion(pane, index, cx);
                 true
             }
             "escape" => {
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     match pane {
                         SftpPane::Local => sftp.local_path_completion.dismiss(),
                         SftpPane::Remote => sftp.remote_path_completion.dismiss(),
@@ -638,15 +689,16 @@ impl WorkspaceApp {
     pub(in crate::workspace::sftp) fn handle_sftp_breadcrumb_scroll(
         &mut self,
         pane: SftpPane,
-        event: &ScrollWheelEvent,
+        event: &ScrollEvent,
         cx: &mut Context<Self>,
     ) {
+        let ui = self.sftp_ui_metrics();
         let scroll_handle = match pane {
-            SftpPane::Local => self.sftp_view.read(cx).local_path_scroll.clone(),
-            SftpPane::Remote => self.sftp_view.read(cx).remote_path_scroll.clone(),
+            SftpPane::Local => self.sftp_view().read(cx).local_path_scroll.clone(),
+            SftpPane::Remote => self.sftp_view().read(cx).remote_path_scroll.clone(),
         };
         if let Some(changed) =
-            scroll_breadcrumb_by_wheel(&scroll_handle, event, px(SFTP_PANE_HEADER_HEIGHT))
+            scroll_breadcrumb_by_wheel(&scroll_handle, event, px(ui.size(SFTP_PANE_HEADER_HEIGHT)))
         {
             cx.stop_propagation();
             if changed {
@@ -661,7 +713,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let path = {
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             match pane {
                 SftpPane::Local if sftp.pair_primary_remote_id.is_some() => {
                     normalize_remote_path(&sftp.local_path_input)
@@ -683,7 +735,7 @@ impl WorkspaceApp {
     ) {
         let next = match (pane, target) {
             (SftpPane::Local, "~") if self.sftp_pair_primary_remote_id(cx).is_some() => {
-                let sftp = self.sftp_view.read(cx);
+                let sftp = self.sftp_view().read(cx);
                 sftp.pair_primary_remote_id
                     .as_ref()
                     .and_then(|remote_id| sftp.remote_home_by_remote.get(remote_id))
@@ -692,7 +744,7 @@ impl WorkspaceApp {
             }
             (SftpPane::Local, "~") => home_path(),
             (SftpPane::Remote, "~") => {
-                let sftp = self.sftp_view.read(cx);
+                let sftp = self.sftp_view().read(cx);
                 sftp.current_remote_id
                     .as_ref()
                     .and_then(|remote_id| sftp.remote_home_by_remote.get(remote_id))
@@ -700,10 +752,10 @@ impl WorkspaceApp {
                     .unwrap_or_else(|| "/".to_string())
             }
             (SftpPane::Local, "..") => parent_path(
-                &self.sftp_view.read(cx).local_path,
+                &self.sftp_view().read(cx).local_path,
                 self.sftp_pair_primary_remote_id(cx).is_some(),
             ),
-            (SftpPane::Remote, "..") => parent_path(&self.sftp_view.read(cx).remote_path, true),
+            (SftpPane::Remote, "..") => parent_path(&self.sftp_view().read(cx).remote_path, true),
             _ => target.to_string(),
         };
         self.set_sftp_path(pane, next, cx);
@@ -715,7 +767,7 @@ impl WorkspaceApp {
         field: SftpSortField,
         cx: &mut Context<Self>,
     ) {
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.toggle_sort(pane, field);
             cx.notify();
         });
@@ -728,7 +780,7 @@ impl WorkspaceApp {
         y: f32,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.sftp_view
+        self.sftp_view()
             .update(cx, |sftp, _cx| sftp.update_drag(pane, x, y))
     }
 
@@ -741,7 +793,7 @@ impl WorkspaceApp {
         // keeps the candidate alive after the pointer leaves the file list, but
         // only pane-level move handlers may nominate a drop target.
         if self
-            .sftp_view
+            .sftp_view()
             .update(cx, |sftp, cx| sftp.update_drag_capture(position, cx))
         {
             cx.notify();
@@ -753,7 +805,7 @@ impl WorkspaceApp {
         pane: SftpPane,
         cx: &mut Context<Self>,
     ) -> bool {
-        let (drag, had_target) = self.sftp_view.update(cx, |sftp, _cx| {
+        let (drag, had_target) = self.sftp_view().update(cx, |sftp, _cx| {
             let drag = sftp.drag_state.take();
             let had_target = sftp.drag_over_pane.take().is_some();
             sftp.stop_drag_autoscroll();
@@ -794,7 +846,7 @@ impl WorkspaceApp {
         // Browser pointer capture always produces a terminal mouse-up. If the
         // user releases outside both panes, cancel the candidate so hover rings
         // and pending drag state cannot remain latched.
-        self.sftp_view
+        self.sftp_view()
             .update(cx, |sftp, _cx| sftp.cancel_drag_capture())
     }
 
@@ -803,12 +855,17 @@ impl WorkspaceApp {
         pane: SftpPane,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.sftp_view
+        self.sftp_view()
             .update(cx, |sftp, _cx| sftp.clear_selection(pane))
     }
 
     fn select_all_sftp_files(&mut self, pane: SftpPane, cx: &mut Context<Self>) {
-        self.sftp_view.update(cx, |sftp, cx| {
+        // The tree has a single focused row. Select-all must not create an
+        // invisible flat selection that later shortcuts could operate on.
+        if pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+            return;
+        }
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.select_all_files(pane);
             cx.notify();
         });
@@ -820,7 +877,12 @@ impl WorkspaceApp {
         delta: isize,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.sftp_view
+        if pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+            return self
+                .sftp_view()
+                .update(cx, |sftp, _| sftp.move_tree_selection(delta));
+        }
+        self.sftp_view()
             .update(cx, |sftp, _cx| sftp.move_selection(pane, delta))
     }
 
@@ -829,11 +891,22 @@ impl WorkspaceApp {
         pane: SftpPane,
         cx: &App,
     ) -> Vec<String> {
-        self.sftp_view.read(cx).selected_names(pane)
+        if pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+            return self
+                .sftp_view()
+                .read(cx)
+                .selected_tree_file()
+                .map(|file| vec![file.name])
+                .unwrap_or_default();
+        }
+        self.sftp_view().read(cx).selected_names(pane)
     }
 
     fn single_selected_sftp_file(&self, pane: SftpPane, cx: &App) -> Option<SftpFileEntry> {
-        self.sftp_view.read(cx).single_selected_file(pane)
+        if pane == SftpPane::Remote && self.sftp_tree_mode(cx) {
+            return self.sftp_view().read(cx).selected_tree_file();
+        }
+        self.sftp_view().read(cx).single_selected_file(pane)
     }
 }
 
@@ -879,17 +952,23 @@ impl SftpWorkspaceEntity {
         }
     }
 
-    pub(in crate::workspace::sftp) fn apply_local_path(&mut self, path: String) {
+    pub(in crate::workspace::sftp) fn apply_local_path(
+        &mut self,
+        path: String,
+    ) -> Result<usize, String> {
         self.local_path_completion.dismiss();
         // Preserve the horizontal breadcrumb position when navigating through a long path.
         self.local_path = path.clone();
         self.local_path_input.clone_from(&path);
         self.editing_local_path = false;
-        self.local_files = refreshed_local_files(&path);
+        let listing = list_local_files(&path);
+        let outcome = listing.as_ref().map(Vec::len).map_err(ToString::to_string);
+        self.local_files = local_files_or_error(&path, listing);
         self.local_selected.clear();
         self.local_last_selected = None;
         self.focused_input = None;
         self.clear_context_menu_immediately();
+        outcome
     }
 
     pub(in crate::workspace::sftp) fn apply_pair_primary_path(&mut self, path: String) {
@@ -987,8 +1066,10 @@ impl SftpWorkspaceEntity {
                 changed
             }
             SftpPane::Remote => {
-                let changed =
-                    !self.remote_selected.is_empty() || self.remote_last_selected.is_some();
+                let tree_changed = self.tree_selected.take().is_some();
+                let changed = tree_changed
+                    || !self.remote_selected.is_empty()
+                    || self.remote_last_selected.is_some();
                 self.remote_selected.clear();
                 self.remote_last_selected = None;
                 changed
@@ -1017,6 +1098,10 @@ impl SftpWorkspaceEntity {
         modifiers: gpui::Modifiers,
     ) {
         self.active_pane = pane;
+        if pane == SftpPane::Remote {
+            // A filtered flat selection replaces the previously focused tree row.
+            self.tree_selected = None;
+        }
         self.clear_context_menu_immediately();
         let range_names = self.ordered_file_names(pane);
         let (selected, last_selected) = match pane {
@@ -1084,7 +1169,7 @@ impl SftpWorkspaceEntity {
                 scroll_tauri_virtual_list_to_index(
                     &self.local_file_scroll,
                     next,
-                    sftp_file_list_virtual_spec(),
+                    sftp_file_list_virtual_spec(self.file_row_height),
                     TauriVirtualScrollAlign::Nearest,
                 );
             }
@@ -1095,7 +1180,7 @@ impl SftpWorkspaceEntity {
                 scroll_tauri_virtual_list_to_index(
                     &self.remote_file_scroll,
                     next,
-                    sftp_file_list_virtual_spec(),
+                    sftp_file_list_virtual_spec(self.file_row_height),
                     TauriVirtualScrollAlign::Nearest,
                 );
             }

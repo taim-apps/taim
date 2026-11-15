@@ -3,6 +3,7 @@ use crate::{SecretString, keychain::ConnectionKeychain};
 pub const CONFIG_VERSION: u32 = 1;
 pub const CONNECTION_TOMBSTONE_RETENTION_DAYS: i64 = 30;
 pub const LOCAL_SHELL_PRIVILEGE_CONNECTION_ID: &str = "local-shell:default";
+pub const SSH_COMMON_PRIVILEGE_SCOPE_ID: &str = "ssh:common";
 pub const GLOBAL_UPSTREAM_PROXY_PASSWORD_KEYCHAIN_ID: &str = "oxide_global_upstream_proxy_password";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -340,6 +341,8 @@ impl SshAlgorithmPreferences {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ConnectionOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp_credential_id: Option<String>,
     /// Overrides the SSH TCP and protocol-handshake timeout for this host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect_timeout_seconds: Option<u64>,
@@ -364,6 +367,9 @@ pub struct ConnectionOptions {
     /// Some SSH servers require a new authentication exchange for every terminal.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dedicated_new_terminal_connection: bool,
+    /// Open SFTP alongside the terminal when this connection is opened.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open_sftp_on_connect: bool,
     /// Single-channel appliances require every concurrent consumer to use its own transport.
     #[serde(default, skip_serializing_if = "SshChannelStrategy::is_default")]
     pub ssh_channel_strategy: SshChannelStrategy,
@@ -412,6 +418,8 @@ impl ConnectionOptions {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SavedProxyHop {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp_credential_id: Option<String>,
     pub host: String,
     #[serde(default = "default_port")]
     pub port: u16,
@@ -507,24 +515,65 @@ impl fmt::Debug for SavedProxyCommand {
     }
 }
 
+/// Classifies the terminal prompt this credential answers. The response mode
+/// is independent: a sudo prompt may demand a password, a password and a
+/// separate verification code, or both values in one response.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PrivilegeCredentialKind {
-    SudoPassword,
-    SuPassword,
-    CustomPrompt,
+pub enum PrivilegePromptType {
+    Sudo,
+    Su,
+    Custom,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrivilegeResponseMode {
+    /// Send the stored secret and press Enter.
+    #[default]
+    PasswordOnly,
+    /// Send the stored secret, then answer a second prompt with a TOTP code.
+    PasswordThenTotp,
+    /// Append the current TOTP code to the stored secret in one response.
+    PasswordWithTotp,
+}
+
+impl PrivilegeResponseMode {
+    /// Both TOTP modes need a bound verification-code credential.
+    pub fn uses_totp(self) -> bool {
+        !matches!(self, Self::PasswordOnly)
+    }
+
+    /// Only the separate-input flow observes a second terminal prompt.
+    pub fn waits_for_totp(self) -> bool {
+        matches!(self, Self::PasswordThenTotp)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct SavedPrivilegeCredential {
     pub id: String,
     pub connection_id: String,
     pub label: String,
-    pub kind: PrivilegeCredentialKind,
+    pub prompt_type: PrivilegePromptType,
+    pub response_mode: PrivilegeResponseMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username_hint: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prompt_patterns: Vec<String>,
+    /// SSH-common credentials can target a host group without becoming a
+    /// connection-specific credential. Empty means every SSH host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_patterns: Vec<String>,
+    /// Text fragments that identify the second prompt in a two-stage
+    /// authentication credential.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub second_factor_patterns: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_factor_user_hint: Option<String>,
+    /// Optional second-factor seed used after a successful password prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp_credential_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keychain_id: Option<String>,
     #[serde(default, skip)]
@@ -537,8 +586,130 @@ pub struct SavedPrivilegeCredential {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Pre-split credential shape. Existing installations may still carry it in
+/// `connections.json`, so reading the old kind must not prevent startup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LegacyPrivilegeCredentialKind {
+    SudoPassword,
+    SuPassword,
+    CustomPrompt,
+    #[serde(alias = "two_stage_authentication")]
+    TwoStageSeparateInput,
+    TwoStageCombinedInput,
+}
+
+impl LegacyPrivilegeCredentialKind {
+    pub(crate) fn into_parts(self) -> (PrivilegePromptType, PrivilegeResponseMode) {
+        match self {
+            Self::SudoPassword => (PrivilegePromptType::Sudo, PrivilegeResponseMode::PasswordOnly),
+            Self::SuPassword => (PrivilegePromptType::Su, PrivilegeResponseMode::PasswordOnly),
+            // Old two-stage credentials carried only prompt fragments, so
+            // Custom preserves their original first-stage matching behavior.
+            Self::CustomPrompt => (
+                PrivilegePromptType::Custom,
+                PrivilegeResponseMode::PasswordOnly,
+            ),
+            Self::TwoStageSeparateInput => (
+                PrivilegePromptType::Custom,
+                PrivilegeResponseMode::PasswordThenTotp,
+            ),
+            Self::TwoStageCombinedInput => (
+                PrivilegePromptType::Custom,
+                PrivilegeResponseMode::PasswordWithTotp,
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SavedPrivilegeCredentialWire {
+    id: String,
+    connection_id: String,
+    label: String,
+    #[serde(default)]
+    prompt_type: Option<PrivilegePromptType>,
+    #[serde(default)]
+    response_mode: Option<PrivilegeResponseMode>,
+    #[serde(default)]
+    kind: Option<LegacyPrivilegeCredentialKind>,
+    #[serde(default)]
+    username_hint: Option<String>,
+    #[serde(default)]
+    prompt_patterns: Vec<String>,
+    #[serde(default)]
+    host_patterns: Option<Vec<String>>,
+    #[serde(default)]
+    second_factor_patterns: Vec<String>,
+    #[serde(default)]
+    second_factor_user_hint: Option<String>,
+    #[serde(default)]
+    totp_credential_id: Option<String>,
+    #[serde(default)]
+    keychain_id: Option<String>,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_true")]
+    require_click_to_send: bool,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+}
+
+impl<'de> Deserialize<'de> for SavedPrivilegeCredential {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        use serde::de::Error as _;
+
+        let wire = SavedPrivilegeCredentialWire::deserialize(deserializer)?;
+        let legacy = wire.kind.map(LegacyPrivilegeCredentialKind::into_parts);
+        let prompt_type = wire
+            .prompt_type
+            .or_else(|| legacy.map(|(prompt_type, _)| prompt_type))
+            .ok_or_else(|| D::Error::missing_field("prompt_type"))?;
+        // A credential that already identifies its prompt but predates the
+        // split answered with a password only.
+        let response_mode = wire
+            .response_mode
+            .or_else(|| legacy.map(|(_, response_mode)| response_mode))
+            .unwrap_or_default();
+        // Configurations written before host patterns existed applied every
+        // shared credential to every SSH host. Materialize that as `*` so a
+        // sync round-trip does not downgrade automatic fill to click-only.
+        let host_patterns = wire.host_patterns.unwrap_or_else(|| {
+            if wire.connection_id == SSH_COMMON_PRIVILEGE_SCOPE_ID {
+                vec!["*".to_string()]
+            } else {
+                Vec::new()
+            }
+        });
+        Ok(Self {
+            id: wire.id,
+            connection_id: wire.connection_id,
+            label: wire.label,
+            prompt_type,
+            response_mode,
+            username_hint: wire.username_hint,
+            prompt_patterns: wire.prompt_patterns,
+            host_patterns,
+            second_factor_patterns: wire.second_factor_patterns,
+            second_factor_user_hint: wire.second_factor_user_hint,
+            totp_credential_id: wire.totp_credential_id,
+            keychain_id: wire.keychain_id,
+            plaintext_secret: None,
+            enabled: wire.enabled,
+            require_click_to_send: wire.require_click_to_send,
+            created_at: wire.created_at,
+            updated_at: wire.updated_at,
+        })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProxyHopInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp_credential_id: Option<String>,
     pub host: String,
     pub port: u16,
     pub username: String,
@@ -568,6 +739,7 @@ pub struct ProxyHopInfo {
 impl From<&SavedProxyHop> for ProxyHopInfo {
     fn from(hop: &SavedProxyHop) -> Self {
         Self {
+            totp_credential_id: hop.totp_credential_id.clone(),
             host: hop.host.clone(),
             port: hop.port,
             username: hop.username.clone(),
@@ -681,6 +853,8 @@ impl SavedConnection {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectionInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totp_credential_id: Option<String>,
     pub id: String,
     pub name: String,
     pub group: Option<String>,
@@ -767,9 +941,14 @@ pub struct SavePrivilegeCredentialRequest {
     pub connection_id: String,
     pub credential_id: Option<String>,
     pub label: String,
-    pub kind: PrivilegeCredentialKind,
+    pub prompt_type: PrivilegePromptType,
+    pub response_mode: PrivilegeResponseMode,
     pub username_hint: Option<String>,
     pub prompt_patterns: Vec<String>,
+    pub host_patterns: Vec<String>,
+    pub second_factor_patterns: Vec<String>,
+    pub second_factor_user_hint: Option<String>,
+    pub totp_credential_id: Option<String>,
     /// UI drafts become SecretString at the store boundary. The value is stored
     /// in keychain and never serialized into SavedConnection.
     pub secret: Option<SecretString>,
@@ -787,9 +966,14 @@ impl fmt::Debug for SavePrivilegeCredentialRequest {
             .field("connection_id", &self.connection_id)
             .field("credential_id", &self.credential_id)
             .field("label", &self.label)
-            .field("kind", &self.kind)
+            .field("prompt_type", &self.prompt_type)
+            .field("response_mode", &self.response_mode)
             .field("username_hint", &self.username_hint)
             .field("prompt_patterns", &self.prompt_patterns)
+            .field("host_patterns", &self.host_patterns)
+            .field("second_factor_patterns", &self.second_factor_patterns)
+            .field("second_factor_user_hint", &self.second_factor_user_hint)
+            .field("totp_credential_id", &self.totp_credential_id)
             .field("secret", &self.secret.as_ref().map(|_| "[redacted secret]"))
             .field("enabled", &self.enabled)
             .field("require_click_to_send", &self.require_click_to_send)
@@ -800,6 +984,7 @@ impl fmt::Debug for SavePrivilegeCredentialRequest {
 impl From<&SavedConnection> for ConnectionInfo {
     fn from(conn: &SavedConnection) -> Self {
         Self {
+            totp_credential_id: conn.options.totp_credential_id.clone(),
             id: conn.id.clone(),
             name: conn.name.clone(),
             group: conn.group.clone(),
@@ -867,6 +1052,58 @@ pub enum SerialLineEnding {
     None,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialSendMode {
+    #[default]
+    Text,
+    Hex,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SerialDisplayMode {
+    #[default]
+    Text,
+    Hex,
+    Mixed,
+}
+
+/// A reusable launch configuration, independent of any running PTY.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct LocalTerminalProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_background_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SaveLocalTerminalProfileRequest {
+    pub id: Option<String>,
+    pub name: String,
+    pub group: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub icon_background_color: Option<String>,
+    pub shell_id: Option<String>,
+    pub cwd: Option<String>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SerialProfile {
     pub id: String,
@@ -927,6 +1164,115 @@ pub struct SaveSerialProfileRequest {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BleProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Free-form user metadata. UI copy warns against storing credentials here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_background_color: Option<String>,
+    /// Adapter controller MAC the caller prefers when multiple Bluetooth
+    /// adapters are present. macOS (CoreBluetooth) does not expose a MAC,
+    /// so leave this as `None` there; the resolver falls back to the first
+    /// available adapter when the preference is absent or unmatched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter_mac: Option<String>,
+    /// Peripheral MAC used as the primary match key when the device uses a
+    /// public/static address. Leave as `None` for devices that use
+    /// resolvable private addresses (RPA): RPA addresses rotate every ~15
+    /// minutes, so the resolver falls back to matching by device name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_mac: Option<String>,
+    /// Peripheral advertisement name used as the fallback match key when
+    /// `device_mac` is absent (macOS, RPA devices) or when the MAC match
+    /// fails on the current scan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+    /// Platform-local peripheral identifier that allows connecting without a
+    /// discovery window. On macOS this is the CoreBluetooth identifier UUID
+    /// (the only stable identity CoreBluetooth exposes); other platforms
+    /// resolve from `device_mac` and leave this as `None`. The value is not
+    /// portable across platforms, so sync consumers must treat it as
+    /// host-local metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform_identifier: Option<String>,
+    /// GATT service UUID the terminal protocol (e.g. Nordic UART Service)
+    /// runs over. Must be present as a canonical 8-4-4-4-12 hex UUID string.
+    pub service_uuid: String,
+    #[serde(
+        default,
+        skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
+    )]
+    pub terminal: ConnectionTerminalOptions,
+    /// Per-connection runtime options for byte-stream handling (send mode,
+    /// display mode, line endings, local echo). Default values mirror the
+    /// session's runtime defaults so old profiles deserialize cleanly.
+    #[serde(default)]
+    pub input_line_ending: SerialLineEnding,
+    #[serde(default)]
+    pub output_line_ending: SerialLineEnding,
+    #[serde(default)]
+    pub send_mode: SerialSendMode,
+    #[serde(default)]
+    pub display_mode: SerialDisplayMode,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub local_echo: bool,
+    /// Preferred ATT MTU negotiated after connect; `None` keeps the platform
+    /// default negotiation. Values outside the BLE spec range are clamped at
+    /// the transport boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtu: Option<u16>,
+    /// Prefer the `write-without-response` characteristic for terminal
+    /// output; `false` uses the acknowledged WRITE characteristic when the
+    /// device exposes one. Defaults to `true` so profiles saved before this
+    /// field existed keep the lower-latency behavior.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub write_without_response: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub connect_on_open: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SaveBleProfileRequest {
+    pub id: Option<String>,
+    pub name: String,
+    pub group: Option<String>,
+    pub notes: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub icon_background_color: Option<String>,
+    pub adapter_mac: Option<String>,
+    pub device_mac: Option<String>,
+    pub device_name: Option<String>,
+    /// Platform-local peripheral identifier written on macOS; `None` on
+    /// platforms that resolve from `device_mac` instead.
+    pub platform_identifier: Option<String>,
+    pub service_uuid: String,
+    pub terminal: ConnectionTerminalOptions,
+    pub input_line_ending: Option<SerialLineEnding>,
+    pub output_line_ending: Option<SerialLineEnding>,
+    pub send_mode: Option<SerialSendMode>,
+    pub display_mode: Option<SerialDisplayMode>,
+    pub local_echo: Option<bool>,
+    /// `None` leaves the stored value untouched; `Some(Some(mtu))` stores a
+    /// preferred MTU.
+    pub mtu: Option<Option<u16>>,
+    pub write_without_response: Option<bool>,
+    pub connect_on_open: Option<bool>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct TelnetProfile {
     pub id: String,
     pub name: String,
@@ -943,6 +1289,10 @@ pub struct TelnetProfile {
     pub icon_background_color: Option<String>,
     pub host: String,
     pub port: u16,
+    #[serde(default)]
+    pub input_line_ending: SerialLineEnding,
+    #[serde(default)]
+    pub output_line_ending: SerialLineEnding,
     #[serde(default = "default_telnet_upstream_proxy")]
     pub upstream_proxy: SavedUpstreamProxyPolicy,
     #[serde(
@@ -969,6 +1319,8 @@ pub struct SaveTelnetProfileRequest {
     pub icon_background_color: Option<String>,
     pub host: String,
     pub port: u16,
+    pub input_line_ending: Option<SerialLineEnding>,
+    pub output_line_ending: Option<SerialLineEnding>,
     pub upstream_proxy: Option<SavedUpstreamProxyPolicy>,
     pub terminal: ConnectionTerminalOptions,
     pub connect_on_open: Option<bool>,
@@ -1000,6 +1352,9 @@ pub enum MoshPredictionMode {
     Always,
     Never,
 }
+
+pub const BLE_ATT_MTU_MIN: u16 = 23;
+pub const BLE_ATT_MTU_MAX: u16 = 517;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MoshProfile {
@@ -1502,6 +1857,55 @@ impl SerialProfile {
     }
 }
 
+impl BleProfile {
+    pub fn new(name: impl Into<String>, service_uuid: impl Into<String>) -> Self {
+        let now = Utc::now();
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            group: None,
+            notes: None,
+            icon: None,
+            color: None,
+            icon_background_color: None,
+            adapter_mac: None,
+            device_mac: None,
+            device_name: None,
+            platform_identifier: None,
+            service_uuid: service_uuid.into(),
+            terminal: ConnectionTerminalOptions::default(),
+            input_line_ending: SerialLineEnding::default(),
+            output_line_ending: SerialLineEnding::default(),
+            send_mode: SerialSendMode::default(),
+            display_mode: SerialDisplayMode::default(),
+            local_echo: false,
+            mtu: None,
+            write_without_response: true,
+            connect_on_open: false,
+            created_at: now,
+            updated_at: now,
+            last_used_at: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.id.trim().is_empty() {
+            bail!("BLE profile id is required");
+        }
+        if self.name.trim().is_empty() {
+            bail!("BLE profile name is required");
+        }
+        let uuid_str = self.service_uuid.trim();
+        if uuid_str.is_empty() {
+            bail!("BLE service UUID is required");
+        }
+        if uuid::Uuid::parse_str(uuid_str).is_err() {
+            bail!("BLE service UUID must be a valid UUID");
+        }
+        Ok(())
+    }
+}
+
 pub fn default_telnet_upstream_proxy() -> SavedUpstreamProxyPolicy {
     SavedUpstreamProxyPolicy::Direct
 }
@@ -1519,6 +1923,8 @@ impl TelnetProfile {
             icon_background_color: None,
             host: host.into(),
             port,
+            input_line_ending: SerialLineEnding::None,
+            output_line_ending: SerialLineEnding::None,
             upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             terminal: ConnectionTerminalOptions::default(),
             connect_on_open: false,
@@ -1786,8 +2192,13 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
 #[derive(Clone, Debug)]
 pub struct SaveConnectionRequest {
+    pub totp_credential_id: Option<String>,
     pub id: Option<String>,
     pub name: String,
     pub group: Option<String>,
@@ -1810,6 +2221,7 @@ pub struct SaveConnectionRequest {
     pub legacy_ssh_compatibility: bool,
     pub ssh_algorithms: SshAlgorithmPreferences,
     pub dedicated_new_terminal_connection: bool,
+    pub open_sftp_on_connect: bool,
     pub ssh_channel_strategy: SshChannelStrategy,
     pub x11_forwarding: ConnectionX11ForwardingOptions,
     pub post_connect_command: Option<String>,
@@ -1867,6 +2279,12 @@ impl fmt::Debug for SavedConnectionRuntimeSecrets {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectionStoreData {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_profiles: Vec<PluginConnectionProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub totp_credentials: Vec<crate::totp::TotpCredential>,
     #[serde(default = "default_config_version")]
     pub version: u32,
     #[serde(default)]
@@ -1890,7 +2308,19 @@ pub struct ConnectionStoreData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub serial_profiles: Vec<SerialProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub serial_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ble_profiles: Vec<BleProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ble_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_terminal_profiles: Vec<LocalTerminalProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_terminal_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub telnet_profiles: Vec<TelnetProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub telnet_tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ftp_profiles: Vec<FtpProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1898,11 +2328,19 @@ pub struct ConnectionStoreData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mosh_profiles: Vec<MoshProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mosh_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub standalone_sftp_profiles: Vec<StandaloneSftpProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub standalone_sftp_tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remote_desktop_profiles: Vec<RemoteDesktopProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_desktop_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_privilege_credentials: Vec<SavedPrivilegeCredential>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ssh_common_privilege_credentials: Vec<SavedPrivilegeCredential>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_keychain_cleanup: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1912,6 +2350,9 @@ pub struct ConnectionStoreData {
 impl Default for ConnectionStoreData {
     fn default() -> Self {
         Self {
+            plugin_tombstones: Vec::new(),
+            plugin_profiles: Vec::new(),
+            totp_credentials: Vec::new(),
             version: CONFIG_VERSION,
             connections: Vec::new(),
             cleared_credentials: Vec::new(),
@@ -1923,13 +2364,23 @@ impl Default for ConnectionStoreData {
             connection_tombstones: Vec::new(),
             managed_ssh_keys: Vec::new(),
             serial_profiles: Vec::new(),
+            serial_tombstones: Vec::new(),
+            ble_profiles: Vec::new(),
+            ble_tombstones: Vec::new(),
+            local_terminal_profiles: Vec::new(),
+            local_terminal_tombstones: Vec::new(),
             telnet_profiles: Vec::new(),
+            telnet_tombstones: Vec::new(),
             ftp_profiles: Vec::new(),
             ftp_tombstones: Vec::new(),
             mosh_profiles: Vec::new(),
+            mosh_tombstones: Vec::new(),
             standalone_sftp_profiles: Vec::new(),
+            standalone_sftp_tombstones: Vec::new(),
             remote_desktop_profiles: Vec::new(),
+            remote_desktop_tombstones: Vec::new(),
             local_privilege_credentials: Vec::new(),
+            ssh_common_privilege_credentials: Vec::new(),
             pending_keychain_cleanup: Vec::new(),
             pending_privilege_keychain_cleanup: Vec::new(),
         }
@@ -1943,6 +2394,19 @@ pub struct SerialProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<SerialProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BleProfilesSyncSnapshot {
+    pub revision: String,
+    pub exported_at: String,
+    #[serde(default)]
+    pub records: Vec<BleProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1952,6 +2416,8 @@ pub struct TelnetProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<TelnetProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1961,6 +2427,8 @@ pub struct MoshProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<MoshProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1970,6 +2438,8 @@ pub struct StandaloneSftpProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<StandaloneSftpProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ftp: Option<FtpProfilesSyncSnapshot>,
 }
@@ -1987,6 +2457,8 @@ pub struct RemoteDesktopProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<RemoteDesktopProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1999,6 +2471,8 @@ pub enum ManagedSshKeyOrigin {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ManagedSshKey {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
     pub id: String,
     /// Managed secret ID containing the private key material.
     pub secret_id: String,
@@ -2041,9 +2515,39 @@ pub struct SavedConnectionSyncRecord {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedConnectionsSyncSnapshot {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_profiles: Vec<PluginConnectionProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub totp_credentials: Vec<crate::totp::TotpCredential>,
     pub revision: String,
     pub exported_at: String,
     pub records: Vec<SavedConnectionSyncRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_terminal_profiles: Vec<LocalTerminalProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_terminal_tombstones: Vec<DeletedConnectionTombstone>,
+}
+
+impl SavedConnectionsSyncSnapshot {
+    pub fn record_count(&self) -> usize {
+        self.records.len()
+            + self.local_terminal_profiles.len()
+            + self.local_terminal_tombstones.len()
+            + self.plugin_profiles.len()
+            + self.plugin_tombstones.len()
+    }
+
+    pub fn record_ids(&self) -> impl Iterator<Item = &str> {
+        self.records
+            .iter()
+            .map(|r| r.id.as_str())
+            .chain(self.plugin_profiles.iter().map(|p| p.id.as_str()))
+            .chain(self.plugin_tombstones.iter().map(|p| p.id.as_str()))
+            .chain(self.local_terminal_profiles.iter().map(|p| p.id.as_str()))
+            .chain(self.local_terminal_tombstones.iter().map(|p| p.id.as_str()))
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -2054,7 +2558,7 @@ pub struct ApplySavedConnectionsSyncSnapshotResult {
     pub conflicts: usize,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ApplySavedConnectionsSyncOutcome {
     pub result: ApplySavedConnectionsSyncSnapshotResult,
     pub deleted_connection_ids: Vec<String>,
@@ -2153,4 +2657,5 @@ struct StagedImportedConnection {
     touched_keychain_ids: Vec<String>,
     touched_privilege_keychain_ids: Vec<String>,
     stale_old_keychain_ids: Vec<String>,
+    stale_old_privilege_keychain_ids: Vec<String>,
 }

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt, AnyElement, App, Div, Element, ElementId, GlobalElementId,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Point, ScrollHandle, ScrollWheelEvent,
+    InspectorElementId, IntoElement, LayoutId, Pixels, Point, ScrollHandle, ScrollEvent,
     Styled, Window, div, prelude::*, px, relative, rgb, rgba,
 };
 use oxideterm_theme::ThemeTokens;
@@ -80,6 +80,50 @@ fn should_animate_selection(
     previous_index: usize,
 ) -> bool {
     options.user_transition_active && previous_index != active_index
+}
+
+/// 高亮块的滑动轨道。
+///
+/// 位置轨道在连续选择之间保留速度，只有用户切换才播放动画；
+/// 恢复页面或策略变化时直接落到目标位置。
+pub fn selection_indicator(
+    tokens: &ThemeTokens,
+    id: impl Into<ElementId>,
+    indicator: Div,
+    previous_left: f32,
+    active_left: f32,
+    animate: bool,
+) -> AnyElement {
+    let id = id.into();
+    let mut policy =
+        crate::motion::spatial_spring(tokens, crate::motion::MotionDuration::Control, active_left);
+    if !animate {
+        policy = policy.playback(gpui::SpringPlayback::Completed);
+    }
+    let reduced = tokens.motion.enabled && !tokens.motion.spatial_enabled && animate;
+    let indicator = if reduced {
+        crate::motion::fade_in(
+            tokens,
+            (id.clone(), format!("fade-{active_left}")),
+            indicator,
+            crate::motion::MotionDuration::Control,
+        )
+    } else {
+        indicator.into_any_element()
+    };
+    // The outer positioned element remains the same in all four profiles.
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w_full()
+        .child(indicator)
+        .with_spring(
+            (id, "position"),
+            policy.from(previous_left),
+            |element, left| element.left(relative(left)),
+        )
+        .into_any_element()
 }
 
 /// 高亮块的调试选择器，供布局回归测试确认它与选中页签对齐。
@@ -313,7 +357,7 @@ impl Element for FillSegmentedControl {
             row = row.child(item);
         }
         let wheel_handle = scroll_handle.clone();
-        let row = row.on_scroll_wheel(move |event, window, cx| {
+        let row = row.on_scroll(move |event, window, cx| {
             handle_segmented_control_wheel(&wheel_handle, event, window, cx);
         });
 
@@ -379,7 +423,7 @@ impl Element for FillSegmentedControl {
 /// 没有溢出时不吞掉滚轮事件，设置页正文仍需能正常纵向滚动。
 fn handle_segmented_control_wheel(
     scroll_handle: &ScrollHandle,
-    event: &ScrollWheelEvent,
+    event: &ScrollEvent,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -744,7 +788,7 @@ mod tests {
         // 鼠标必须落在滚动行上，滚轮事件才会命中该行。
         cx.simulate_mouse_move(row_before.center(), None, gpui::Modifiers::default());
         // 向下滚（负增量）应当把内容向右推进，露出末尾页签。
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: row_before.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-60.0))),
             ..Default::default()

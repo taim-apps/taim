@@ -7,7 +7,8 @@ impl WorkspaceApp {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let dialog_visible = self.sftp_view.read(cx).dialog_presence.phase()
+        let ui = self.sftp_ui_metrics();
+        let dialog_visible = self.sftp_view().read(cx).dialog_presence.phase()
             == oxideterm_gpui_ui::motion::ExitPhase::Visible;
         if let SftpDialog::EditorCloseConfirm { name } = dialog.clone() {
             return self.render_sftp_editor_close_confirm_dialog(name, cx);
@@ -26,6 +27,12 @@ impl WorkspaceApp {
                 self.i18n.t("sftp.dialogs.rename_desc"),
                 self.render_sftp_dialog_input("sftp.dialogs.rename_desc", cx),
                 Some(self.i18n.t("sftp.dialogs.rename")),
+            ),
+            SftpDialog::BookmarkRename { .. } => (
+                self.i18n.t("sftp.dialogs.rename_bookmark"),
+                self.i18n.t("sftp.dialogs.rename_bookmark_desc"),
+                self.render_sftp_dialog_input("sftp.dialogs.rename_bookmark_desc", cx),
+                Some(self.i18n.t("sftp.dialogs.rename_bookmark")),
             ),
             SftpDialog::NewFolder { .. } => (
                 self.i18n.t("sftp.dialogs.new_folder"),
@@ -82,6 +89,7 @@ impl WorkspaceApp {
         let width = match &dialog {
             SftpDialog::Drives => SFTP_DIALOG_WIDTH_XS,
             SftpDialog::Rename { .. }
+            | SftpDialog::BookmarkRename { .. }
             | SftpDialog::NewFolder { .. }
             | SftpDialog::Delete { .. } => SFTP_DIALOG_WIDTH_SM,
             SftpDialog::Conflict => SFTP_DIALOG_WIDTH_LG,
@@ -112,7 +120,7 @@ impl WorkspaceApp {
         dismissible_dialog_backdrop()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _event, _window, cx| {
+                self.sftp_listener(cx, move |this, _event, _window, cx| {
                     // Tauri SFTP dialogs are Radix Dialogs. Backdrop clicks map
                     // to their onOpenChange(false) close/cancel path; editor
                     // shells run the same dirty-check path as the close button.
@@ -144,15 +152,15 @@ impl WorkspaceApp {
                         // padded body content. Full-height preview/editor/diff shells
                         // let header, body, and footer own every edge so GPUI's
                         // rectangular overflow mask cannot expose a second corner color.
-                        dialog.bg(rgb(theme.bg_elevated))
+                        material_surface(&self.tokens, dialog, MaterialRole::Dialog)
                     })
-                    .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                         cx.stop_propagation();
                     })
                     .shadow(vec![gpui::BoxShadow {
                         inset: false,
-                        color: rgba(SFTP_DIALOG_SHADOW_ALPHA).into_color(),
+                        color: rgba(SFTP_DIALOG_SHADOW_ALPHA).into(),
                         offset: gpui::point(px(0.0), px(16.0)),
                         blur_radius: px(32.0),
                         spread_radius: px(0.0),
@@ -174,7 +182,7 @@ impl WorkspaceApp {
                                     .flex()
                                     .items_center()
                                     .gap(px(8.0))
-                                    .text_size(px(SFTP_TEXT_SM))
+                                    .text_size(px(ui.text_sm))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(rgb(theme.text_heading))
                                     .when(matches!(&dialog, SftpDialog::Conflict), |row| {
@@ -210,9 +218,9 @@ impl WorkspaceApp {
                                         .mt(px(6.0))
                                         .text_size(px(
                                             if matches!(&dialog, SftpDialog::Diff { .. }) {
-                                                SFTP_TEXT_XS
+                                                ui.text_xs
                                             } else {
-                                                SFTP_TEXT_SM
+                                                ui.text_sm
                                             },
                                         ))
                                         .text_color(rgb(theme.text_muted))
@@ -284,7 +292,7 @@ impl WorkspaceApp {
                         .on_mouse_down(MouseButton::Right, |_event, _window, cx| {
                             cx.stop_propagation();
                         })
-                        .on_scroll_wheel(|_event, _window, cx| cx.stop_propagation()),
+                        .on_scroll(|_event, _window, cx| cx.stop_propagation()),
                 )
             })
             .into_any_element()
@@ -297,6 +305,7 @@ impl WorkspaceApp {
         _has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let (footer_px, footer_py) = match dialog {
             SftpDialog::Preview { .. } | SftpDialog::Editor { .. } | SftpDialog::Diff { .. } => {
@@ -322,7 +331,7 @@ impl WorkspaceApp {
 
         if let SftpDialog::Preview { name } = dialog.clone() {
             let (path, markdown_source_mode, can_download) = {
-                let sftp = self.sftp_view.read(cx);
+                let sftp = self.sftp_view().read(cx);
                 (
                     sftp.preview_path.clone().unwrap_or_default(),
                     sftp.preview_markdown_source_mode,
@@ -340,7 +349,7 @@ impl WorkspaceApp {
                         .min_w(px(0.0))
                         .px(px(8.0))
                         .truncate()
-                        .text_size(px(SFTP_TEXT_XS))
+                        .text_size(px(ui.text_xs))
                         .text_color(rgb(theme.text_muted))
                         .child(path),
                 )
@@ -357,10 +366,14 @@ impl WorkspaceApp {
                             actions.child(self.render_sftp_text_button(
                                 label,
                                 false,
-                                cx.listener(|this, _event, _window, cx| {
-                                    this.sftp_view.update(cx, |sftp, cx| {
+                                self.sftp_listener(cx, |this, _event, _window, cx| {
+                                    this.sftp_view().update(cx, |sftp, cx| {
                                         sftp.preview_markdown_source_mode =
                                             !sftp.preview_markdown_source_mode;
+                                        if sftp.preview_markdown_source_mode {
+                                            sftp.preview_markdown_cache
+                                                .release(&mut sftp.preview_markdown_scroll);
+                                        }
                                         cx.notify();
                                     });
                                     cx.stop_propagation();
@@ -372,7 +385,7 @@ impl WorkspaceApp {
                             actions.child(self.render_sftp_text_button(
                                 self.i18n.t("sftp.preview.edit"),
                                 true,
-                                cx.listener(move |this, _event, window, cx| {
+                                self.sftp_listener(cx, move |this, _event, window, cx| {
                                     this.open_sftp_preview_editor(&name, window, cx);
                                     cx.stop_propagation();
                                     cx.notify();
@@ -384,7 +397,7 @@ impl WorkspaceApp {
                             actions.child(self.render_sftp_text_button(
                                 self.i18n.t("sftp.preview.compare"),
                                 false,
-                                cx.listener(move |this, _event, _window, cx| {
+                                self.sftp_listener(cx, move |this, _event, _window, cx| {
                                     this.open_sftp_preview_compare(&name, cx);
                                     cx.stop_propagation();
                                     cx.notify();
@@ -396,7 +409,7 @@ impl WorkspaceApp {
                             actions.child(self.render_sftp_text_button(
                                 self.i18n.t("sftp.preview.download"),
                                 false,
-                                cx.listener(move |this, _event, _window, cx| {
+                                self.sftp_listener(cx, move |this, _event, _window, cx| {
                                     this.download_sftp_preview(&name, cx);
                                     this.close_sftp_dialog(cx);
                                     cx.stop_propagation();
@@ -407,7 +420,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_text_button(
                             self.i18n.t("sftp.preview.close"),
                             false,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.close_sftp_dialog(cx);
                                 cx.stop_propagation();
                                 cx.notify();
@@ -419,7 +432,7 @@ impl WorkspaceApp {
 
         if let SftpDialog::Editor { .. } = dialog.clone() {
             let (path, saving, dirty) = {
-                let sftp = self.sftp_view.read(cx);
+                let sftp = self.sftp_view().read(cx);
                 (
                     sftp.preview_path.clone().unwrap_or_default(),
                     sftp.preview_editor_saving,
@@ -439,7 +452,7 @@ impl WorkspaceApp {
                         .min_w(px(0.0))
                         .px(px(8.0))
                         .truncate()
-                        .text_size(px(SFTP_TEXT_XS))
+                        .text_size(px(ui.text_xs))
                         .text_color(rgb(theme.text_muted))
                         .child(path),
                 )
@@ -450,7 +463,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_text_button(
                             save_label,
                             true,
-                            cx.listener(move |this, _event, _window, cx| {
+                            self.sftp_listener(cx, move |this, _event, _window, cx| {
                                 if !saving && dirty {
                                     this.save_sftp_preview_editor(cx);
                                 }
@@ -461,7 +474,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_text_button(
                             self.i18n.t("sftp.preview.close"),
                             false,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.request_close_sftp_editor(cx);
                                 cx.stop_propagation();
                                 cx.notify();
@@ -476,7 +489,7 @@ impl WorkspaceApp {
                 .child(self.render_sftp_text_button(
                     self.i18n.t("sftp.dialogs.cancel"),
                     false,
-                    cx.listener(move |this, _event, window, cx| {
+                    self.sftp_listener(cx, move |this, _event, window, cx| {
                         this.cancel_sftp_editor_close_confirm(name.clone(), window, cx);
                         cx.stop_propagation();
                         cx.notify();
@@ -485,7 +498,7 @@ impl WorkspaceApp {
                 .child(self.render_sftp_text_button(
                     self.i18n.t("sftp.preview.discard"),
                     true,
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         this.discard_sftp_editor_changes(cx);
                         cx.stop_propagation();
                         cx.notify();
@@ -509,7 +522,7 @@ impl WorkspaceApp {
                         .items_center()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(SFTP_TEXT_XS))
+                        .text_size(px(ui.text_xs))
                         .text_color(rgb(theme.text_muted))
                         .child(
                             self.i18n
@@ -536,7 +549,7 @@ impl WorkspaceApp {
                 .child(self.render_sftp_text_button(
                     self.i18n.t("sftp.diff.close"),
                     false,
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         this.close_sftp_dialog(cx);
                         cx.stop_propagation();
                         cx.notify();
@@ -547,7 +560,7 @@ impl WorkspaceApp {
 
         if matches!(dialog, SftpDialog::Conflict) {
             let source_newer = self
-                .sftp_view
+                .sftp_view()
                 .read(cx)
                 .conflict_state
                 .as_ref()
@@ -562,7 +575,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_button_variant(
                             self.i18n.t("sftp.conflict.skip"),
                             SftpButtonVariant::Ghost,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.resolve_sftp_transfer_conflict(
                                     SftpConflictResolution::Skip,
                                     cx,
@@ -575,7 +588,7 @@ impl WorkspaceApp {
                             actions.child(self.render_sftp_button_variant(
                                 self.i18n.t("sftp.conflict.skip_older"),
                                 SftpButtonVariant::Ghost,
-                                cx.listener(|this, _event, _window, cx| {
+                                self.sftp_listener(cx, |this, _event, _window, cx| {
                                     this.resolve_sftp_transfer_conflict(
                                         SftpConflictResolution::SkipOlder,
                                         cx,
@@ -593,7 +606,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_button_variant(
                             self.i18n.t("sftp.conflict.keep_both"),
                             SftpButtonVariant::Default,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.resolve_sftp_transfer_conflict(
                                     SftpConflictResolution::Rename,
                                     cx,
@@ -605,7 +618,7 @@ impl WorkspaceApp {
                         .child(self.render_sftp_button_variant(
                             self.i18n.t("sftp.conflict.overwrite"),
                             SftpButtonVariant::Destructive,
-                            cx.listener(|this, _event, _window, cx| {
+                            self.sftp_listener(cx, |this, _event, _window, cx| {
                                 this.resolve_sftp_transfer_conflict(
                                     SftpConflictResolution::Overwrite,
                                     cx,
@@ -622,7 +635,7 @@ impl WorkspaceApp {
             .child(self.render_sftp_text_button(
                 self.i18n.t("sftp.dialogs.cancel"),
                 false,
-                cx.listener(|this, _event, _window, cx| {
+                self.sftp_listener(cx, |this, _event, _window, cx| {
                     this.close_sftp_dialog(cx);
                     cx.stop_propagation();
                     cx.notify();
@@ -632,7 +645,7 @@ impl WorkspaceApp {
                 footer.child(self.render_sftp_text_button(
                     label,
                     true,
-                    cx.listener(|this, _event, _window, cx| {
+                    self.sftp_listener(cx, |this, _event, _window, cx| {
                         this.accept_sftp_dialog(cx);
                         cx.stop_propagation();
                         cx.notify();

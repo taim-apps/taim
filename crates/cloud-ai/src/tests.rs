@@ -184,6 +184,8 @@ fn select_backend_model_routes_by_catalog_entry() {
             .expect("test client builds"),
     );
     let base = oxideterm_ai::AiChatStreamConfig {
+        image_input: oxideterm_ai::AiImageInput::Auto,
+        omit_history_images: false,
         api_protocol: oxideterm_ai::AiApiProtocol::default(),
         execution_backend: AiExecutionBackend::Backend,
         provider_id: None,
@@ -269,6 +271,8 @@ fn managed_deepseek_model_keeps_its_vendor_reasoning_format() {
             .expect("test client builds"),
     );
     let base = oxideterm_ai::AiChatStreamConfig {
+        image_input: oxideterm_ai::AiImageInput::Auto,
+        omit_history_images: false,
         api_protocol: oxideterm_ai::AiApiProtocol::default(),
         execution_backend: AiExecutionBackend::Backend,
         provider_id: None,
@@ -330,6 +334,8 @@ fn managed_model_keeps_the_platform_as_its_context_window_dimension() {
             .expect("test client builds"),
     );
     let base = oxideterm_ai::AiChatStreamConfig {
+        image_input: oxideterm_ai::AiImageInput::Auto,
+        omit_history_images: false,
         api_protocol: oxideterm_ai::AiApiProtocol::default(),
         execution_backend: AiExecutionBackend::Backend,
         provider_id: None,

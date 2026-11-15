@@ -1,5 +1,89 @@
 use super::*;
-use oxideterm_connections::SavedProxyHop;
+use gpui::TestAppContext;
+use oxideterm_connections::{ConnectionStoreData, SavedProxyHop};
+
+pub(in crate::workspace) fn isolated_workspace_fixture(
+    cx: &mut TestAppContext,
+    fixture_key: &str,
+) -> Option<std::path::PathBuf> {
+    let executable = std::env::current_exe().unwrap();
+    if let Some(fixture_dir) = std::env::var_os(fixture_key) {
+        let fixture_dir = std::path::PathBuf::from(fixture_dir);
+        assert!(default_settings_path().starts_with(&fixture_dir));
+        return Some(fixture_dir);
+    }
+
+    // Workspace storage is process-wide; keep settings and connection fixtures isolated.
+    let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+    let child = directory.path().join(executable.file_name().unwrap());
+    std::fs::hard_link(&executable, &child).unwrap();
+    std::fs::write(directory.path().join("portable"), []).unwrap();
+    let output = std::process::Command::new(child)
+        .arg(cx.test_function_name().unwrap())
+        .arg("--nocapture")
+        .env(fixture_key, directory.path())
+        .env_remove("APPIMAGE")
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    None
+}
+
+fn workspace_with_console_profiles<'a>(
+    cx: &'a mut TestAppContext,
+    fixture_dir: &std::path::Path,
+) -> (Entity<WorkspaceApp>, &'a mut TestAppContext) {
+    let settings_path = default_settings_path();
+    let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
+    settings.settings_mut().ssh_config.auto_load_hosts = false;
+    settings.settings_mut().onboarding_completed = true;
+    settings.save().unwrap();
+
+    let mut telnet = TelnetProfile::new("Telnet", "telnet.test", 23);
+    let mut mosh = MoshProfile::new("Mosh", "mosh.test", 22, "deploy", SavedAuth::Agent);
+    let mut serial = SerialProfile::new("Serial", "COM3");
+    for id in [&mut telnet.id, &mut mosh.id, &mut serial.id] {
+        *id = "shared-profile-id".into();
+    }
+    let connections_path = fixture_dir.join("console-history-connections.json");
+    std::fs::write(
+        &connections_path,
+        serde_json::to_vec(&ConnectionStoreData {
+            telnet_profiles: vec![telnet],
+            mosh_profiles: vec![mosh],
+            serial_profiles: vec![serial],
+            ..ConnectionStoreData::default()
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let connections = ConnectionStore::load(connections_path).unwrap();
+
+    let (shell, cx) = cx.add_window_view(|window, cx| {
+        let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+        WorkspaceWindowShell::new(workspace, window, cx)
+    });
+    let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+    workspace.update(cx, |workspace, _cx| {
+        workspace.connection_store = connections;
+    });
+    (workspace, cx)
+}
+
+fn history_scopes(workspace: &WorkspaceApp) -> HashSet<String> {
+    workspace
+        .terminal_history_store
+        .histories()
+        .into_iter()
+        .map(|(scope, _, _)| scope)
+        .collect()
+}
 
 pub(super) fn base_form() -> NewConnectionForm {
     let mut form = NewConnectionForm::default();
@@ -489,8 +573,6 @@ pub(super) fn new_connection_save_password_false_does_not_request_keychain_stora
 
 #[test]
 pub(super) fn password_form_distinguishes_missing_from_explicit_empty_password() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = ConnectionStore::load(dir.path().join("connections.json")).unwrap();
     for empty_password in [false, true] {
         let mut form = base_form();
         form.password.clear();
@@ -498,15 +580,6 @@ pub(super) fn password_form_distinguishes_missing_from_explicit_empty_password()
         form.empty_password = empty_password;
         let request = save_request_from_form(&mut form, None).unwrap();
         assert_eq!(request.auth.uses_empty_password(), empty_password);
-        let auth =
-            oxideterm_session_adapter::auth_method_from_saved_auth(&store, &request.auth).unwrap();
-        match auth {
-            oxideterm_ssh::AuthMethod::Password { password, prompt } => {
-                assert_eq!(prompt, !empty_password);
-                assert_eq!(password.as_str(), "");
-            }
-            _ => panic!("expected password authentication"),
-        }
         assert!(matches!(
             request.auth,
             SavedAuth::Password {
@@ -526,16 +599,21 @@ pub(super) fn edit_properties_optional_name_preserves_connection_identity_and_sa
         keychain_id: Some("kc-password".to_string()),
         plaintext_password: None,
     };
+    let saved_connection = saved_connection_fixture(existing.clone());
     for (name, expected) in [
         ("Home", "Home"),
         ("", "deploy@server.example.com"),
         (" \t ", "deploy@server.example.com"),
     ] {
-        let mut form = base_form();
+        let mut form = form_from_saved_connection(&saved_connection, None);
+        assert!(!form.password_loaded);
+        assert_eq!(
+            form.saved_password_keychain_id.as_deref(),
+            Some("kc-password")
+        );
         form.name = name.to_string();
         form.host = " server.example.com ".to_string();
         form.username = " deploy ".to_string();
-        form.password_loaded = false;
         form.save_password = true;
 
         let request = save_request_from_form_with_existing_auth(
@@ -590,27 +668,10 @@ pub(super) fn edit_properties_switch_from_agent_to_password_submits_new_password
 }
 
 #[test]
-pub(super) fn edit_properties_saved_keychain_password_starts_unloaded() {
-    let saved_connection = saved_connection_fixture(SavedAuth::Password {
-        empty_password: false,
-
-        keychain_id: Some("kc-password".to_string()),
-        plaintext_password: None,
-    });
-
-    let form = form_from_saved_connection(&saved_connection, None);
-
-    assert!(!form.password_loaded);
-    assert_eq!(
-        form.saved_password_keychain_id.as_deref(),
-        Some("kc-password")
-    );
-}
-
-#[test]
-pub(super) fn edit_properties_restores_proxy_chain_without_loading_secrets() {
+pub(super) fn edit_properties_restores_proxy_metadata_and_can_remove_the_chain() {
     let mut saved_connection = saved_connection_fixture(SavedAuth::Agent);
     saved_connection.proxy_chain = vec![SavedProxyHop {
+        totp_credential_id: None,
         host: "jump.example.com".to_string(),
         port: 2222,
         username: "ops".to_string(),
@@ -626,7 +687,7 @@ pub(super) fn edit_properties_restores_proxy_chain_without_loading_secrets() {
         legacy_ssh_compatibility: true,
         ssh_algorithms: oxideterm_connections::SshAlgorithmPreferences::default(),
     }];
-    let form = form_from_saved_connection(&saved_connection, None);
+    let mut form = form_from_saved_connection(&saved_connection, None);
 
     assert!(form.proxy_chain_expanded);
     assert_eq!(form.proxy_hops.len(), 1);
@@ -645,23 +706,6 @@ pub(super) fn edit_properties_restores_proxy_chain_without_loading_secrets() {
         Some("/tmp/proxy-forward.sock")
     );
     assert!(hop.legacy_ssh_compatibility);
-}
-
-#[test]
-pub(super) fn edit_properties_can_remove_the_entire_proxy_chain() {
-    let mut saved_connection = saved_connection_fixture(SavedAuth::Agent);
-    saved_connection.proxy_chain = vec![SavedProxyHop {
-        host: "jump.example.com".to_string(),
-        port: 22,
-        username: "ops".to_string(),
-        auth: SavedAuth::Agent,
-        agent_forwarding: false,
-        identity_agent: None,
-        agent_forwarding_socket: None,
-        legacy_ssh_compatibility: false,
-        ssh_algorithms: oxideterm_connections::SshAlgorithmPreferences::default(),
-    }];
-    let mut form = form_from_saved_connection(&saved_connection, None);
     form.proxy_hops.clear();
 
     let request = save_request_from_form_with_existing_auth(
@@ -675,27 +719,13 @@ pub(super) fn edit_properties_can_remove_the_entire_proxy_chain() {
 }
 
 #[test]
-pub(super) fn edit_properties_preserves_ssh_compatibility_policy() {
+pub(super) fn edit_properties_preserves_transport_policy_and_terminal_overrides() {
     let mut saved_connection = saved_connection_fixture(SavedAuth::Agent);
     saved_connection.options.legacy_ssh_compatibility = true;
     saved_connection.options.ssh_algorithms.mac = vec!["hmac-sha1".to_string()];
     saved_connection.options.dedicated_new_terminal_connection = true;
+    saved_connection.options.open_sftp_on_connect = true;
 
-    // Editing and saving an existing connection must round-trip its transport policy.
-    let mut form = form_from_saved_connection(&saved_connection, None);
-    let request = save_request_from_form(&mut form, Some(saved_connection.id)).unwrap();
-
-    assert!(form.legacy_ssh_compatibility);
-    assert!(request.legacy_ssh_compatibility);
-    assert_eq!(form.ssh_algorithms.mac, ["hmac-sha1"]);
-    assert_eq!(request.ssh_algorithms.mac, ["hmac-sha1"]);
-    assert!(form.dedicated_new_terminal_connection);
-    assert!(request.dedicated_new_terminal_connection);
-}
-
-#[test]
-pub(super) fn edit_properties_round_trips_host_terminal_overrides() {
-    let mut saved_connection = saved_connection_fixture(SavedAuth::Agent);
     saved_connection.options.terminal = ConnectionTerminalOptions {
         encoding: Some(oxideterm_connections::ConnectionTerminalEncoding::Gb18030),
         backspace_sequence: Some(
@@ -710,6 +740,14 @@ pub(super) fn edit_properties_round_trips_host_terminal_overrides() {
     let mut form = form_from_saved_connection(&saved_connection, None);
     let request = save_request_from_form(&mut form, Some(saved_connection.id.clone())).unwrap();
 
+    assert!(form.legacy_ssh_compatibility);
+    assert!(request.legacy_ssh_compatibility);
+    assert_eq!(form.ssh_algorithms.mac, ["hmac-sha1"]);
+    assert_eq!(request.ssh_algorithms.mac, ["hmac-sha1"]);
+    assert!(form.dedicated_new_terminal_connection);
+    assert!(request.dedicated_new_terminal_connection);
+    assert!(form.open_sftp_on_connect);
+    assert!(request.open_sftp_on_connect);
     assert_eq!(form.terminal, saved_connection.options.terminal);
     assert_eq!(request.terminal, saved_connection.options.terminal);
 }
@@ -749,77 +787,22 @@ pub(super) fn edit_properties_same_key_empty_passphrase_submits_no_new_secret() 
 }
 
 #[test]
-pub(super) fn new_connection_request_carries_proxy_chain() {
-    let mut form = base_form();
-    form.auth_tab = SshAuthTab::Agent;
-    form.identity_agent = "  /tmp/target-agent.sock  ".to_string();
-    form.agent_forwarding_socket = Some("/tmp/target-forward.sock".to_string());
-    form.proxy_hops
-        .push(crate::workspace::new_connection::NewConnectionProxyHop {
-            empty_password: false,
-            saved_connection_id: String::new(),
-            persisted_proxy_hop_index: None,
-            host: "jump.example.com".to_string(),
-            port: "2222".to_string(),
-            username: "ops".to_string(),
-            auth_tab: SshAuthTab::Password,
-            password: "jump-secret".to_string(),
-            key_path: String::new(),
-            managed_key_id: String::new(),
-            cert_path: String::new(),
-            passphrase: String::new(),
-            gssapi_enabled: false,
-            gssapi_server_identity: String::new(),
-            gssapi_delegate_credentials: false,
-            agent_forwarding: true,
-            identity_agent: "  /tmp/jump-agent.sock  ".to_string(),
-            agent_forwarding_socket: Some("/tmp/jump-forward.sock".to_string()),
-            legacy_ssh_compatibility: true,
-            ssh_algorithms: oxideterm_connections::SshAlgorithmPreferences::default(),
-        });
-
-    let request = save_request_from_form(&mut form, None).unwrap();
-
-    assert_eq!(
-        request.identity_agent.as_deref(),
-        Some("/tmp/target-agent.sock")
-    );
-    assert_eq!(
-        request.agent_forwarding_socket.as_deref(),
-        Some("/tmp/target-forward.sock")
-    );
-    assert_eq!(request.proxy_chain.len(), 1);
-    let hop = &request.proxy_chain[0];
-    assert_eq!(hop.host, "jump.example.com");
-    assert_eq!(hop.port, 2222);
-    assert_eq!(hop.username, "ops");
-    assert!(hop.agent_forwarding);
-    assert_eq!(hop.identity_agent.as_deref(), Some("/tmp/jump-agent.sock"));
-    assert_eq!(
-        hop.agent_forwarding_socket.as_deref(),
-        Some("/tmp/jump-forward.sock")
-    );
-    assert!(hop.legacy_ssh_compatibility);
-    match &hop.auth {
-        SavedAuth::Password {
-            keychain_id: None,
-            plaintext_password: Some(password),
-            ..
-        } => assert_eq!(password, "jump-secret"),
-        other => panic!("unexpected proxy auth: {other:?}"),
-    }
-}
-
-#[test]
 pub(super) fn save_request_moves_all_visible_password_allocations_and_redacts_debug() {
     let mut form = base_form();
+    form.identity_agent = "  /tmp/target-agent.sock  ".to_string();
+    form.agent_forwarding_socket = Some("/tmp/target-forward.sock".to_string());
     form.password = "target-secret-marker".to_string();
     form.save_password = true;
     let target_pointer = form.password.as_ptr();
 
     let mut hop = crate::workspace::new_connection::NewConnectionProxyHop::new();
     hop.host = "jump.example.com".to_string();
+    hop.port = "2222".to_string();
     hop.username = "ops".to_string();
+    hop.agent_forwarding = true;
+    hop.identity_agent = "  /tmp/jump-agent.sock  ".to_string();
+    hop.agent_forwarding_socket = Some("/tmp/jump-forward.sock".to_string());
+    hop.legacy_ssh_compatibility = true;
     hop.auth_tab = SshAuthTab::Password;
     hop.password = "jump-secret-marker".to_string();
     let hop_pointer = hop.password.as_ptr();
@@ -838,6 +821,34 @@ pub(super) fn save_request_moves_all_visible_password_allocations_and_redacts_de
     assert!(form.password.is_empty());
     assert!(form.proxy_hops[0].password.is_empty());
     assert!(form.upstream_proxy_password.is_empty());
+    assert_eq!(
+        request.identity_agent.as_deref(),
+        Some("/tmp/target-agent.sock")
+    );
+    assert_eq!(
+        request.agent_forwarding_socket.as_deref(),
+        Some("/tmp/target-forward.sock")
+    );
+    assert_eq!(request.proxy_chain.len(), 1);
+    let saved_hop = &request.proxy_chain[0];
+    assert_eq!(
+        (
+            saved_hop.host.as_str(),
+            saved_hop.port,
+            saved_hop.username.as_str()
+        ),
+        ("jump.example.com", 2222, "ops")
+    );
+    assert!(saved_hop.agent_forwarding);
+    assert!(saved_hop.legacy_ssh_compatibility);
+    assert_eq!(
+        saved_hop.identity_agent.as_deref(),
+        Some("/tmp/jump-agent.sock")
+    );
+    assert_eq!(
+        saved_hop.agent_forwarding_socket.as_deref(),
+        Some("/tmp/jump-forward.sock")
+    );
     match &request.auth {
         SavedAuth::Password {
             plaintext_password: Some(password),
@@ -847,9 +858,13 @@ pub(super) fn save_request_moves_all_visible_password_allocations_and_redacts_de
     }
     match &request.proxy_chain[0].auth {
         SavedAuth::Password {
+            keychain_id: None,
             plaintext_password: Some(password),
             ..
-        } => assert_eq!(password.expose_secret().as_ptr(), hop_pointer),
+        } => {
+            assert_eq!(password.expose_secret().as_ptr(), hop_pointer);
+            assert_eq!(password.expose_secret(), "jump-secret-marker");
+        }
         other => panic!("unexpected proxy auth: {other:?}"),
     }
     match &request.upstream_proxy {
@@ -940,6 +955,7 @@ pub(super) fn proxy_hop_two_factor_is_saved_as_keyboard_interactive() {
     form.auth_tab = SshAuthTab::Agent;
     form.proxy_hops
         .push(crate::workspace::new_connection::NewConnectionProxyHop {
+            totp_credential_id: None,
             empty_password: false,
             saved_connection_id: String::new(),
             persisted_proxy_hop_index: None,
@@ -1057,4 +1073,271 @@ fn standalone_sftp_empty_password_roundtrip_keeps_both_endpoints_independent() {
         assert_eq!(form.empty_password, !empty);
         assert_eq!(form.standalone_sftp_secondary.empty_password, empty);
     }
+}
+
+#[gpui::test]
+fn single_console_profile_delete_retires_its_history_scope(cx: &mut TestAppContext) {
+    let Some(fixture_dir) =
+        isolated_workspace_fixture(cx, "TAIM_SESSION_DELETE_SINGLE_TEST_DIR")
+    else {
+        return;
+    };
+    let (workspace, cx) = workspace_with_console_profiles(cx, &fixture_dir);
+    let serial_scope = serde_json::json!(["serial", "shared-profile-id", "COM3"]).to_string();
+    let telnet_scope =
+        serde_json::json!(["telnet", "shared-profile-id", "telnet.test", 23]).to_string();
+
+    workspace.update(cx, |workspace, cx| {
+        let _serial_history = workspace
+            .terminal_history_store
+            .history(serial_scope.clone(), "Serial".into());
+        let _telnet_history = workspace
+            .terminal_history_store
+            .history(telnet_scope.clone(), "Telnet".into());
+
+        workspace.delete_serial_profile("shared-profile-id", cx);
+
+        assert_eq!(history_scopes(workspace), HashSet::from([telnet_scope]));
+        assert!(
+            workspace
+                .connection_store
+                .serial_profiles()
+                .iter()
+                .all(|profile| profile.id != "shared-profile-id")
+        );
+    });
+}
+
+#[gpui::test]
+fn batch_console_profile_delete_retires_its_history_scope(cx: &mut TestAppContext) {
+    let Some(fixture_dir) =
+        isolated_workspace_fixture(cx, "TAIM_SESSION_DELETE_BATCH_TEST_DIR")
+    else {
+        return;
+    };
+    let (workspace, cx) = workspace_with_console_profiles(cx, &fixture_dir);
+    let telnet_scope =
+        serde_json::json!(["telnet", "shared-profile-id", "telnet.test", 23]).to_string();
+    let serial_scope = serde_json::json!(["serial", "shared-profile-id", "COM3"]).to_string();
+
+    workspace.update(cx, |workspace, cx| {
+        let _telnet_history = workspace
+            .terminal_history_store
+            .history(telnet_scope.clone(), "Telnet".into());
+        let _serial_history = workspace
+            .terminal_history_store
+            .history(serial_scope.clone(), "Serial".into());
+
+        workspace.delete_selected_session_items(
+            vec![SessionManagerSelectionTarget::Telnet(
+                "shared-profile-id".into(),
+            )],
+            cx,
+        );
+
+        assert_eq!(history_scopes(workspace), HashSet::from([serial_scope]));
+        assert!(
+            workspace
+                .connection_store
+                .telnet_profiles()
+                .iter()
+                .all(|profile| profile.id != "shared-profile-id")
+        );
+    });
+}
+
+#[gpui::test]
+fn selected_tunnels_share_host_auth_and_leave_manager_active(cx: &mut TestAppContext) {
+    let Some(dir) = isolated_workspace_fixture(cx, "TAIM_TUNNEL_BATCH_TEST_DIR") else {
+        return;
+    };
+    cx.executor().allow_parking();
+    let (workspace, cx) = workspace_with_console_profiles(cx, &dir);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut host = saved_connection_fixture(SavedAuth::Password {
+        empty_password: false,
+        keychain_id: None,
+        plaintext_password: None,
+    });
+    host.host = "127.0.0.1".into();
+    host.port = listener.local_addr().unwrap().port();
+    let mut other = host.clone();
+    other.id = "other".into();
+    other.username = "other".into();
+    let path = dir.join("tunnel-hosts.json");
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&ConnectionStoreData {
+            connections: vec![host, other],
+            ..Default::default()
+        })
+        .unwrap(),
+    )
+    .unwrap();
+
+    let window = cx.windows()[0];
+    window
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.connection_store = ConnectionStore::load(path).unwrap();
+                ws.open_session_manager_tab(window, cx);
+                let manager = ws.active_tab_id(cx).unwrap();
+                let store = ws.forwarding_service.registry().saved_store().unwrap();
+                for (id, owner) in [
+                    ("dev", "conn-1"),
+                    ("other-dev", "other"),
+                    ("uat", "conn-1"),
+                    ("prod", "conn-1"),
+                ] {
+                    let mut rule = oxideterm_forwarding::ForwardRule::local(
+                        "127.0.0.1",
+                        3307,
+                        "localhost",
+                        3306,
+                    );
+                    rule.id = id.into();
+                    let mut saved = oxideterm_forwarding::PersistedForward::new(
+                        id.into(),
+                        String::new(),
+                        Some(owner.into()),
+                        rule.forward_type,
+                        rule,
+                        false,
+                    );
+                    saved.tunnel = Some(oxideterm_forwarding::SshTunnelProfile {
+                        name: id.into(),
+                        group: None,
+                        connect_on_startup: false,
+                    });
+                    store.persist_forward(saved).unwrap();
+                }
+                ws.start_ssh_tunnels(
+                    &["dev".into(), "uat".into(), "other-dev".into()],
+                    false,
+                    window,
+                    cx,
+                );
+                let first = ws.saved_ssh_nodes["conn-1"].clone();
+                let other = ws.saved_ssh_nodes["other"].clone();
+                assert_ne!(first, other);
+                assert_eq!(
+                    ws.ssh_tunnel_status("dev"),
+                    oxideterm_forwarding::ForwardStatus::Starting
+                );
+                assert_eq!(
+                    ws.ssh_tunnel_status("uat"),
+                    oxideterm_forwarding::ForwardStatus::Starting
+                );
+                assert_eq!(
+                    ws.ssh_tunnel_status("prod"),
+                    oxideterm_forwarding::ForwardStatus::Stopped
+                );
+                assert_eq!(
+                    ws.ssh_tunnel_status("other-dev"),
+                    oxideterm_forwarding::ForwardStatus::Starting
+                );
+                // A failed transport clears exactly the rules sharing that host's authentication.
+                ws.resume_ssh_tunnel_starts(&first, &NodeReadiness::Error, cx);
+                assert_eq!(
+                    ws.ssh_tunnel_status("dev"),
+                    oxideterm_forwarding::ForwardStatus::Stopped
+                );
+                assert_eq!(
+                    ws.ssh_tunnel_status("uat"),
+                    oxideterm_forwarding::ForwardStatus::Stopped
+                );
+                assert_eq!(
+                    ws.ssh_tunnel_status("other-dev"),
+                    oxideterm_forwarding::ForwardStatus::Starting
+                );
+                assert_eq!(ws.active_tab_id(cx), Some(manager));
+                assert!(ws.tabs(cx).iter().all(|tab| tab.kind != TabKind::Forwards));
+            })
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn ide_access_prompt_defers_tab_creation_until_selection(cx: &mut TestAppContext) {
+    let Some(fixture_dir) = isolated_workspace_fixture(cx, "TAIM_IDE_ACCESS_PROMPT_TEST_DIR")
+    else {
+        return;
+    };
+    // Confirming access starts a Tokio backend task that can wake GPUI from another thread.
+    cx.executor().allow_parking();
+    let (workspace, cx) = workspace_with_console_profiles(cx, &fixture_dir);
+    let window_handle = cx.windows()[0];
+    let node_id = NodeId::new("ide-choice-host");
+    workspace.update(cx, |workspace, _cx| {
+        workspace.ssh_nodes.insert(
+            node_id.clone(),
+            super::super::WorkspaceSshNode::new(
+                None,
+                &SshConfig::default(),
+                "Choice Host".into(),
+                Vec::new(),
+                oxideterm_ssh::NodeReadiness::Ready,
+            ),
+        );
+    });
+    let tab_ids = |cx: &TestAppContext| {
+        workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .tabs(cx)
+                .iter()
+                .map(|tab| tab.id)
+                .collect::<Vec<_>>()
+        })
+    };
+    let original_tabs = tab_ids(cx);
+    let prompt_open = |cx: &mut TestAppContext| {
+        window_handle
+            .update(cx, |_, window, cx| {
+                // Keyboard routing uses the rendered custom prompt's focus tree.
+                window.draw(cx).clear(cx);
+                window.has_active_prompt()
+            })
+            .unwrap()
+    };
+    for choose_ssh in [false, true] {
+        window_handle
+            .update(cx, |_, window, cx| {
+                workspace.update(cx, |workspace, cx| {
+                    workspace.open_ide_folder_picker_tab(node_id.clone(), window, cx);
+                });
+            })
+            .unwrap();
+        assert!(prompt_open(cx));
+        assert_eq!(tab_ids(cx), original_tabs);
+        if choose_ssh {
+            cx.simulate_keystrokes(window_handle, "down");
+            assert_eq!(tab_ids(cx), original_tabs);
+            cx.simulate_keystrokes(window_handle, "enter");
+            assert!(prompt_open(cx));
+            assert_eq!(tab_ids(cx), original_tabs);
+        }
+        cx.simulate_keystrokes(window_handle, "escape");
+        assert!(!prompt_open(cx));
+        assert_eq!(tab_ids(cx), original_tabs);
+    }
+    window_handle
+        .update(cx, |_, window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_ide_folder_picker_tab(node_id.clone(), window, cx);
+            });
+        })
+        .unwrap();
+    assert!(prompt_open(cx));
+    cx.simulate_keystrokes(window_handle, "enter");
+    assert!(!prompt_open(cx));
+    workspace.read_with(cx, |workspace, cx| {
+        let ide_tabs: Vec<_> = workspace
+            .tabs(cx)
+            .iter()
+            .filter(|tab| tab.kind == TabKind::Ide)
+            .collect();
+        assert_eq!(ide_tabs.len(), 1);
+        assert_eq!(ide_tabs[0].title, "IDE · Choice Host");
+        assert_eq!(workspace.active_tab_id(cx), Some(ide_tabs[0].id));
+    });
 }

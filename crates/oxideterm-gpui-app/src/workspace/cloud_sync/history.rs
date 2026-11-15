@@ -11,7 +11,7 @@ impl WorkspaceApp {
         let input = focused_input
             .map(|input| {
                 let target = WorkspaceImeTarget::Settings(input);
-                let mask = |value: &str| "•".repeat(value.encode_utf16().count());
+                let mask = super::super::ime::secret_ime_proxy;
                 CloudSyncInputRenderProjection {
                     focused_input: Some(input),
                     active_value: Some(if input.is_secret() {
@@ -21,6 +21,7 @@ impl WorkspaceApp {
                         self.settings_input_draft.clone()
                     }),
                     selected_range: self.ime_selected_range_for_target(target, cx),
+                    active_offset: self.ime_active_offset_for_target(target, cx),
                     marked_text: self.marked_text_for_target(target, cx).map(|text| {
                         if input.is_secret() {
                             mask(text)
@@ -65,6 +66,7 @@ impl WorkspaceApp {
         // I18n clones share the catalog Arc; no locale table or secret draft is copied.
         CloudSyncPageRenderer {
             cloud_sync: self.cloud_sync.clone(),
+            input_anchors: self.text_input_anchors.clone(),
             render: std::rc::Rc::new(CloudSyncListRenderProjection {
                 tokens: self.tokens,
                 i18n: self.i18n.clone(),
@@ -151,6 +153,7 @@ impl CloudSyncPageRenderer {
                 ("forwards", entry.summary.forwards.to_string()),
                 ("quickCommands", entry.summary.quick_commands.to_string()),
                 ("serialProfiles", entry.summary.serial_profiles.to_string()),
+                ("bleProfiles", entry.summary.ble_profiles.to_string()),
                 ("telnetProfiles", entry.summary.telnet_profiles.to_string()),
                 (
                     "sensitiveCredentials",
@@ -699,6 +702,7 @@ impl CloudSyncWorkspaceEntity {
                 forwards,
                 quick_commands,
                 serial_profiles,
+                ble_profiles,
                 telnet_profiles,
                 sensitive_credentials,
                 plugin_settings_count,
@@ -710,6 +714,7 @@ impl CloudSyncWorkspaceEntity {
                     ("forwards", forwards.to_string()),
                     ("quickCommands", quick_commands.to_string()),
                     ("serialProfiles", serial_profiles.to_string()),
+                    ("bleProfiles", ble_profiles.to_string()),
                     ("telnetProfiles", telnet_profiles.to_string()),
                     ("sensitiveCredentials", sensitive_credentials.to_string()),
                     ("pluginSettingsCount", plugin_settings_count.to_string()),
@@ -791,6 +796,7 @@ impl CloudSyncWorkspaceEntity {
                 ("forwards", entry.summary.forwards.to_string()),
                 ("quickCommands", entry.summary.quick_commands.to_string()),
                 ("serialProfiles", entry.summary.serial_profiles.to_string()),
+                ("bleProfiles", entry.summary.ble_profiles.to_string()),
                 ("telnetProfiles", entry.summary.telnet_profiles.to_string()),
                 (
                     "sensitiveCredentials",
@@ -879,7 +885,7 @@ impl CloudSyncWorkspaceEntity {
                     .h(px(
                         row_count as f32 * CLOUD_SYNC_ROLLBACK_BACKUP_LIST_ESTIMATED_HEIGHT
                     ))
-                    .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .child(tauri_virtual_list(
                         state,
                         Self::rollback_backup_list_spec(),
@@ -947,7 +953,7 @@ impl CloudSyncWorkspaceEntity {
                 .h(px(
                     row_count as f32 * CLOUD_SYNC_HISTORY_LIST_ESTIMATED_HEIGHT
                 ))
-                .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(tauri_virtual_list(
                     state,
                     Self::history_list_spec(),

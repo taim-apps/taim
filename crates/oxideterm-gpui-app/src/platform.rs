@@ -14,6 +14,32 @@ use crate::{
 #[cfg(not(feature = "app-store-distribution"))]
 use crate::{NewTerminal, PaletteCleanupDead, PaletteDetachTerminal, ShellLauncher};
 
+#[cfg(target_os = "macos")]
+gpui::actions!(oxideterm, [Hide, HideOthers, Minimize, MinimizeAll]);
+
+#[cfg(target_os = "macos")]
+pub(crate) fn install_window_actions(cx: &mut gpui::App) {
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &Minimize, cx| {
+        if let Some(handle) = cx.active_window() {
+            // 快捷键派发已经借用了当前窗口，等派发结束后再更新它。
+            cx.defer(move |cx| {
+                // 延迟执行时窗口可能已经关闭。
+                let _ = handle.update(cx, |_, window, _| window.minimize_window());
+            });
+        }
+    });
+    cx.on_action(|_: &MinimizeAll, cx| {
+        let windows = cx.windows();
+        cx.defer(move |cx| {
+            for handle in windows {
+                let _ = handle.update(cx, |_, window, _| window.minimize_window());
+            }
+        });
+    });
+}
+
 pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
     let i18n = I18n::new(crate::workspace::locale_from_settings(
         settings.general.language,
@@ -34,6 +60,15 @@ pub(crate) fn app_menus(settings: &PersistedSettings) -> Vec<Menu> {
                     i18n.t("command_palette.cmd_show_shortcuts"),
                     ShowShortcuts,
                 ),
+                MenuItem::separator(),
+                #[cfg(target_os = "macos")]
+                MenuItem::action(i18n.t("settings_view.keybindings.actions.app.hide"), Hide),
+                #[cfg(target_os = "macos")]
+                MenuItem::action(
+                    i18n.t("settings_view.keybindings.actions.app.hideOthers"),
+                    HideOthers,
+                ),
+                #[cfg(target_os = "macos")]
                 MenuItem::separator(),
                 MenuItem::action(i18n.t("menu.quit"), Quit),
             ],

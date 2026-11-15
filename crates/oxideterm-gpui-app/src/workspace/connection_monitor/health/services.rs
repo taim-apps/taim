@@ -24,8 +24,7 @@ impl WorkspaceApp {
                 .map(|connection| connection.connection_id.as_str())
         });
         let follow_terminal_available = selected_connection_id
-            .and_then(|connection_id| self.node_router.node_id_for_connection(connection_id))
-            .is_some_and(|node_id| self.ssh_nodes.contains_key(&node_id));
+            .is_some_and(|connection_id| self.host_tools_terminal_available(connection_id));
         self.host_tools.update(cx, |host_tools, cx| {
             host_tools.render_host_services_panel(
                 search_ime,
@@ -140,10 +139,8 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let dialog = self.host_tools.read(cx).service_logs_dialog()?;
-        let follow_terminal_available = self
-            .node_router
-            .node_id_for_connection(&dialog.request.connection_id)
-            .is_some_and(|node_id| self.ssh_nodes.contains_key(&node_id));
+        let follow_terminal_available =
+            self.host_tools_terminal_available(&dialog.request.connection_id);
         let tokens = self.tokens;
         let i18n = &self.i18n;
         let mono_font_family = settings_mono_font_family(self.settings_store.settings());
@@ -535,7 +532,7 @@ impl HostToolsEntity {
         let anchor_frame = ime.clone();
         text_input_anchor_probe(
             ime.anchor_id(),
-            text_input(
+            ime.text_input(
                 tokens,
                 TextInputView {
                     value: &self.ui.host_service_search_query,
@@ -800,6 +797,11 @@ impl HostToolsEntity {
         let state_color = service_state_color(&service.active_state, theme.text_muted);
 
         div()
+            .id(host_tools_row_id(
+                "host-service-row",
+                connection_id,
+                service.id.clone(),
+            ))
             .w_full()
             .min_w_0()
             .border_b_1()

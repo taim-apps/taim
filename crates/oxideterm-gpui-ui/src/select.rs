@@ -49,10 +49,26 @@ fn readonly_value_trigger_spec() -> SelectTriggerChromeSpec {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum SelectAnchorId {
+    NewConnectionTunnelHost,
+    PluginMarketplaceSort,
+    NativePluginControl(u64),
     ActiveSessionSort,
+    AuditCategory,
+    AuditSeverity,
+    AuditSource,
+    AuditOutcome,
+    AuditTime,
+    AuditSearchField,
     SettingsLanguage,
+    SessionManagerBatchTemplate,
+    SessionManagerBatchKeyAuth,
     SettingsUpdateChannel,
     SettingsAppearanceTheme,
+    SettingsAppearanceTerminalTheme,
+    SettingsAppearanceThemeLight,
+    SettingsAppearanceThemeDark,
+    SettingsAppearanceTerminalThemeLight,
+    SettingsAppearanceTerminalThemeDark,
     SettingsAppearanceDensity,
     SettingsAppearanceUiFontSizeSlider,
     SettingsAppearanceBorderRadiusSlider,
@@ -64,7 +80,18 @@ pub enum SelectAnchorId {
     SettingsAppearanceFrostedGlass,
     SettingsAppearanceBackgroundOpacitySlider,
     SettingsAppearanceBackgroundBlurSlider,
+    SettingsBackgroundReadability,
+    SettingsBackgroundEffectStrength,
+    SettingsBackgroundEffectSheen,
     SettingsAppearanceBackgroundFit,
+    SettingsBackgroundEffectSpeed,
+    SettingsBackgroundEffectSize,
+    SettingsBackgroundEffectBrightness,
+    SettingsBackgroundEffectRoughness,
+    SettingsBackgroundEffectDirection,
+    SettingsBackgroundParticleCount,
+    SettingsBackgroundCameraAmount,
+    SettingsBackgroundCameraSpeed,
     SettingsCustomThemeDuplicate,
     SettingsUpdateProxyMode,
     SettingsUpdateProxyProtocol,
@@ -74,13 +101,16 @@ pub enum SelectAnchorId {
     SettingsTerminalCjkFontFamily,
     SettingsTerminalFontSizeSlider,
     SettingsTerminalEncoding,
+    SettingsSshLatencyInterval,
     SettingsTerminalBackspaceSequence,
     SettingsTerminalDeleteSequence,
     SettingsTerminalSessionLogFileMode,
     SettingsTerminalCursorStyle,
     SettingsRemoteShellIntegrationMode,
+    SettingsXmodemBlockSize,
     SettingsTerminalTriggerMatchMode,
     SettingsTerminalTriggerAction,
+    SettingsTerminalTriggerClickAction,
     SettingsTerminalTriggerProcessMode,
     SettingsTerminalTriggerQuickCommand,
     SettingsTerminalTriggerTiming,
@@ -88,6 +118,9 @@ pub enum SelectAnchorId {
     SettingsIdeAgentMode,
     SettingsLocalShell,
     SettingsLocalShellSemanticScheme(usize),
+    SettingsLocalPrivilegePromptType,
+    SettingsLocalPrivilegeResponseMode,
+    SettingsLocalPrivilegeTotpCredential,
     SettingsLocalPrivilegeKind,
     SettingsConnectionIdleTimeout,
     SettingsReconnectMaxAttempts,
@@ -98,6 +131,7 @@ pub enum SelectAnchorId {
     SettingsNetworkProxyAuth,
     SettingsAiProviderTemplate,
     SettingsAiEmbeddingProvider,
+    SettingsAiWebSearchProvider,
     SettingsAiEmbeddingModel,
     SettingsKnowledgeCollectionScope,
     SettingsKnowledgeDocumentFormat,
@@ -127,6 +161,8 @@ pub enum SelectAnchorId {
     NewConnectionGroup,
     NewConnectionKeyAuthSource,
     NewConnectionManagedKey,
+    NewConnectionTotp,
+    NewConnectionJumpTotp,
     NewConnectionStandaloneSftpSecondaryKeyAuthSource,
     NewConnectionStandaloneSftpSecondaryManagedKey,
     NewConnectionJumpSavedConnection,
@@ -142,6 +178,7 @@ pub enum SelectAnchorId {
     NewConnectionStandaloneSftpSecondaryUpstreamProxyAuth,
     NewConnectionLocalShell,
     NewConnectionSerialPort,
+    NewConnectionBleAdapter,
     NewConnectionSerialDataBits,
     NewConnectionSerialStopBits,
     NewConnectionSerialParity,
@@ -149,6 +186,12 @@ pub enum SelectAnchorId {
     NewConnectionTerminalEncoding,
     NewConnectionTerminalBackspaceSequence,
     NewConnectionTerminalDeleteSequence,
+    NewConnectionTelnetInputLineEnding,
+    NewConnectionTelnetOutputLineEnding,
+    NewConnectionBleInputLineEnding,
+    NewConnectionBleOutputLineEnding,
+    NewConnectionBleSendMode,
+    NewConnectionBleDisplayMode,
     NewConnectionTerminalSemanticScheme,
     NewConnectionTerminalHighlightRuleSet,
     NewConnectionTerminalSessionLogPolicy,
@@ -186,6 +229,11 @@ impl SelectAnchorId {
                 | Self::SettingsUpdateProxyMode
                 | Self::SettingsUpdateProxyProtocol
                 | Self::SettingsAppearanceTheme
+                | Self::SettingsAppearanceTerminalTheme
+                | Self::SettingsAppearanceThemeLight
+                | Self::SettingsAppearanceThemeDark
+                | Self::SettingsAppearanceTerminalThemeLight
+                | Self::SettingsAppearanceTerminalThemeDark
                 | Self::SettingsAppearanceDensity
                 | Self::SettingsAppearanceAnimation
                 | Self::SettingsAppearanceRenderProfile
@@ -197,12 +245,15 @@ impl SelectAnchorId {
                 | Self::SettingsIdeCjkFontFamily
                 | Self::SettingsTerminalCjkFontFamily
                 | Self::SettingsTerminalEncoding
+                | Self::SettingsSshLatencyInterval
                 | Self::SettingsTerminalBackspaceSequence
                 | Self::SettingsTerminalDeleteSequence
                 | Self::SettingsTerminalCursorStyle
                 | Self::SettingsRemoteShellIntegrationMode
+                | Self::SettingsXmodemBlockSize
                 | Self::SettingsTerminalTriggerMatchMode
                 | Self::SettingsTerminalTriggerAction
+                | Self::SettingsTerminalTriggerClickAction
                 | Self::SettingsTerminalTriggerProcessMode
                 | Self::SettingsTerminalTriggerQuickCommand
                 | Self::SettingsTerminalTriggerTiming
@@ -210,6 +261,8 @@ impl SelectAnchorId {
                 | Self::SettingsIdeAgentMode
                 | Self::SettingsLocalShell
                 | Self::SettingsLocalShellSemanticScheme(_)
+                | Self::SettingsLocalPrivilegePromptType
+                | Self::SettingsLocalPrivilegeResponseMode
                 | Self::SettingsLocalPrivilegeKind
                 | Self::SettingsConnectionIdleTimeout
                 | Self::SettingsReconnectMaxAttempts
@@ -220,6 +273,7 @@ impl SelectAnchorId {
                 | Self::SettingsNetworkProxyAuth
                 | Self::SettingsAiProviderTemplate
                 | Self::SettingsAiEmbeddingProvider
+                | Self::SettingsAiWebSearchProvider
                 | Self::SettingsAiEmbeddingModel
                 | Self::SettingsKnowledgeCollectionScope
                 | Self::SettingsKnowledgeDocumentFormat
@@ -250,6 +304,8 @@ impl SelectAnchorId {
             Self::NewConnectionGroup
                 | Self::NewConnectionKeyAuthSource
                 | Self::NewConnectionManagedKey
+                | Self::NewConnectionTotp
+                | Self::NewConnectionJumpTotp
                 | Self::NewConnectionStandaloneSftpSecondaryKeyAuthSource
                 | Self::NewConnectionStandaloneSftpSecondaryManagedKey
                 | Self::NewConnectionJumpSavedConnection
@@ -265,6 +321,7 @@ impl SelectAnchorId {
                 | Self::NewConnectionStandaloneSftpSecondaryUpstreamProxyAuth
                 | Self::NewConnectionLocalShell
                 | Self::NewConnectionSerialPort
+                | Self::NewConnectionBleAdapter
                 | Self::NewConnectionSerialDataBits
                 | Self::NewConnectionSerialStopBits
                 | Self::NewConnectionSerialParity
@@ -272,6 +329,12 @@ impl SelectAnchorId {
                 | Self::NewConnectionTerminalEncoding
                 | Self::NewConnectionTerminalBackspaceSequence
                 | Self::NewConnectionTerminalDeleteSequence
+                | Self::NewConnectionTelnetInputLineEnding
+                | Self::NewConnectionTelnetOutputLineEnding
+                | Self::NewConnectionBleInputLineEnding
+                | Self::NewConnectionBleOutputLineEnding
+                | Self::NewConnectionBleSendMode
+                | Self::NewConnectionBleDisplayMode
                 | Self::NewConnectionTerminalSemanticScheme
                 | Self::NewConnectionTerminalHighlightRuleSet
         )
@@ -601,7 +664,7 @@ pub fn select_popup_with_max_height(
         .on_mouse_down(MouseButton::Right, |_event, _window, cx| {
             cx.stop_propagation();
         })
-        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
 pub fn select_event_boundary(menu: Div) -> Div {
@@ -613,7 +676,7 @@ pub fn select_event_boundary(menu: Div) -> Div {
     .on_mouse_down(MouseButton::Right, |_event, _window, cx| {
         cx.stop_propagation();
     })
-    .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+    .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
 pub fn select_panel_popup_with_max_height(
@@ -621,7 +684,7 @@ pub fn select_panel_popup_with_max_height(
     width: f32,
     max_height: f32,
 ) -> Stateful<Div> {
-    select_popup_with_max_height(tokens, width, max_height).bg(rgb(tokens.ui.bg_panel))
+    select_popup_with_max_height(tokens, width, max_height)
 }
 
 pub fn select_overlay_popup(tokens: &ThemeTokens, width: f32) -> Stateful<Div> {

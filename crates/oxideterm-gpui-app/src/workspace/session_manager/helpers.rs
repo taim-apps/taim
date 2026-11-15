@@ -408,9 +408,11 @@ pub(in crate::workspace) fn form_from_saved_connection(
     // Preserve compatibility settings when an existing connection enters edit mode.
     form.legacy_ssh_compatibility = conn.options.legacy_ssh_compatibility;
     form.ssh_algorithms = conn.options.ssh_algorithms.clone();
+    form.totp_credential_id = conn.options.totp_credential_id.clone();
     form.connect_timeout_seconds = conn.options.effective_connect_timeout_seconds();
     form.connect_timeout_seconds_text = form.connect_timeout_seconds.to_string();
     form.dedicated_new_terminal_connection = conn.options.dedicated_new_terminal_connection;
+    form.open_sftp_on_connect = conn.options.open_sftp_on_connect;
     form.ssh_channel_strategy = conn.options.ssh_channel_strategy;
     form.x11_forwarding = conn.options.x11_forwarding;
     if form.ssh_channel_strategy.requires_dedicated_consumers() {
@@ -804,6 +806,7 @@ fn connection_draft_from_form_with_proxy_hop_prefix(
     persist_password_draft: bool,
 ) -> ConnectionDraft {
     ConnectionDraft {
+        totp_credential_id: form.totp_credential_id.clone(),
         // Both new and edited forms allow an omitted display name; storage requires a label.
         name: if form.name.trim().is_empty() {
             format!("{}@{}", form.username.trim(), form.host.trim())
@@ -832,6 +835,7 @@ fn connection_draft_from_form_with_proxy_hop_prefix(
         ssh_algorithms: form.ssh_algorithms.clone(),
         connect_timeout_seconds: form.connect_timeout_seconds,
         dedicated_new_terminal_connection: form.dedicated_new_terminal_connection,
+        open_sftp_on_connect: form.open_sftp_on_connect,
         ssh_channel_strategy: form.ssh_channel_strategy,
         x11_forwarding: form.x11_forwarding,
         post_connect_command: form.post_connect_command.clone(),
@@ -843,6 +847,7 @@ pub(super) fn proxy_hop_draft_from_form(
     hop: &mut super::new_connection::NewConnectionProxyHop,
 ) -> ProxyHopDraft {
     ProxyHopDraft {
+        totp_credential_id: hop.totp_credential_id.clone(),
         host: hop.host.clone(),
         port: hop.port.clone(),
         username: hop.username.clone(),
@@ -868,7 +873,7 @@ pub(super) fn proxy_hop_draft_from_form(
     }
 }
 
-pub(super) fn auth_draft_from_form(
+pub(in crate::workspace) fn auth_draft_from_form(
     form: &mut NewConnectionForm,
     persist_password_draft: bool,
 ) -> ConnectionAuthDraft {

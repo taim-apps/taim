@@ -172,6 +172,8 @@ mod tests {
 
     fn test_config() -> AiChatStreamConfig {
         AiChatStreamConfig {
+            image_input: Default::default(),
+            omit_history_images: false,
             api_protocol: crate::AiApiProtocol::default(),
             execution_backend: crate::AiExecutionBackend::Provider,
             provider_id: None,

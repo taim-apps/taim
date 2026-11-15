@@ -16,6 +16,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "release"))
 import package_native
 
 
+class RuntimeResourceTests(unittest.TestCase):
+    def test_remote_desktop_helpers_are_not_bundled_even_when_stale_resources_exist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            resources = root / "resources"
+            target = "aarch64-apple-darwin"
+            for relative in [
+                "agents/taim-agent-linux", "icons/app.png",
+                f"cli-bin/{target}/taim", f"helpers/{target}/taim-vnc-helper",
+                f"helpers/{target}/taim-rdp-helper",
+            ]:
+                file = resources / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(relative.encode())
+            destination = root / "bundle"
+            with patch.object(package_native, "RESOURCE_DIR", resources):
+                package_native.copy_runtime_resources(destination, target)
+            self.assertFalse((destination / "helpers").exists())
+            for relative in ["agents/taim-agent-linux", "icons/app.png", f"cli-bin/{target}/taim"]:
+                self.assertEqual((destination / relative).read_bytes(), relative.encode())
+
+
 class WindowsInstallerScriptTests(unittest.TestCase):
     def identity(self) -> package_native.ReleaseIdentity:
         return package_native.ReleaseIdentity(

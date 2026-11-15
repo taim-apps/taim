@@ -161,23 +161,6 @@ fn nearest_virtual_scroll_strategy(
     }
 }
 
-pub(crate) fn tauri_virtual_list_is_near_bottom(
-    handle: &UniformListScrollHandle,
-    threshold: Pixels,
-) -> bool {
-    // Browser scroll containers keep an event log "sticky" while the user is
-    // within a small bottom threshold. GPUI's uniform list owns the same base
-    // scroll handle internally, so expose the threshold test once for migrated
-    // lists instead of reimplementing per sidebar or log view.
-    let base_handle = handle.0.borrow().base_handle.clone();
-    let max_offset = base_handle.max_offset();
-    if max_offset.y <= px(0.0) {
-        return true;
-    }
-    let remaining_to_bottom = max_offset.y + base_handle.offset().y;
-    remaining_to_bottom <= threshold
-}
-
 pub(crate) fn uniform_list_edge_autoscroll(
     handle: &UniformListScrollHandle,
     position: Point<Pixels>,
@@ -250,15 +233,19 @@ pub(super) fn sync_virtual_list_state_by_signatures(
     false
 }
 
-fn browser_drag_edge_scroll_step(top: Pixels, bottom: Pixels, y: Pixels) -> Option<f32> {
+pub(super) fn browser_drag_edge_scroll_step(
+    start: Pixels,
+    end: Pixels,
+    pointer: Pixels,
+) -> Option<f32> {
     let edge = BROWSER_DRAG_AUTOSCROLL_EDGE_PX;
-    let top = f32::from(top);
-    let bottom = f32::from(bottom);
-    let y = f32::from(y);
-    let step = if y < top + edge {
-        -((top + edge - y) / edge).clamp(0.0, 1.0) * BROWSER_DRAG_AUTOSCROLL_MAX_STEP_PX
-    } else if y > bottom - edge {
-        ((y - (bottom - edge)) / edge).clamp(0.0, 1.0) * BROWSER_DRAG_AUTOSCROLL_MAX_STEP_PX
+    let start = f32::from(start);
+    let end = f32::from(end);
+    let pointer = f32::from(pointer);
+    let step = if pointer < start + edge {
+        -((start + edge - pointer) / edge).clamp(0.0, 1.0) * BROWSER_DRAG_AUTOSCROLL_MAX_STEP_PX
+    } else if pointer > end - edge {
+        ((pointer - (end - edge)) / edge).clamp(0.0, 1.0) * BROWSER_DRAG_AUTOSCROLL_MAX_STEP_PX
     } else {
         0.0
     };
@@ -284,13 +271,23 @@ pub(super) fn sync_tauri_virtual_list_state_by_signatures(
     )
 }
 
+/// Folds a height-changing row state into its signature.
+///
+/// Expansion belongs to one row, not to the data set: keeping it in the list
+/// identity resets the list and throws away the offset the user scrolled to, so
+/// callers encode it here and let the signature sync remeasure that row only.
+pub(crate) fn expandable_row_signature(signature: u64, expanded: bool) -> u64 {
+    signature ^ u64::from(expanded)
+}
+
+/// Returns whether the list was reset, which discards the user's scroll offset.
 pub(super) fn sync_tauri_variable_list_state_by_signatures(
     state: &ListState,
     cache: &mut VirtualListSignatureCache,
     identity: &str,
     signatures: &[u64],
     spec: TauriVirtualListSpec,
-) {
+) -> bool {
     // GPUI's variable-height list keeps its state by item index. Mirroring
     // React keys requires explicit splice/reset calls when filtered rows move
     // or change; keep that bookkeeping centralized for sidebar/dialog lists.
@@ -302,7 +299,7 @@ pub(super) fn sync_tauri_variable_list_state_by_signatures(
         state.reset(signatures.len());
         cache.identity = Some(identity.to_string());
         cache.signatures = signatures.to_vec();
-        return;
+        return true;
     }
 
     let old_len = cache.signatures.len();
@@ -310,7 +307,8 @@ pub(super) fn sync_tauri_variable_list_state_by_signatures(
     let shared_len = old_len.min(new_len);
     for (index, signature) in signatures.iter().take(shared_len).enumerate() {
         if cache.signatures.get(index) != Some(signature) {
-            state.splice(index..index + 1, 1);
+            // A changed card still owns the user's offset within that same row.
+            state.remeasure_items(index..index + 1);
         }
     }
     if old_len < new_len {
@@ -319,12 +317,47 @@ pub(super) fn sync_tauri_variable_list_state_by_signatures(
         state.splice(new_len..old_len, 0);
     }
     cache.signatures = signatures.to_vec();
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use gpui::{ListAlignment, px};
+
+    #[test]
+    fn expanding_one_row_keeps_the_scroll_offset() {
+        let state = ListState::new(0, ListAlignment::Top, px(0.0));
+        let mut cache = VirtualListSignatureCache::default();
+        let spec = TauriVirtualListSpec::new(px(32.0), 8);
+        let rows = [11u64, 22, 33];
+        let collapsed = rows
+            .iter()
+            .map(|signature| expandable_row_signature(*signature, false))
+            .collect::<Vec<_>>();
+        let expanded = rows
+            .iter()
+            .enumerate()
+            .map(|(index, signature)| expandable_row_signature(*signature, index == 1))
+            .collect::<Vec<_>>();
+
+        assert!(sync_tauri_variable_list_state_by_signatures(
+            &state,
+            &mut cache,
+            "host-packages:conn-1:",
+            &collapsed,
+            spec,
+        ));
+        // Expansion must remeasure its row instead of resetting the list, which
+        // would throw away the offset the user scrolled to.
+        assert!(!sync_tauri_variable_list_state_by_signatures(
+            &state,
+            &mut cache,
+            "host-packages:conn-1:",
+            &expanded,
+            spec,
+        ));
+    }
 
     #[test]
     fn signature_sync_resets_for_new_identity_and_preserves_same_identity_follow_mode() {
@@ -402,6 +435,33 @@ mod tests {
         );
         let top = state.logical_scroll_top();
         assert_eq!((top.item_ix, top.offset_in_item), (1, px(240.0)));
+    }
+
+    #[test]
+    fn variable_settings_card_updates_preserve_scroll_offset() {
+        let state = ListState::new(0, ListAlignment::Top, px(0.0));
+        let mut cache = VirtualListSignatureCache::default();
+        let spec = TauriVirtualListSpec::new(px(400.0), 2);
+        sync_tauri_variable_list_state_by_signatures(
+            &state,
+            &mut cache,
+            "appearance",
+            &[1, 2, 3],
+            spec,
+        );
+        state.scroll_to(gpui::ListOffset {
+            item_ix: 1,
+            offset_in_item: px(720.0),
+        });
+        sync_tauri_variable_list_state_by_signatures(
+            &state,
+            &mut cache,
+            "appearance",
+            &[1, 9, 3],
+            spec,
+        );
+        let top = state.logical_scroll_top();
+        assert_eq!((top.item_ix, top.offset_in_item), (1, px(720.0)));
     }
 
     #[test]

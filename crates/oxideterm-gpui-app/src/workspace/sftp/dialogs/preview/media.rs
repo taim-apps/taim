@@ -7,8 +7,9 @@ impl WorkspaceApp {
         mime_type: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
-        let snapshot = self.sftp_view.read(cx).preview_audio.snapshot();
+        let snapshot = self.sftp_view().read(cx).preview_audio.snapshot();
         let name = std::path::Path::new(path)
             .file_name()
             .and_then(|name| name.to_str())
@@ -49,7 +50,7 @@ impl WorkspaceApp {
                 div()
                     .max_w(px(448.0))
                     .truncate()
-                    .text_size(px(SFTP_TEXT_SM))
+                    .text_size(px(ui.text_sm))
                     .text_color(rgb(theme.text_muted))
                     .child(self.render_selectable_display_text(
                         "sftp-preview-audio-name",
@@ -110,7 +111,7 @@ impl WorkspaceApp {
                     .child(
                         div()
                             .min_w(px(92.0))
-                            .text_size(px(SFTP_TEXT_XS))
+                            .text_size(px(ui.text_xs))
                             .text_color(rgb(theme.text_muted))
                             .child(self.render_selectable_display_text(
                                 "sftp-preview-audio-time",
@@ -136,13 +137,14 @@ impl WorkspaceApp {
                                 ..ToolbarButtonOptions::compact_text(
                                     ButtonVariant::Ghost,
                                     ButtonRadius::Sm,
-                                    24.0,
+                                    ui.size(24.0),
                                     8.0,
-                                    SFTP_TEXT_XS,
+                                    ui.text_xs,
                                 )
                             },
-                            cx.listener(move |this, _event, _window, cx| {
-                                let now = this.sftp_view.read(cx).preview_audio.snapshot().position;
+                            self.sftp_listener(cx, move |this, _event, _window, cx| {
+                                let now =
+                                    this.sftp_view().read(cx).preview_audio.snapshot().position;
                                 let next = now.saturating_sub(std::time::Duration::from_secs(15));
                                 this.seek_sftp_preview_audio(next, cx);
                                 cx.notify();
@@ -159,13 +161,13 @@ impl WorkspaceApp {
                                 ..ToolbarButtonOptions::compact_text(
                                     ButtonVariant::Ghost,
                                     ButtonRadius::Sm,
-                                    24.0,
+                                    ui.size(24.0),
                                     8.0,
-                                    SFTP_TEXT_XS,
+                                    ui.text_xs,
                                 )
                             },
-                            cx.listener(move |this, _event, _window, cx| {
-                                let snapshot = this.sftp_view.read(cx).preview_audio.snapshot();
+                            self.sftp_listener(cx, move |this, _event, _window, cx| {
+                                let snapshot = this.sftp_view().read(cx).preview_audio.snapshot();
                                 let Some(duration) = snapshot.duration else {
                                     return;
                                 };
@@ -179,7 +181,7 @@ impl WorkspaceApp {
                     .when_some(snapshot.error, |row, error| {
                         row.child(
                             div()
-                                .text_size(px(SFTP_TEXT_XS))
+                                .text_size(px(ui.text_xs))
                                 .text_color(rgb(SFTP_RED))
                                 .child(self.render_selectable_display_text(
                                     "sftp-preview-audio-error",
@@ -193,7 +195,7 @@ impl WorkspaceApp {
             )
             .child(
                 div()
-                    .text_size(px(SFTP_TEXT_XS))
+                    .text_size(px(ui.text_xs))
                     .text_color(rgb(theme.text_muted))
                     .child(self.render_selectable_display_text(
                         "sftp-preview-audio-mime",
@@ -214,7 +216,7 @@ impl WorkspaceApp {
     ) -> AnyElement {
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         {
-            let video_surface = self.sftp_view.read(_cx).preview_video_surface.clone();
+            let video_surface = self.sftp_view().read(_cx).preview_video_surface.clone();
             let snapshot = video_surface.snapshot();
             let detail = snapshot
                 .error
@@ -226,7 +228,7 @@ impl WorkspaceApp {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
-            let snapshot = self.sftp_view.read(_cx).preview_video_surface.snapshot();
+            let snapshot = self.sftp_view().read(_cx).preview_video_surface.snapshot();
             let detail = snapshot
                 .error
                 .unwrap_or_else(|| format!("{} backend is unavailable", snapshot.backend));
@@ -273,6 +275,7 @@ impl WorkspaceApp {
         detail: &str,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         div()
             .w_full()
@@ -286,11 +289,11 @@ impl WorkspaceApp {
             .border_1()
             .border_color(rgb(theme.border))
             .bg(rgb(theme.bg_panel))
-            .text_size(px(SFTP_TEXT_XS))
+            .text_size(px(ui.text_xs))
             .text_color(rgb(theme.text_muted))
             .child(
                 div()
-                    .text_size(px(SFTP_TEXT_SM))
+                    .text_size(px(ui.text_sm))
                     .text_color(rgb(theme.text))
                     .child(self.render_selectable_text_scoped(
                         "sftp-native-asset-title",
@@ -334,12 +337,13 @@ impl WorkspaceApp {
     }
 
     fn render_sftp_external_open_button(&self, path: String, cx: &mut Context<Self>) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         self.workspace_toolbar_action_button(
             self.i18n.t("sftp.preview.open_external"),
             Some(Self::render_lucide_icon(
                 LucideIcon::ExternalLink,
-                SFTP_ICON_MD,
+                ui.size(SFTP_ICON_MD),
                 rgb(theme.text),
             )),
             ToolbarButtonOptions {
@@ -359,7 +363,7 @@ impl WorkspaceApp {
                 hover_text_color: None,
                 ..ToolbarButtonOptions::default()
             },
-            cx.listener(move |this, _event, _window, cx| {
+            self.sftp_listener(cx, move |this, _event, _window, cx| {
                 this.open_sftp_preview_external(&path, cx);
                 cx.stop_propagation();
                 cx.notify();
@@ -374,8 +378,9 @@ impl WorkspaceApp {
         source: impl Into<gpui::ImageSource>,
         fallback_label: String,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
-        gpui::img(source)
+        let image = gpui::img(source)
             .w_full()
             .h(px(456.0))
             .object_fit(ObjectFit::Contain)
@@ -386,11 +391,14 @@ impl WorkspaceApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(SFTP_TEXT_SM))
+                    .text_size(px(ui.text_sm))
                     .text_color(rgb(theme.text_muted))
                     .child(fallback_label.clone())
                     .into_any_element()
             })
+            .into_any_element();
+        gpui::image_cache(gpui::retain_recent("sftp-preview-image", 0))
+            .child(image)
             .into_any_element()
     }
 }

@@ -23,6 +23,7 @@ pub(in crate::workspace) fn rejected_ai_tool_result(
         }
     });
     AiExecutedToolResult {
+        images: Vec::new(),
         tool_call_id,
         tool_name,
         success: false,
@@ -69,6 +70,7 @@ pub(in crate::workspace) fn pre_execution_rejected_ai_tool_result(
         }
     });
     AiExecutedToolResult {
+        images: Vec::new(),
         tool_call_id,
         tool_name,
         success: false,
@@ -189,6 +191,7 @@ pub(in crate::workspace) fn annotate_ai_run_command_execution_result(
         .and_then(|target| target.get("kind"))
         .and_then(serde_json::Value::as_str);
     let data = envelope.get("data");
+    let command_id = data.and_then(|value| value.get("commandId")).cloned();
     let exit_code = data.and_then(|value| value.get("exitCode")).cloned();
     let timed_out = data
         .and_then(|value| value.get("timedOut"))
@@ -241,6 +244,9 @@ pub(in crate::workspace) fn annotate_ai_run_command_execution_result(
                 serde_json::Value::Object(execution_target),
             );
         }
+    }
+    if let Some(command_id) = command_id {
+        execution.insert("commandId".to_string(), command_id);
     }
     if let Some(exit_code) = exit_code {
         execution.insert("exitCode".to_string(), exit_code);
@@ -361,9 +367,10 @@ pub(in crate::workspace) fn ai_terminal_tui_state(
 
 pub(in crate::workspace) fn ai_terminal_command_record_json(
     record: &oxideterm_gpui_terminal::TerminalAiCommandRecord,
+    prompt_returned: bool,
 ) -> serde_json::Value {
     let status = match record.status {
-        oxideterm_gpui_terminal::TerminalCommandFactStatus::Open => "running",
+        oxideterm_gpui_terminal::TerminalCommandFactStatus::Open => if prompt_returned { "shell_ready" } else { "running" },
         oxideterm_gpui_terminal::TerminalCommandFactStatus::Closed => "completed",
         oxideterm_gpui_terminal::TerminalCommandFactStatus::Stale => "stale",
     };
@@ -371,6 +378,7 @@ pub(in crate::workspace) fn ai_terminal_command_record_json(
         "commandId": record.command_id,
         "command": oxideterm_ai::sanitize_for_ai(&record.command),
         "status": status,
+        "completionConfirmed": record.status == oxideterm_gpui_terminal::TerminalCommandFactStatus::Closed,
         "startedAt": record.started_at,
         "finishedAt": record.finished_at,
         "exitCode": record.exit_code,
@@ -407,7 +415,7 @@ pub(in crate::workspace) fn ai_terminal_wait_match(
             };
             matched.then(|| serde_json::json!({ "condition": condition }))
         }
-        "prompt" if looks_waiting_for_input(current_buffer) => {
+        "prompt" if ai_terminal_input_wait_reason(current_buffer, false).is_some() => {
             Some(serde_json::json!({ "condition": condition }))
         }
         "tui_entered" if !initial_alternate_screen && current_alternate_screen => {
@@ -430,7 +438,7 @@ pub(in crate::workspace) fn ai_terminal_wait_match(
                 .map(|record| {
                     serde_json::json!({
                         "condition": condition,
-                        "command": ai_terminal_command_record_json(record),
+                        "command": ai_terminal_command_record_json(record, false),
                     })
                 })
         }
@@ -511,7 +519,13 @@ pub(in crate::workspace) fn ai_terminal_input_wait_reason(
     } else if looks_waiting_for_input(buffer) {
         Some("possible_credential_prompt")
     } else {
-        None
+        let line = buffer.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default();
+        let line = zeroize::Zeroizing::new(line.trim().to_ascii_lowercase());
+        let confirmation = ["[y/n]", "[y/n]:", "(y/n)", "(y/n)?", "(yes/no)?", "[yes/no]:", "([y]/n)?", "(y/[n])?", "[y/n]?"]
+            .iter().any(|suffix| line.ends_with(suffix));
+        let enter = line.contains("press enter") || line.contains("press return")
+            || line.contains("按回车") || line.contains("按 enter");
+        (confirmation || enter).then_some("interactive_prompt")
     }
 }
 
@@ -537,6 +551,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn web_search_sources_survive_model_output_truncation() {
+        let snapshot = AiOrchestratorRuntimeSnapshot::background_result_projection();
+        let sources = serde_json::json!([
+            {"title":"Rust releases", "url":"https://blog.rust-lang.org/releases/?page=2#stable"},
+            {"title":"Rust installation", "url":"https://www.rust-lang.org/tools/install"}
+        ]);
+        let result = snapshot.to_executed_tool_result(
+            "search-1".into(),
+            "search_web".into(),
+            snapshot.ok(
+                "Web request completed.",
+                "article text ".repeat(2000),
+                serde_json::json!({"sources":sources,"truncated":false}),
+                "read",
+            ),
+            0,
+        );
+        assert_eq!(result.envelope["sources"], sources);
+        let model: serde_json::Value =
+            serde_json::from_str(&oxideterm_ai::ai_tool_result_model_content(&result)).unwrap();
+        assert_eq!(model["sources"], sources);
+        assert_eq!(model["truncated"], true);
+    }
+
+    #[test]
     fn terminal_input_state_reaches_model_without_false_secret_waits() {
         let snapshot = AiOrchestratorRuntimeSnapshot::background_result_projection();
         for (buffer, known_secret, alternate, expected_reason, expected_tui) in [
@@ -545,8 +584,11 @@ mod tests {
             ("请输入验证码：", false, false, Some("possible_credential_prompt"), "prompt"),
             ("sudo: command not found", false, false, None, "shell"),
             ("password updated successfully", false, false, None, "shell"),
-            ("Password:\nSelect an item and press Enter", false, true, None, "alternate_screen"),
+            ("Password:\nSelect an item and press Enter", false, true, Some("interactive_prompt"), "alternate_screen"),
             ("Protected input", true, true, Some("credential_prompt"), "alternate_screen"),
+            ("Proceed ([y]/n)?", false, false, Some("interactive_prompt"), "shell"),
+            ("Proceed [y/n]:", false, false, Some("interactive_prompt"), "shell"),
+            ("Select an item and press Enter", false, false, Some("interactive_prompt"), "shell"),
         ] {
             let reason = ai_terminal_input_wait_reason(buffer, known_secret);
             let screen = serde_json::json!({"isAlternateBuffer": alternate});
@@ -568,6 +610,7 @@ mod tests {
 
     pub(in crate::workspace) fn sample_result() -> AiExecutedToolResult {
         AiExecutedToolResult {
+            images: Vec::new(),
             tool_call_id: "tool-1".to_string(),
             tool_name: "run_command".to_string(),
             success: true,
@@ -584,6 +627,29 @@ mod tests {
                 },
             }),
         }
+    }
+
+    #[test]
+    fn tool_images_remain_attachments_when_building_model_messages() {
+        let image = oxideterm_ai::AiImageAttachment::new(
+            "screen.png".into(),
+            "image/png".into(),
+            32,
+            32,
+            b"pixel",
+            b"thumb",
+        )
+        .unwrap();
+        let mut result = sample_result();
+        result.images.push(image.clone());
+        let message = ai_tool_result_message(result);
+        assert_eq!(message.tool_call_id.as_deref(), Some("tool-1"));
+        assert_eq!(oxideterm_ai::message_images(&message), &[image]);
+        assert!(!message.content.contains("cGl4ZWw="));
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&message.content).unwrap()["output"],
+            "ok"
+        );
     }
 
     pub(in crate::workspace) fn sample_target() -> AiOrchestratorTarget {
@@ -673,12 +739,15 @@ mod tests {
 
     #[test]
     pub(in crate::workspace) fn long_tool_output_uses_head_tail_preview_metadata() {
-        let output = "a".repeat(30_000);
+        let output = format!("HEAD{}OMITTED{}TAIL", "a".repeat(15_000), "b".repeat(15_000));
 
         let (preview, raw_output, output_preview, truncated) = prepare_ai_tool_output(&output);
 
         assert!(truncated);
-        assert!(raw_output.is_some());
+        assert_eq!(raw_output.as_deref(), Some(output.as_str()));
+        assert!(preview.starts_with("HEAD"));
+        assert!(preview.ends_with("TAIL"));
+        assert!(!preview.contains("OMITTED"));
         assert!(preview.contains("showing head and tail"));
         assert_eq!(
             output_preview.get("strategy"),
@@ -700,6 +769,7 @@ mod tests {
             "output": "Command sent: uptime",
             "data": {
                 "executionState": "sent",
+                "commandId": "command-1",
                 "visibleInTerminal": true
             },
             "targets": [{
@@ -716,6 +786,8 @@ mod tests {
             &serde_json::json!({ "command": "uptime" }),
         );
 
+        let model: serde_json::Value = serde_json::from_str(&oxideterm_ai::ai_tool_result_model_content(&result)).unwrap();
+        assert_eq!(model["execution"]["commandId"], "command-1");
         assert_eq!(
             result.envelope.pointer("/execution/state"),
             Some(&serde_json::json!("sent"))
@@ -929,13 +1001,10 @@ struct AiTerminalCommandWait {
 }
 
 impl AiTerminalCommandWait {
-    #[cfg(test)]
-    fn new(now: std::time::Instant) -> Self {
-        Self::with_timeout(now, Duration::from_secs(30 * 60))
-    }
-
     fn with_timeout(now: std::time::Instant, timeout: Duration) -> Self {
-        Self { deadline: now + timeout.min(Duration::from_secs(30 * 60)) }
+        Self {
+            deadline: now + timeout.min(Duration::from_secs(30)),
+        }
     }
 
     fn expired(&self, now: std::time::Instant) -> bool {
@@ -945,22 +1014,56 @@ impl AiTerminalCommandWait {
 
 fn ai_terminal_command_output_ready(
     command_completed: bool,
-    shell_integration_detected: bool,
+    prompt_returned: bool,
     before: &str,
     current: &str,
     quiet_for: Duration,
     waiting_for_secret: bool,
     recovering: bool,
 ) -> bool {
-    if waiting_for_secret || recovering {
+    if recovering {
         return false;
     }
-    // A frontend command mark does not prove that this shell emits completion events.
-    // Quiet output may be returned as a snapshot, never as a confirmed command exit.
-    command_completed || (!shell_integration_detected
-        && current != before
-        && !looks_waiting_for_input(current)
-        && quiet_for >= Duration::from_millis(400))
+    // Historical integration capability cannot describe a nested shell. Quiet output
+    // yields an observation regardless of that capability, without proving an exit.
+    command_completed
+        || prompt_returned
+        || ((current != before || waiting_for_secret) && quiet_for >= Duration::from_millis(400))
+}
+
+fn ai_terminal_observation_data(
+    command_id: Option<&str>,
+    completed: bool,
+    prompt_returned: bool,
+    input_reason: Option<&str>,
+    exit_code: Option<i32>,
+    expired: bool,
+) -> serde_json::Value {
+    let state = if completed {
+        "completed"
+    } else if prompt_returned {
+        "shell_ready"
+    } else if input_reason.is_some() {
+        "waiting_input"
+    } else {
+        "output_captured"
+    };
+    serde_json::json!({
+        "executionState": state,
+        "visibleInTerminal": true,
+        "commandId": command_id,
+        "exitCode": if completed { exit_code } else { None },
+        "waitingForInput": input_reason.is_some(),
+        "inputWaitReason": input_reason,
+        "terminalObservation": {
+            "state": state,
+            "commandId": command_id,
+            "completionConfirmed": completed,
+            "canRunCommand": (completed || prompt_returned) && input_reason.is_none(),
+            "exitCode": if completed { exit_code } else { None },
+            "waitExpired": expired,
+        },
+    })
 }
 
 #[cfg(test)]
@@ -968,18 +1071,114 @@ mod command_output_tests {
     use super::*;
 
     #[test]
+    fn unconfirmed_observations_reach_the_model_without_claiming_success_or_freeing_input() {
+        let snapshot = AiOrchestratorRuntimeSnapshot::background_result_projection();
+        for (completed, prompt, reason, expired, expected_state, can_run, exit) in [
+            (false, false, None, true, "output_captured", false, None),
+            (false, true, None, false, "shell_ready", true, None),
+            (
+                false,
+                false,
+                Some("interactive_prompt"),
+                false,
+                "waiting_input",
+                false,
+                None,
+            ),
+            (true, false, None, false, "completed", true, Some(7)),
+        ] {
+            let mut result = snapshot.to_executed_tool_result(
+                "call".into(),
+                "run_command".into(),
+                snapshot.ok(
+                    "Terminal observation",
+                    "progress",
+                    ai_terminal_observation_data(
+                        Some("command-1"),
+                        completed,
+                        prompt,
+                        reason,
+                        Some(7),
+                        expired,
+                    ),
+                    "read",
+                ),
+                0,
+            );
+            annotate_ai_run_command_execution_result(
+                &mut result,
+                &serde_json::json!({"command":"install"}),
+            );
+            let model: serde_json::Value =
+                serde_json::from_str(&oxideterm_ai::ai_tool_result_model_content(&result)).unwrap();
+            assert_eq!(
+                model["terminalObservation"],
+                serde_json::json!({
+                    "state": expected_state, "commandId":"command-1", "completionConfirmed":completed,
+                    "canRunCommand":can_run, "exitCode":exit, "waitExpired":expired,
+                })
+            );
+            assert_eq!(model["execution"]["exitCode"], serde_json::json!(exit));
+            assert_eq!(model["waitingForInput"], reason.is_some());
+        }
+    }
+
+    #[test]
     fn output_capture_respects_shell_events_activity_and_wait_states() {
         let quiet = Duration::from_millis(500);
-        for (completed, integrated, output, elapsed, secret, reconnecting, expected) in [
-            (false, false, "command\nresult\n$ ", quiet, false, false, true),
-            (false, true, "command\nresult\n$ ", quiet, false, false, false),
-            (true, true, "command\nresult\n$ ", Duration::ZERO, false, false, true),
-            (false, false, "command\nresult", Duration::from_millis(100), false, false, false),
+        for (completed, prompt_returned, output, elapsed, secret, reconnecting, expected) in [
+            (
+                false,
+                false,
+                "command\nresult\n$ ",
+                quiet,
+                false,
+                false,
+                true,
+            ),
+            (
+                false,
+                true,
+                "command\nresult\n$ ",
+                quiet,
+                false,
+                false,
+                true,
+            ),
+            (
+                true,
+                true,
+                "command\nresult\n$ ",
+                Duration::ZERO,
+                false,
+                false,
+                true,
+            ),
+            (
+                false,
+                false,
+                "command\nresult",
+                Duration::from_millis(100),
+                false,
+                false,
+                false,
+            ),
             (false, false, "before", quiet, false, false, false),
-            (false, false, "command\nPassword:", quiet, true, false, false),
+            (false, false, "command\nPassword:", quiet, true, false, true),
             (false, false, "command\nresult", quiet, false, true, false),
         ] {
-            assert_eq!(ai_terminal_command_output_ready(completed, integrated, "before", output, elapsed, secret, reconnecting), expected);
+            assert_eq!(
+                ai_terminal_command_output_ready(
+                    completed,
+                    prompt_returned,
+                    "before",
+                    output,
+                    elapsed,
+                    secret,
+                    reconnecting
+                ),
+                expected
+            );
         }
     }
 }

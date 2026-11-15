@@ -1,8 +1,11 @@
 use super::*;
 use crate::workspace::new_connection::{
-    form_from_mosh_profile, form_from_remote_desktop_profile, form_from_serial_profile,
-    form_from_telnet_profile, terminal_serial_flow_from_profile,
+    form_from_ble_profile, form_from_mosh_profile, form_from_remote_desktop_profile,
+    form_from_serial_profile, form_from_telnet_profile, terminal_serial_flow_from_profile,
     terminal_serial_parity_from_profile, terminal_serial_runtime_options_from_profile,
+};
+use crate::workspace::terminal_command_bar::{
+    SavedConsoleProfileKind, delete_saved_console_profile,
 };
 use oxideterm_remote_desktop::{
     RemoteDesktopConnectionProfile, RemoteDesktopEndpoint, RemoteDesktopSecret,
@@ -37,6 +40,16 @@ impl WorkspaceApp {
         let serial_count = self
             .connection_store
             .serial_profiles()
+            .iter()
+            .filter(|profile| {
+                profile.group.as_deref().is_some_and(|candidate| {
+                    candidate == group || candidate.starts_with(&format!("{group}/"))
+                })
+            })
+            .count();
+        let local_count = self
+            .connection_store
+            .local_terminal_profiles()
             .iter()
             .filter(|profile| {
                 profile.group.as_deref().is_some_and(|candidate| {
@@ -87,6 +100,16 @@ impl WorkspaceApp {
         connection_count
             + self
                 .connection_store
+                .plugin_profiles()
+                .iter()
+                .filter(|profile| {
+                    profile.group.as_deref().is_some_and(|candidate| {
+                        candidate == group || candidate.starts_with(&format!("{group}/"))
+                    })
+                })
+                .count()
+            + self
+                .connection_store
                 .ftp_profiles()
                 .iter()
                 .filter(|profile| {
@@ -95,11 +118,23 @@ impl WorkspaceApp {
                     })
                 })
                 .count()
+            + local_count
             + serial_count
             + telnet_count
             + mosh_count
             + standalone_sftp_count
             + remote_desktop_count
+            + self
+                .saved_ssh_tunnels()
+                .iter()
+                .filter(|saved| {
+                    saved
+                        .tunnel
+                        .as_ref()
+                        .and_then(|profile| profile.group.as_deref())
+                        .is_some_and(|candidate| session_group_path_is_within(candidate, group))
+                })
+                .count()
     }
 
     pub(super) fn session_group_tree(&self) -> (Vec<String>, HashMap<String, Vec<String>>) {
@@ -107,12 +142,26 @@ impl WorkspaceApp {
         for group in self.connection_store.groups() {
             add_group_path_segments(group, &mut paths);
         }
+        for saved in self.saved_ssh_tunnels() {
+            if let Some(group) = saved
+                .tunnel
+                .as_ref()
+                .and_then(|profile| profile.group.as_deref())
+            {
+                add_group_path_segments(group, &mut paths);
+            }
+        }
         for conn in self.connection_store.connections() {
             if let Some(group) = conn.group.as_deref() {
                 add_group_path_segments(group, &mut paths);
             }
         }
         for profile in self.connection_store.serial_profiles() {
+            if let Some(group) = profile.group.as_deref() {
+                add_group_path_segments(group, &mut paths);
+            }
+        }
+        for profile in self.connection_store.local_terminal_profiles() {
             if let Some(group) = profile.group.as_deref() {
                 add_group_path_segments(group, &mut paths);
             }
@@ -436,6 +485,15 @@ impl WorkspaceApp {
     }
 
     fn rename_session_group(&mut self, old_name: &str, new_name: String, cx: &mut Context<Self>) {
+        let previous_tunnel_groups = match self.change_tunnel_group_path(old_name, Some(&new_name))
+        {
+            Ok(groups) => groups,
+            Err(error) => {
+                self.session_manager
+                    .update(cx, |state, cx| state.set_status(Some(error), cx));
+                return;
+            }
+        };
         match self
             .connection_store
             .rename_group(old_name, new_name.clone())
@@ -471,6 +529,10 @@ impl WorkspaceApp {
                     "{}: {error}",
                     self.i18n.t("sessionManager.toast.rename_group_failed")
                 );
+                let status = match self.apply_tunnel_groups(&previous_tunnel_groups) {
+                    Ok(_) => status,
+                    Err(rollback) => format!("{status}: {rollback}"),
+                };
                 self.session_manager.update(cx, |session_manager, cx| {
                     session_manager.group_editor_error = Some(status);
                     cx.notify();
@@ -511,6 +573,14 @@ impl WorkspaceApp {
     }
 
     fn delete_session_group(&mut self, group: &str, cx: &mut Context<Self>) {
+        let previous_tunnel_groups = match self.change_tunnel_group_path(group, None) {
+            Ok(groups) => groups,
+            Err(error) => {
+                self.session_manager
+                    .update(cx, |state, cx| state.set_status(Some(error), cx));
+                return;
+            }
+        };
         match self.connection_store.delete_group(group) {
             Ok(()) => {
                 self.session_manager.update(cx, |session_manager, cx| {
@@ -538,6 +608,10 @@ impl WorkspaceApp {
                     "{}: {error}",
                     self.i18n.t("sessionManager.toast.delete_group_failed")
                 );
+                let status = match self.apply_tunnel_groups(&previous_tunnel_groups) {
+                    Ok(_) => status,
+                    Err(rollback) => format!("{status}: {rollback}"),
+                };
                 self.session_manager.update(cx, |session_manager, cx| {
                     let reopen_manager = session_manager.reopen_group_manager_after_delete;
                     session_manager.show_group_manager = reopen_manager;
@@ -615,6 +689,31 @@ impl WorkspaceApp {
                 id: profile.id,
                 name: profile.name,
             });
+            cx.notify();
+        });
+    }
+
+    pub(super) fn request_delete_local_terminal_profile(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(profile) = self
+            .connection_store
+            .local_terminal_profiles()
+            .iter()
+            .find(|profile| profile.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.session_manager.update(cx, |session_manager, cx| {
+            close_session_menu_state(session_manager);
+            session_manager.delete_confirm =
+                Some(SessionManagerDeleteConfirm::LocalTerminalProfile {
+                    id: profile.id,
+                    name: profile.name,
+                });
             cx.notify();
         });
     }
@@ -743,6 +842,10 @@ impl WorkspaceApp {
             SessionManagerDeleteConfirm::SerialProfile { id, .. } => {
                 self.delete_serial_profile(&id, cx)
             }
+            SessionManagerDeleteConfirm::BleProfile { id, .. } => self.delete_ble_profile(&id, cx),
+            SessionManagerDeleteConfirm::LocalTerminalProfile { id, .. } => {
+                self.delete_local_terminal_profile(&id, cx)
+            }
             SessionManagerDeleteConfirm::TelnetProfile { id, .. } => {
                 self.delete_telnet_profile(&id, cx)
             }
@@ -763,7 +866,12 @@ impl WorkspaceApp {
     }
 
     pub(super) fn delete_serial_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (status, changed) = match self.connection_store.delete_serial_profile(id) {
+        let (status, changed) = match delete_saved_console_profile(
+            &mut self.connection_store,
+            &self.terminal_history_store,
+            SavedConsoleProfileKind::Serial,
+            id,
+        ) {
             Ok(true) => (self.i18n.t("sessionManager.serial_profiles.delete"), true),
             Ok(false) => (
                 self.i18n.t("sessionManager.serial_profiles.delete_failed"),
@@ -790,8 +898,46 @@ impl WorkspaceApp {
         }
     }
 
+    pub(super) fn delete_local_terminal_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        let (status, changed) = match self.connection_store.delete_local_terminal_profile(id) {
+            Ok(true) => (
+                self.i18n.t("sessionManager.local_terminal_profiles.delete"),
+                true,
+            ),
+            Ok(false) => (
+                self.i18n
+                    .t("sessionManager.local_terminal_profiles.delete_failed"),
+                false,
+            ),
+            Err(error) => (
+                format!(
+                    "{}: {error}",
+                    self.i18n
+                        .t("sessionManager.local_terminal_profiles.delete_failed")
+                ),
+                false,
+            ),
+        };
+        self.session_manager.update(cx, |session_manager, cx| {
+            if changed {
+                session_manager.selected_items.remove(
+                    &SessionManagerSelectionTarget::LocalTerminal(id.to_string()),
+                );
+            }
+            session_manager.set_status(Some(status), cx)
+        });
+        if changed {
+            self.queue_cloud_sync_dirty_refresh(cx);
+        }
+    }
+
     pub(super) fn delete_telnet_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (status, deleted) = match self.connection_store.delete_telnet_profile(id) {
+        let (status, deleted) = match delete_saved_console_profile(
+            &mut self.connection_store,
+            &self.terminal_history_store,
+            SavedConsoleProfileKind::Telnet,
+            id,
+        ) {
             Ok(true) => (self.i18n.t("sessionManager.telnet_profiles.delete"), true),
             Ok(false) => (
                 self.i18n.t("sessionManager.telnet_profiles.delete_failed"),
@@ -820,7 +966,12 @@ impl WorkspaceApp {
     }
 
     pub(super) fn delete_mosh_profile(&mut self, id: &str, cx: &mut Context<Self>) {
-        let (status, changed) = match self.connection_store.delete_mosh_profile(id) {
+        let (status, changed) = match delete_saved_console_profile(
+            &mut self.connection_store,
+            &self.terminal_history_store,
+            SavedConsoleProfileKind::Mosh,
+            id,
+        ) {
             Ok(true) => (self.i18n.t("sessionManager.mosh_profiles.delete"), true),
             Ok(false) => (
                 self.i18n.t("sessionManager.mosh_profiles.delete_failed"),
@@ -990,6 +1141,30 @@ impl WorkspaceApp {
         cx.notify();
     }
 
+    pub(super) fn open_saved_ble_profile_editor(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(saved) = self
+            .connection_store
+            .ble_profiles()
+            .iter()
+            .find(|profile| profile.id == id)
+            .cloned()
+        else {
+            return;
+        };
+        self.open_new_connection_form(window, cx);
+        let form = form_from_ble_profile(&saved, self.i18n.t("ssh.form.ungrouped"));
+        self.update_connection_form_state(cx, |state| state.replace_with_new_form(form));
+        // Refresh adapters without replacing the saved device identity, which the
+        // save request reuses while the device stays out of scan range.
+        self.refresh_ble_adapters(cx);
+        cx.notify();
+    }
+
     pub(in crate::workspace) fn open_saved_telnet_profile(
         &mut self,
         id: &str,
@@ -1006,6 +1181,7 @@ impl WorkspaceApp {
             return;
         };
         let config = oxideterm_terminal::TelnetSessionConfig {
+            line_endings: new_connection::terminal_telnet_line_endings_from_profile(&profile),
             host: profile.host.clone(),
             port: profile.port,
         };
@@ -1248,6 +1424,21 @@ impl WorkspaceApp {
         let mut deleted = 0;
         for target in targets {
             match target {
+                SessionManagerSelectionTarget::Tunnel(id) => {
+                    self.stop_ssh_tunnel(&id, true, cx);
+                }
+                SessionManagerSelectionTarget::Plugin(id) => {
+                    match self.connection_store.delete_plugin_profile(&id) {
+                        Ok(true) => deleted += 1,
+                        Ok(false) => {}
+                        Err(_) => {
+                            let status = self.i18n.t("plugin.connections.failed");
+                            self.session_manager
+                                .update(cx, |state, cx| state.set_status(Some(status), cx));
+                            return;
+                        }
+                    }
+                }
                 SessionManagerSelectionTarget::Connection(id) => {
                     if self.connection_store.delete(&id).unwrap_or(false) {
                         // Keep batch delete aligned with the single-delete command path.
@@ -1267,9 +1458,30 @@ impl WorkspaceApp {
                     }
                 }
                 SessionManagerSelectionTarget::Serial(id) => {
+                    if delete_saved_console_profile(
+                        &mut self.connection_store,
+                        &self.terminal_history_store,
+                        SavedConsoleProfileKind::Serial,
+                        &id,
+                    )
+                    .unwrap_or(false)
+                    {
+                        deleted += 1;
+                    }
+                }
+                SessionManagerSelectionTarget::Ble(id) => {
                     if self
                         .connection_store
-                        .delete_serial_profile(&id)
+                        .delete_ble_profile(&id)
+                        .unwrap_or(false)
+                    {
+                        deleted += 1;
+                    }
+                }
+                SessionManagerSelectionTarget::LocalTerminal(id) => {
+                    if self
+                        .connection_store
+                        .delete_local_terminal_profile(&id)
                         .unwrap_or(false)
                     {
                         deleted += 1;
@@ -1285,19 +1497,25 @@ impl WorkspaceApp {
                     }
                 }
                 SessionManagerSelectionTarget::Telnet(id) => {
-                    if self
-                        .connection_store
-                        .delete_telnet_profile(&id)
-                        .unwrap_or(false)
+                    if delete_saved_console_profile(
+                        &mut self.connection_store,
+                        &self.terminal_history_store,
+                        SavedConsoleProfileKind::Telnet,
+                        &id,
+                    )
+                    .unwrap_or(false)
                     {
                         deleted += 1;
                     }
                 }
                 SessionManagerSelectionTarget::Mosh(id) => {
-                    if self
-                        .connection_store
-                        .delete_mosh_profile(&id)
-                        .unwrap_or(false)
+                    if delete_saved_console_profile(
+                        &mut self.connection_store,
+                        &self.terminal_history_store,
+                        SavedConsoleProfileKind::Mosh,
+                        &id,
+                    )
+                    .unwrap_or(false)
                     {
                         deleted += 1;
                     }
@@ -1322,11 +1540,11 @@ impl WorkspaceApp {
                 }
             }
         }
-        let status = connections_deleted_label(&self.i18n, deleted);
+        let status = (deleted > 0).then(|| connections_deleted_label(&self.i18n, deleted));
         self.session_manager.update(cx, |session_manager, cx| {
             session_manager.selected_items.clear();
             session_manager.show_batch_move = false;
-            session_manager.status = Some(status);
+            session_manager.status = status;
             cx.notify();
         });
         if deleted > 0 {
@@ -1443,19 +1661,29 @@ impl WorkspaceApp {
     ) {
         let mut connection_ids = Vec::new();
         let mut serial_profile_ids = Vec::new();
+        let mut ble_profile_ids = Vec::new();
+        let mut local_terminal_profile_ids = Vec::new();
         let mut telnet_profile_ids = Vec::new();
         let mut ftp_profile_ids = Vec::new();
         let mut mosh_profile_ids = Vec::new();
         let mut standalone_sftp_profile_ids = Vec::new();
         let mut remote_desktop_ids = Vec::new();
+        let mut plugin_ids = Vec::new();
+        let mut tunnel_ids = Vec::new();
         for target in targets.iter().filter(|target| {
             // Drop evaluation never writes metadata; only assets whose group changes reach storage.
             self.session_target_group(target)
-                .is_some_and(|current_group| current_group != group)
+                .is_some_and(|current_group| current_group.as_deref() != group)
         }) {
             match target {
+                SessionManagerSelectionTarget::Tunnel(id) => tunnel_ids.push(id.clone()),
+                SessionManagerSelectionTarget::Plugin(id) => plugin_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Connection(id) => connection_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Serial(id) => serial_profile_ids.push(id.clone()),
+                SessionManagerSelectionTarget::Ble(id) => ble_profile_ids.push(id.clone()),
+                SessionManagerSelectionTarget::LocalTerminal(id) => {
+                    local_terminal_profile_ids.push(id.clone())
+                }
                 SessionManagerSelectionTarget::Telnet(id) => telnet_profile_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Ftp(id) => ftp_profile_ids.push(id.clone()),
                 SessionManagerSelectionTarget::Mosh(id) => mosh_profile_ids.push(id.clone()),
@@ -1468,8 +1696,12 @@ impl WorkspaceApp {
             }
         }
         let has_group_changes = !connection_ids.is_empty()
+            || !tunnel_ids.is_empty()
+            || !plugin_ids.is_empty()
             || !ftp_profile_ids.is_empty()
             || !serial_profile_ids.is_empty()
+            || !ble_profile_ids.is_empty()
+            || !local_terminal_profile_ids.is_empty()
             || !telnet_profile_ids.is_empty()
             || !mosh_profile_ids.is_empty()
             || !standalone_sftp_profile_ids.is_empty()
@@ -1484,17 +1716,29 @@ impl WorkspaceApp {
             }
             return;
         }
+        let previous_tunnel_groups = match self.move_ssh_tunnels_to_group(&tunnel_ids, group) {
+            Ok(groups) => groups,
+            Err(error) => {
+                self.session_manager
+                    .update(cx, |state, cx| state.set_status(Some(error), cx));
+                return;
+            }
+        };
         match self.connection_store.move_session_assets_to_group(
             &connection_ids,
             &serial_profile_ids,
+            &ble_profile_ids,
+            &local_terminal_profile_ids,
             &telnet_profile_ids,
             &mosh_profile_ids,
             &standalone_sftp_profile_ids,
             &remote_desktop_ids,
             &ftp_profile_ids,
+            &plugin_ids,
             group,
         ) {
             Ok(count) => {
+                let count = count + tunnel_ids.len();
                 self.session_manager.update(cx, |session_manager, cx| {
                     match interaction {
                         SessionManagerMoveInteraction::BatchMenu => {
@@ -1521,6 +1765,10 @@ impl WorkspaceApp {
             }
             Err(error) => {
                 let status = error.to_string();
+                let status = match self.apply_tunnel_groups(&previous_tunnel_groups) {
+                    Ok(_) => status,
+                    Err(rollback) => format!("{status}: {rollback}"),
+                };
                 self.session_manager.update(cx, |session_manager, cx| {
                     session_manager.set_status(Some(status), cx)
                 });
@@ -1528,12 +1776,26 @@ impl WorkspaceApp {
         }
     }
 
-    fn session_target_group<'a>(
-        &'a self,
+    fn session_target_group(
+        &self,
         target: &SessionManagerSelectionTarget,
-    ) -> Option<Option<&'a str>> {
+    ) -> Option<Option<String>> {
         // Returning an outer Option distinguishes missing assets from the ungrouped root.
         match target {
+            SessionManagerSelectionTarget::Tunnel(id) => {
+                return self
+                    .saved_ssh_tunnels()
+                    .into_iter()
+                    .find(|saved| &saved.id == id)
+                    .and_then(|saved| saved.tunnel)
+                    .map(|profile| profile.group);
+            }
+            SessionManagerSelectionTarget::Plugin(id) => self
+                .connection_store
+                .plugin_profiles()
+                .iter()
+                .find(|p| &p.id == id)
+                .map(|p| p.group.as_deref()),
             SessionManagerSelectionTarget::Ftp(id) => self
                 .connection_store
                 .get_ftp_profile(id)
@@ -1545,6 +1807,18 @@ impl WorkspaceApp {
             SessionManagerSelectionTarget::Serial(id) => self
                 .connection_store
                 .serial_profiles()
+                .iter()
+                .find(|profile| profile.id == id.as_str())
+                .map(|profile| profile.group.as_deref()),
+            SessionManagerSelectionTarget::Ble(id) => self
+                .connection_store
+                .ble_profiles()
+                .iter()
+                .find(|profile| profile.id == id.as_str())
+                .map(|profile| profile.group.as_deref()),
+            SessionManagerSelectionTarget::LocalTerminal(id) => self
+                .connection_store
+                .local_terminal_profiles()
                 .iter()
                 .find(|profile| profile.id == id.as_str())
                 .map(|profile| profile.group.as_deref()),
@@ -1567,6 +1841,7 @@ impl WorkspaceApp {
                 .get_remote_desktop_profile(id)
                 .map(|profile| profile.group.as_deref()),
         }
+        .map(|group| group.map(str::to_string))
     }
 }
 

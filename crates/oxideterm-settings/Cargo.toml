@@ -15,6 +15,7 @@ version.workspace = true
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
+oxideterm-audit = { path = "../oxideterm-audit" }
 anyhow.workspace = true
 app-store-distribution = { path = "../app-store-distribution" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }

@@ -266,7 +266,7 @@ impl WorkspaceApp {
             }),
         )
         .child(overlay_content_boundary(
-            div()
+            material_surface(&self.tokens, div(), MaterialRole::Popover)
                 .w(px(460.0))
                 .flex()
                 .flex_col()
@@ -275,7 +275,6 @@ impl WorkspaceApp {
                 .rounded(px(self.tokens.radii.lg))
                 .border_1()
                 .border_color(rgb(theme.border))
-                .bg(rgb(theme.bg_panel))
                 .child(
                     div()
                         .flex()
@@ -494,13 +493,13 @@ impl WorkspaceApp {
             .when_some(row_action_menu, |root, menu| {
                 let menu =
                     self.render_session_manager_row_action_menu(menu, window, has_background, cx);
-                let backdrop = self
-                    .workspace_context_menu_backdrop(menu, cx)
-                    .on_scroll_wheel(cx.listener(|this, _event, _window, cx| {
-                        // Pointer-positioned menus are stale as soon as the group list scrolls.
-                        this.close_session_row_menus(cx);
-                        cx.stop_propagation();
-                    }));
+                let backdrop =
+                    self.workspace_context_menu_backdrop(menu, cx)
+                        .on_scroll(cx.listener(|this, _event, _window, cx| {
+                            // Pointer-positioned menus are stale as soon as the group list scrolls.
+                            this.close_session_row_menus(cx);
+                            cx.stop_propagation();
+                        }));
                 root.child(backdrop)
             })
             .into_any_element()
@@ -530,7 +529,7 @@ impl WorkspaceApp {
             MANAGER_BATCH_MOVE_MENU_HEIGHT,
             8.0,
         );
-        let popup = div()
+        let popup = material_surface(&self.tokens, div(), MaterialRole::Popover)
             .id("session-manager-batch-move-scroll")
             .w(px(MANAGER_BATCH_MOVE_MENU_WIDTH))
             .max_h(px(MANAGER_BATCH_MOVE_MENU_HEIGHT))
@@ -540,7 +539,6 @@ impl WorkspaceApp {
             .rounded(px(self.tokens.radii.md))
             .border_1()
             .border_color(rgb(theme.border))
-            .bg(rgb(theme.bg_panel))
             .shadow_lg()
             .child(self.render_batch_move_item(
                 None,

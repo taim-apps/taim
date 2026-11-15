@@ -28,9 +28,27 @@ impl AiPendingUserQuestion {
     }
 }
 
+pub(in crate::workspace) struct AiPendingCursorRequest {
+    pub conversation_id: String,
+    pub assistant_id: String,
+    pub request: oxideterm_ai::CursorRequest,
+    pub selections: Vec<Vec<String>>,
+    pub response_tx: Option<oxideterm_ai::CursorResponseSender>,
+}
+
+impl Drop for AiPendingCursorRequest {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.selections);
+        if let Some(sender) = self.response_tx.take() {
+            let _ = sender.send(Ok(oxideterm_ai::CursorRequest::cancelled_response()));
+        }
+    }
+}
+
 /// Pending input is owned by this workspace and is never replayed from chat persistence.
 pub(in crate::workspace) struct AiQueuedChatTurn {
     pub id: String,
+    pub images: Vec<oxideterm_ai::AiImageAttachment>,
     pub content: zeroize::Zeroizing<String>,
     pub context: Option<zeroize::Zeroizing<String>>,
     pub config: oxideterm_ai::AiChatStreamConfig,
@@ -38,6 +56,15 @@ pub(in crate::workspace) struct AiQueuedChatTurn {
     pub task_system_prompt: Option<zeroize::Zeroizing<String>>,
     pub participant: Option<String>,
     pub skill: Option<(String, String)>,
+}
+
+pub(in crate::workspace) struct AiPendingChatStream {
+    pub(in crate::workspace) launch_id: Option<String>,
+    pub(in crate::workspace) conversation_id: String,
+    pub(in crate::workspace) config: oxideterm_ai::AiChatStreamConfig,
+    pub(in crate::workspace) request_content: Option<String>,
+    pub(in crate::workspace) task_system_prompt: Option<String>,
+    pub(in crate::workspace) rag_system_prompt: Option<String>,
 }
 
 pub(in crate::workspace) enum AiWorkspaceEvent {
@@ -143,7 +170,9 @@ pub(in crate::workspace) enum AiModelRefreshIntent {
     MissingApiKey {
         provider_id: String,
     },
-    Failed,
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -187,7 +216,14 @@ enum AiProviderKeyOperation {
 
 enum AiModelRefreshFailure {
     MissingApiKey,
-    Failed,
+    Failed(String),
+}
+
+fn model_refresh_failure_message(error: &anyhow::Error) -> String {
+    // Preserve the proxy/TLS/HTTP classification while keeping the toast
+    // bounded and single-line. Reqwest errors already drop the request URL.
+    let message = format!("{error:#}").replace(['\r', '\n'], " ");
+    message.chars().take(400).collect()
 }
 
 struct AiModelRefreshWorkerDelivery {
@@ -234,6 +270,7 @@ struct AiModelSelectorProbeDelivery {
 }
 
 struct AiAcpAgentProbeDelivery {
+    epoch: u64,
     agent_id: String,
     result: AiAcpAgentProbeResult,
 }
@@ -245,6 +282,7 @@ struct AiAcpAgentProbeResult {
 }
 
 struct AiAcpModelDiscoveryDelivery {
+    epoch: u64,
     conversation_id: String,
     agent_id: String,
     config_options: Option<Vec<oxideterm_ai::AcpSessionConfigOption>>,
@@ -299,7 +337,7 @@ impl Default for AiSettingsViewState {
             new_provider_type,
             provider_settings_expanded: true,
             tool_use_expanded: true,
-            context_windows_expanded: true,
+            context_windows_expanded: false,
             expanded_providers: std::collections::BTreeMap::new(),
             expanded_provider_models: std::collections::BTreeSet::new(),
             expanded_context_providers: std::collections::BTreeSet::new(),
@@ -310,6 +348,7 @@ impl Default for AiSettingsViewState {
 /// Owns AI worker delivery slices as they move out of the workspace root.
 pub(in crate::workspace) struct AiWorkspaceEntity {
     task_runtime: Arc<tokio::runtime::Runtime>,
+    _rag_cache_cleanup: Task<()>,
     key_store: oxideterm_ai::AiProviderKeyStore,
     model_ui: AiModelWorkspaceState,
     chat_ui: AiChatWorkspaceState,
@@ -369,6 +408,9 @@ pub(in crate::workspace) struct AiWorkspaceEntity {
     selector_probe_pending: usize,
     next_selector_probe_generation: u64,
     acp_agent_probe_pending: HashSet<String>,
+    acp_agent_epochs: HashMap<String, u64>,
+    acp_probe_tasks: HashMap<String, tokio::task::AbortHandle>,
+    acp_discovery_tasks: HashMap<(String, String), tokio::task::AbortHandle>,
     acp_agent_probe_tx: crate::workspace::delivery::ActiveDeliverySender<AiAcpAgentProbeDelivery>,
     acp_agent_probe_rx: std::sync::mpsc::Receiver<AiAcpAgentProbeDelivery>,
     acp_agent_probe_intents: VecDeque<AiAcpAgentProbeIntent>,
@@ -407,7 +449,11 @@ pub(in crate::workspace) struct AiWorkspaceEntity {
     pub(in crate::workspace) queued_chat_turns: HashMap<String, VecDeque<AiQueuedChatTurn>>,
     pub(in crate::workspace) chat_launches: HashMap<String, String>,
     chat_drafts: HashMap<String, zeroize::Zeroizing<String>>,
+    chat_image_drafts: HashMap<String, Vec<oxideterm_ai::AiImageAttachment>>,
+    pub(in crate::workspace) pending_image_requests: HashMap<String, AiPendingChatStream>,
     pub(in crate::workspace) pending_user_questions: HashMap<(u64, String), AiPendingUserQuestion>,
+    pub(in crate::workspace) pending_cursor_requests:
+        HashMap<(u64, String), AiPendingCursorRequest>,
     pending_tool_approvals: HashMap<(u64, String), tokio::sync::oneshot::Sender<bool>>,
     // Approval previews are runtime-only; conversation history never owns execution payloads.
     pub(in crate::workspace) tool_approval_previews:
@@ -452,6 +498,37 @@ impl AiWorkspaceEntity {
     /// Returns chat presentation state from its sole owner.
     pub(in crate::workspace) fn chat_ui(&self) -> &AiChatWorkspaceState {
         &self.chat_ui
+    }
+
+    pub(in crate::workspace) fn chat_images_mut(
+        &mut self,
+    ) -> &mut Vec<oxideterm_ai::AiImageAttachment> {
+        &mut self.chat_ui.images
+    }
+
+    pub(in crate::workspace) fn set_chat_image_import(&mut self, task: Option<Task<()>>) {
+        self.chat_ui.image_import = task;
+    }
+
+    pub(in crate::workspace) fn set_chat_image_preview(
+        &mut self,
+        image: Option<(String, Arc<gpui::Image>)>,
+    ) {
+        if image.is_none() {
+            self.chat_ui.image_preview_task = None;
+        }
+        self.chat_ui.image_preview = image;
+        self.chat_ui
+            .message_signature_cache
+            .borrow_mut()
+            .invalidate_all();
+        self.chat_ui
+            .message_list_state
+            .remeasure_items(0..self.chat_ui.message_list_state.item_count());
+    }
+
+    pub(in crate::workspace) fn set_chat_image_preview_task(&mut self, task: Task<()>) {
+        self.chat_ui.image_preview_task = Some(task);
     }
 
     pub(in crate::workspace) fn sidebar_keyboard_target_focused(&self) -> bool {
@@ -620,10 +697,6 @@ impl AiWorkspaceEntity {
         changed
     }
 
-    pub(in crate::workspace) fn push_chat_draft_newline(&mut self) {
-        self.chat_ui.draft.push('\n');
-    }
-
     pub(in crate::workspace) fn pop_conversation_rename(&mut self) -> bool {
         self.chat_ui.renaming_conversation_draft.pop().is_some()
     }
@@ -671,16 +744,22 @@ impl AiWorkspaceEntity {
     pub(in crate::workspace) fn begin_message_edit(&mut self, message_id: String, content: String) {
         self.chat_ui.editing_message_id = Some(message_id);
         self.chat_ui.editing_message_draft = content;
+        self.chat_ui.editing_message_scroll = ScrollHandle::new();
+        self.chat_ui.editing_message_caret_position.set(None);
         self.focus_message_edit();
     }
 
     pub(in crate::workspace) fn clear_message_edit(&mut self) {
         self.chat_ui.editing_message_id = None;
         self.chat_ui.editing_message_draft.clear();
+        self.chat_ui.editing_message_caret_position.set(None);
         self.chat_ui.editing_message_focused = false;
     }
 
     pub(in crate::workspace) fn reset_chat_for_conversation_selection(&mut self) {
+        self.chat_ui.image_import = None;
+        self.chat_ui.image_preview = None;
+        self.chat_ui.image_preview_task = None;
         self.chat_ui.conversation_list_open = false;
         self.chat_ui.menu_open = false;
         self.chat_ui.safety_menu_open = false;
@@ -701,6 +780,10 @@ impl AiWorkspaceEntity {
     }
 
     pub(in crate::workspace) fn reset_chat_for_new_conversation(&mut self) {
+        self.chat_ui.images.clear();
+        self.chat_ui.image_import = None;
+        self.chat_ui.image_preview = None;
+        self.chat_ui.image_preview_task = None;
         self.chat_ui.conversation_list_open = false;
         self.chat_ui.menu_open = false;
         self.clear_conversation_rename();
@@ -753,6 +836,9 @@ impl AiWorkspaceEntity {
     }
 
     pub(in crate::workspace) fn clear_chat_input_after_submit(&mut self) {
+        self.chat_ui.images.clear();
+        self.chat_ui.image_import = None;
+        self.chat_ui.image_preview = None;
         self.chat_ui.draft.clear();
         self.chat_ui.autocomplete_index = 0;
         self.chat_ui.autocomplete_suppressed = false;
@@ -1116,6 +1202,22 @@ impl AiWorkspaceEntity {
         let mcp_registry = oxideterm_ai::McpRegistry::new(key_store.clone());
         let mut entity = Self {
             task_runtime,
+            // Entity ownership cancels cleanup; the weak handle cannot keep a closed workspace alive.
+            _rag_cache_cleanup: cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(60))
+                        .await;
+                    let Ok(store) = weak.update(cx, |ai, _| ai.rag_store.clone()) else {
+                        break;
+                    };
+                    cx.background_executor()
+                        .spawn(async move {
+                            store.release_idle_index();
+                        })
+                        .await;
+                }
+            }),
             model_ui: AiModelWorkspaceState::new(),
             chat_ui: AiChatWorkspaceState::new(360.0, None),
             knowledge_window_activation_subscription: None,
@@ -1169,6 +1271,9 @@ impl AiWorkspaceEntity {
             selector_probe_pending: 0,
             next_selector_probe_generation: 0,
             acp_agent_probe_pending: HashSet::new(),
+            acp_agent_epochs: HashMap::new(),
+            acp_probe_tasks: HashMap::new(),
+            acp_discovery_tasks: HashMap::new(),
             acp_agent_probe_tx,
             acp_agent_probe_rx,
             acp_agent_probe_intents: VecDeque::new(),
@@ -1207,7 +1312,10 @@ impl AiWorkspaceEntity {
             queued_chat_turns: HashMap::new(),
             chat_launches: HashMap::new(),
             chat_drafts: HashMap::new(),
+            chat_image_drafts: HashMap::new(),
+            pending_image_requests: HashMap::new(),
             pending_user_questions: HashMap::new(),
+            pending_cursor_requests: HashMap::new(),
             pending_tool_approvals: HashMap::new(),
             tool_approval_previews: HashMap::new(),
             pending_acp_permission_choices: HashMap::new(),
@@ -1230,6 +1338,15 @@ impl AiWorkspaceEntity {
         entity.schedule_provider_key_status_delivery(cx);
         entity.schedule_selector_probe_delivery(cx);
         entity.schedule_acp_agent_probe_delivery(cx);
+        cx.on_release(|entity, _cx| {
+            for (_, task) in entity.acp_probe_tasks.drain() {
+                task.abort();
+            }
+            for (_, task) in entity.acp_discovery_tasks.drain() {
+                task.abort();
+            }
+        })
+        .detach();
         entity.schedule_acp_model_discovery_delivery(cx);
         entity.schedule_knowledge_reindex_delivery(cx);
         entity.schedule_terminal_inline_delivery(cx);
@@ -1812,6 +1929,7 @@ impl AiWorkspaceEntity {
                 .map(|draft| draft.to_string())
                 .unwrap_or_default();
             self.set_chat_draft(draft);
+            self.chat_ui.images = self.chat_image_drafts.remove(&id).unwrap_or_default();
         }
         self.close_agent_detail();
         self.history.archives.clear();
@@ -1862,6 +1980,8 @@ impl AiWorkspaceEntity {
         self.queued_chat_turns.remove(id);
         self.chat_launches.remove(id);
         self.chat_drafts.remove(id);
+        self.chat_image_drafts.remove(id);
+        self.pending_image_requests.remove(id);
         self.agents.services.runtime.remove_conversation(id);
         let removed: HashSet<_> = self
             .agents
@@ -1907,6 +2027,12 @@ impl AiWorkspaceEntity {
                 .map(|draft| draft.to_string())
                 .unwrap_or_default();
             self.set_chat_draft(draft);
+            self.chat_ui.images = self
+                .conversation_state
+                .active_conversation_id
+                .as_ref()
+                .and_then(|id| self.chat_image_drafts.remove(id))
+                .unwrap_or_default();
         }
         self.safety_modes_by_conversation.remove(id);
         if self.chat_ui.renaming_conversation_id.as_deref() == Some(id) {
@@ -2110,12 +2236,25 @@ impl AiWorkspaceEntity {
                             });
                             return;
                         }
-                        Ok(Err(_)) | Err(_) => {
+                        Ok(Err(error)) => {
                             let _ = worker_tx.send(AiModelRefreshWorkerDelivery {
                                 index,
                                 provider_id,
                                 generation,
-                                result: Err(AiModelRefreshFailure::Failed),
+                                result: Err(AiModelRefreshFailure::Failed(format!(
+                                    "could not read the saved API key: {error}"
+                                ))),
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = worker_tx.send(AiModelRefreshWorkerDelivery {
+                                index,
+                                provider_id,
+                                generation,
+                                result: Err(AiModelRefreshFailure::Failed(format!(
+                                    "could not read the saved API key: {error}"
+                                ))),
                             });
                             return;
                         }
@@ -2124,7 +2263,9 @@ impl AiWorkspaceEntity {
             };
             let result = oxideterm_ai::fetch_provider_models(provider, api_key)
                 .await
-                .map_err(|_| AiModelRefreshFailure::Failed);
+                .map_err(|error| {
+                    AiModelRefreshFailure::Failed(model_refresh_failure_message(&error))
+                });
             let _ = worker_tx.send(AiModelRefreshWorkerDelivery {
                 index,
                 provider_id,
@@ -3034,11 +3175,40 @@ impl AiWorkspaceEntity {
         self.acp_agent_probe_pending.contains(agent_id)
     }
 
+    pub(in crate::workspace) fn invalidate_acp_agent_metadata(&mut self, agent_id: &str) {
+        *self
+            .acp_agent_epochs
+            .entry(agent_id.to_string())
+            .or_default() += 1;
+        if let Some(task) = self.acp_probe_tasks.remove(agent_id) {
+            task.abort();
+        }
+        self.acp_discovery_tasks.retain(|(_, id), task| {
+            if id == agent_id {
+                task.abort();
+                false
+            } else {
+                true
+            }
+        });
+        self.acp_agent_probe_pending.remove(agent_id);
+        self.acp_model_discovery_pending
+            .retain(|(_, id)| id != agent_id);
+        self.acp_model_options.retain(|(_, id), _| id != agent_id);
+        self.acp_agent_probe_intents
+            .retain(|intent| intent.agent_id != agent_id);
+        self.acp_model_discovery_intents
+            .retain(|intent| intent.agent_id != agent_id);
+        self.model_ui.selector_status_signature = None;
+    }
+
     pub(in crate::workspace) fn request_acp_agent_probe(
         &mut self,
         agent: oxideterm_settings::AcpAgentConfig,
     ) -> bool {
-        if !self.visibility.settings_surface || self.acp_agent_probe_pending.contains(&agent.id) {
+        if !(self.visibility.settings_surface || self.visibility.model_selector_surface)
+            || self.acp_agent_probe_pending.contains(&agent.id)
+        {
             return false;
         }
         let agent_id = agent.id.clone();
@@ -3059,7 +3229,13 @@ impl AiWorkspaceEntity {
         };
         self.acp_agent_probe_pending.insert(agent_id.clone());
         let worker_tx = self.acp_agent_probe_tx.clone();
-        self.task_runtime.spawn(async move {
+        let epoch = self
+            .acp_agent_epochs
+            .get(&agent_id)
+            .copied()
+            .unwrap_or_default();
+        let task_agent_id = agent_id.clone();
+        let task = self.task_runtime.spawn(async move {
             let result = match oxideterm_ai::build_acp_stdio_launcher(launch_config) {
                 Ok(launcher) => {
                     if !oxideterm_ai::acp_launch_command_available(launcher.config())
@@ -3094,8 +3270,14 @@ impl AiWorkspaceEntity {
                 }
                 Err(_) => ai_acp_probe_error_result("config"),
             };
-            let _ = worker_tx.send(AiAcpAgentProbeDelivery { agent_id, result });
+            let _ = worker_tx.send(AiAcpAgentProbeDelivery {
+                epoch,
+                agent_id,
+                result,
+            });
         });
+        self.acp_probe_tasks
+            .insert(task_agent_id, task.abort_handle());
         true
     }
 
@@ -3161,7 +3343,13 @@ impl AiWorkspaceEntity {
             cwd: agent.cwd.map(std::path::PathBuf::from),
         };
         let worker_tx = self.acp_model_discovery_tx.clone();
-        self.task_runtime.spawn(async move {
+        let epoch = self
+            .acp_agent_epochs
+            .get(&agent_id)
+            .copied()
+            .unwrap_or_default();
+        let task_key = (conversation_id.clone(), agent_id.clone());
+        let task = self.task_runtime.spawn(async move {
             let config_options = match oxideterm_ai::build_acp_stdio_launcher(launch_config) {
                 Ok(launcher) => oxideterm_ai::discover_acp_session_config_options(
                     launcher,
@@ -3178,11 +3366,14 @@ impl AiWorkspaceEntity {
                 Err(_) => None,
             };
             let _ = worker_tx.send(AiAcpModelDiscoveryDelivery {
+                epoch,
                 conversation_id,
                 agent_id,
                 config_options,
             });
         });
+        self.acp_discovery_tasks
+            .insert(task_key, task.abort_handle());
         true
     }
 
@@ -3279,6 +3470,7 @@ impl AiWorkspaceEntity {
         self.abort_terminal_inline_stream();
         let panel = &mut self.terminal_inline_panel;
         panel.open = true;
+        panel.target = None;
         panel.prompt.clear();
         panel.response.clear();
         panel.error = None;
@@ -3296,6 +3488,7 @@ impl AiWorkspaceEntity {
         self.abort_terminal_inline_stream();
         let panel = &mut self.terminal_inline_panel;
         panel.open = false;
+        panel.target = None;
         panel.prompt_focused = false;
         panel.loading = false;
         panel.error = None;
@@ -3540,6 +3733,8 @@ impl AiWorkspaceEntity {
 
     pub(in crate::workspace) fn stash_active_chat_draft(&mut self) {
         if let Some(id) = self.conversation_state.active_conversation_id.clone() {
+            self.chat_image_drafts
+                .insert(id.clone(), std::mem::take(&mut self.chat_ui.images));
             self.chat_drafts.insert(
                 id,
                 zeroize::Zeroizing::new(std::mem::take(&mut self.chat_ui.draft)),
@@ -3640,6 +3835,7 @@ impl AiWorkspaceEntity {
     }
 
     pub(in crate::workspace) fn cancel_chat_stream_for(&mut self, conversation_id: &str) {
+        self.pending_image_requests.remove(conversation_id);
         self.finish_compaction(conversation_id);
         self.history.compaction_loads.remove(conversation_id);
         self.history.compaction_sources.remove(conversation_id);
@@ -3740,6 +3936,8 @@ impl AiWorkspaceEntity {
         });
         self.pending_user_questions
             .retain(|(run, _), _| *run != generation);
+        self.pending_cursor_requests
+            .retain(|(run, _), _| *run != generation);
         let approvals: Vec<_> = self
             .pending_tool_approvals
             .keys()
@@ -3837,6 +4035,68 @@ impl AiWorkspaceEntity {
         });
         if let Some(previous) = self.history.answers.insert(key, task) {
             previous.abort();
+        }
+        true
+    }
+
+    pub(in crate::workspace) fn select_cursor_option(
+        &mut self,
+        generation: u64,
+        id: &str,
+        question_index: usize,
+        option_index: usize,
+    ) {
+        if !self.run_accepts_tools(generation) {
+            return;
+        }
+        let Some(pending) = self
+            .pending_cursor_requests
+            .get_mut(&(generation, id.into()))
+        else {
+            return;
+        };
+        let oxideterm_ai::CursorRequest::Questions(request) = &pending.request else {
+            return;
+        };
+        let Some(question) = request.questions.get(question_index) else {
+            return;
+        };
+        let Some(option) = question.options.get(option_index) else {
+            return;
+        };
+        let selected = &mut pending.selections[question_index];
+        if selected.contains(&option.id) {
+            selected.retain(|id| id != &option.id);
+        } else {
+            if !question.allow_multiple {
+                selected.clear();
+            }
+            selected.push(option.id.clone());
+        }
+    }
+
+    pub(in crate::workspace) fn resolve_cursor_request(
+        &mut self,
+        generation: u64,
+        id: &str,
+        accepted: bool,
+    ) -> bool {
+        if !self.run_accepts_tools(generation) {
+            return false;
+        }
+        let key = (generation, id.into());
+        let Some(pending) = self.pending_cursor_requests.get(&key) else {
+            return false;
+        };
+        let Some(response) = pending.request.response(accepted, &pending.selections) else {
+            return false;
+        };
+        let mut pending = self
+            .pending_cursor_requests
+            .remove(&key)
+            .expect("validated pending request");
+        if let Some(sender) = pending.response_tx.take() {
+            let _ = sender.send(Ok(response));
         }
         true
     }
@@ -3943,6 +4203,7 @@ impl AiWorkspaceEntity {
     fn reject_all_tool_approvals(&mut self) {
         self.tool_approval_previews.clear();
         self.pending_user_questions.clear();
+        self.pending_cursor_requests.clear();
         for (_, sender) in self.pending_tool_approvals.drain() {
             let _ = sender.send(false);
         }
@@ -4250,7 +4511,9 @@ impl AiWorkspaceEntity {
                 Err(AiModelRefreshFailure::MissingApiKey) => AiModelRefreshIntent::MissingApiKey {
                     provider_id: delivery.provider_id,
                 },
-                Err(AiModelRefreshFailure::Failed) => AiModelRefreshIntent::Failed,
+                Err(AiModelRefreshFailure::Failed(message)) => {
+                    AiModelRefreshIntent::Failed { message }
+                }
             };
             self.model_refresh_intents.push_back(intent);
         }
@@ -4583,6 +4846,16 @@ impl AiWorkspaceEntity {
             crate::workspace::delivery::USER_ACTION_DELIVERY_BUDGET,
         );
         for delivery in drain.items {
+            if self
+                .acp_agent_epochs
+                .get(&delivery.agent_id)
+                .copied()
+                .unwrap_or_default()
+                != delivery.epoch
+            {
+                continue;
+            }
+            self.acp_probe_tasks.remove(&delivery.agent_id);
             self.acp_agent_probe_pending.remove(&delivery.agent_id);
             self.acp_agent_probe_intents
                 .push_back(AiAcpAgentProbeIntent {
@@ -4636,6 +4909,17 @@ impl AiWorkspaceEntity {
             crate::workspace::delivery::USER_ACTION_DELIVERY_BUDGET,
         );
         for delivery in drain.items {
+            if self
+                .acp_agent_epochs
+                .get(&delivery.agent_id)
+                .copied()
+                .unwrap_or_default()
+                != delivery.epoch
+            {
+                continue;
+            }
+            self.acp_discovery_tasks
+                .remove(&(delivery.conversation_id.clone(), delivery.agent_id.clone()));
             self.acp_model_discovery_pending
                 .remove(&(delivery.conversation_id.clone(), delivery.agent_id.clone()));
             self.acp_model_discovery_intents
@@ -5068,6 +5352,11 @@ pub(super) struct AiChatWorkspaceState {
     pub(super) summarize_confirm_open: bool,
     pub(super) summarize_confirm_presence: oxideterm_gpui_ui::motion::ExitPresence,
     pub(super) draft: String,
+    pub(super) images: Vec<oxideterm_ai::AiImageAttachment>,
+    pub(super) image_import: Option<Task<()>>,
+    pub(super) image_preview: Option<(String, Arc<gpui::Image>)>,
+    pub(super) image_preview_task: Option<Task<()>>,
+    pub(super) image_thumbnails: RefCell<HashMap<String, Arc<gpui::Image>>>,
     pub(super) input_focused: bool,
     pub(super) footer_focus: Option<AiChatFooterAction>,
     pub(super) renaming_conversation_id: Option<String>,
@@ -5076,6 +5365,8 @@ pub(super) struct AiChatWorkspaceState {
     pub(super) editing_message_id: Option<String>,
     pub(super) editing_message_draft: String,
     pub(super) editing_message_focused: bool,
+    pub(super) editing_message_scroll: ScrollHandle,
+    pub(super) editing_message_caret_position: std::cell::Cell<Option<(usize, usize, usize)>>,
     pub(super) thinking_expansion_state: HashMap<String, bool>,
     pub(super) tool_call_expansion_state: HashSet<String>,
     pub(super) tool_candidate_selection: Option<AiToolCandidateSelectionState>,
@@ -5135,6 +5426,11 @@ impl AiChatWorkspaceState {
             summarize_confirm_open: false,
             summarize_confirm_presence: oxideterm_gpui_ui::motion::ExitPresence::visible(),
             draft: String::new(),
+            images: Vec::new(),
+            image_import: None,
+            image_preview: None,
+            image_preview_task: None,
+            image_thumbnails: RefCell::new(HashMap::new()),
             input_focused: false,
             footer_focus: None,
             renaming_conversation_id: None,
@@ -5143,6 +5439,8 @@ impl AiChatWorkspaceState {
             editing_message_id: None,
             editing_message_draft: String::new(),
             editing_message_focused: false,
+            editing_message_scroll: ScrollHandle::new(),
+            editing_message_caret_position: std::cell::Cell::new(None),
             thinking_expansion_state: HashMap::new(),
             tool_call_expansion_state: HashSet::new(),
             tool_candidate_selection: None,
@@ -5278,11 +5576,14 @@ pub(in crate::workspace) mod entity_tests {
 
     pub(in crate::workspace) fn queued_turn(id: &str) -> AiQueuedChatTurn {
         AiQueuedChatTurn {
+            images: Vec::new(),
             id: id.into(),
             content: zeroize::Zeroizing::new(id.into()),
             context: None,
             config: oxideterm_ai::AiChatStreamConfig {
                 api_protocol: oxideterm_ai::AiApiProtocol::default(),
+                image_input: Default::default(),
+                omit_history_images: false,
                 execution_backend: Default::default(),
                 provider_id: Some("provider".into()),
                 acp_agent_id: None,
@@ -5571,13 +5872,26 @@ pub(in crate::workspace) mod entity_tests {
             ai.conversation_state
                 .create_conversation("b".into(), None, 2, None);
             ai.set_chat_draft("draft-b".into());
+            let image = oxideterm_ai::AiImageAttachment::new(
+                "screen.png".into(),
+                "image/png".into(),
+                200,
+                100,
+                b"pixel",
+                b"thumb",
+            )
+            .unwrap();
+            ai.chat_images_mut().push(image.clone());
             ai.select_conversation("a".into());
             assert!(ai.chat_ui.draft.is_empty());
+            assert!(ai.chat_ui.images.is_empty());
             ai.set_chat_draft("draft-a".into());
             ai.select_conversation("b".into());
             assert_eq!(ai.chat_ui.draft, "draft-b");
+            assert_eq!(ai.chat_ui.images, vec![image]);
             ai.select_conversation("a".into());
             assert_eq!(ai.chat_ui.draft, "draft-a");
+            assert!(ai.chat_ui.images.is_empty());
         });
     }
 
@@ -5637,10 +5951,55 @@ pub(in crate::workspace) mod entity_tests {
         }
     }
 
+    #[gpui::test]
+    fn acp_plugin_change_discards_old_probe_results_and_cancels_owned_probes(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = test_runtime();
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(runtime.clone(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        let task = runtime.spawn(std::future::pending::<()>());
+        entity.update(cx, |entity, cx| {
+            entity
+                .acp_probe_tasks
+                .insert("agent".into(), task.abort_handle());
+            entity.acp_agent_probe_pending.insert("agent".into());
+            entity
+                .acp_agent_probe_tx
+                .send(AiAcpAgentProbeDelivery {
+                    epoch: 0,
+                    agent_id: "agent".into(),
+                    result: ai_acp_probe_error_result("initialize"),
+                })
+                .unwrap();
+            entity.invalidate_acp_agent_metadata("agent");
+            entity
+                .acp_agent_probe_tx
+                .send(AiAcpAgentProbeDelivery {
+                    epoch: 1,
+                    agent_id: "agent".into(),
+                    result: ai_acp_probe_error_result("config"),
+                })
+                .unwrap();
+            entity.drain_acp_agent_probe_results(cx);
+            let intents = entity.take_acp_agent_probe_intents();
+            assert_eq!(
+                intents
+                    .iter()
+                    .map(|intent| (intent.agent_id.as_str(), intent.last_error_kind.as_deref()))
+                    .collect::<Vec<_>>(),
+                [("agent", Some("config"))]
+            );
+        });
+        assert!(runtime.block_on(task).unwrap_err().is_cancelled());
+    }
+
     fn test_acp_agent(agent_id: &str) -> oxideterm_settings::AcpAgentConfig {
         oxideterm_settings::AcpAgentConfig {
             id: agent_id.to_string(),
             display_name: "Test Agent".to_string(),
+            plugin_id: None,
             command: "test-agent".to_string(),
             args: Vec::new(),
             env: std::collections::BTreeMap::new(),
@@ -5653,7 +6012,9 @@ pub(in crate::workspace) mod entity_tests {
     }
 
     #[gpui::test]
-    fn chat_confirmation_reopen_cancels_stale_exit(cx: &mut TestAppContext) {
+    fn chat_confirmation_reopen_and_keyboard_actions_preserve_current_payload_once(
+        cx: &mut TestAppContext,
+    ) {
         let entity = cx.new(|cx| {
             AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
         });
@@ -5682,13 +6043,6 @@ pub(in crate::workspace) mod entity_tests {
                     focused_action: None,
                 })
             );
-        });
-    }
-
-    #[gpui::test]
-    fn chat_confirmation_keys_publish_each_effect_at_most_once(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
         });
         entity.update(cx, |entity, cx| {
             entity.open_chat_confirm(AiChatConfirmKind::ClearAll, cx);
@@ -5732,29 +6086,9 @@ pub(in crate::workspace) mod entity_tests {
     }
 
     #[gpui::test]
-    fn entity_release_cancels_retained_chat_confirmation_exit(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        let (release_sender, release_receiver) = tokio::sync::oneshot::channel();
-        entity.update(cx, |entity, cx| {
-            // The AI owner retains its modal exit task so Entity release
-            // cancels a pending animation completion.
-            entity.chat_confirm_exit_task = Some(cx.spawn(async move |_, _| {
-                let _ = release_receiver.await;
-            }));
-        });
-        cx.run_until_parked();
-
-        drop(entity);
-        cx.update(|_| {});
-        cx.run_until_parked();
-
-        assert!(release_sender.send(()).is_err());
-    }
-
-    #[gpui::test]
-    fn provider_secret_draft_and_operation_are_entity_owned(cx: &mut TestAppContext) {
+    fn provider_secret_handoff_store_failure_and_queued_removal_preserve_the_owner(
+        cx: &mut TestAppContext,
+    ) {
         let entity = cx.new(|cx| {
             AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
         });
@@ -5811,39 +6145,69 @@ pub(in crate::workspace) mod entity_tests {
                 } if provider_id == "provider-test"
             ));
         });
-    }
-
-    #[gpui::test]
-    fn knowledge_dialog_input_keeps_focus_and_visible_value_in_ai_entity(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        let input = SettingsInput::KnowledgeCollectionName;
 
         entity.update(cx, |entity, cx| {
-            // Knowledge dialogs use the AI entity as the single draft owner.
-            assert!(entity.focus_settings_input(input, cx));
-            assert!(entity.replace_settings_input(input, None, "部署运维手册", cx));
-            assert_eq!(entity.focused_settings_input(), Some(input));
-            assert_eq!(entity.settings_input_value(input), Some("部署运维手册"));
+            assert!(entity.start_provider_key_operation(
+                "provider-test".to_string(),
+                AiProviderKeyOperation::Remove,
+                std::future::ready(false),
+                cx,
+            ));
+        });
+        cx.run_until_parked();
+        entity.update(cx, |entity, _cx| {
+            let intent = entity
+                .take_credential_intents()
+                .pop_front()
+                .expect("provider failure intent");
+            assert!(matches!(
+                intent,
+                AiCredentialIntent::Failed(AiCredentialFailure::RemoveProviderKey)
+            ));
+        });
+
+        entity.update(cx, |entity, cx| {
+            assert!(entity.start_provider_key_operation(
+                "provider-test".to_string(),
+                AiProviderKeyOperation::Store { index: 2 },
+                std::future::pending(),
+                cx,
+            ));
+            assert!(entity.remove_provider_key("provider-test".to_string(), cx));
+            assert!(
+                entity
+                    .pending_provider_key_removals
+                    .contains("provider-test")
+            );
+            assert_eq!(entity.provider_key_operation_tasks.len(), 1);
         });
     }
 
     #[gpui::test]
-    fn knowledge_document_dialog_keeps_its_collection_and_destination(cx: &mut TestAppContext) {
+    fn knowledge_document_creation_failure_and_window_transfer_preserve_the_dialog_owner(
+        cx: &mut TestAppContext,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
         let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+            let mut entity =
+                AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx);
+            entity.rag_store = LazyAiRagStore::new(directory.path().to_path_buf());
+            entity
         });
         entity.update(cx, |entity, cx| {
             let store = entity.rag_store();
-            let first = oxideterm_ai::rag_create_collection(
-                &store,
-                oxideterm_ai::RagCreateCollectionRequest {
-                    name: "first".to_string(),
-                    scope: oxideterm_ai::RagDocScopeRequest::Global,
-                },
-            )
-            .unwrap();
+            assert!(entity.focus_settings_input(SettingsInput::KnowledgeCollectionName, cx));
+            assert!(entity.replace_settings_input(
+                SettingsInput::KnowledgeCollectionName,
+                None,
+                "部署运维手册",
+                cx,
+            ));
+            assert!(entity.create_knowledge_collection("failed".to_string()));
+            let first = oxideterm_ai::rag_list_collections(&store, None)
+                .unwrap()
+                .remove(0);
+            assert_eq!(first.name, "部署运维手册");
             let second = oxideterm_ai::rag_create_collection(
                 &store,
                 oxideterm_ai::RagCreateCollectionRequest {
@@ -5876,27 +6240,8 @@ pub(in crate::workspace) mod entity_tests {
                     .total,
                 0
             );
-        });
-    }
 
-    #[gpui::test]
-    fn failed_document_creation_keeps_dialog_title_and_local_error(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        entity.update(cx, |entity, cx| {
-            let store = entity.rag_store();
-            let collection = oxideterm_ai::rag_create_collection(
-                &store,
-                oxideterm_ai::RagCreateCollectionRequest {
-                    name: "temporary".to_string(),
-                    scope: oxideterm_ai::RagDocScopeRequest::Global,
-                },
-            )
-            .unwrap();
-            oxideterm_ai::rag_delete_collection(&store, &collection.id).unwrap();
-            entity.open_knowledge_document_dialog(collection.id, 42_u64.into(), true);
-            assert!(entity.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx));
+            oxideterm_ai::rag_delete_collection(&store, &first.id).unwrap();
             assert!(entity.replace_settings_input(
                 SettingsInput::KnowledgeDocumentTitle,
                 None,
@@ -5913,43 +6258,22 @@ pub(in crate::workspace) mod entity_tests {
             assert_eq!(entity.knowledge_new_document_title(), "Runbook");
             assert_eq!(entity.knowledge_new_document_error(), Some("failed"));
             assert_eq!(entity.knowledge_error(), None);
-        });
-    }
 
-    #[gpui::test]
-    fn knowledge_document_dialog_stays_with_its_owner_until_transfer_or_release(
-        cx: &mut TestAppContext,
-    ) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        entity.update(cx, |entity, cx| {
-            let first_window_id: gpui::WindowId = 43_u64.into();
             let second_window_id: gpui::WindowId = 44_u64.into();
-            entity.open_knowledge_document_dialog(
-                "collection-first".to_string(),
-                first_window_id,
-                true,
-            );
-            assert!(entity.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx));
             assert!(entity.replace_settings_input(
                 SettingsInput::KnowledgeDocumentTitle,
-                None,
+                Some(0..7),
                 "Draft title",
                 cx,
             ));
 
-            entity.open_knowledge_document_dialog(
-                "collection-second".to_string(),
-                second_window_id,
-                false,
-            );
-            assert!(entity.knowledge_document_dialog_owned_by(first_window_id));
+            entity.open_knowledge_document_dialog(second.id, second_window_id, false);
+            assert!(entity.knowledge_document_dialog_owned_by(owner_window_id));
             assert!(!entity.knowledge_document_dialog_owned_by(second_window_id));
             assert_eq!(entity.knowledge_new_document_title(), "Draft title");
 
             assert!(entity.transfer_knowledge_document_dialog_owner(
-                first_window_id,
+                owner_window_id,
                 second_window_id,
                 cx,
             ));
@@ -5958,55 +6282,6 @@ pub(in crate::workspace) mod entity_tests {
             assert!(!entity.knowledge_document_dialog_open());
             assert_eq!(entity.knowledge_new_document_title(), "");
             assert_eq!(entity.focused_settings_input(), None);
-        });
-    }
-
-    #[gpui::test]
-    fn provider_operation_failure_exposes_only_typed_category(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        entity.update(cx, |entity, cx| {
-            assert!(entity.start_provider_key_operation(
-                "provider-test".to_string(),
-                AiProviderKeyOperation::Remove,
-                std::future::ready(false),
-                cx,
-            ));
-        });
-        cx.run_until_parked();
-
-        entity.update(cx, |entity, _cx| {
-            let intent = entity
-                .take_credential_intents()
-                .pop_front()
-                .expect("provider failure intent");
-            assert!(matches!(
-                intent,
-                AiCredentialIntent::Failed(AiCredentialFailure::RemoveProviderKey)
-            ));
-        });
-    }
-
-    #[gpui::test]
-    fn provider_removal_is_queued_behind_an_inflight_store(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        entity.update(cx, |entity, cx| {
-            assert!(entity.start_provider_key_operation(
-                "provider-test".to_string(),
-                AiProviderKeyOperation::Store { index: 2 },
-                std::future::pending(),
-                cx,
-            ));
-            assert!(entity.remove_provider_key("provider-test".to_string(), cx));
-            assert!(
-                entity
-                    .pending_provider_key_removals
-                    .contains("provider-test")
-            );
-            assert_eq!(entity.provider_key_operation_tasks.len(), 1);
         });
     }
 
@@ -6308,7 +6583,9 @@ pub(in crate::workspace) mod entity_tests {
     }
 
     #[gpui::test]
-    fn knowledge_reindex_progress_cancel_and_completion_are_entity_owned(cx: &mut TestAppContext) {
+    fn knowledge_reindex_progress_completion_and_release_preserve_task_ownership(
+        cx: &mut TestAppContext,
+    ) {
         let entity = cx.new(|cx| {
             AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
         });
@@ -6346,6 +6623,206 @@ pub(in crate::workspace) mod entity_tests {
             entity.read_with(cx, |entity, _cx| entity.knowledge_reindex_progress()),
             None
         );
+
+        let release_cancel = Arc::new(AtomicBool::new(false));
+        let (paths_sender, paths_receiver) = tokio::sync::oneshot::channel();
+        entity.update(cx, |entity, cx| {
+            entity.knowledge_reindex_cancel = Some(release_cancel.clone());
+            assert!(entity.start_knowledge_import(
+                async move { paths_receiver.await.ok().flatten() },
+                "collection".to_string(),
+                "safe import failure".to_string(),
+                cx,
+            ));
+        });
+
+        drop(entity);
+        cx.update(|_cx| {});
+        cx.run_until_parked();
+
+        assert!(release_cancel.load(Ordering::Acquire));
+        assert!(
+            paths_sender.send(Some(Vec::new())).is_err(),
+            "dropping the entity must cancel its retained import future"
+        );
+    }
+
+    #[gpui::test]
+    #[ignore = "manual knowledge statistics redraw cost comparison"]
+    fn knowledge_statistics_redraw_cost(cx: &mut TestAppContext) {
+        use serde_json::json;
+        let directory = tempfile::tempdir().unwrap();
+        let entity = cx.new(|cx| {
+            let mut entity =
+                AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx);
+            entity.rag_store = LazyAiRagStore::new(directory.path().into());
+            entity
+        });
+        let store = entity.read_with(cx, |entity, _| entity.rag_store());
+        store.create_collection(&serde_json::from_value(json!({ "id": "stats", "name": "Statistics", "scope": "Global", "created_at": 1, "updated_at": 1 })).unwrap()).unwrap();
+        let chunks = (0..1024).map(|i| serde_json::from_value(json!({
+            "id": format!("chunk-{i:04}"), "doc_id": "document", "section_path": null,
+            "content": format!("Synthetic chunk {i}"), "tokens_estimate": 4, "offset": i * 32, "length": 20,
+        })).unwrap()).collect::<Vec<_>>();
+        store.add_document(&serde_json::from_value(json!({
+            "id": "document", "collection_id": "stats", "title": "Statistics", "source_path": null,
+            "format": "PlainText", "content_hash": "fixture", "indexed_at": 2, "chunk_count": chunks.len(), "version": 1,
+        })).unwrap(), &chunks, None).unwrap();
+        store.store_embeddings_batch(&(0..768).map(|i| serde_json::from_value(json!({
+            "chunk_id": format!("chunk-{i:04}"), "vector": vec![0.5; 1536], "model_name": "fixture", "dimensions": 1536,
+        })).unwrap()).collect::<Vec<_>>()).unwrap();
+        let start = Instant::now();
+        for _ in 0..120 {
+            let stats = store.get_collection_stats("stats").unwrap();
+            assert_eq!(
+                (
+                    stats.doc_count,
+                    stats.chunk_count,
+                    stats.embedded_chunk_count
+                ),
+                (1, 1024, 768)
+            );
+        }
+        eprintln!(
+            "KNOWLEDGE_STATS direct_120_ms={:.3}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        let start = Instant::now();
+        entity.update(cx, |entity, cx| {
+            assert!(
+                entity
+                    .request_knowledge_collection_stats("stats", cx)
+                    .is_none()
+            );
+        });
+        cx.run_until_parked();
+        eprintln!(
+            "KNOWLEDGE_STATS initial_async_ms={:.3}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        let start = Instant::now();
+        for _ in 0..120 {
+            let stats = entity.update(cx, |entity, cx| {
+                entity
+                    .request_knowledge_collection_stats("stats", cx)
+                    .unwrap()
+            });
+            assert_eq!(
+                (
+                    stats.doc_count,
+                    stats.chunk_count,
+                    stats.embedded_chunk_count
+                ),
+                (1, 1024, 768)
+            );
+        }
+        eprintln!(
+            "KNOWLEDGE_STATS cached_120_ms={:.3}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+
+    #[gpui::test]
+    fn knowledge_statistics_discard_stale_reads_and_refresh_after_writes(cx: &mut TestAppContext) {
+        let directory = tempfile::tempdir().unwrap();
+        let entity = cx.new(|cx| {
+            let mut entity =
+                AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx);
+            entity.rag_store = LazyAiRagStore::new(directory.path().into());
+            entity
+        });
+        let store = entity.read_with(cx, |entity, _| entity.rag_store());
+        let collection = |name: &str| {
+            oxideterm_ai::rag_create_collection(
+                &store,
+                oxideterm_ai::RagCreateCollectionRequest {
+                    name: name.into(),
+                    scope: oxideterm_ai::RagDocScopeRequest::Global,
+                },
+            )
+            .unwrap()
+            .id
+        };
+        let first = collection("First");
+        let second = collection("Second");
+        // Both requests arrive before background delivery; the first result must not publish.
+        entity.update(cx, |entity, cx| {
+            assert!(
+                entity
+                    .request_knowledge_collection_stats(&first, cx)
+                    .is_none()
+            );
+            assert!(
+                entity
+                    .request_knowledge_collection_stats(&second, cx)
+                    .is_none()
+            );
+        });
+        cx.run_until_parked();
+        entity.update(cx, |entity, cx| {
+            assert!(entity.knowledge_stats_cache_key().is_none());
+            assert!(
+                entity
+                    .request_knowledge_collection_stats(&second, cx)
+                    .is_none()
+            );
+        });
+        // A committed write between request and delivery must invalidate that read as well.
+        let document = oxideterm_ai::rag_create_blank_document(
+            &store,
+            oxideterm_ai::RagCreateBlankDocumentRequest {
+                collection_id: second.clone(),
+                title: "Note".into(),
+                format: "markdown".into(),
+            },
+        )
+        .unwrap();
+        cx.run_until_parked();
+        assert!(entity.read_with(cx, |entity, _| entity.knowledge_stats_cache_key().is_none()));
+        let refresh = |cx: &mut TestAppContext, expected: (usize, usize, usize)| {
+            entity.update(cx, |entity, cx| {
+                assert!(
+                    entity
+                        .request_knowledge_collection_stats(&second, cx)
+                        .is_none()
+                );
+            });
+            cx.run_until_parked();
+            for _ in 0..2 {
+                let stats = entity.update(cx, |entity, cx| {
+                    entity
+                        .request_knowledge_collection_stats(&second, cx)
+                        .unwrap()
+                });
+                assert_eq!(
+                    (
+                        stats.doc_count,
+                        stats.chunk_count,
+                        stats.embedded_chunk_count
+                    ),
+                    expected
+                );
+            }
+        };
+        refresh(cx, (1, 0, 0));
+        oxideterm_ai::rag_save_document(&store, &document.id, "A single paragraph.".into(), None)
+            .unwrap();
+        refresh(cx, (1, 1, 0));
+        let chunks = store.get_chunks_for_doc(&document.id).unwrap();
+        store.as_ref().clone().store_embedding(&serde_json::from_value(serde_json::json!({
+            "chunk_id": chunks[0].id, "vector": [1.0, 0.0], "dimensions": 2, "model_name": "fixture",
+        })).unwrap()).unwrap();
+        refresh(cx, (1, 1, 1));
+        oxideterm_ai::rag_remove_document(&store, &document.id).unwrap();
+        refresh(cx, (0, 0, 0));
+        // Releasing the owner while another collection is pending must not retain the entity.
+        entity.update(cx, |entity, cx| {
+            entity.request_knowledge_collection_stats(&first, cx);
+        });
+        let weak = entity.downgrade();
+        drop(entity);
+        cx.run_until_parked();
+        assert!(weak.upgrade().is_none());
     }
 
     #[gpui::test]
@@ -6400,41 +6877,17 @@ pub(in crate::workspace) mod entity_tests {
         let documents = oxideterm_ai::rag_list_documents(&store, &collection.id, None, Some(10))
             .expect("list imported Knowledge documents");
         assert_eq!(documents.documents.len(), 1);
+        assert_eq!(
+            oxideterm_ai::rag_get_document_content(&store, &documents.documents[0].id).unwrap(),
+            "# Guide\nEntity-owned import"
+        );
         drop(entity);
         drop(store);
         std::fs::remove_dir_all(&data_dir).expect("remove Knowledge test directory");
     }
 
     #[gpui::test]
-    fn entity_release_cancels_knowledge_tasks_and_reindex(cx: &mut TestAppContext) {
-        let entity = cx.new(|cx| {
-            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (paths_sender, paths_receiver) = tokio::sync::oneshot::channel();
-        entity.update(cx, |entity, cx| {
-            entity.knowledge_reindex_cancel = Some(cancel.clone());
-            assert!(entity.start_knowledge_import(
-                async move { paths_receiver.await.ok().flatten() },
-                "collection".to_string(),
-                "safe import failure".to_string(),
-                cx,
-            ));
-        });
-
-        drop(entity);
-        cx.update(|_cx| {});
-        cx.run_until_parked();
-
-        assert!(cancel.load(Ordering::Acquire));
-        assert!(
-            paths_sender.send(Some(Vec::new())).is_err(),
-            "dropping the entity must cancel its retained import future"
-        );
-    }
-
-    #[gpui::test]
-    fn stream_task_replacement_and_cancel_abort_each_task_exactly_once(cx: &mut TestAppContext) {
+    fn stream_replacement_cancel_and_release_abort_each_owned_task_once(cx: &mut TestAppContext) {
         let runtime = test_worker_runtime();
         let entity = cx.new({
             let runtime = Arc::clone(&runtime);
@@ -6486,17 +6939,7 @@ pub(in crate::workspace) mod entity_tests {
         });
         wait_for_lifecycle_count(&chat_drop_count, 2);
         wait_for_lifecycle_count(&terminal_drop_count, 2);
-    }
 
-    #[gpui::test]
-    fn entity_release_aborts_chat_and_terminal_stream_tasks_exactly_once(cx: &mut TestAppContext) {
-        let runtime = test_worker_runtime();
-        let entity = cx.new({
-            let runtime = Arc::clone(&runtime);
-            move |cx| AiWorkspaceEntity::new(runtime, oxideterm_ai::AiProviderKeyStore::new(), cx)
-        });
-        let chat_drop_count = Arc::new(AtomicUsize::new(0));
-        let terminal_drop_count = Arc::new(AtomicUsize::new(0));
         let chat_generation = entity.update(cx, |entity, _cx| {
             entity
                 .begin_chat_stream("conversation-a".into(), "assistant-a".into())
@@ -6517,11 +6960,11 @@ pub(in crate::workspace) mod entity_tests {
         cx.update(|_cx| {});
         cx.run_until_parked();
 
-        wait_for_lifecycle_count(&chat_drop_count, 1);
-        wait_for_lifecycle_count(&terminal_drop_count, 1);
+        wait_for_lifecycle_count(&chat_drop_count, 3);
+        wait_for_lifecycle_count(&terminal_drop_count, 3);
         std::thread::sleep(Duration::from_millis(10));
-        assert_eq!(chat_drop_count.load(Ordering::Acquire), 1);
-        assert_eq!(terminal_drop_count.load(Ordering::Acquire), 1);
+        assert_eq!(chat_drop_count.load(Ordering::Acquire), 3);
+        assert_eq!(terminal_drop_count.load(Ordering::Acquire), 3);
     }
 
     #[gpui::test]
@@ -7030,6 +7473,56 @@ pub(in crate::workspace) mod entity_tests {
     }
 
     #[gpui::test]
+    fn cursor_answers_require_submission_and_stopping_cancels_only_its_run(
+        cx: &mut TestAppContext,
+    ) {
+        let runtime = test_runtime();
+        let entity = cx
+            .new(|cx| AiWorkspaceEntity::new(runtime, oxideterm_ai::AiProviderKeyStore::new(), cx));
+        let (first_tx, mut first_rx) = tokio::sync::oneshot::channel();
+        let (second_tx, mut second_rx) = tokio::sync::oneshot::channel();
+        entity.update(cx, |ai, _| {
+            ai.create_conversation("first".into(), None, 1, None);
+            ai.create_conversation("second".into(), None, 2, None);
+            let first = ai.begin_chat_stream("first".into(), "reply-first".into()).0;
+            let second = ai.begin_chat_stream("second".into(), "reply-second".into()).0;
+            for (generation, conversation, sender) in [(first, "first", first_tx), (second, "second", second_tx)] {
+                let request = serde_json::from_value(serde_json::json!({
+                    "toolCallId":"same-call", "questions":[
+                        {"id":"mode","prompt":"Which mode?","options":[{"id":"a","label":"Agent"},{"id":"p","label":"Plan"}]},
+                        {"id":"features","prompt":"Which features?","options":[{"id":"x","label":"One"},{"id":"y","label":"Two"}],"allowMultiple":true}
+                    ]
+                })).unwrap();
+                ai.pending_cursor_requests.insert((generation, "same-call".into()), AiPendingCursorRequest {
+                    conversation_id: conversation.into(), assistant_id: format!("reply-{conversation}"),
+                    request: oxideterm_ai::CursorRequest::Questions(request), selections: vec![vec![],vec![]], response_tx: Some(sender),
+                });
+            }
+            ai.cancel_chat_stream_for("first");
+            assert!(!ai.resolve_cursor_request(first, "same-call", true));
+            assert!(!ai.resolve_cursor_request(second, "same-call", true));
+            ai.select_cursor_option(second, "same-call", 0, 0);
+            ai.select_cursor_option(second, "same-call", 0, 1);
+            ai.select_cursor_option(second, "same-call", 1, 0);
+            ai.select_cursor_option(second, "same-call", 1, 1);
+            assert_eq!(ai.pending_cursor_requests[&(second, "same-call".into())].selections, [vec!["p"],vec!["x","y"]]);
+            assert!(matches!(second_rx.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)));
+            assert!(ai.resolve_cursor_request(second, "same-call", true));
+            assert!(!ai.resolve_cursor_request(second, "same-call", true));
+        });
+        assert_eq!(
+            first_rx.try_recv().unwrap().unwrap(),
+            serde_json::json!({"outcome":{"outcome":"cancelled"}})
+        );
+        assert_eq!(
+            second_rx.try_recv().unwrap().unwrap(),
+            serde_json::json!({"outcome":{"outcome":"answered","answers":[
+                {"questionId":"mode","selectedOptionIds":["p"]}, {"questionId":"features","selectedOptionIds":["x","y"]}
+            ]}})
+        );
+    }
+
+    #[gpui::test]
     fn user_question_answers_are_scoped_to_the_live_conversation_run(cx: &mut TestAppContext) {
         let directory = tempfile::tempdir().unwrap();
         let store =
@@ -7260,5 +7753,42 @@ pub(in crate::workspace) mod entity_tests {
         assert!(terminal_inline_wake.is_stopped());
         assert!(chat_stream_wake.is_stopped());
         assert!(compaction_wake.is_stopped());
+    }
+}
+
+#[cfg(test)]
+mod refresh_failure_message_tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_cause_chain_on_one_bounded_line() {
+        let error = anyhow::Error::new(std::io::Error::other("certificate verify failed"))
+            .context("model refresh request failed");
+        let message = model_refresh_failure_message(&error);
+        assert!(
+            message.contains("model refresh request failed"),
+            "{message}"
+        );
+        assert!(message.contains("certificate verify failed"), "{message}");
+        assert!(
+            !message.contains('\n') && !message.contains('\r'),
+            "{message}"
+        );
+
+        let truncated = model_refresh_failure_message(&anyhow::Error::new(std::io::Error::other(
+            "x".repeat(500),
+        )));
+        assert_eq!(truncated.chars().count(), 400);
+    }
+
+    #[test]
+    fn flattens_newlines_inside_the_cause() {
+        let error = anyhow::Error::new(std::io::Error::other("line one\nline two\r\nline three"));
+        let message = model_refresh_failure_message(&error);
+        assert!(
+            !message.contains('\n') && !message.contains('\r'),
+            "{message}"
+        );
+        assert_eq!(message.matches("line").count(), 3, "{message}");
     }
 }

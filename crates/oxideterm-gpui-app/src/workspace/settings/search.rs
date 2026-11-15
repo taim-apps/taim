@@ -163,6 +163,8 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             "settings_view.terminal.command_marks",
             &[
                 "settings_view.terminal.command_marks_hint",
+                "settings_view.terminal.command_folding",
+                "settings_view.terminal.command_folding_hint",
                 "settings_view.terminal.command_marks_hover_actions",
             ],
         ),
@@ -207,6 +209,8 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.terminal.open_links_with_modifier_hint",
                 "settings_view.terminal.detect_file_paths_as_links",
                 "settings_view.terminal.detect_file_paths_as_links_hint",
+                "settings_view.terminal.timestamp_hover",
+                "settings_view.terminal.timestamp_hover_hint",
             ],
         ),
         terminal_search_entry(
@@ -231,6 +235,8 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             &[
                 "settings_view.local_terminal.default_shell",
                 "settings_view.local_terminal.default_cwd",
+                "settings_view.local_terminal.shell_path",
+                "settings_view.local_terminal.shell_scheme",
             ],
         ),
         terminal_search_entry(
@@ -246,21 +252,22 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             &["settings_view.local_terminal.privilege_credentials_hint"],
         ),
         terminal_search_entry(
-            TerminalSettingsPage::Local,
-            4,
-            "settings_view.local_terminal.available_shells",
-            &["settings_view.local_terminal.select_shell"],
-        ),
-        terminal_search_entry(
             TerminalSettingsPage::CommandBar,
             1,
             "settings_view.terminal.command_bar",
             &[
                 "settings_view.terminal.command_bar_git_status",
                 "settings_view.terminal.command_bar_project_tasks",
+                "settings_view.terminal.command_bar_ssh_latency",
+                "settings_view.terminal.command_bar_ssh_latency_hint",
+                "settings_view.terminal.ssh_latency_interval",
+                "settings_view.terminal.ssh_latency_interval_hint",
                 "settings_view.terminal.command_bar_current_directory_awareness",
                 "settings_view.terminal.autosuggest_local_history",
                 "settings_view.terminal.autosuggest_local_history_hint",
+                "terminal.history.save",
+                "terminal.history.save_hint",
+                "terminal.history.retention",
             ],
         ),
         terminal_search_entry(
@@ -320,6 +327,15 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             ],
         ),
         terminal_search_entry(
+            TerminalSettingsPage::Transfer,
+            2,
+            "settings_view.terminal.xmodem.title",
+            &[
+                "settings_view.terminal.xmodem.block_size",
+                "settings_view.terminal.xmodem.block_size_hint",
+            ],
+        ),
+        terminal_search_entry(
             TerminalSettingsPage::Logging,
             1,
             "settings_view.terminal.session_log_title",
@@ -364,6 +380,14 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             "settings_view.appearance.theme",
             &[
                 "settings_view.appearance.color_theme",
+                "settings_view.appearance.application_theme",
+                "settings_view.appearance.application_theme_hint",
+                "settings_view.appearance.terminal_theme",
+                "settings_view.appearance.follow_system",
+                "settings_view.appearance.mode",
+                "settings_view.appearance.edit_scheme",
+                "settings_view.appearance.system_light",
+                "settings_view.appearance.system_dark",
                 "settings_view.custom_theme.create",
                 "settings_view.appearance.theme_import",
             ],
@@ -375,6 +399,9 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             &[
                 "settings_view.appearance.density",
                 "settings_view.appearance.border_radius",
+                "settings_view.appearance.corner_style",
+                "settings_view.appearance.corner_circular",
+                "settings_view.appearance.corner_continuous",
                 "settings_view.appearance.ui_font",
                 "settings_view.appearance.ui_font_size",
             ],
@@ -407,6 +434,20 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.terminal.bg_fit",
                 "settings_view.terminal.bg_blur",
                 "settings_view.terminal.bg_tabs",
+                "settings_view.terminal.bg_alignment",
+                "settings_view.terminal.bg_source_mineral",
+                "settings_view.terminal.bg_source_fog",
+                "settings_view.terminal.bg_source_tide",
+                "settings_view.terminal.bg_source_meteor",
+                "settings_view.terminal.bg_source_particles",
+                "settings_view.terminal.bg_source_caustics",
+                "settings_view.terminal.bg_camera",
+                "settings_view.terminal.bg_effects",
+                "settings_view.terminal.bg_effect_strength",
+                "settings_view.terminal.bg_readability",
+                "settings_view.terminal.bg_pause_input",
+                "settings_view.terminal.bg_parallax",
+                "settings_view.terminal.bg_day_cycle",
             ],
         ),
         settings_search_entry(
@@ -463,6 +504,16 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.connections.importers.paths",
                 "settings_view.connections.importers.target_group",
                 "settings_view.connections.importers.duplicate",
+            ],
+        ),
+        settings_search_entry(
+            SettingsTab::Connections,
+            6,
+            "settings_view.known_hosts.title",
+            &[
+                "settings_view.known_hosts.description",
+                "settings_view.known_hosts.source",
+                "settings_view.known_hosts.search",
             ],
         ),
         settings_search_entry(
@@ -564,11 +615,17 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.ide.line_height",
             ],
         ),
+        ai_search_entry(
+            AiSettingsPage::Tools,
+            1,
+            "settings_view.ide.agent_mode_label",
+            &["settings_view.ide.agent_mode_hint"],
+        ),
         settings_search_entry(
             SettingsTab::Ide,
             2,
             "settings_view.ide.agent_title",
-            &["settings_view.ide.agent_mode_label"],
+            &["settings_view.ide.agent_description"],
         ),
         settings_search_entry(
             SettingsTab::Ide,
@@ -601,16 +658,6 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.ai.api_key",
                 "settings_view.ai.base_url",
                 "settings_view.ai.model",
-            ],
-        ),
-        ai_search_entry(
-            AiSettingsPage::Agents,
-            1,
-            "settings_view.ai.acp_agents",
-            &[
-                "settings_view.ai.acp_agents_summary",
-                "settings_view.ai.acp_agent_command",
-                "settings_view.ai.acp_agent_cwd",
             ],
         ),
         ai_search_entry(
@@ -653,7 +700,7 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             &[
                 "settings_view.ai.tool_use_enabled",
                 "settings_view.ai.tool_use_max_rounds",
-                "ai.agents.concurrency",
+                "settings_view.ai.tool_auto_approval_title",
             ],
         ),
         ai_search_entry(
@@ -664,6 +711,7 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
                 "settings_view.ai.conversation_agents_hint",
                 "ai.agents.allow",
                 "ai.agents.model",
+                "ai.agents.concurrency",
             ],
         ),
         ai_search_entry(
@@ -767,6 +815,8 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
             &[
                 "settings_view.help.copyright",
                 "settings_view.help.legal_notice_description",
+                "settings_view.help.third_party_notices",
+                "settings_view.help.third_party_notices_description",
                 "settings_view.help.license",
             ],
         ),
@@ -803,10 +853,7 @@ fn settings_search_specs() -> Vec<SettingsSearchEntrySpec> {
         TerminalSettingsPage::Local,
         1,
         "settings_view.local_terminal.shell",
-        &[
-            "settings_view.local_terminal.git_bash_path",
-            "settings_view.local_terminal.oh_my_posh",
-        ],
+        &["settings_view.local_terminal.oh_my_posh"],
     ));
     #[cfg(target_os = "linux")]
     specs.push(settings_search_entry(
@@ -1059,8 +1106,8 @@ impl WorkspaceApp {
             .child(
                 self.text_input_with_workspace_ime(
                     target,
-                    text_input(
-                        &self.tokens,
+                    self.workspace_text_input(
+                        target,
                         TextInputView {
                             value: query,
                             placeholder: self.i18n.t("settings_view.search.placeholder"),

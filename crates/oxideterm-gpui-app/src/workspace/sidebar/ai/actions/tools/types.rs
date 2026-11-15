@@ -89,6 +89,7 @@ pub(in crate::workspace) enum AiSftpTransferError {
 }
 
 pub(in crate::workspace) enum AiStreamDeliveryEvent {
+    ToolImages(Vec<oxideterm_ai::AiImageAttachment>),
     Checkpoint(oxideterm_ai::agent::AgentCheckpoint),
     HistoryBarrier(tokio::sync::oneshot::Sender<bool>),
     ToolResourcesRequested {
@@ -200,6 +201,7 @@ pub(in crate::workspace) enum AiStreamDeliveryEvent {
         sender: tokio::sync::oneshot::Sender<Option<String>>,
     },
     ToolExecutionRequested {
+        audit_context: Option<oxideterm_audit::AuditContext>,
         dispatch: Option<oxideterm_ai::agent::AgentDispatch>,
         leases: Vec<oxideterm_ai::agent::AgentToolLease>,
         tool_session_id: ToolSessionId,

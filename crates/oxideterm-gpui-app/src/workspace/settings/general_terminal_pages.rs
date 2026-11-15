@@ -296,28 +296,15 @@ impl WorkspaceApp {
         // TODO(signing): Once every macOS artifact is Developer ID signed and
         // notarized, replace this system-settings handoff with an in-app
         // SMAppService register/unregister toggle and remove the manual copy.
-        let mut description = div()
-            .min_w(px(0.0))
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t("settings_view.general.launch_at_login")),
-            )
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(
-                        self.i18n
-                            .t("settings_view.general.launch_at_login_macos_hint"),
-                    ),
-            );
+        let mut description = div().min_w(px(0.0)).flex().flex_col().gap(px(4.0)).child(
+            div()
+                .text_size(px(self.tokens.metrics.ui_text_xs))
+                .text_color(rgb(self.tokens.ui.text_muted))
+                .child(
+                    self.i18n
+                        .t("settings_view.general.launch_at_login_macos_hint"),
+                ),
+        );
         if let Some(error) = launch_at_login.error {
             let error = match error {
                 LaunchAtLoginError::OperationFailed(error) => error,
@@ -358,18 +345,14 @@ impl WorkspaceApp {
         self.settings_card(
             "settings_view.general.startup",
             "settings_view.general.startup_hint",
-            vec![
+            vec![settings_row(
+                &self.tokens,
                 div()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .child(description)
-                    .child(manage_button)
+                    .child(self.i18n.t("settings_view.general.launch_at_login"))
                     .into_any_element(),
-            ],
+                Some(description.into_any_element()),
+                manage_button.into_any_element(),
+            )],
         )
     }
 
@@ -386,7 +369,7 @@ impl WorkspaceApp {
             .flex_none()
             .opacity(if loading { 0.55 } else { 1.0 })
             .child(
-                checkbox(&self.tokens, String::new(), enabled).on_mouse_down(
+                checkbox(&self.tokens, "launch-at-login", String::new(), enabled).on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _event, _window, cx| {
                         if !this
@@ -401,25 +384,12 @@ impl WorkspaceApp {
                     }),
                 ),
             );
-        let mut label = div()
-            .min_w(px(0.0))
-            .flex_1()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t("settings_view.general.launch_at_login")),
-            )
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(self.i18n.t("settings_view.general.launch_at_login_hint")),
-            );
+        let mut label = div().min_w(px(0.0)).flex().flex_col().gap(px(4.0)).child(
+            div()
+                .text_size(px(self.tokens.metrics.ui_text_xs))
+                .text_color(rgb(self.tokens.ui.text_muted))
+                .child(self.i18n.t("settings_view.general.launch_at_login_hint")),
+        );
         if loading {
             label = label.child(
                 div()
@@ -454,18 +424,14 @@ impl WorkspaceApp {
         self.settings_card(
             "settings_view.general.startup",
             "settings_view.general.startup_hint",
-            vec![
+            vec![settings_row(
+                &self.tokens,
                 div()
-                    .w_full()
-                    .min_w(px(0.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.0))
-                    .child(label)
-                    .child(control)
+                    .child(self.i18n.t("settings_view.general.launch_at_login"))
                     .into_any_element(),
-            ],
+                Some(label.into_any_element()),
+                control.into_any_element(),
+            )],
         )
     }
 
@@ -536,44 +502,20 @@ impl WorkspaceApp {
         setter: fn(&mut PersistedSettings, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(16.0))
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(self.tokens.ui.text))
-                            .child(self.i18n.t(label_key)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_xs))
-                            .text_color(rgb(self.tokens.ui.text_muted))
-                            .child(self.i18n.t(hint_key)),
-                    ),
-            )
-            .child(div().flex_none().child(
-                checkbox(&self.tokens, String::new(), checked).on_mouse_down(
+        self.setting_row(
+            label_key,
+            hint_key,
+            checkbox(&self.tokens, label_key.to_owned(), String::new(), checked)
+                .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _event, _window, cx| {
                         this.edit_settings(|settings| setter(settings, !checked), cx);
                         cx.stop_propagation();
                     }),
-                ),
-            ))
-            .into_any_element()
+                )
+                .into_any_element(),
+            cx,
+        )
     }
 
     pub(in crate::workspace) fn settings_data_directory_info(
@@ -760,6 +702,8 @@ impl WorkspaceApp {
             .terminal_page;
         match (terminal_page, section_index - 1) {
             (TerminalSettingsPage::Display, 0) => {
+                let custom_cjk = self.settings_workspace.read(cx).terminal_cjk_font_custom
+                    || cjk_font_is_custom(&settings.terminal.cjk_font_family);
                 let mut rows = vec![self.select_setting_row(
                     "settings_view.terminal.font_family",
                     "settings_view.terminal.font_family_hint",
@@ -787,10 +731,28 @@ impl WorkspaceApp {
                     "settings_view.terminal.cjk_font_family",
                     "settings_view.terminal.cjk_font_family_hint",
                     SettingsSelect::TerminalCjkFontFamily,
-                    terminal_cjk_font_label(&settings.terminal.cjk_font_family, &self.i18n),
+                    if custom_cjk {
+                        self.i18n.t("settings_view.terminal.cjk_font_custom")
+                    } else {
+                        terminal_cjk_font_label(&settings.terminal.cjk_font_family, &self.i18n)
+                    },
                     self.tokens.metrics.settings_select_width,
                     cx,
                 ));
+                if custom_cjk {
+                    rows.push(self.setting_row(
+                        "settings_view.terminal.custom_cjk_font",
+                        "settings_view.terminal.custom_cjk_font_hint",
+                        self.settings_text_input_control(
+                            SettingsInput::TerminalCjkFontFamily,
+                            settings.terminal.cjk_font_family.clone(),
+                            "PingFang SC".to_string(),
+                            SETTINGS_TERMINAL_CUSTOM_FONT_INPUT_WIDTH,
+                            cx,
+                        ),
+                        cx,
+                    ));
+                }
                 rows.extend([
                     self.card_separator(),
                     self.decimal_row(
@@ -800,7 +762,7 @@ impl WorkspaceApp {
                         settings.terminal.font_weight.to_string(),
                         cx,
                     ),
-                    self.terminal_preview(settings),
+                    self.terminal_preview(settings, cx),
                     self.card_separator(),
                     self.checkbox_row(
                         "settings_view.terminal.font_ligatures",
@@ -899,6 +861,14 @@ impl WorkspaceApp {
                     ),
                     self.card_separator(),
                     self.bool_row(
+                        "settings_view.terminal.command_folding",
+                        "settings_view.terminal.command_folding_hint",
+                        settings.terminal.command_marks.folding_enabled,
+                        set_command_folding_enabled,
+                        cx,
+                    ),
+                    self.card_separator(),
+                    self.bool_row(
                         "settings_view.terminal.command_marks_hover_actions",
                         "settings_view.terminal.command_marks_hover_actions_hint",
                         settings.terminal.command_marks.show_hover_actions,
@@ -963,6 +933,27 @@ impl WorkspaceApp {
                     ),
                     self.card_separator(),
                     self.bool_row(
+                        "settings_view.terminal.command_bar_ssh_latency",
+                        "settings_view.terminal.command_bar_ssh_latency_hint",
+                        settings.terminal.command_bar.ssh_latency,
+                        set_command_bar_ssh_latency,
+                        cx,
+                    ),
+                    self.card_separator(),
+                    self.select_setting_row(
+                        "settings_view.terminal.ssh_latency_interval",
+                        "settings_view.terminal.ssh_latency_interval_hint",
+                        SettingsSelect::SshLatencyInterval,
+                        settings
+                            .terminal
+                            .command_bar
+                            .ssh_latency_interval_secs
+                            .to_string(),
+                        self.tokens.metrics.settings_select_narrow_width,
+                        cx,
+                    ),
+                    self.card_separator(),
+                    self.bool_row(
                         "settings_view.terminal.command_bar_current_directory_awareness",
                         "settings_view.terminal.command_bar_current_directory_awareness_hint",
                         settings.terminal.command_bar.show_current_directory,
@@ -977,6 +968,45 @@ impl WorkspaceApp {
                         set_autosuggest_local_history,
                         cx,
                     ),
+                    self.card_separator(),
+                    self.bool_row(
+                        "terminal.history.save",
+                        "terminal.history.save_hint",
+                        settings.terminal.autosuggest.save_history,
+                        set_save_command_history,
+                        cx,
+                    ),
+                    self.number_row(
+                        "terminal.history.retention",
+                        "terminal.history.retention_hint",
+                        SettingsInput::CommandHistoryRetention,
+                        i64::from(settings.terminal.autosuggest.history_retention_days),
+                        cx,
+                    ),
+                    self.workspace_toolbar_action_button(
+                        self.i18n.t("terminal.history.clear_all"),
+                        None,
+                        ToolbarButtonOptions {
+                            button: ButtonOptions {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Sm,
+                                radius: ButtonRadius::Md,
+                                disabled: false,
+                            },
+                            ..Default::default()
+                        },
+                        cx.listener(|this, _, _, cx| {
+                            this.open_command_history_clear_confirm(true, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .into_any_element(),
+                    div()
+                        .text_color(rgb(self.tokens.ui.error))
+                        .when(self.terminal_history_store.failed(), |row| {
+                            row.child(self.i18n.t("terminal.history.error"))
+                        })
+                        .into_any_element(),
                 ],
             ),
             (TerminalSettingsPage::CommandBar, 1) => self.settings_card(
@@ -1101,6 +1131,18 @@ impl WorkspaceApp {
                     ),
                     self.in_band_transfer_runtime_note(),
                 ],
+            ),
+            (TerminalSettingsPage::Transfer, 1) => self.settings_card(
+                "settings_view.terminal.xmodem.title",
+                "",
+                vec![self.select_setting_row(
+                    "settings_view.terminal.xmodem.block_size",
+                    "settings_view.terminal.xmodem.block_size_hint",
+                    SettingsSelect::XmodemBlockSize,
+                    xmodem_block_size_label(settings.terminal.xmodem_block_size, &self.i18n),
+                    self.tokens.metrics.settings_select_width,
+                    cx,
+                )],
             ),
             (TerminalSettingsPage::Logging, 0) => {
                 let default_directory =
@@ -1330,8 +1372,7 @@ impl WorkspaceApp {
         let line_height = input.textarea_line_height();
         let mut command_editor = div()
             .w_full()
-            .h(px(44.0))
-            .overflow_hidden()
+            .min_h(px(44.0))
             .rounded(px(self.tokens.radii.md))
             .border_1()
             .border_color(if focused {
@@ -1406,6 +1447,8 @@ impl WorkspaceApp {
                 });
             },
         );
+
+        let control = self.settings_multiline_input_viewport(target, control.into_any_element());
 
         let mut presets = div().w_full().flex().flex_row().flex_wrap().gap(px(8.0));
         for command in RECOMMENDED_FOCUS_HANDOFF_COMMANDS {
@@ -1805,7 +1848,7 @@ impl WorkspaceApp {
                 });
             });
 
-        control.into_any_element()
+        self.settings_multiline_input_viewport(target, control.into_any_element())
     }
 
     pub(in crate::workspace) fn open_terminal_command_specs_editor(
@@ -1844,6 +1887,13 @@ impl WorkspaceApp {
         line_height: f32,
         cx: &App,
     ) -> Div {
+        // The IME maps physical lines, so visual wrapping must not add lines.
+        // The viewport scrolls this anchored content rather than the anchor itself.
+        textarea = textarea
+            .w_auto()
+            .min_w_full()
+            .flex_shrink_0()
+            .whitespace_nowrap();
         let selection = self.ime_selected_range_for_target(target, cx);
         let theme = self.tokens.ui;
         for (line_range, line_text) in settings_multiline_line_ranges(value) {
@@ -1852,7 +1902,11 @@ impl WorkspaceApp {
             // Browser textareas hit-test contiguous line boxes. Keep the
             // manually rendered GPUI lines at the same height used by IME
             // y-to-line mapping so pointer selection cannot drift vertically.
-            let mut line = div().h(px(line_height)).min_h(px(line_height));
+            let mut line = div()
+                .h(px(line_height))
+                .min_h(px(line_height))
+                .flex_shrink_0()
+                .whitespace_nowrap();
             if placeholder {
                 // Browser placeholder text is not part of the editable value;
                 // keep it muted and do not feed it through selection segments.
@@ -1875,6 +1929,38 @@ impl WorkspaceApp {
             textarea = textarea.child(line);
         }
         textarea
+    }
+
+    pub(in crate::workspace) fn settings_multiline_input_viewport(
+        &self,
+        target: WorkspaceImeTarget,
+        content: AnyElement,
+    ) -> AnyElement {
+        let scroll =
+            self.selectable_text_scroll_handle(format!("multiline-input-{}", target.anchor_id().0));
+        let document =
+            target == WorkspaceImeTarget::Settings(SettingsInput::TerminalCommandSpecsJson);
+        div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .id(("settings-multiline-viewport", target.anchor_id().0))
+                    .w_full()
+                    .min_w_0()
+                    .when(!document, |area| area.max_h(px(240.0)))
+                    .flex()
+                    .items_start()
+                    .overflow_scroll()
+                    .track_scroll(&scroll)
+                    .child(content),
+            )
+            .child(
+                oxideterm_gpui_ui::Scrollbar::new(&scroll)
+                    .axis(oxideterm_gpui_ui::ScrollbarAxis::Both),
+            )
+            .into_any_element()
     }
 
     pub(in crate::workspace) fn terminal_command_specs_button(

@@ -34,6 +34,7 @@ const KNOWLEDGE_NAVIGATOR_REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 pub(in crate::workspace) enum KnowledgeWorkspaceLayout {
     MainWindow,
     DetachedWindow,
+    SplitPane,
 }
 
 fn knowledge_document_matches(title: &str, content: &str, terms: &[String]) -> bool {
@@ -61,11 +62,12 @@ fn knowledge_workspace_available_width(
         } else {
             sidebar_panel_width
         };
-    let right_width = if context_sidebar_visible {
-        context_sidebar_width
-    } else {
-        0.0
-    };
+    let right_width = activity_bar_width
+        + if context_sidebar_visible {
+            context_sidebar_width
+        } else {
+            0.0
+        };
     (viewport_width - left_width - right_width).max(0.0)
 }
 
@@ -292,6 +294,7 @@ struct KnowledgeDocumentEditor {
     preview_timer: Option<Task<()>>,
     preview_version: u64,
     preview_running: bool,
+    cache_visible: bool,
     source_ratio: f32,
     split_bounds: Option<gpui::Bounds<gpui::Pixels>>,
     split_dragging: bool,
@@ -318,7 +321,7 @@ impl KnowledgeDocumentEditor {
         has_background_image: bool,
         cx: &mut Context<Self>,
     ) -> Self {
-        let content = loaded.content;
+        let content: Arc<str> = loaded.content.into();
         let is_markdown = loaded.document.format == "markdown";
         let source_path = loaded
             .document
@@ -352,7 +355,7 @@ impl KnowledgeDocumentEditor {
         editor.update(cx, |editor, _| editor.track_edit_changes());
         let preview_scroll = MarkdownVirtualListScrollHandle::new();
         let observed_buffer_version = editor.read(cx).buffer().version();
-        let draft = Arc::<str>::from(content);
+        let draft = content;
         let saved_draft = draft.clone();
         let editor_observer = cx.observe(&editor, |surface, editor, cx| {
             let buffer_version = editor.read(cx).buffer().version();
@@ -361,14 +364,14 @@ impl KnowledgeDocumentEditor {
             }
             surface.observed_buffer_version = buffer_version;
             let (draft, changes) = editor.update(cx, |editor, _| {
-                (
-                    Arc::from(editor.buffer().text()),
-                    editor.take_edit_changes(),
-                )
+                (editor.buffer().text_snapshot(), editor.take_edit_changes())
             });
             surface.draft = draft;
             surface.remap_preview_anchor(&changes);
-            if surface.mode != KnowledgeEditorMode::Source && surface.is_markdown {
+            if surface.cache_visible
+                && surface.mode != KnowledgeEditorMode::Source
+                && surface.is_markdown
+            {
                 surface.schedule_preview(cx);
             }
             if knowledge_save_state_allows_autosave(&surface.save_state) {
@@ -414,6 +417,7 @@ impl KnowledgeDocumentEditor {
             preview_timer: None,
             preview_version: 0,
             preview_running: false,
+            cache_visible: true,
             source_ratio: 0.5,
             split_bounds: None,
             split_dragging: false,
@@ -486,7 +490,9 @@ impl KnowledgeDocumentEditor {
                 {
                     break;
                 }
-                Timer::after(KNOWLEDGE_INDEX_STATE_POLL_INTERVAL).await;
+                cx.background_executor()
+                    .timer(KNOWLEDGE_INDEX_STATE_POLL_INTERVAL)
+                    .await;
             }
         }));
     }
@@ -495,10 +501,11 @@ impl KnowledgeDocumentEditor {
         if self.mode != mode {
             self.previous_mode = self.mode;
             self.mode = mode;
+            self.sync_render_caches(cx);
             self.mode_transition = None;
             if let Some(motion) = oxideterm_gpui_ui::segmented_control_motion(&self.tokens) {
                 self.mode_transition = Some(cx.spawn(async move |surface, cx| {
-                    Timer::after(motion.duration).await;
+                    cx.background_executor().timer(motion.duration).await;
                     let _ = surface.update(cx, |surface, cx| {
                         surface.previous_mode = surface.mode;
                         surface.mode_transition = None;
@@ -512,14 +519,15 @@ impl KnowledgeDocumentEditor {
             if mode != KnowledgeEditorMode::Preview {
                 window.focus(&self.editor.read(cx).focus_handle(cx), cx);
             }
-            if mode != KnowledgeEditorMode::Source
+            if self.cache_visible
+                && mode != KnowledgeEditorMode::Source
                 && self.is_markdown
                 && (self.preview_document.is_none()
                     || self.preview_version != self.observed_buffer_version)
             {
                 self.load_preview(cx);
             }
-            if mode == KnowledgeEditorMode::Split {
+            if self.cache_visible && mode == KnowledgeEditorMode::Split {
                 self.sync_from_editor(cx);
             }
             self.emit_preferences(cx);
@@ -533,7 +541,9 @@ impl KnowledgeDocumentEditor {
         // Replacing the retained task cancels superseded idle timers, so bursts of edits produce
         // one document save and one index rebuild rather than one rebuild per keystroke.
         self.autosave_task = Some(cx.spawn(async move |surface, cx| {
-            Timer::after(KNOWLEDGE_AUTOSAVE_DELAY).await;
+            cx.background_executor()
+                .timer(KNOWLEDGE_AUTOSAVE_DELAY)
+                .await;
             let _ = surface.update(cx, |surface, cx| {
                 if generation == surface.autosave_generation
                     && !matches!(surface.save_state, KnowledgeDocumentSaveState::Saving)
@@ -1109,6 +1119,7 @@ pub(super) struct KnowledgeWorkspaceEntity {
     navigator_hidden: bool,
     mobile_navigator_open: bool,
     navigator_width: Option<f32>,
+    surface_width: Option<f32>,
     navigator_resize: Option<(gpui::WindowId, f32, f32)>,
     navigator_closing: bool,
     navigator_motion_task: Option<Task<()>>,
@@ -1129,6 +1140,10 @@ pub(super) struct KnowledgeWorkspaceEntity {
 }
 
 impl KnowledgeWorkspaceEntity {
+    pub(in crate::workspace) fn app_quit_pending(&self) -> bool {
+        self.pending_app_quit
+    }
+
     fn tab_id(&self) -> Option<TabId> {
         self.tab_id
     }
@@ -1368,6 +1383,17 @@ impl KnowledgeWorkspaceEntity {
 }
 
 impl WorkspaceApp {
+    pub(in crate::workspace) fn sync_knowledge_cache_visibility(&self, cx: &mut App) {
+        let state = self.knowledge_workspace.read(cx);
+        let visible = !self.app_lock.locked
+            && state
+                .tab_id
+                .is_some_and(|id| self.tab_host.read(cx).surface_is_visible(id));
+        if let Some(editor) = state.editor.clone() {
+            editor.update(cx, |editor, cx| editor.set_cache_visible(visible, cx));
+        }
+    }
+
     pub(in crate::workspace) fn knowledge_text_editor_focused(
         &self,
         window: &Window,
@@ -1404,7 +1430,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> bool {
         if !self
-            .active_tab(cx)
+            .keyboard_content_tab(cx)
             .is_some_and(|tab| tab.kind == TabKind::Knowledge)
             || self.knowledge_text_editor_focused(window, cx)
         {
@@ -1468,27 +1494,28 @@ impl WorkspaceApp {
     fn knowledge_navigator_search(&self, cx: &mut Context<Self>) -> AnyElement {
         let target = ime::WorkspaceImeTarget::KnowledgeSearch;
         let query = self.knowledge_workspace.read(cx).navigator_query.clone();
-        let input = oxideterm_gpui_ui::text_input::text_input(
-            &self.tokens,
-            oxideterm_gpui_ui::text_input::TextInputView {
-                value: &query,
-                placeholder: self
-                    .i18n
-                    .t("settings_view.knowledge.navigator_search_placeholder"),
-                focused: self.active_ime_target(cx) == Some(target),
-                caret_visible: self.input_caret.visible(),
-                secret: false,
-                selected_all: false,
-                selected_range: self.ime_selected_range_for_target(target, cx),
-                marked_text: self.marked_text_for_target(target, cx),
-            },
-        )
-        .flex_1()
-        .min_w_0()
-        .px_0()
-        .border_0()
-        .rounded_none()
-        .bg(gpui::transparent_black());
+        let input = self
+            .workspace_text_input(
+                target,
+                oxideterm_gpui_ui::text_input::TextInputView {
+                    value: &query,
+                    placeholder: self
+                        .i18n
+                        .t("settings_view.knowledge.navigator_search_placeholder"),
+                    focused: self.active_ime_target(cx) == Some(target),
+                    caret_visible: self.input_caret.visible(),
+                    secret: false,
+                    selected_all: false,
+                    selected_range: self.ime_selected_range_for_target(target, cx),
+                    marked_text: self.marked_text_for_target(target, cx),
+                },
+            )
+            .flex_1()
+            .min_w_0()
+            .px_0()
+            .border_0()
+            .rounded_none()
+            .bg(gpui::transparent_black());
         let input = self.text_input_with_workspace_ime(
             target,
             input,
@@ -1741,6 +1768,14 @@ impl WorkspaceApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let Some(knowledge_tab) = self.knowledge_workspace.read(cx).tab_id() else {
+            return false;
+        };
+        if tab_id != knowledge_tab
+            && self.tab_host.read(cx).container_tab_id(knowledge_tab) != tab_id
+        {
+            return false;
+        }
         let editor = self.knowledge_workspace.read(cx).editor.clone();
         if !editor.is_some_and(|editor| editor.read(cx).is_dirty()) {
             return false;
@@ -1748,6 +1783,13 @@ impl WorkspaceApp {
         self.knowledge_workspace.update(cx, |knowledge, _cx| {
             knowledge.request_close(tab_id, window.window_handle());
         });
+        if self.tab_host.read(cx).is_detached(knowledge_tab) {
+            self.tab_host
+                .update(cx, |host, _| host.focus_content_page(knowledge_tab));
+        } else {
+            self.set_main_window_active_tab(Some(knowledge_tab), cx);
+            self.sync_active_tab_surface(cx);
+        }
         cx.notify();
         true
     }
@@ -1798,17 +1840,7 @@ impl WorkspaceApp {
         }
         // Native detached-window release removes its tab on the current workspace host.
         // Resolve the draft before that release even when other windows remain open.
-        self.tab_by_id(tab_id, cx)
-            .is_some_and(|tab| tab.kind == TabKind::Knowledge)
-            && self.guard_dirty_knowledge_tab_close(tab_id, window, cx)
-    }
-
-    /// Applies the dirty-draft guard for quit intents that do not originate from a focused window.
-    pub(in crate::workspace) fn request_application_quit(&mut self, cx: &mut Context<Self>) {
-        if self.guard_dirty_knowledge_app_quit(cx) {
-            return;
-        }
-        super::request_app_quit(cx);
+        self.guard_dirty_knowledge_tab_close(tab_id, window, cx)
     }
 
     /// Loads a document for the editor pane while keeping the Knowledge tab itself stable.
@@ -1949,6 +1981,7 @@ impl WorkspaceApp {
                                 subscription,
                             );
                         });
+                        workspace.sync_knowledge_cache_visibility(cx);
                     }
                     Err(error) => {
                         workspace.knowledge_workspace.update(cx, |knowledge, _cx| {
@@ -2084,6 +2117,11 @@ impl WorkspaceApp {
             ),
             // A detached tab owns the whole native window and has no activity or context sidebars.
             KnowledgeWorkspaceLayout::DetachedWindow => viewport_width,
+            KnowledgeWorkspaceLayout::SplitPane => self
+                .knowledge_workspace
+                .read(cx)
+                .surface_width
+                .unwrap_or(KNOWLEDGE_NARROW_VIEWPORT_WIDTH - 1.0),
         };
         let narrow_layout = available_width < KNOWLEDGE_NARROW_VIEWPORT_WIDTH;
         if !self.tokens.motion.enabled {
@@ -2341,6 +2379,7 @@ impl WorkspaceApp {
                 leave_labels.switch_description.clone()
             };
             let dialog = oxideterm_gpui_ui::modal_container(&self.tokens)
+                .debug_selector(|| "knowledge-leave-confirmation".into())
                 .w(px(440.0))
                 .max_w(relative(0.92))
                 .shadow(oxideterm_gpui_ui::theme_overlay_shadow(&self.tokens))
@@ -2406,6 +2445,25 @@ impl WorkspaceApp {
             .flex_col()
             .relative()
             .overflow_hidden()
+            .bg(color_for_background(
+                self.tokens.ui.bg,
+                has_background_image,
+                0x00,
+            ))
+            .on_children_prepainted({
+                let knowledge = self.knowledge_workspace.clone();
+                move |bounds, _, cx| {
+                    if let Some(bounds) = bounds.first() {
+                        let width = f32::from(bounds.size.width);
+                        if knowledge.read(cx).surface_width != Some(width) {
+                            knowledge.update(cx, |state, cx| {
+                                state.surface_width = Some(width);
+                                cx.notify();
+                            });
+                        }
+                    }
+                }
+            })
             .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _window, cx| {
                 let target = ime::WorkspaceImeTarget::KnowledgeSearch;
                 if this.active_ime_target(cx) == Some(target)
@@ -2488,8 +2546,96 @@ impl WorkspaceApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::workspace) mod tests {
     use super::*;
+
+    pub(in crate::workspace) fn assert_locked_quit_preserves_draft(
+        workspace: &Entity<WorkspaceApp>,
+        cx: &mut gpui::VisualTestContext,
+    ) {
+        let store =
+            workspace.read_with(cx, |workspace, cx| workspace.ai_entity.read(cx).rag_store());
+        let collection = oxideterm_ai::rag_create_collection(
+            &store,
+            oxideterm_ai::RagCreateCollectionRequest {
+                name: "Quit regression".into(),
+                scope: oxideterm_ai::RagDocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let document = oxideterm_ai::rag_create_blank_document(
+            &store,
+            oxideterm_ai::RagCreateBlankDocumentRequest {
+                collection_id: collection.id,
+                title: "Private draft".into(),
+                format: "markdown".into(),
+            },
+        )
+        .unwrap();
+        oxideterm_ai::rag_save_document(&store, &document.id, "saved".into(), Some(0)).unwrap();
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_knowledge_workspace_tab(window, cx);
+                workspace.select_knowledge_document(document.id.clone(), cx);
+            })
+        });
+        cx.run_until_parked();
+        let editor = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .knowledge_workspace
+                .read(cx)
+                .editor
+                .clone()
+                .unwrap()
+        });
+        editor.update(cx, |editor, cx| {
+            // A conflicted draft remains unsaved while the user resolves the quit request.
+            editor.save_state = KnowledgeDocumentSaveState::Conflict;
+            editor
+                .editor
+                .update(cx, |text, cx| text.replace_text_external("unsaved", cx));
+        });
+        cx.run_until_parked();
+        workspace.update(cx, |workspace, cx| {
+            workspace.app_lock.locked = true;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.request_close(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_keystrokes("enter");
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("menu.unlock_to_finish_quit").is_some());
+        assert!(cx.debug_bounds("knowledge-leave-confirmation").is_none());
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(workspace.app_lock.locked);
+            assert!(!workspace.ai_entity.read(cx).history.quitting);
+        });
+        assert_eq!(
+            oxideterm_ai::rag_get_document_content(&store, &document.id).unwrap(),
+            "saved"
+        );
+        editor.read_with(cx, |editor, _| assert_eq!(editor.draft.as_ref(), "unsaved"));
+
+        // Authentication is covered by the lock store; resume from its successful unlocked state.
+        workspace.update(cx, |workspace, cx| {
+            workspace.app_lock.locked = false;
+            cx.notify();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("knowledge-leave-confirmation").is_some());
+        assert!(cx.debug_bounds("menu.unlock_to_finish_quit").is_none());
+        cx.simulate_keystrokes("escape");
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(!workspace.knowledge_workspace.read(cx).app_quit_pending());
+        });
+        editor.read_with(cx, |editor, _| assert_eq!(editor.draft.as_ref(), "unsaved"));
+        editor.update(cx, |editor, cx| {
+            editor
+                .editor
+                .update(cx, |text, cx| text.replace_text_external("saved", cx));
+        });
+        cx.run_until_parked();
+    }
 
     #[gpui::test]
     fn undo_during_save_keeps_the_returned_draft_dirty(cx: &mut gpui::TestAppContext) {
@@ -2563,6 +2709,105 @@ mod tests {
         );
     }
 
+    #[gpui::test]
+    fn background_note_releases_preview_and_restores_unsaved_history(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Arc::new(oxideterm_ai::RagStore::new(directory.path()).unwrap());
+        let collection = oxideterm_ai::rag_create_collection(
+            &store,
+            oxideterm_ai::RagCreateCollectionRequest {
+                name: "Notes".into(),
+                scope: oxideterm_ai::RagDocScopeRequest::Global,
+            },
+        )
+        .unwrap();
+        let document = oxideterm_ai::rag_create_blank_document(
+            &store,
+            oxideterm_ai::RagCreateBlankDocumentRequest {
+                collection_id: collection.id,
+                title: "Memory".into(),
+                format: "markdown".into(),
+            },
+        )
+        .unwrap();
+        let loaded = oxideterm_ai::rag_get_document(&store, &document.id).unwrap();
+        let (surface, cx) = cx.add_window_view(|_, cx| {
+            KnowledgeDocumentEditor::new(
+                loaded,
+                store,
+                oxideterm_theme::default_tokens(),
+                KnowledgeEditorLabels::new(&oxideterm_i18n::I18n::default()),
+                false,
+                cx,
+            )
+        });
+        let text = "# Heading\n\nUnsaved **paragraph**.\n\n".repeat(2048);
+        surface.update(cx, |surface, cx| {
+            // Keep this draft unsaved without scheduling an unrelated index rebuild.
+            surface.save_state = KnowledgeDocumentSaveState::Conflict;
+            surface
+                .editor
+                .update(cx, |editor, cx| editor.insert_text(&text, cx));
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            surface.update(cx, |surface, cx| {
+                surface.set_mode(KnowledgeEditorMode::Preview, window, cx)
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        surface.update(cx, |surface, cx| {
+            let before = surface.preview_document.as_ref().unwrap().retained_bytes();
+            surface
+                .preview_scroll
+                .set_offset(gpui::point(px(0.0), px(-400.0)));
+            surface.set_cache_visible(false, cx);
+            eprintln!(
+                "KNOWLEDGE_PREVIEW_BYTES active={before} hidden={}",
+                surface
+                    .preview_document
+                    .as_ref()
+                    .map_or(0, |doc| doc.retained_bytes())
+            );
+            assert!(surface.preview_document.is_none());
+            assert_eq!(surface.draft.as_ref(), text);
+            assert!(surface.is_dirty());
+            surface.set_cache_visible(true, cx);
+        });
+        cx.run_until_parked();
+        surface.read_with(cx, |surface, _| {
+            assert!(surface.preview_document.is_some());
+            assert_eq!(surface.preview_scroll.offset().y, px(-400.0));
+        });
+        cx.update(|window, cx| {
+            surface.update(cx, |surface, cx| {
+                surface.set_mode(KnowledgeEditorMode::Source, window, cx);
+                assert!(surface.preview_document.is_none());
+                surface
+                    .editor
+                    .update(cx, |editor, cx| editor.undo_external(cx));
+            })
+        });
+        cx.run_until_parked();
+        surface.read_with(cx, |surface, _| assert_eq!(surface.draft.as_ref(), ""));
+        cx.update(|window, cx| {
+            surface.update(cx, |surface, cx| {
+                surface.set_mode(KnowledgeEditorMode::Preview, window, cx);
+                surface.set_cache_visible(false, cx);
+            })
+        });
+        cx.run_until_parked();
+        surface.read_with(cx, |surface, _| {
+            assert!(
+                surface.preview_document.is_none(),
+                "late parse repopulated a hidden preview"
+            )
+        });
+    }
+
     fn navigator_document(
         title: &str,
         format: &str,
@@ -2605,7 +2850,11 @@ mod tests {
     fn responsive_width_uses_center_workspace_after_sidebars() {
         let available =
             knowledge_workspace_available_width(1_200.0, false, 48.0, false, 260.0, true, 320.0);
-        assert_eq!(available, 572.0);
+        assert_eq!(available, 524.0);
+
+        let collapsed_context =
+            knowledge_workspace_available_width(1_200.0, false, 48.0, false, 260.0, false, 320.0);
+        assert_eq!(collapsed_context, 844.0);
 
         let zen_available =
             knowledge_workspace_available_width(1_200.0, true, 48.0, false, 260.0, true, 320.0);
@@ -2654,18 +2903,13 @@ mod tests {
     }
 
     #[test]
-    fn closing_unrelated_tab_keeps_knowledge_workspace_registered() {
-        let mut workspace = KnowledgeWorkspaceEntity::default();
-        workspace.register_tab(TabId(7));
-        workspace.close_tab(TabId(8));
-        assert_eq!(workspace.tab_id(), Some(TabId(7)));
-    }
-
-    #[test]
-    fn closing_knowledge_tab_invalidates_pending_document_load() {
+    fn only_closing_knowledge_tab_invalidates_pending_document_load() {
         let mut workspace = KnowledgeWorkspaceEntity::default();
         workspace.register_tab(TabId(7));
         let generation = workspace.begin_document_load("doc".to_string());
+        workspace.close_tab(TabId(8));
+        assert_eq!(workspace.tab_id(), Some(TabId(7)));
+        assert_eq!(workspace.load_generation, generation);
         workspace.close_tab(TabId(7));
         assert_ne!(workspace.load_generation, generation);
         assert_eq!(workspace.tab_id(), None);
@@ -2686,7 +2930,7 @@ mod tests {
     }
 
     #[test]
-    fn created_document_is_immediately_inserted_into_selected_collection_snapshot() {
+    fn created_document_is_deduplicated_and_survives_stale_navigator_refresh() {
         let mut existing = navigator_document("Existing", "markdown", None);
         existing.id = "existing".to_string();
         let mut created = navigator_document("Created", "markdown", None);
@@ -2694,28 +2938,19 @@ mod tests {
         let mut workspace = KnowledgeWorkspaceEntity::default();
         workspace.navigator_snapshot.selected_collection_id = Some("collection".to_string());
         workspace.navigator_snapshot.documents = Arc::new(vec![existing]);
+        let stale_generation = workspace.begin_navigator_refresh(true).unwrap();
 
         workspace.insert_created_document(created.clone());
         workspace.insert_created_document(created);
-
-        let document_ids = workspace
-            .navigator_snapshot
-            .documents
-            .iter()
-            .map(|document| document.id.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(document_ids, vec!["existing", "created"]);
-    }
-
-    #[test]
-    fn stale_navigator_refresh_cannot_overwrite_a_created_document() {
-        let mut created = navigator_document("Created", "markdown", None);
-        created.id = "created".to_string();
-        let mut workspace = KnowledgeWorkspaceEntity::default();
-        workspace.navigator_snapshot.selected_collection_id = Some("collection".to_string());
-        let stale_generation = workspace.begin_navigator_refresh(true).unwrap();
-
-        workspace.insert_created_document(created);
+        assert_eq!(
+            workspace
+                .navigator_snapshot
+                .documents
+                .iter()
+                .map(|document| document.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["existing", "created"]
+        );
         let current_generation = workspace.begin_navigator_refresh(true).unwrap();
 
         assert!(
@@ -2725,8 +2960,13 @@ mod tests {
             )
         );
         assert_eq!(
-            workspace.navigator_snapshot.documents[0].id.as_str(),
-            "created"
+            workspace
+                .navigator_snapshot
+                .documents
+                .iter()
+                .map(|document| document.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["existing", "created"]
         );
         assert_ne!(stale_generation, current_generation);
     }

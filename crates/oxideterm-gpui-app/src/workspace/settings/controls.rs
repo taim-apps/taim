@@ -8,6 +8,76 @@ use oxideterm_terminal_triggers::{
 pub(in crate::workspace) const SETTINGS_ROW_LABEL_MIN_WIDTH: f32 = 180.0; // Keep localized labels readable before controls wrap.
 const KNOWLEDGE_SCOPE_SELECT_MAX_HEIGHT: f32 = 320.0;
 
+enum ThemeSelectEntry {
+    Group(&'static str),
+    Theme(String),
+}
+
+fn appearance_theme_entries(settings: &PersistedSettings) -> Vec<ThemeSelectEntry> {
+    let mut entries = Vec::new();
+    if !settings.custom_themes.is_empty() {
+        entries.push(ThemeSelectEntry::Group(
+            "settings_view.appearance.theme_group_custom",
+        ));
+        let mut ids: Vec<_> = settings.custom_themes.keys().cloned().collect();
+        ids.sort();
+        entries.extend(ids.into_iter().map(ThemeSelectEntry::Theme));
+    }
+    entries.push(ThemeSelectEntry::Group(
+        "settings_view.appearance.theme_group_oxide",
+    ));
+    entries.extend(
+        OXIDE_THEME_IDS
+            .iter()
+            .filter(|id| built_in_theme_exists(id))
+            .map(|id| ThemeSelectEntry::Theme((*id).to_string())),
+    );
+    entries.push(ThemeSelectEntry::Group(
+        "settings_view.appearance.theme_group_classic",
+    ));
+    let mut classic: Vec<_> = BUILT_IN_THEMES
+        .iter()
+        .filter(|theme| !is_oxide_theme(theme.id))
+        .collect();
+    classic.sort_by_key(|theme| theme.id);
+    entries.extend(
+        classic
+            .into_iter()
+            .map(|theme| ThemeSelectEntry::Theme(theme.id.to_string())),
+    );
+    entries
+}
+
+fn next_theme_option<'a>(
+    entries: &'a [ThemeSelectEntry],
+    current: Option<&str>,
+    key: &str,
+) -> Option<(usize, &'a str)> {
+    let options: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            if let ThemeSelectEntry::Theme(id) = entry {
+                Some((index, id.as_str()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let current = options
+        .iter()
+        .position(|(_, id)| Some(*id) == current)
+        .unwrap_or(0);
+    let next = match key {
+        "up" | "arrowup" => current.saturating_sub(1),
+        "home" => 0,
+        "end" => options.len().saturating_sub(1),
+        "down" | "arrowdown" => (current + 1).min(options.len().saturating_sub(1)),
+        _ => return None,
+    };
+    options.get(next).copied()
+}
+
 impl WorkspaceApp {
     pub(in crate::workspace) fn render_settings_select_overlay(
         &self,
@@ -39,7 +109,32 @@ impl WorkspaceApp {
         };
 
         let popup = match (active_tab, open_select) {
-            (SettingsTab::General, SettingsSelect::Language) => {
+            (_, SettingsSelect::PluginMarketplaceSort) => {
+                let mut popup = select_overlay_popup(&self.tokens, width);
+                for sort in [
+                    oxideterm_settings::PluginMarketplaceSort::Name,
+                    oxideterm_settings::PluginMarketplaceSort::RecentUpdates,
+                    oxideterm_settings::PluginMarketplaceSort::NewestListings,
+                ] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            self.i18n
+                                .t(plugin_manager::plugin_marketplace_sort_label(sort)),
+                            sort == settings.plugin_marketplace_sort,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.close_settings_select();
+                            this.set_plugin_marketplace_sort(sort, cx);
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
+            (_, SettingsSelect::Language) => {
                 let mut popup = select_overlay_popup(&self.tokens, width);
                 for language in language_options() {
                     let label = self.language_label(language);
@@ -172,99 +267,103 @@ impl WorkspaceApp {
                 }
                 Some(popup)
             }
-            (SettingsTab::Appearance, SettingsSelect::AppearanceTheme) => {
+            (
+                _,
+                select @ (SettingsSelect::AppearanceTheme
+                | SettingsSelect::AppearanceTerminalTheme
+                | SettingsSelect::AppearanceThemeLight
+                | SettingsSelect::AppearanceThemeDark
+                | SettingsSelect::AppearanceTerminalThemeLight
+                | SettingsSelect::AppearanceTerminalThemeDark),
+            ) => {
+                let target = select.theme_target().expect("theme selector");
                 let mut popup = select_panel_overlay_popup_with_max_height(
                     &self.tokens,
                     width,
                     self.tokens.metrics.settings_theme_select_popup_max_height,
-                );
-
-                if !settings.custom_themes.is_empty() {
-                    popup = popup.child(select_label(
-                        &self.tokens,
-                        self.i18n.t("settings_view.appearance.theme_group_custom"),
-                    ));
-                    let mut custom_theme_ids: Vec<_> =
-                        settings.custom_themes.keys().cloned().collect();
-                    custom_theme_ids.sort();
-                    for theme_id in custom_theme_ids {
-                        let label = custom_theme_display_name(settings, &theme_id);
-                        let selected = theme_id == settings.terminal.theme;
-                        popup = popup.child(select_option_action(
-                            select_option(&self.tokens, label, selected),
-                            false,
-                            false,
-                            cx.listener(move |this, _event, _window, cx| {
-                                this.close_settings_select();
-                                this.edit_settings(
-                                    |settings| settings.terminal.theme = theme_id.clone(),
-                                    cx,
-                                );
-                                cx.stop_propagation();
-                            }),
-                        ));
+                )
+                .w(px(width))
+                .track_scroll(&self.settings_theme_scroll);
+                for entry in appearance_theme_entries(settings) {
+                    match entry {
+                        ThemeSelectEntry::Group(key) => {
+                            popup = popup.child(select_label(&self.tokens, self.i18n.t(key)));
+                        }
+                        ThemeSelectEntry::Theme(theme_id) => {
+                            let label = custom_theme_display_name(settings, &theme_id);
+                            let preview_id = theme_id.clone();
+                            let palette =
+                                super::appearance::appearance_theme_palette(settings, &theme_id);
+                            let row = oxideterm_gpui_ui::select::select_option_highlighted(
+                                &self.tokens,
+                                "",
+                                Some(theme_id.as_str()) == select.selected_theme_id(settings),
+                                self.settings_theme_preview.as_deref() == Some(theme_id.as_str()),
+                            )
+                            .h_auto()
+                            .min_h(px(self.tokens.metrics.ui_control_height))
+                            .flex_none()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .min_w_0()
+                                    .pr(px(self.tokens.metrics.ui_select_check_size))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.0))
+                                    .child(div().truncate().child(label))
+                                    .child(
+                                        match target {
+                                            ThemeTarget::Application => {
+                                                let ui = oxideterm_settings_model::theme_ui_colors(settings, &theme_id);
+                                                div()
+                                                    .min_w_0()
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap(px(self.tokens.spacing.one))
+                                                    .child(
+                                                        div()
+                                                            .whitespace_normal()
+                                                            .text_size(px(self.tokens.metrics.ui_text_xs))
+                                                            .text_color(rgb(self.tokens.ui.text_muted))
+                                                            .child(oxideterm_gpui_settings_view::application_theme_description(&theme_id, ui, &self.i18n)),
+                                                    )
+                                                    .child(oxideterm_gpui_settings_view::settings_application_palette_swatch(&self.tokens, ui))
+                                                    .into_any_element()
+                                            }
+                                            ThemeTarget::Terminal => oxideterm_gpui_settings_view::settings_theme_palette_swatch(&self.tokens, palette).into_any_element(),
+                                        },
+                                    ),
+                            )
+                            .on_mouse_move(cx.listener(
+                                move |this, _, _, cx| {
+                                    if this.settings_theme_preview.as_ref() != Some(&preview_id) {
+                                        this.settings_theme_preview = Some(preview_id.clone());
+                                        cx.notify();
+                                    }
+                                },
+                            ));
+                            popup = popup.child(select_option_action(
+                                row,
+                                false,
+                                false,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.close_settings_select();
+                                    this.edit_settings(
+                                        |settings| {
+                                            target.apply_for_scheme(
+                                                settings,
+                                                select.theme_system_dark(),
+                                                theme_id.clone(),
+                                            )
+                                        },
+                                        cx,
+                                    );
+                                    cx.stop_propagation();
+                                }),
+                            ));
+                        }
                     }
-                    popup = popup.child(select_separator(&self.tokens));
-                }
-
-                popup = popup.child(select_label(
-                    &self.tokens,
-                    self.i18n.t("settings_view.appearance.theme_group_oxide"),
-                ));
-                for &theme_id in OXIDE_THEME_IDS {
-                    if !built_in_theme_exists(theme_id) {
-                        continue;
-                    }
-                    let next_theme = theme_id.to_string();
-                    popup = popup.child(select_option_action(
-                        select_option(
-                            &self.tokens,
-                            theme_display_name(theme_id),
-                            theme_id == settings.terminal.theme.as_str(),
-                        ),
-                        false,
-                        false,
-                        cx.listener(move |this, _event, _window, cx| {
-                            this.close_settings_select();
-                            this.edit_settings(
-                                |settings| settings.terminal.theme = next_theme.clone(),
-                                cx,
-                            );
-                            cx.stop_propagation();
-                        }),
-                    ));
-                }
-
-                popup = popup
-                    .child(select_separator(&self.tokens))
-                    .child(select_label(
-                        &self.tokens,
-                        self.i18n.t("settings_view.appearance.theme_group_classic"),
-                    ));
-                let mut classic_themes: Vec<_> = BUILT_IN_THEMES
-                    .iter()
-                    .filter(|theme| !is_oxide_theme(theme.id))
-                    .collect();
-                classic_themes.sort_by_key(|theme| theme.id);
-                for theme in classic_themes {
-                    let theme_id = theme.id.to_string();
-                    popup = popup.child(select_option_action(
-                        select_option(
-                            &self.tokens,
-                            theme_display_name(theme.id),
-                            theme.id == settings.terminal.theme.as_str(),
-                        ),
-                        false,
-                        false,
-                        cx.listener(move |this, _event, _window, cx| {
-                            this.close_settings_select();
-                            this.edit_settings(
-                                |settings| settings.terminal.theme = theme_id.clone(),
-                                cx,
-                            );
-                            cx.stop_propagation();
-                        }),
-                    ));
                 }
                 Some(popup)
             }
@@ -415,10 +514,7 @@ impl WorkspaceApp {
                         false,
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
-                            this.edit_settings(
-                                |settings| settings.terminal.background_fit = fit,
-                                cx,
-                            );
+                            this.edit_background_style(|style| style.fit = fit, cx);
                             cx.stop_propagation();
                         }),
                     ));
@@ -452,6 +548,8 @@ impl WorkspaceApp {
             (SettingsTab::Ide, SettingsSelect::IdeCjkFontFamily) => {
                 let mut popup = select_overlay_popup(&self.tokens, width);
                 let current_family = settings.ide.cjk_font_family.as_deref().map(str::trim);
+                let custom = self.settings_workspace.read(cx).ide_cjk_font_custom
+                    || current_family.is_some_and(cjk_font_is_custom);
                 for family in std::iter::once(None)
                     .chain(terminal_cjk_font_options().iter().copied().map(Some))
                 {
@@ -463,12 +561,15 @@ impl WorkspaceApp {
                                 .unwrap_or_else(|| {
                                     self.i18n.t("settings_view.ide.follow_terminal")
                                 }),
-                            family == current_family,
+                            !custom && family == current_family,
                         ),
                         false,
                         false,
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
+                            this.settings_workspace.update(cx, |state, _| {
+                                state.ide_cjk_font_custom = false;
+                            });
                             this.edit_settings(
                                 |settings| {
                                     settings.ide.cjk_font_family = family.map(str::to_string)
@@ -479,6 +580,30 @@ impl WorkspaceApp {
                         }),
                     ));
                 }
+                popup = popup.child(select_option_action(
+                    select_option(
+                        &self.tokens,
+                        self.i18n.t("settings_view.terminal.cjk_font_custom"),
+                        custom,
+                    ),
+                    false,
+                    false,
+                    cx.listener(|this, _, window, cx| {
+                        this.settings_workspace.update(cx, |state, _| {
+                            state.ide_cjk_font_custom = true;
+                        });
+                        let value = this
+                            .settings_store
+                            .settings()
+                            .ide
+                            .cjk_font_family
+                            .clone()
+                            .unwrap_or_default();
+                        this.focus_settings_input(SettingsInput::IdeCjkFontFamily, value, cx);
+                        window.focus(&this.focus_handle, cx);
+                        cx.stop_propagation();
+                    }),
+                ));
                 Some(popup)
             }
             (SettingsTab::Terminal, SettingsSelect::TerminalFontFamily) => {
@@ -507,19 +632,73 @@ impl WorkspaceApp {
             (SettingsTab::Terminal, SettingsSelect::TerminalCjkFontFamily) => {
                 let mut popup = select_overlay_popup(&self.tokens, width);
                 let current_family = settings.terminal.cjk_font_family.trim();
+                let custom = self.settings_workspace.read(cx).terminal_cjk_font_custom
+                    || cjk_font_is_custom(current_family);
                 for &family in terminal_cjk_font_options() {
                     popup = popup.child(select_option_action(
                         select_option(
                             &self.tokens,
                             terminal_cjk_font_label(family, &self.i18n),
-                            family == current_family,
+                            !custom && family == current_family,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.close_settings_select();
+                            this.settings_workspace.update(cx, |state, _| {
+                                state.terminal_cjk_font_custom = false;
+                            });
+                            this.edit_settings(
+                                |settings| settings.terminal.cjk_font_family = family.to_string(),
+                                cx,
+                            );
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                popup = popup.child(select_option_action(
+                    select_option(
+                        &self.tokens,
+                        self.i18n.t("settings_view.terminal.cjk_font_custom"),
+                        custom,
+                    ),
+                    false,
+                    false,
+                    cx.listener(|this, _, window, cx| {
+                        this.settings_workspace.update(cx, |state, _| {
+                            state.terminal_cjk_font_custom = true;
+                        });
+                        let value = this
+                            .settings_store
+                            .settings()
+                            .terminal
+                            .cjk_font_family
+                            .clone();
+                        this.focus_settings_input(SettingsInput::TerminalCjkFontFamily, value, cx);
+                        window.focus(&this.focus_handle, cx);
+                        cx.stop_propagation();
+                    }),
+                ));
+                Some(popup)
+            }
+            (SettingsTab::Terminal, SettingsSelect::SshLatencyInterval) => {
+                let mut popup = select_overlay_popup(&self.tokens, width);
+                for seconds in [5, 10, 15, 30, 60] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            seconds.to_string(),
+                            seconds == settings.terminal.command_bar.ssh_latency_interval_secs,
                         ),
                         false,
                         false,
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
                             this.edit_settings(
-                                |settings| settings.terminal.cjk_font_family = family.to_string(),
+                                |settings| {
+                                    settings.terminal.command_bar.ssh_latency_interval_secs =
+                                        seconds
+                                },
                                 cx,
                             );
                             cx.stop_propagation();
@@ -643,7 +822,7 @@ impl WorkspaceApp {
                 }
                 Some(popup)
             }
-            (SettingsTab::Ide, SettingsSelect::IdeAgentMode) => {
+            (SettingsTab::Ai, SettingsSelect::IdeAgentMode) => {
                 let mut popup = select_overlay_popup(&self.tokens, width);
                 for mode in [
                     IdeAgentMode::Ask,
@@ -661,6 +840,32 @@ impl WorkspaceApp {
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
                             this.edit_settings(|settings| settings.ide.agent_mode = mode, cx);
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
+            (SettingsTab::Terminal, SettingsSelect::XmodemBlockSize) => {
+                let mut popup = select_overlay_popup(&self.tokens, width);
+                for size in [
+                    oxideterm_settings::XmodemBlockSize::Bytes128,
+                    oxideterm_settings::XmodemBlockSize::Bytes1024,
+                ] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            xmodem_block_size_label(size, &self.i18n),
+                            size == settings.terminal.xmodem_block_size,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.close_settings_select();
+                            this.edit_settings(
+                                |settings| settings.terminal.xmodem_block_size = size,
+                                cx,
+                            );
                             cx.stop_propagation();
                         }),
                     ));
@@ -723,19 +928,40 @@ impl WorkspaceApp {
                 }
                 Some(popup)
             }
-            (SettingsTab::Terminal, SettingsSelect::TerminalTriggerAction) => {
+            (
+                SettingsTab::Terminal,
+                SettingsSelect::TerminalTriggerAction | SettingsSelect::TerminalTriggerClickAction,
+            ) => {
                 let draft = self.terminal_trigger_draft()?;
-                let current = match &draft.action {
+                let nested = open_select == SettingsSelect::TerminalTriggerClickAction;
+                let action = if nested {
+                    self.terminal_trigger_draft_action()?
+                } else {
+                    &draft.action
+                };
+                let current = match action {
                     TerminalTriggerAction::SendText { .. } => 0,
                     TerminalTriggerAction::RunQuickCommand { .. } => 1,
                     TerminalTriggerAction::LaunchLocalProcess { .. } => 2,
+                    TerminalTriggerAction::OpenUrl { .. } => 3,
+                    TerminalTriggerAction::CustomLink { .. } => 4,
+                    TerminalTriggerAction::CustomMenu { .. } => 5,
+                    TerminalTriggerAction::ShowTooltip { .. } => 6,
                 };
                 let mut popup = select_overlay_popup(&self.tokens, width);
-                for action_index in 0..3 {
+                for action_index in if nested {
+                    vec![0, 1, 2, 3]
+                } else {
+                    vec![0, 1, 2, 4, 5, 6]
+                } {
                     let label_key = match action_index {
                         0 => "settings_view.terminal.triggers.action_send_text",
                         1 => "settings_view.terminal.triggers.action_quick_command",
-                        _ => "settings_view.terminal.triggers.action_local_process",
+                        2 => "settings_view.terminal.triggers.action_local_process",
+                        3 => "settings_view.terminal.triggers.open_url",
+                        4 => "settings_view.terminal.triggers.custom_link",
+                        5 => "settings_view.terminal.triggers.custom_menu",
+                        _ => "settings_view.terminal.triggers.show_tooltip",
                     };
                     popup = popup.child(select_option_action(
                         select_option(
@@ -764,15 +990,38 @@ impl WorkspaceApp {
                                         .unwrap_or_default();
                                     TerminalTriggerAction::RunQuickCommand { quick_command_id }
                                 }
-                                _ => TerminalTriggerAction::LaunchLocalProcess {
+                                2 => TerminalTriggerAction::LaunchLocalProcess {
                                     process: LocalProcessSpec::DirectProgram {
                                         executable: String::new(),
                                         arguments: Vec::new(),
                                         working_directory: None,
                                     },
                                 },
+                                3 => TerminalTriggerAction::OpenUrl { url: String::new() },
+                                4 => TerminalTriggerAction::CustomLink {
+                                    action: Box::new(TerminalTriggerAction::OpenUrl {
+                                        url: String::new(),
+                                    }),
+                                },
+                                5 => TerminalTriggerAction::CustomMenu {
+                                    items: vec![
+                                        oxideterm_terminal_triggers::TerminalTriggerMenuItem {
+                                            label: String::new(),
+                                            action: TerminalTriggerAction::OpenUrl {
+                                                url: String::new(),
+                                            },
+                                        },
+                                    ],
+                                },
+                                _ => TerminalTriggerAction::ShowTooltip {
+                                    text: String::new(),
+                                },
                             };
-                            this.select_terminal_trigger_action(action);
+                            if nested {
+                                this.select_terminal_trigger_click_action(action);
+                            } else {
+                                this.select_terminal_trigger_action(action);
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -781,9 +1030,9 @@ impl WorkspaceApp {
                 Some(popup)
             }
             (SettingsTab::Terminal, SettingsSelect::TerminalTriggerProcessMode) => {
-                let draft = self.terminal_trigger_draft()?;
+                let action = self.terminal_trigger_draft_action()?;
                 let current_shell = matches!(
-                    &draft.action,
+                    action,
                     TerminalTriggerAction::LaunchLocalProcess {
                         process: LocalProcessSpec::ExplicitShell { .. }
                     }
@@ -813,8 +1062,7 @@ impl WorkspaceApp {
                 Some(popup)
             }
             (SettingsTab::Terminal, SettingsSelect::TerminalTriggerQuickCommand) => {
-                let draft = self.terminal_trigger_draft()?;
-                let current = match &draft.action {
+                let current = match self.terminal_trigger_draft_action()? {
                     TerminalTriggerAction::RunQuickCommand { quick_command_id } => {
                         quick_command_id.clone()
                     }
@@ -1188,6 +1436,7 @@ impl WorkspaceApp {
                         false,
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
+                            this.blur_text_inputs(cx);
                             this.edit_settings(
                                 |settings| {
                                     settings.local_terminal.default_shell_id =
@@ -1307,26 +1556,108 @@ impl WorkspaceApp {
                 }
                 Some(popup)
             }
-            (SettingsTab::Privilege, SettingsSelect::LocalPrivilegeKind) => {
+            (SettingsTab::Privilege, SettingsSelect::LocalPrivilegePromptType) => {
                 let mut popup = select_overlay_popup(&self.tokens, width);
-                let current_kind = self.settings_workspace.read(cx).privilege_kind();
-                for kind in [
-                    PrivilegeCredentialKind::SudoPassword,
-                    PrivilegeCredentialKind::SuPassword,
-                    PrivilegeCredentialKind::CustomPrompt,
+                let current = self.settings_workspace.read(cx).privilege_prompt_type();
+                for prompt_type in [
+                    PrivilegePromptType::Sudo,
+                    PrivilegePromptType::Su,
+                    PrivilegePromptType::Custom,
                 ] {
                     popup = popup.child(select_option_action(
                         select_option(
                             &self.tokens,
-                            self.settings_privilege_kind_label(kind),
-                            current_kind == kind,
+                            self.settings_privilege_prompt_type_label(prompt_type),
+                            current == prompt_type,
                         ),
                         false,
                         false,
                         cx.listener(move |this, _event, _window, cx| {
                             this.close_settings_select();
                             this.settings_workspace.update(cx, |settings, cx| {
-                                settings.set_privilege_kind(kind, cx);
+                                settings.set_privilege_prompt_type(prompt_type, cx);
+                            });
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
+            (SettingsTab::Privilege, SettingsSelect::LocalPrivilegeResponseMode) => {
+                let mut popup = select_overlay_popup(&self.tokens, width);
+                let current = self.settings_workspace.read(cx).privilege_response_mode();
+                for response_mode in [
+                    PrivilegeResponseMode::PasswordOnly,
+                    PrivilegeResponseMode::PasswordThenTotp,
+                    PrivilegeResponseMode::PasswordWithTotp,
+                ] {
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            self.settings_privilege_response_mode_label(response_mode),
+                            current == response_mode,
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.close_settings_select();
+                            this.settings_workspace.update(cx, |settings, cx| {
+                                settings.set_privilege_response_mode(response_mode, cx);
+                            });
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
+            (SettingsTab::Privilege, SettingsSelect::LocalPrivilegeTotpCredential) => {
+                let mut popup = select_overlay_popup(&self.tokens, width);
+                let selected = self
+                    .settings_workspace
+                    .read(cx)
+                    .privilege_snapshot()
+                    .totp_credential_id;
+                popup = popup.child(select_option_action(
+                    select_option(
+                        &self.tokens,
+                        self.i18n
+                            .t("sessionManager.privilege_credentials.totp_none"),
+                        selected.is_none(),
+                    ),
+                    false,
+                    false,
+                    cx.listener(|this, _event, _window, cx| {
+                        this.close_settings_select();
+                        this.settings_workspace.update(cx, |settings, cx| {
+                            settings.set_privilege_totp_credential(None, cx);
+                        });
+                        cx.stop_propagation();
+                    }),
+                ));
+                for credential in self.connection_store.totp_credentials() {
+                    let credential_id = credential.id.clone();
+                    let label = if credential.enabled {
+                        credential.name.clone()
+                    } else {
+                        format!(
+                            "{} ({})",
+                            credential.name,
+                            self.i18n.t("settings_view.privilege_credentials.disabled")
+                        )
+                    };
+                    popup = popup.child(select_option_action(
+                        select_option(
+                            &self.tokens,
+                            label,
+                            selected.as_deref() == Some(credential_id.as_str()),
+                        ),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            this.close_settings_select();
+                            let credential_id = credential_id.clone();
+                            this.settings_workspace.update(cx, |settings, cx| {
+                                settings.set_privilege_totp_credential(Some(credential_id), cx);
                             });
                             cx.stop_propagation();
                         }),
@@ -1922,6 +2253,40 @@ impl WorkspaceApp {
                 }
                 Some(popup)
             }
+            (SettingsTab::Ai, SettingsSelect::AiWebSearchProvider) => {
+                let current = settings.ai.web_search.provider_id.clone();
+                let mut popup = select_panel_overlay_popup_with_max_height(
+                    &self.tokens,
+                    width.max(AI_PROVIDER_SELECT_W),
+                    320.0,
+                );
+                let options =
+                    std::iter::once((None, self.i18n.t("settings_view.ai.web_provider_none")))
+                        .chain(
+                            ai_provider_views(settings)
+                                .into_iter()
+                                .filter(oxideterm_ai::web::official_deepseek_provider)
+                                .map(|provider| (Some(provider.id), provider.name)),
+                        );
+                for (provider_id, label) in options {
+                    let selected = current == provider_id;
+                    popup = popup.child(select_option_action(
+                        select_option(&self.tokens, label, selected),
+                        false,
+                        false,
+                        cx.listener(move |this, _event, _window, cx| {
+                            let provider_id = provider_id.clone();
+                            this.close_settings_select();
+                            this.edit_settings(
+                                move |settings| settings.ai.web_search.provider_id = provider_id,
+                                cx,
+                            );
+                            cx.stop_propagation();
+                        }),
+                    ));
+                }
+                Some(popup)
+            }
             (SettingsTab::Ai, SettingsSelect::AiMcpTransport) => {
                 let current = self
                     .ai_entity
@@ -2178,9 +2543,73 @@ impl WorkspaceApp {
             self.close_settings_select();
             return;
         }
+        self.settings_theme_preview = None;
+        if let Some(selected) = select_id.selected_theme_id(self.settings_store.settings()) {
+            self.settings_theme_preview = Some(selected.to_string());
+            self.settings_theme_scroll = ScrollHandle::new();
+            if let Some(row) = appearance_theme_entries(self.settings_store.settings())
+                .iter()
+                .position(|entry| matches!(entry, ThemeSelectEntry::Theme(id) if id == selected))
+            {
+                self.settings_theme_scroll.scroll_to_item(row);
+            }
+        }
         self.open_settings_select = Some(select_id);
         self.open_settings_select_owner_window_id = Some(owner_window_id);
         self.settings_select_focus_origin = Some(browser_behavior::BrowserFocusOrigin::Pointer);
+    }
+
+    pub(in crate::workspace) fn handle_appearance_theme_select_key(
+        &mut self,
+        event: &KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(target) = self
+            .open_settings_select
+            .and_then(SettingsSelect::theme_target)
+        else {
+            return false;
+        };
+        let system_dark = self
+            .open_settings_select
+            .and_then(SettingsSelect::theme_system_dark);
+        if event.keystroke.modifiers.platform
+            || event.keystroke.modifiers.control
+            || event.keystroke.modifiers.alt
+        {
+            return false;
+        }
+        match event.keystroke.key.as_str() {
+            "escape" | "tab" => {
+                self.close_settings_select();
+                cx.notify();
+                true
+            }
+            "enter" | "space" | " " => {
+                if let Some(id) = self.settings_theme_preview.clone() {
+                    self.close_settings_select();
+                    self.edit_settings(
+                        |settings| target.apply_for_scheme(settings, system_dark, id),
+                        cx,
+                    );
+                }
+                true
+            }
+            "up" | "arrowup" | "down" | "arrowdown" | "home" | "end" => {
+                let entries = appearance_theme_entries(self.settings_store.settings());
+                if let Some((row, id)) = next_theme_option(
+                    &entries,
+                    self.settings_theme_preview.as_deref(),
+                    &event.keystroke.key,
+                ) {
+                    self.settings_theme_preview = Some(id.to_string());
+                    self.settings_theme_scroll.scroll_to_item(row);
+                    cx.notify();
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     pub(in crate::workspace) fn language_select_row(
@@ -2230,7 +2659,7 @@ impl WorkspaceApp {
         self.setting_row(
             label_key,
             hint_key,
-            checkbox(&self.tokens, String::new(), checked)
+            checkbox(&self.tokens, label_key.to_owned(), String::new(), checked)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _event, _window, cx| {
@@ -2263,52 +2692,53 @@ impl WorkspaceApp {
         control: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let label = self.i18n.t(label_key);
-        let hint = self.i18n.t(hint_key);
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
-                    .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_sm))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(rgb(self.tokens.ui.text))
-                            .child(self.render_selectable_text_scoped(
-                                "settings-row-label",
-                                label_key,
-                                label,
-                                self.tokens.ui.text,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_xs))
-                            .text_color(rgb(self.tokens.ui.text_muted))
-                            .child(self.render_selectable_text_scoped(
-                                "settings-row-hint",
-                                hint_key,
-                                hint,
-                                self.tokens.ui.text_muted,
-                                cx,
-                            )),
-                    ),
+        let label = self.render_selectable_text_scoped(
+            "settings-row-label",
+            label_key,
+            self.i18n.t(label_key),
+            self.tokens.ui.text,
+            cx,
+        );
+        let hint = (!hint_key.is_empty()).then(|| {
+            self.render_selectable_text_scoped(
+                "settings-row-hint",
+                hint_key,
+                self.i18n.t(hint_key),
+                self.tokens.ui.text_muted,
+                cx,
             )
-            .child(control)
-            .into_any_element()
+        });
+        settings_row(&self.tokens, label, hint, control)
+    }
+}
+
+#[cfg(test)]
+mod theme_select_tests {
+    use super::*;
+
+    #[test]
+    fn theme_navigation_skips_groups_and_scrolls_to_the_actual_row() {
+        let entries = [
+            ThemeSelectEntry::Group("custom"),
+            ThemeSelectEntry::Theme("custom:one".into()),
+            ThemeSelectEntry::Group("oxide"),
+            ThemeSelectEntry::Theme("azurite".into()),
+            ThemeSelectEntry::Group("classic"),
+            ThemeSelectEntry::Theme("tokyo-night".into()),
+        ];
+        for (current, key, expected) in [
+            ("custom:one", "down", (3, "azurite")),
+            ("azurite", "up", (1, "custom:one")),
+            ("azurite", "end", (5, "tokyo-night")),
+            ("tokyo-night", "home", (1, "custom:one")),
+            ("custom:one", "up", (1, "custom:one")),
+            ("tokyo-night", "down", (5, "tokyo-night")),
+        ] {
+            assert_eq!(
+                next_theme_option(&entries, Some(current), key),
+                Some(expected),
+                "{current}: {key}"
+            );
+        }
     }
 }

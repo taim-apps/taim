@@ -13,6 +13,8 @@ use crate::{AiPolicySafetyMode, AiToolChoice, AiToolUsePolicy};
 fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
     AiChatStreamConfig {
         api_protocol: crate::AiApiProtocol::default(),
+        image_input: Default::default(),
+        omit_history_images: false,
         execution_backend: AiExecutionBackend::Provider,
         provider_id: Some("provider".to_string()),
         acp_agent_id: None,
@@ -59,6 +61,361 @@ fn chat_message(id: &str, role: AiChatRole, content: &str) -> AiChatMessage {
         branches: None,
         suggestions: Vec::new(),
     }
+}
+
+#[test]
+fn tool_images_reach_completion_protocols_after_all_tool_results() {
+    let image = AiImageAttachment::new(
+        "screen.png".into(),
+        "image/png".into(),
+        32,
+        32,
+        b"pixel",
+        b"thumb",
+    )
+    .unwrap();
+    let mut assistant = chat_message("assistant", AiChatRole::Assistant, "");
+    assistant.tool_calls = vec![
+        serde_json::json!({"id":"a","name":"screen","arguments":"{}"}),
+        serde_json::json!({"id":"b","name":"state","arguments":"{}"}),
+    ];
+    let mut first = chat_message("first", AiChatRole::Tool, "Captured");
+    first.tool_call_id = Some("a".into());
+    set_message_images(&mut first, vec![image]);
+    let mut second = chat_message("second", AiChatRole::Tool, "Ready");
+    second.tool_call_id = Some("b".into());
+    let messages = [assistant, first, second];
+    let wire = openai_chat_messages(&test_stream_config("mimo"), &messages);
+    assert_eq!(
+        wire.iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["assistant", "tool", "tool", "user"]
+    );
+    assert_eq!(
+        wire[3]["content"][1]["image_url"]["url"],
+        "data:image/png;base64,cGl4ZWw="
+    );
+    assert!(
+        wire[3]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("a")
+    );
+    let wire = crate::streaming::responses_body(&test_stream_config("openai"), &messages);
+    assert_eq!(
+        wire["input"][2]["output"][1]["image_url"],
+        "data:image/png;base64,cGl4ZWw="
+    );
+    for model in ["gemini-3-flash", "gemini-2.5-flash"] {
+        let contents = gemini_chat_contents(&messages, model).1;
+        let parts = &contents[2]["parts"];
+        let image = if model.starts_with("gemini-3") {
+            &parts[0]["functionResponse"]["parts"][0]
+        } else {
+            &parts[2]
+        };
+        assert_eq!(
+            image["inlineData"],
+            serde_json::json!({"mimeType":"image/png","data":"cGl4ZWw="})
+        );
+        assert_eq!(parts[0]["functionResponse"]["name"], "screen");
+        assert_eq!(
+            parts[0]["functionResponse"]["response"]["output"],
+            "Captured"
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_images_do_not_disappear_when_a_text_only_model_returns_them() {
+    let mut message = chat_message("result", AiChatRole::Tool, "Captured");
+    message.tool_call_id = Some("a".into());
+    set_message_images(
+        &mut message,
+        vec![
+            AiImageAttachment::new(
+                "screen.png".into(),
+                "image/png".into(),
+                32,
+                32,
+                b"pixel",
+                b"thumb",
+            )
+            .unwrap(),
+        ],
+    );
+    let mut config = test_stream_config("deepseek");
+    config.model = "deepseek-chat".into();
+    config.omit_history_images = true;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    stream_chat_completion(config, vec![message], tx).await;
+    assert!(
+        matches!(rx.recv().await, Some(AiStreamEvent::Error(error)) if error == "ai_image_model_unsupported")
+    );
+}
+
+#[test]
+fn mimo_preset_discovers_chat_models_and_budgets_images() {
+    let template = providers::provider_template_by_type("mimo");
+    assert_eq!(template.base_url, "https://api.xiaomimimo.com/v1");
+    assert_eq!(
+        template.initial_models,
+        &["mimo-v2.6-pro", "mimo-v2.6-flash"]
+    );
+    assert_eq!(
+        parse_provider_models(
+            "mimo",
+            &serde_json::json!({"data": [
+                {"id": "mimo-v2.6-pro"}, {"id": "mimo-v2.5-tts"},
+                {"id": "mimo-v2.6-flash"}, {"id": "mimo-v2.5-asr"}
+            ]})
+        ),
+        ["mimo-v2.6-flash", "mimo-v2.6-pro"]
+    );
+    for model in [
+        "mimo-v2.6-pro",
+        "mimo-v2.6-flash",
+        "mimo-v2.6-pro-ultraspeed",
+        "mimo-v2.5",
+    ] {
+        assert_eq!(
+            model_image_input("mimo", model, AiImageInput::Auto),
+            Some(true)
+        );
+        assert_eq!(
+            model_context_window(model, &Default::default(), None, &Default::default()),
+            1_000_000
+        );
+        for (width, height, expected) in [
+            (1024, 1024, 1024),
+            (2000, 2000, 3844),
+            (64, 64, 9),
+            (4096, 4096, 8100),
+        ] {
+            let estimate = estimate_image_tokens("mimo", model, width, height);
+            assert_eq!(estimate.tokens, expected, "{model}: {width}x{height}");
+            assert!(estimate.known_rule);
+        }
+    }
+    assert_eq!(
+        model_image_input("mimo", "unlisted-model", AiImageInput::Auto),
+        None
+    );
+}
+
+#[tokio::test]
+async fn unknown_image_model_reaches_the_provider_with_its_attachment() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = test_stream_config("openai_compatible");
+    config.model = "custom-vision-model".into();
+    config.base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut headers = Vec::new();
+        while !headers.ends_with(b"\r\n\r\n") {
+            headers.push(socket.read_u8().await.unwrap());
+        }
+        let headers = String::from_utf8(headers).unwrap();
+        assert!(headers.starts_with("POST /v1/chat/completions HTTP/1.1"));
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().unwrap())
+            })
+            .unwrap();
+        let mut body = vec![0; length];
+        socket.read_exact(&mut body).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["model"], "custom-vision-model");
+        assert_eq!(
+            body["messages"][0]["content"],
+            serde_json::json!([
+                {"type":"image_url", "image_url":{"url":"data:image/png;base64,cGl4ZWw="}}
+            ])
+        );
+        let response = r#"{"choices":[{"message":{"role":"assistant","content":"Image received"},"finish_reason":"stop"}]}"#;
+        socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len()).as_bytes()).await.unwrap();
+    });
+    let mut message = chat_message("image", AiChatRole::User, "");
+    set_message_images(
+        &mut message,
+        vec![
+            AiImageAttachment::new(
+                "screen.png".into(),
+                "image/png".into(),
+                32,
+                32,
+                b"pixel",
+                b"thumb",
+            )
+            .unwrap(),
+        ],
+    );
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        stream_chat_completion(config, vec![message], tx),
+    )
+    .await
+    .unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = rx.recv().await {
+        events.push(event);
+    }
+    assert_eq!(
+        events,
+        vec![
+            AiStreamEvent::Content("Image received".into()),
+            AiStreamEvent::Done
+        ]
+    );
+    server.await.unwrap();
+}
+
+#[test]
+fn image_input_serializes_across_all_completion_protocols_and_keeps_image_only_turns() {
+    use serde_json::json;
+    let image = AiImageAttachment::new(
+        "screen.png".into(),
+        "image/png".into(),
+        1024,
+        1024,
+        b"pixel",
+        b"thumb",
+    )
+    .unwrap();
+    let mut message = chat_message("image", AiChatRole::User, "");
+    set_message_images(&mut message, vec![image]);
+    let mut messages = vec![message];
+    stream_state::normalize_ai_stream_history_for_provider(&mut messages);
+    for provider in [
+        "openai",
+        "openai_compatible",
+        "deepseek",
+        "ollama",
+        "kimi",
+        "glm",
+        "mimo",
+        "xai",
+        "custom_vendor",
+    ] {
+        let config = test_stream_config(provider);
+        assert_eq!(
+            openai_chat_messages(&config, &messages)[0]["content"],
+            json!([
+                {"type":"image_url", "image_url":{"url":"data:image/png;base64,cGl4ZWw="}}
+            ]),
+            "{provider}"
+        );
+    }
+    assert_eq!(
+        gemini_chat_contents(&messages, "gemini-2.5-flash").1[0]["parts"],
+        json!([
+            {"inlineData":{"mimeType":"image/png", "data":"cGl4ZWw="}}
+        ])
+    );
+    assert_eq!(
+        crate::streaming::responses_body(&test_stream_config("openai"), &messages)["input"][0]["content"],
+        json!([
+            {"type":"input_image", "image_url":"data:image/png;base64,cGl4ZWw=", "detail":"auto"}
+        ])
+    );
+    messages[0].content = "Explain".into();
+    assert_eq!(
+        openai_chat_messages(&test_stream_config("ollama"), &messages)[0]["content"][0],
+        json!({"type":"text","text":"Explain"})
+    );
+}
+
+#[test]
+fn image_input_model_switch_preserves_history_and_budgets_the_target_model() {
+    let mut message = chat_message("image", AiChatRole::User, "Describe");
+    set_message_images(
+        &mut message,
+        vec![
+            AiImageAttachment::new(
+                "screen.png".into(),
+                "image/png".into(),
+                1024,
+                1024,
+                b"pixel",
+                b"thumb",
+            )
+            .unwrap(),
+        ],
+    );
+    let original = vec![message];
+    for summary in [
+        stream_state::ai_compaction_summary_messages(&original),
+        stream_state::ai_conversation_summary_messages(&original),
+    ] {
+        assert_eq!(message_images(&summary[1]), message_images(&original[0]));
+        assert!(
+            summary[1]
+                .content
+                .contains("Image 1 belongs to conversation message 1.")
+        );
+    }
+    assert_eq!(
+        message_images(&stream_state::ai_compaction_anchor_snapshot(&original)[0]),
+        message_images(&original[0])
+    );
+    let mut config = test_stream_config("openai");
+    for (model, expected) in [("gpt-4o", 765), ("gpt-4o-mini", 25501), ("gpt-5.4", 1229)] {
+        config.model = model.into();
+        let mut request = original.clone();
+        prepare_image_history(&mut request, &config);
+        assert_eq!(
+            stream_state::ai_message_payload_estimated_tokens(&request[0], "openai")
+                - stream_state::ai_message_estimated_tokens(&request[0]),
+            expected,
+            "{model}"
+        );
+    }
+    config.omit_history_images = true;
+    let mut request = original.clone();
+    prepare_image_history(&mut request, &config);
+    assert!(message_images(&request[0]).is_empty());
+    assert_eq!(
+        request[0].content,
+        "Describe\n[Image 1 omitted: text-only conversation mode.]"
+    );
+    assert_eq!(
+        message_images(&original[0])[0].data.as_deref(),
+        Some("cGl4ZWw=")
+    );
+    assert_eq!(
+        model_image_input("deepseek", "deepseek-chat", AiImageInput::Auto),
+        Some(false)
+    );
+    assert_eq!(
+        model_image_input("openai_compatible", "custom", AiImageInput::Auto),
+        None
+    );
+    assert_eq!(
+        model_image_input("openai_compatible", "custom", AiImageInput::Enabled),
+        Some(true)
+    );
+    let unknown = estimate_image_tokens("openai_compatible", "custom", 1024, 1024);
+    assert_eq!(
+        unknown,
+        AiImageTokenEstimate {
+            tokens: 1369,
+            known_rule: false
+        }
+    );
+    assert_eq!(
+        estimate_image_tokens("openai", "gpt-5.4", 2048, 2048).tokens,
+        3000
+    );
+    assert_eq!(
+        estimate_image_tokens("openai", "gpt-6-astra", 2048, 2048).tokens,
+        4916
+    );
 }
 
 #[test]
@@ -122,75 +479,6 @@ fn orchestrator_skill_tools_are_bounded_read_actions() {
 }
 
 #[test]
-fn v2_terminal_and_connection_tools_reject_legacy_target_authority() {
-    let tools = orchestrator_tool_definitions();
-    for name in [
-        "connect_target",
-        "run_command",
-        "observe_terminal",
-        "send_terminal_input",
-    ] {
-        let tool = tools
-            .iter()
-            .find(|tool| tool.name == name)
-            .expect("v2 tool definition");
-        let properties = tool
-            .parameters
-            .get("properties")
-            .and_then(serde_json::Value::as_object)
-            .expect("v2 tool properties");
-
-        assert_eq!(
-            tool.parameters.get("additionalProperties"),
-            Some(&serde_json::json!(false)),
-            "{name} must reject unknown legacy authority fields"
-        );
-        assert!(
-            !properties.contains_key("target_id"),
-            "{name} must not accept a raw runtime target id"
-        );
-    }
-    let connect_target = tools
-        .iter()
-        .find(|tool| tool.name == "connect_target")
-        .expect("connect target definition");
-    assert_eq!(
-        connect_target
-            .parameters
-            .pointer("/properties/resource_ref/required"),
-        Some(&serde_json::json!(["kind", "id"]))
-    );
-
-    for name in [
-        "read_resource",
-        "write_resource",
-        "transfer_resource",
-        "open_app_surface",
-        "get_state",
-    ] {
-        let tool = tools
-            .iter()
-            .find(|tool| tool.name == name)
-            .expect("v2 tool definition");
-        let properties = tool
-            .parameters
-            .get("properties")
-            .and_then(serde_json::Value::as_object)
-            .expect("v2 tool properties");
-
-        assert_eq!(
-            tool.parameters.get("additionalProperties"),
-            Some(&serde_json::json!(false)),
-            "{name} must reject unknown legacy authority fields"
-        );
-        assert!(
-            !properties.contains_key("target_id"),
-            "{name} must not accept a raw runtime target id"
-        );
-    }
-}
-
-#[test]
 fn orchestrator_v2_authority_inventory_covers_every_tool() {
     let mut inventory = serde_json::json!({
         "list_targets": { "authority": "discovery", "fields": [] },
@@ -232,6 +520,12 @@ fn orchestrator_v2_authority_inventory_covers_every_tool() {
         "list_memory_entries": { "authority": "memory_store", "fields": [] },
         "manage_memory_entry": { "authority": "memory_store", "fields": [] }
     });
+    for name in ["search_web", "read_web_page"] {
+        inventory.as_object_mut().unwrap().insert(
+            name.into(),
+            serde_json::json!({"authority":"global_search_configuration", "fields":[]}),
+        );
+    }
     inventory
         .as_object_mut()
         .expect("the contract inventory is an object")
@@ -291,6 +585,12 @@ fn orchestrator_v2_authority_inventory_covers_every_tool() {
             "{} must never restore v1 raw target authority",
             tool.name
         );
+        if tool.name == "connect_target" {
+            assert_eq!(
+                tool.parameters.pointer("/properties/resource_ref/required"),
+                Some(&serde_json::json!(["kind", "id"]))
+            );
+        }
     }
 }
 
@@ -358,33 +658,7 @@ fn canonical_v2_file_write_preserves_the_approved_argument_object() {
 }
 
 #[test]
-fn creates_provider_without_secret_material() {
-    let template = provider_template_by_type("openai");
-    let provider = new_provider_from_template(
-        template,
-        generated_provider_id("openai", 42),
-        "OpenAI".into(),
-        42,
-    );
-
-    assert_eq!(
-        provider_string(&provider, "type").as_deref(),
-        Some("openai")
-    );
-    assert!(provider.get("defaultModel").is_none());
-    assert!(provider.get("apiKey").is_none());
-    assert!(provider.get("secret").is_none());
-    assert_eq!(
-        provider
-            .get("models")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(1)
-    );
-}
-
-#[test]
-fn settings_provider_mutations_stay_out_of_gpui() {
+fn settings_provider_mutations_preserve_selection_and_exclude_secret_material() {
     let openai = provider_template_by_type("openai");
     let ollama = provider_template_by_type("ollama");
     let mut providers = Vec::new();
@@ -400,6 +674,14 @@ fn settings_provider_mutations_stay_out_of_gpui() {
         "OpenAI".into(),
         1,
     );
+    assert_eq!(
+        provider_string(&providers[0], "type").as_deref(),
+        Some("openai")
+    );
+    assert!(providers[0].get("defaultModel").is_none());
+    assert!(providers[0].get("apiKey").is_none());
+    assert!(providers[0].get("secret").is_none());
+    assert_eq!(providers[0]["models"], serde_json::json!(["gpt-4o-mini"]));
     add_provider_from_template(
         &mut providers,
         &mut active_provider_id,
@@ -476,11 +758,8 @@ fn settings_provider_mutations_stay_out_of_gpui() {
         },
     ));
     assert_eq!(
-        providers[1]
-            .get("models")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(2)
+        providers[1]["models"],
+        serde_json::json!(["llama3.2", "qwen2.5"])
     );
     assert_eq!(
         context_windows["custom-ollama-2"]["llama3.2"].as_i64(),
@@ -1612,19 +1891,14 @@ fn chat_persistence_hydrates_round_summaries_from_transcript() {
 }
 
 #[test]
-fn chat_persistence_preserves_message_branches() {
+fn chat_persistence_loads_metadata_before_suggestions_and_message_branches() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("chat_history.redb");
     let store = AiChatPersistenceStore::new(&path);
     let mut state = AiChatState::default();
-    let conversation_id = state.create_conversation(
-        "conversation-branches".into(),
-        Some("Branch".into()),
-        42,
-        None,
-    );
-    let mut edited = chat_message("message-live", AiChatRole::User, "new prompt");
-    edited.branches = Some(AiMessageBranches {
+    let older = state.create_conversation("older".into(), Some("Older".into()), 1, None);
+    let mut older_message = chat_message("older-message", AiChatRole::User, "old");
+    older_message.branches = Some(AiMessageBranches {
         refs: Default::default(),
         total: 2,
         active_index: 1,
@@ -1636,67 +1910,24 @@ fn chat_persistence_preserves_message_branches() {
             ],
         )]),
     });
-    state.add_message(&conversation_id, edited);
-
-    store.save_state(state).unwrap();
-    let reloaded = store.load_state().unwrap();
-    let message = &reloaded.conversations[0].messages[0];
-    let branches = message.branches.as_ref().unwrap();
-    assert_eq!(branches.total, 2);
-    assert_eq!(branches.active_index, 1);
-    assert_eq!(branches.tails[&0][0].content, "old prompt");
-    assert_eq!(branches.tails[&0][1].content, "old reply");
-}
-
-#[test]
-fn chat_persistence_preserves_follow_up_suggestions() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("chat_history.redb");
-    let store = AiChatPersistenceStore::new(&path);
-    let mut state = AiChatState::default();
-    let conversation_id = state.create_conversation(
-        "conversation-suggestions".into(),
-        Some("Suggestions".into()),
-        42,
-        None,
-    );
-    let mut reply = chat_message("reply", AiChatRole::Assistant, "Answer");
+    state.add_message(&older, older_message);
+    let newer = state.create_conversation("newer".into(), Some("Newer".into()), 3, None);
+    let mut reply = chat_message("newer-message", AiChatRole::Assistant, "new");
     reply.suggestions = vec![AiFollowUpSuggestion {
         icon: "Zap".into(),
         text: "Run deploy".into(),
     }];
-    state.add_message(&conversation_id, reply);
-
-    store.save_state(state).unwrap();
-    let reloaded = store.load_state().unwrap();
-    let message = &reloaded.conversations[0].messages[0];
-    assert_eq!(message.suggestions.len(), 1);
-    assert_eq!(message.suggestions[0].icon, "Zap");
-    assert_eq!(message.suggestions[0].text, "Run deploy");
-}
-
-#[test]
-fn chat_persistence_loads_metadata_first_and_conversation_on_demand() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("chat_history.redb");
-    let store = AiChatPersistenceStore::new(&path);
-    let mut state = AiChatState::default();
-    let older = state.create_conversation("older".into(), Some("Older".into()), 1, None);
-    state.add_message(
-        &older,
-        chat_message("older-message", AiChatRole::User, "old"),
-    );
-    let newer = state.create_conversation("newer".into(), Some("Newer".into()), 3, None);
-    state.add_message(
-        &newer,
-        chat_message("newer-message", AiChatRole::User, "new"),
-    );
+    state.add_message(&newer, reply);
     store.save_state(state).unwrap();
 
     let reloaded = store.load_state().unwrap();
     assert_eq!(reloaded.active_conversation_id.as_deref(), Some("newer"));
     assert!(reloaded.conversations[0].messages_loaded);
     assert_eq!(reloaded.conversations[0].messages[0].content, "new");
+    let suggestions = &reloaded.conversations[0].messages[0].suggestions;
+    assert_eq!(suggestions.len(), 1);
+    assert_eq!(suggestions[0].icon, "Zap");
+    assert_eq!(suggestions[0].text, "Run deploy");
     assert!(!reloaded.conversations[1].messages_loaded);
     assert!(reloaded.conversations[1].messages.is_empty());
     assert_eq!(reloaded.conversations[1].message_count, 1);
@@ -1704,17 +1935,18 @@ fn chat_persistence_loads_metadata_first_and_conversation_on_demand() {
     let older_full = store.load_conversation("older").unwrap().unwrap();
     assert!(older_full.messages_loaded);
     assert_eq!(older_full.messages[0].content, "old");
+    let branches = older_full.messages[0].branches.as_ref().unwrap();
+    assert_eq!(branches.total, 2);
+    assert_eq!(branches.active_index, 1);
+    assert_eq!(branches.tails[&0][0].content, "old prompt");
+    assert_eq!(branches.tails[&0][1].content, "old reply");
 }
 
 #[test]
-fn chat_persistence_keeps_more_than_legacy_conversation_limit() {
+fn chat_persistence_keeps_all_conversations_and_long_histories_across_repeated_saves() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("chat_history.redb");
-    let store = AiChatPersistenceStore::new(&path);
+    let store = AiChatPersistenceStore::new(&dir.path().join("chat_history.redb"));
     let mut state = AiChatState::default();
-
-    // Conversation metadata is cheap to load and must not be truncated because
-    // a later full-state save treats absent IDs as explicit deletions.
     for index in 0..125 {
         state.create_conversation(
             format!("conversation-{index}"),
@@ -1723,39 +1955,39 @@ fn chat_persistence_keeps_more_than_legacy_conversation_limit() {
             None,
         );
     }
-    store.save_state(state).unwrap();
-
-    let reloaded = store.load_state().unwrap();
-    assert_eq!(reloaded.conversations.len(), 125);
-    store.save_state(reloaded).unwrap();
-    assert!(store.load_conversation("conversation-0").unwrap().is_some());
-}
-
-#[test]
-fn chat_persistence_preserves_long_history_across_repeated_saves() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("chat_history.redb");
-    let store = AiChatPersistenceStore::new(&path);
-    let mut state = AiChatState::default();
     let conversation_id =
-        state.create_conversation("long-conversation".into(), Some("Long".into()), 1, None);
-
-    // Cross the former 2,000-message retention boundary with distinguishable content.
+        state.create_conversation("long-conversation".into(), Some("Long".into()), 1000, None);
     for index in 0..2_105 {
-        state.add_message(
-            &conversation_id,
-            chat_message(
-                &format!("message-{index}"),
-                AiChatRole::User,
-                &format!("content-{index}"),
-            ),
+        let mut message = chat_message(
+            &format!("message-{index}"),
+            AiChatRole::User,
+            &format!("content-{index}"),
         );
+        // Equal timestamps preserve the insertion-order contract; the active history is newer.
+        message.timestamp_ms = 1000;
+        state.add_message(&conversation_id, message);
     }
     store.save_state(state).unwrap();
 
     for _ in 0..2 {
         let reloaded = store.load_state().unwrap();
-        let messages = &reloaded.conversations[0].messages;
+        assert_eq!(
+            reloaded
+                .conversations
+                .iter()
+                .map(|conversation| conversation.id.clone())
+                .collect::<std::collections::BTreeSet<_>>(),
+            (0..125)
+                .map(|index| format!("conversation-{index}"))
+                .chain(std::iter::once("long-conversation".to_string()))
+                .collect::<std::collections::BTreeSet<_>>()
+        );
+        let messages = &reloaded
+            .conversations
+            .iter()
+            .find(|conversation| conversation.id == "long-conversation")
+            .unwrap()
+            .messages;
         assert_eq!(
             messages
                 .iter()
@@ -1766,6 +1998,14 @@ fn chat_persistence_preserves_long_history_across_repeated_saves() {
                 .collect::<Vec<_>>()
         );
         store.save_state(reloaded).unwrap();
+        assert_eq!(
+            store
+                .load_conversation("conversation-0")
+                .unwrap()
+                .unwrap()
+                .title,
+            "Conversation 0"
+        );
     }
 }
 
@@ -1787,49 +2027,22 @@ fn assistant_tool_call_message(
     thinking_content: Option<&str>,
     tool_call_id: &str,
 ) -> AiChatMessage {
-    AiChatMessage {
-        id: id.into(),
-        role: AiChatRole::Assistant,
-        content: content.into(),
-        timestamp_ms: 2,
-        model: None,
-        context: None,
-        is_streaming: false,
-        thinking_content: thinking_content.map(str::to_string),
-        metadata: None,
-        tool_call_id: None,
-        tool_calls: vec![serde_json::json!({
-            "id": tool_call_id,
-            "name": "open_app_surface",
-            "arguments": "{\"surface\":\"local_terminal\"}"
-        })],
-        turn: None,
-        transcript_ref: None,
-        summary_ref: None,
-        branches: None,
-        suggestions: Vec::new(),
-    }
+    let mut message = chat_message(id, AiChatRole::Assistant, content);
+    message.timestamp_ms = 2;
+    message.thinking_content = thinking_content.map(str::to_string);
+    message.tool_calls = vec![serde_json::json!({
+        "id": tool_call_id,
+        "name": "open_app_surface",
+        "arguments": "{\"surface\":\"local_terminal\"}"
+    })];
+    message
 }
 
 fn tool_result_message(id: &str, tool_call_id: &str) -> AiChatMessage {
-    AiChatMessage {
-        id: id.into(),
-        role: AiChatRole::Tool,
-        content: "{\"ok\":true}".into(),
-        timestamp_ms: 3,
-        model: None,
-        context: None,
-        is_streaming: false,
-        thinking_content: None,
-        metadata: None,
-        tool_call_id: Some(tool_call_id.into()),
-        tool_calls: Vec::new(),
-        turn: None,
-        transcript_ref: None,
-        summary_ref: None,
-        branches: None,
-        suggestions: Vec::new(),
-    }
+    let mut message = chat_message(id, AiChatRole::Tool, "{\"ok\":true}");
+    message.timestamp_ms = 3;
+    message.tool_call_id = Some(tool_call_id.into());
+    message
 }
 
 #[test]
@@ -1889,7 +2102,7 @@ fn gemini_messages_merge_roles_and_system_instruction() {
         chat_message("3", AiChatRole::User, "two"),
         chat_message("4", AiChatRole::Assistant, "answer"),
     ];
-    let (system, contents) = gemini_chat_contents(&messages);
+    let (system, contents) = gemini_chat_contents(&messages, "gemini-2.5-flash");
     assert_eq!(system.as_deref(), Some("sys"));
     assert_eq!(contents[0]["role"], "user");
     assert_eq!(contents[0]["parts"][0]["text"], "one");
@@ -1901,7 +2114,7 @@ fn gemini_messages_merge_roles_and_system_instruction() {
         chat_message("2", AiChatRole::System, ""),
         chat_message("3", AiChatRole::User, "one"),
     ];
-    let (system, _) = gemini_chat_contents(&messages);
+    let (system, _) = gemini_chat_contents(&messages, "gemini-2.5-flash");
     assert_eq!(system.as_deref(), Some("sys\n\n"));
 
     let messages = vec![
@@ -1909,7 +2122,7 @@ fn gemini_messages_merge_roles_and_system_instruction() {
         chat_message("2", AiChatRole::System, "sys"),
         chat_message("3", AiChatRole::User, "one"),
     ];
-    let (system, _) = gemini_chat_contents(&messages);
+    let (system, _) = gemini_chat_contents(&messages, "gemini-2.5-flash");
     assert_eq!(system.as_deref(), Some("sys"));
 
     let body = gemini_chat_body(
@@ -1998,7 +2211,7 @@ fn gemini_signed_parts_round_trip_without_rebuilding() {
     }
     set_ai_provider_parts(&mut assistant, "gemini", provider_parts);
 
-    let (_, contents) = gemini_chat_contents(&[assistant]);
+    let (_, contents) = gemini_chat_contents(&[assistant], "gemini-2.5-flash");
 
     assert_eq!(
         contents[1]["parts"],
@@ -2117,6 +2330,11 @@ fn deepseek_flash_template_has_current_name_and_capabilities() {
         "deepseek-v4-flash-vision-exp",
     ] {
         assert_eq!(
+            model_image_input("deepseek", model, AiImageInput::Auto),
+            Some(true),
+            "{model}"
+        );
+        assert_eq!(
             model_context_window(
                 model,
                 &serde_json::Map::new(),
@@ -2126,6 +2344,10 @@ fn deepseek_flash_template_has_current_name_and_capabilities() {
             1_048_576
         );
     }
+    assert_eq!(
+        model_image_input("deepseek", "deepseek-v4-pro", AiImageInput::Auto),
+        Some(false)
+    );
     let capability = model_reasoning_capability("deepseek", "deepseek-flash");
     assert!(capability.known_model);
     assert_eq!(

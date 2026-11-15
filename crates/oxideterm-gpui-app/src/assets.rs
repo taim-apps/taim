@@ -31,11 +31,15 @@ pub(crate) enum LucideIcon {
     ArrowUp,
     ArrowUpDown,
     ArrowUpAZ,
+    Battery,
+    BatteryFull,
     Bell,
+    Bluetooth,
     BookOpen,
     Bot,
     Brain,
     Cable,
+    CalendarClock,
     Check,
     CheckCircle,
     CheckSquare,
@@ -49,6 +53,7 @@ pub(crate) enum LucideIcon {
     Copy,
     CornerDownLeft,
     Cpu,
+    Docker,
     Download,
     Eye,
     EyeOff,
@@ -74,6 +79,7 @@ pub(crate) enum LucideIcon {
     FolderOpen,
     Gauge,
     GitFork,
+    Gpu,
     Hash,
     HardDrive,
     HelpCircle,
@@ -88,6 +94,7 @@ pub(crate) enum LucideIcon {
     Layers,
     LayoutList,
     ListChecks,
+    ListFilter,
     ListTree,
     Link2,
     LoaderCircle,
@@ -95,10 +102,13 @@ pub(crate) enum LucideIcon {
     MessageSquare,
     MoreVertical,
     Monitor,
+    Moon,
     MemoryStick,
     Network,
+    Package,
     PanelLeft,
     PanelLeftClose,
+    PanelRight,
     PanelRightClose,
     Pencil,
     Pause,
@@ -116,6 +126,7 @@ pub(crate) enum LucideIcon {
     Search,
     Scissors,
     Server,
+    ServerCog,
     Settings,
     Shield,
     ShieldAlert,
@@ -125,11 +136,15 @@ pub(crate) enum LucideIcon {
     SplitSquareHorizontal,
     SplitSquareVertical,
     Square,
+    SquareActivity,
     Star,
     StopCircle,
+    Sun,
     Terminal,
+    Thermometer,
     Trash2,
     Upload,
+    UserRound,
     Wifi,
     WifiOff,
     Wrench,
@@ -159,11 +174,15 @@ impl LucideIcon {
             "arrowup" => Self::ArrowUp,
             "arrowupdown" => Self::ArrowUpDown,
             "arrowupaz" => Self::ArrowUpAZ,
+            "battery" => Self::Battery,
+            "batteryfull" => Self::BatteryFull,
             "bell" => Self::Bell,
+            "bluetooth" => Self::Bluetooth,
             "bookopen" => Self::BookOpen,
             "bot" => Self::Bot,
             "brain" => Self::Brain,
             "cable" => Self::Cable,
+            "calendarclock" => Self::CalendarClock,
             "check" => Self::Check,
             "checkcircle" => Self::CheckCircle,
             "checksquare" => Self::CheckSquare,
@@ -177,6 +196,7 @@ impl LucideIcon {
             "copy" => Self::Copy,
             "cornerdownleft" => Self::CornerDownLeft,
             "cpu" => Self::Cpu,
+            "docker" => Self::Docker,
             "download" => Self::Download,
             "eye" => Self::Eye,
             "eyeoff" => Self::EyeOff,
@@ -202,6 +222,7 @@ impl LucideIcon {
             "folderopen" => Self::FolderOpen,
             "gauge" => Self::Gauge,
             "gitfork" => Self::GitFork,
+            "gpu" => Self::Gpu,
             "hash" => Self::Hash,
             "harddrive" => Self::HardDrive,
             "helpcircle" => Self::HelpCircle,
@@ -216,6 +237,7 @@ impl LucideIcon {
             "layers" => Self::Layers,
             "layoutlist" => Self::LayoutList,
             "listchecks" => Self::ListChecks,
+            "listfilter" => Self::ListFilter,
             "listtree" => Self::ListTree,
             "link" | "link2" => Self::Link2,
             "loader" | "loadercircle" => Self::LoaderCircle,
@@ -223,10 +245,13 @@ impl LucideIcon {
             "messagesquare" => Self::MessageSquare,
             "morevertical" => Self::MoreVertical,
             "monitor" => Self::Monitor,
+            "moon" => Self::Moon,
             "memorystick" => Self::MemoryStick,
             "network" => Self::Network,
+            "package" => Self::Package,
             "panelleft" => Self::PanelLeft,
             "panelleftclose" => Self::PanelLeftClose,
+            "panelright" => Self::PanelRight,
             "panelrightclose" => Self::PanelRightClose,
             "pencil" => Self::Pencil,
             "pause" => Self::Pause,
@@ -244,6 +269,7 @@ impl LucideIcon {
             "search" => Self::Search,
             "scissors" => Self::Scissors,
             "server" => Self::Server,
+            "servercog" => Self::ServerCog,
             "settings" => Self::Settings,
             "shield" => Self::Shield,
             "shieldalert" => Self::ShieldAlert,
@@ -253,11 +279,15 @@ impl LucideIcon {
             "splitsquarehorizontal" | "squaresplithorizontal" => Self::SplitSquareHorizontal,
             "splitsquarevertical" | "squaresplitvertical" => Self::SplitSquareVertical,
             "square" => Self::Square,
+            "squareactivity" => Self::SquareActivity,
             "star" => Self::Star,
+            "sun" => Self::Sun,
             "stopcircle" | "circlestop" => Self::StopCircle,
             "terminal" => Self::Terminal,
+            "thermometer" => Self::Thermometer,
             "trash" | "trash2" => Self::Trash2,
             "upload" => Self::Upload,
+            "user" | "userround" => Self::UserRound,
             "wifi" => Self::Wifi,
             "wifioff" => Self::WifiOff,
             "wrench" => Self::Wrench,
@@ -282,11 +312,15 @@ impl LucideIcon {
             Self::ArrowUp => "lucide/arrow-up.svg",
             Self::ArrowUpDown => "lucide/arrow-up-down.svg",
             Self::ArrowUpAZ => "lucide/arrow-up-a-z.svg",
+            Self::Battery => "lucide/battery.svg",
+            Self::BatteryFull => "lucide/battery-full.svg",
             Self::Bell => "lucide/bell.svg",
+            Self::Bluetooth => "lucide/bluetooth.svg",
             Self::BookOpen => "lucide/book-open.svg",
             Self::Bot => "lucide/bot.svg",
             Self::Brain => "lucide/brain.svg",
             Self::Cable => "lucide/cable.svg",
+            Self::CalendarClock => "lucide/calendar-clock.svg",
             Self::Check => "lucide/check.svg",
             Self::CheckCircle => "lucide/check-circle.svg",
             Self::CheckSquare => "lucide/check-square.svg",
@@ -300,6 +334,7 @@ impl LucideIcon {
             Self::Copy => "lucide/copy.svg",
             Self::CornerDownLeft => "lucide/corner-down-left.svg",
             Self::Cpu => "lucide/cpu.svg",
+            Self::Docker => "material-icons/docker.svg",
             Self::Download => "lucide/download.svg",
             Self::Eye => "lucide/eye.svg",
             Self::EyeOff => "lucide/eye-off.svg",
@@ -325,6 +360,7 @@ impl LucideIcon {
             Self::FolderOpen => "lucide/folder-open.svg",
             Self::Gauge => "lucide/gauge.svg",
             Self::GitFork => "lucide/git-fork.svg",
+            Self::Gpu => "lucide/gpu.svg",
             Self::Hash => "lucide/hash.svg",
             Self::HardDrive => "lucide/hard-drive.svg",
             Self::HelpCircle => "lucide/help-circle.svg",
@@ -339,6 +375,7 @@ impl LucideIcon {
             Self::Layers => "lucide/layers.svg",
             Self::LayoutList => "lucide/layout-list.svg",
             Self::ListChecks => "lucide/list-checks.svg",
+            Self::ListFilter => "lucide/list-filter.svg",
             Self::ListTree => "lucide/list-tree.svg",
             Self::Link2 => "lucide/link-2.svg",
             Self::LoaderCircle => "lucide/loader-circle.svg",
@@ -346,10 +383,13 @@ impl LucideIcon {
             Self::MessageSquare => "lucide/message-square.svg",
             Self::MoreVertical => "lucide/more-vertical.svg",
             Self::Monitor => "lucide/monitor.svg",
+            Self::Moon => "lucide/moon.svg",
             Self::MemoryStick => "lucide/memory-stick.svg",
             Self::Network => "lucide/network.svg",
+            Self::Package => "lucide/package.svg",
             Self::PanelLeft => "lucide/panel-left.svg",
             Self::PanelLeftClose => "lucide/panel-left-close.svg",
+            Self::PanelRight => "lucide/panel-right.svg",
             Self::PanelRightClose => "lucide/panel-right-close.svg",
             Self::Pencil => "lucide/pencil.svg",
             Self::Pause => "lucide/pause.svg",
@@ -367,6 +407,7 @@ impl LucideIcon {
             Self::Search => "lucide/search.svg",
             Self::Scissors => "lucide/scissors.svg",
             Self::Server => "lucide/server.svg",
+            Self::ServerCog => "lucide/server-cog.svg",
             Self::Settings => "lucide/settings.svg",
             Self::Shield => "lucide/shield.svg",
             Self::ShieldAlert => "lucide/shield-alert.svg",
@@ -376,11 +417,15 @@ impl LucideIcon {
             Self::SplitSquareHorizontal => "lucide/square-split-horizontal.svg",
             Self::SplitSquareVertical => "lucide/square-split-vertical.svg",
             Self::Square => "lucide/square.svg",
+            Self::SquareActivity => "lucide/square-activity.svg",
             Self::Star => "lucide/star.svg",
             Self::StopCircle => "lucide/circle-stop.svg",
+            Self::Sun => "lucide/sun.svg",
             Self::Terminal => "lucide/terminal.svg",
+            Self::Thermometer => "lucide/thermometer.svg",
             Self::Trash2 => "lucide/trash-2.svg",
             Self::Upload => "lucide/upload.svg",
+            Self::UserRound => "lucide/user-round.svg",
             Self::Wifi => "lucide/wifi.svg",
             Self::WifiOff => "lucide/wifi-off.svg",
             Self::Wrench => "lucide/wrench.svg",
@@ -390,6 +435,60 @@ impl LucideIcon {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct DistroIcon {
+    pub(crate) id: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) path: &'static str,
+    pub(crate) bytes: &'static [u8],
+}
+
+// Distribution artwork is bundled with source attribution and brand usage notes.
+pub(crate) const DISTRO_ICONS: &[DistroIcon] = &[
+    DistroIcon {
+        id: "ubuntu",
+        name: "Ubuntu",
+        path: "distro-icons/ubuntu.svg",
+        bytes: include_bytes!("../resources/distro-icons/ubuntu.svg"),
+    },
+    DistroIcon {
+        id: "archlinux",
+        name: "Arch Linux",
+        path: "distro-icons/archlinux.svg",
+        bytes: include_bytes!("../resources/distro-icons/archlinux.svg"),
+    },
+    DistroIcon {
+        id: "debian",
+        name: "Debian",
+        path: "distro-icons/debian.svg",
+        bytes: include_bytes!("../resources/distro-icons/debian.svg"),
+    },
+    DistroIcon {
+        id: "gentoo",
+        name: "Gentoo",
+        path: "distro-icons/gentoo.svg",
+        bytes: include_bytes!("../resources/distro-icons/gentoo.svg"),
+    },
+    DistroIcon {
+        id: "nixos",
+        name: "NixOS",
+        path: "distro-icons/nixos.svg",
+        bytes: include_bytes!("../resources/distro-icons/nixos.svg"),
+    },
+    DistroIcon {
+        id: "rocky",
+        name: "Rocky Linux",
+        path: "distro-icons/rocky.svg",
+        bytes: include_bytes!("../resources/distro-icons/rocky.svg"),
+    },
+    DistroIcon {
+        id: "linuxmint",
+        name: "Linux Mint",
+        path: "distro-icons/linuxmint.svg",
+        bytes: include_bytes!("../resources/distro-icons/linuxmint.svg"),
+    },
+];
+
 pub(crate) struct NativeAssets;
 
 impl AssetSource for NativeAssets {
@@ -397,10 +496,14 @@ impl AssetSource for NativeAssets {
         if let Some((_, face)) = SVG_FONTS.iter().find(|(name, _)| *name == path) {
             return face.load().map(|bytes| Some(Cow::Owned(bytes)));
         }
+        if let Some(icon) = DISTRO_ICONS.iter().find(|icon| icon.path == path) {
+            return Ok(Some(Cow::Borrowed(icon.bytes)));
+        }
         if let Some(bytes) = oxideterm_gpui_ui::file_icons::load_asset(path) {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
         let svg = match path {
+            "icons/oxide-mark.svg" => include_str!("../resources/icons/oxide-mark.svg"),
             "window-controls/minimize.svg" => WINDOW_CONTROL_MINIMIZE,
             "window-controls/maximize.svg" => WINDOW_CONTROL_MAXIMIZE,
             "window-controls/restore.svg" => WINDOW_CONTROL_RESTORE,
@@ -418,11 +521,15 @@ impl AssetSource for NativeAssets {
             "lucide/arrow-up.svg" => ARROW_UP,
             "lucide/arrow-up-down.svg" => ARROW_UP_DOWN,
             "lucide/arrow-up-a-z.svg" => ARROW_UP_A_Z,
+            "lucide/battery.svg" => BATTERY,
+            "lucide/battery-full.svg" => BATTERY_FULL,
             "lucide/bell.svg" => BELL,
+            "lucide/bluetooth.svg" => BLUETOOTH,
             "lucide/book-open.svg" => BOOK_OPEN,
             "lucide/bot.svg" => BOT,
             "lucide/brain.svg" => BRAIN,
             "lucide/cable.svg" => CABLE,
+            "lucide/calendar-clock.svg" => CALENDAR_CLOCK,
             "lucide/check.svg" => CHECK,
             "lucide/check-circle.svg" => CHECK_CIRCLE,
             "lucide/check-square.svg" => CHECK_SQUARE,
@@ -467,6 +574,7 @@ impl AssetSource for NativeAssets {
             "lucide/folder-plus.svg" => FOLDER_PLUS,
             "lucide/gauge.svg" => GAUGE,
             "lucide/git-fork.svg" => GIT_FORK,
+            "lucide/gpu.svg" => GPU,
             "lucide/hash.svg" => HASH,
             "lucide/hard-drive.svg" => HARD_DRIVE,
             "lucide/help-circle.svg" => HELP_CIRCLE,
@@ -487,13 +595,17 @@ impl AssetSource for NativeAssets {
             "lucide/message-square.svg" => MESSAGE_SQUARE,
             "lucide/list-tree.svg" => LIST_TREE,
             "lucide/list-checks.svg" => LIST_CHECKS,
+            "lucide/list-filter.svg" => LIST_FILTER,
             "lucide/more-horizontal.svg" => MORE_HORIZONTAL,
             "lucide/more-vertical.svg" => MORE_VERTICAL,
             "lucide/monitor.svg" => MONITOR,
+            "lucide/moon.svg" => MOON,
             "lucide/memory-stick.svg" => MEMORY_STICK,
             "lucide/network.svg" => NETWORK,
+            "lucide/package.svg" => PACKAGE,
             "lucide/panel-left.svg" => PANEL_LEFT,
             "lucide/panel-left-close.svg" => PANEL_LEFT_CLOSE,
+            "lucide/panel-right.svg" => PANEL_RIGHT,
             "lucide/panel-right-close.svg" => PANEL_RIGHT_CLOSE,
             "lucide/pencil.svg" => PENCIL,
             "lucide/pin.svg" => PIN,
@@ -511,6 +623,7 @@ impl AssetSource for NativeAssets {
             "lucide/search.svg" => SEARCH,
             "lucide/scissors.svg" => SCISSORS,
             "lucide/server.svg" => SERVER,
+            "lucide/server-cog.svg" => SERVER_COG,
             "lucide/settings.svg" => SETTINGS,
             "lucide/shield.svg" => SHIELD,
             "lucide/shield-alert.svg" => SHIELD_ALERT,
@@ -521,11 +634,15 @@ impl AssetSource for NativeAssets {
             "lucide/square-split-horizontal.svg" => SQUARE_SPLIT_HORIZONTAL,
             "lucide/square-split-vertical.svg" => SQUARE_SPLIT_VERTICAL,
             "lucide/square.svg" => SQUARE,
+            "lucide/square-activity.svg" => SQUARE_ACTIVITY,
             "lucide/star.svg" => STAR,
             "lucide/circle-stop.svg" => CIRCLE_STOP,
+            "lucide/sun.svg" => SUN,
             "lucide/terminal.svg" => TERMINAL,
+            "lucide/thermometer.svg" => THERMOMETER,
             "lucide/trash-2.svg" => TRASH_2,
             "lucide/upload.svg" => UPLOAD,
+            "lucide/user-round.svg" => USER_ROUND,
             "lucide/wifi.svg" => WIFI,
             "lucide/wifi-off.svg" => WIFI_OFF,
             "lucide/wrench.svg" => WRENCH,
@@ -623,6 +740,7 @@ impl AssetSource for NativeAssets {
                 "lock.svg",
                 "list-tree.svg",
                 "list-checks.svg",
+                "list-filter.svg",
                 "memory-stick.svg",
                 "message-square.svg",
                 "more-horizontal.svg",
@@ -631,6 +749,7 @@ impl AssetSource for NativeAssets {
                 "network.svg",
                 "panel-left.svg",
                 "panel-left-close.svg",
+                "panel-right.svg",
                 "panel-right-close.svg",
                 "pencil.svg",
                 "pin.svg",
@@ -681,6 +800,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn distribution_assets_render_in_color_through_the_native_image_pipeline() {
+        let assets = NativeAssets;
+        let renderer = gpui::SvgRenderer::new(std::sync::Arc::new(NativeAssets));
+        for icon in DISTRO_ICONS {
+            let bytes = assets
+                .load(icon.path)
+                .unwrap()
+                .expect("bundled distribution icon");
+            let svg = renderer.parse_svg(&bytes).unwrap();
+            let image = renderer
+                .render_parsed(
+                    &svg,
+                    gpui::SvgSize::Size(gpui::Size::new(
+                        gpui::DevicePixels(24),
+                        gpui::DevicePixels(24),
+                    )),
+                )
+                .unwrap();
+            assert!(
+                image.as_bytes(0).unwrap().chunks_exact(4).any(|pixel| {
+                    let brightest = pixel[0].max(pixel[1]).max(pixel[2]);
+                    let darkest = pixel[0].min(pixel[1]).min(pixel[2]);
+                    pixel[3] > 128 && brightest - darkest > 20
+                }),
+                "{} lost its brand colors",
+                icon.id
+            );
+        }
+    }
+
+    #[test]
     fn svg_font_assets_are_loadable_and_keep_latin_and_cjk_coverage() {
         let assets = NativeAssets;
         let paths = assets.list("fonts").unwrap();
@@ -725,6 +875,24 @@ mod tests {
 
 // Lucide icons are from lucide, licensed ISC. Settings navigation icons match
 // the lucide-react v0.577.0 package used by the Tauri frontend.
+// These four icons come from https://github.com/lucide-icons/lucide/tree/main/icons.
+// ISC License — Copyright (c) 2026 Lucide Icons and Contributors
+//
+// Permission to use, copy, modify, and/or distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+const SERVER_COG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.852 14.772-.383.923"/><path d="M13.148 14.772a3 3 0 1 0-2.296-5.544l-.383-.923"/><path d="m13.148 9.228.383-.923"/><path d="m13.53 15.696-.382-.924a3 3 0 1 1-2.296-5.544"/><path d="m14.772 10.852.923-.383"/><path d="m14.772 13.148.923.383"/><path d="M4.5 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-.5"/><path d="M4.5 14H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-.5"/><path d="M6 18h.01"/><path d="M6 6h.01"/><path d="m9.228 10.852-.923-.383"/><path d="m9.228 13.148-.923.383"/></svg>"#;
+const CALENDAR_CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338"/><path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/></svg>"#;
+const GPU: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17h18a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H2"/><path d="M2 21V3"/><path d="M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3"/><circle cx="16" cy="11" r="2"/><circle cx="8" cy="11" r="2"/></svg>"#;
+const PACKAGE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>"#;
 const ACTIVITY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>"#;
 const ALERT_CIRCLE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>"#;
 const ALERT_TRIANGLE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>"#;
@@ -737,7 +905,10 @@ const ARROW_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" 
 const ARROW_UP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>"#;
 const ARROW_UP_DOWN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></svg>"#;
 const ARROW_UP_A_Z: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/><path d="M20 8h-5"/><path d="M15 10V6.5a2.5 2.5 0 0 1 5 0V10"/><path d="M15 14h5l-5 6h5"/></svg>"#;
+const BATTERY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="22" x2="22" y1="11" y2="13"/></svg>"#;
+const BATTERY_FULL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="10" x="2" y="7" rx="2" ry="2"/><line x1="6" x2="6" y1="9" y2="15"/><line x1="10" x2="10" y1="9" y2="15"/><line x1="14" x2="14" y1="9" y2="15"/><line x1="22" x2="22" y1="11" y2="13"/></svg>"#;
 const BELL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg>"#;
+const BLUETOOTH: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>"#;
 const BOOK_OPEN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>"#;
 const BOT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>"#;
 const CABLE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 19a1 1 0 0 1-1-1v-2a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2a1 1 0 0 1-1 1z"/><path d="M17 21v-2"/><path d="M19 14V6.5a1 1 0 0 0-7 0v11a1 1 0 0 1-7 0V10"/><path d="M21 21v-2"/><path d="M3 5V3"/><path d="M4 10a2 2 0 0 1-2-2V6a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2a2 2 0 0 1-2 2z"/><path d="M7 5V3"/></svg>"#;
@@ -803,12 +974,16 @@ const LOADER_CIRCLE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24
 const LOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>"#;
 const LIST_TREE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></svg>"#;
 const LIST_CHECKS: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></svg>"#;
+const LIST_FILTER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/></svg>"#;
 const MORE_HORIZONTAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>"#;
 const MONITOR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>"#;
+const MOON: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>"#;
+const SUN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>"#;
 const MEMORY_STICK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 19v-3"/><path d="M10 19v-3"/><path d="M14 19v-3"/><path d="M18 19v-3"/><path d="M8 11V9"/><path d="M16 11V9"/><path d="M12 11V9"/><path d="M2 15h20"/><path d="M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/></svg>"#;
 const NETWORK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></svg>"#;
 const PANEL_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>"#;
 const PANEL_LEFT_CLOSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>"#;
+const PANEL_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>"#;
 const PANEL_RIGHT_CLOSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></svg>"#;
 const PENCIL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>"#;
 const PIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>"#;
@@ -834,10 +1009,14 @@ const SPARKLES: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" hei
 const SQUARE_SPLIT_HORIZONTAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 19H5c-1 0-2-1-2-2V7c0-1 1-2 2-2h3"/><path d="M16 5h3c1 0 2 1 2 2v10c0 1-1 2-2 2h-3"/><line x1="12" x2="12" y1="4" y2="20"/></svg>"#;
 const SQUARE_SPLIT_VERTICAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8V5c0-1 1-2 2-2h10c1 0 2 1 2 2v3"/><path d="M19 16v3c0 1-1 2-2 2H7c-1 0-2-1-2-2v-3"/><line x1="4" x2="20" y1="12" y2="12"/></svg>"#;
 const SQUARE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>"#;
+const SQUARE_ACTIVITY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h2l2 5 2-9 2 5h2"/></svg>"#;
 const STAR: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/></svg>"#;
 const TERMINAL: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>"#;
+const THERMOMETER: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></svg>"#;
 const TRASH_2: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>"#;
 const UPLOAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>"#;
+const USER_ROUND: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20a6 6 0 0 0-12 0"/><circle cx="12" cy="10" r="4"/></svg>"#;
+
 const WIFI: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg>"#;
 const WIFI_OFF: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg>"#;
 const X: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>"#;

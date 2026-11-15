@@ -27,6 +27,26 @@ impl From<&SavedConnection> for OxideExportConnectionRow {
     }
 }
 
+impl From<&oxideterm_connections::PluginConnectionProfile> for OxideExportConnectionRow {
+    fn from(profile: &oxideterm_connections::PluginConnectionProfile) -> Self {
+        Self {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            meta: format!(
+                "{} · {}{}",
+                profile.plugin_id,
+                profile.type_id,
+                profile
+                    .group
+                    .as_ref()
+                    .map(|group| format!(" [{group}]"))
+                    .unwrap_or_default()
+            ),
+            created_at_millis: profile.created_at.timestamp_millis(),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct OxideExportForwardRow {
     id: String,
@@ -117,7 +137,13 @@ impl OxideExportConnectionRowRenderer {
                         cx.stop_propagation();
                     })
                     .child(
-                        checkbox(&self.tokens, String::new(), checked).on_mouse_down(
+                        checkbox(
+                            &self.tokens,
+                            format!("oxide-connection-{checkbox_id}"),
+                            String::new(),
+                            checked,
+                        )
+                        .on_mouse_down(
                             MouseButton::Left,
                             move |_event, _window, cx| {
                                 toggle_oxide_export_connection(&checkbox_manager, &checkbox_id, cx);
@@ -234,7 +260,7 @@ impl OxideExportForwardGroupRenderer {
                     })
                     .cursor_pointer()
                     .child(
-                        checkbox(&self.tokens, String::new(), checked).on_mouse_down(
+                        checkbox(&self.tokens, format!("oxide-forward-{forward_id}"), String::new(), checked).on_mouse_down(
                             MouseButton::Left,
                             move |_event, _window, cx| {
                                 session_manager.update(cx, |manager, cx| {
@@ -275,17 +301,14 @@ impl OxideExportForwardGroupRenderer {
     }
 }
 
-pub(super) fn oxide_export_connection_signature(connection: &SavedConnection) -> u64 {
+pub(super) fn oxide_export_connection_signature(connection: &OxideExportConnectionRow) -> u64 {
     let mut hasher = DefaultHasher::new();
     // Export rows are keyed by saved connection id. Other visible fields affect
     // labels/badges and should remeasure the dialog row after edits/imports.
     connection.id.hash(&mut hasher);
     connection.name.hash(&mut hasher);
-    connection.username.hash(&mut hasher);
-    connection.host.hash(&mut hasher);
-    connection.port.hash(&mut hasher);
-    connection.group.hash(&mut hasher);
-    connection.created_at.timestamp_millis().hash(&mut hasher);
+    connection.meta.hash(&mut hasher);
+    connection.created_at_millis.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -326,7 +349,7 @@ pub(super) fn oxide_export_count_label(template: String, count: usize) -> String
 impl WorkspaceApp {
     pub(super) fn render_oxide_connection_selection(
         &self,
-        connections: &[SavedConnection],
+        connections: &[OxideExportConnectionRow],
         selected_count: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -352,7 +375,7 @@ impl WorkspaceApp {
             .map(|timestamp| {
                 connections
                     .iter()
-                    .filter(|connection| connection.created_at.timestamp_millis() > timestamp)
+                    .filter(|connection| connection.created_at_millis > timestamp)
                     .count()
             })
             .unwrap_or(0);
@@ -421,14 +444,14 @@ impl WorkspaceApp {
                             .unwrap_or_else(|| div().into_any_element())
                     },
                 ))
-                .child(div().absolute().inset_0().on_scroll_wheel({
+                .child(div().absolute().inset_0().on_scroll({
                     let list_state = self
                         .session_manager
                         .read(cx)
                         .oxide_export_connection_list_state
                         .clone();
                     let session_manager = self.session_manager.clone();
-                    move |event: &ScrollWheelEvent, _window, cx| {
+                    move |event: &ScrollEvent, _window, cx| {
                         let delta = event.delta.pixel_delta(px(20.0));
                         let scroll_distance = -f32::from(delta.y);
                         if scroll_distance.abs() < 0.01 {
@@ -498,6 +521,12 @@ impl WorkspaceApp {
                                     .connections()
                                     .iter()
                                     .map(|connection| connection.id.clone())
+                                    .chain(
+                                        this.connection_store
+                                            .plugin_profiles()
+                                            .iter()
+                                            .map(|profile| profile.id.clone()),
+                                    )
                                     .collect::<HashSet<_>>();
                                 this.session_manager.update(cx, |manager, cx| {
                                     if let Some(dialog) = manager.oxide_export_dialog.as_mut() {
@@ -547,7 +576,7 @@ impl WorkspaceApp {
 
     pub(super) fn sync_oxide_export_connection_list_state(
         &self,
-        connections: &[SavedConnection],
+        connections: &[OxideExportConnectionRow],
         cx: &App,
     ) {
         let signatures = connections
@@ -581,6 +610,7 @@ impl WorkspaceApp {
             include_telnet_profiles,
             include_mosh_profiles,
             include_remote_desktop_profiles,
+            include_ble_profiles,
             include_plugin_settings,
             plugin_groups,
             selected_plugin_ids,
@@ -600,6 +630,7 @@ impl WorkspaceApp {
                         dialog.include_telnet_profiles,
                         dialog.include_mosh_profiles,
                         dialog.include_remote_desktop_profiles,
+                        dialog.include_ble_profiles,
                         dialog.include_plugin_settings,
                         dialog.plugin_groups.clone(),
                         dialog.selected_plugin_ids.clone(),
@@ -616,6 +647,7 @@ impl WorkspaceApp {
             .gap(px(OXIDE_MODAL_SECTION_GAP))
             .child(self.render_oxide_forward_card(cx))
             .child(self.render_oxide_option_row(
+                "export-app-settings",
                 self.i18n.t("export.include_app_settings"),
                 self.i18n.t("export.include_app_settings_description"),
                 include_app_settings,
@@ -685,6 +717,7 @@ impl WorkspaceApp {
                     options.child(self.render_oxide_card(
                         None,
                         vec![self.render_oxide_option_row(
+                            "export-environment",
                             self.i18n.t("export.app_settings_include_env_vars"),
                             self.i18n.t("export.app_settings_include_env_vars_description"),
                             include_local_terminal_env_vars,
@@ -705,6 +738,7 @@ impl WorkspaceApp {
                 },
             )
             .child(self.render_oxide_option_row(
+                "export-quick-commands",
                 self.i18n.t("export.include_quick_commands"),
                 self.i18n.t("export.include_quick_commands_description"),
                 include_quick_commands,
@@ -722,6 +756,7 @@ impl WorkspaceApp {
             ))
             .child(
                 self.render_oxide_option_row(
+                    "export-serial",
                     self.i18n.t("export.include_serial_profiles"),
                     self.i18n
                         .t("export.include_serial_profiles_description")
@@ -745,6 +780,7 @@ impl WorkspaceApp {
             )
             .child(
                 self.render_oxide_option_row(
+                    "export-telnet",
                     self.i18n.t("export.include_telnet_profiles"),
                     self.i18n
                         .t("export.include_telnet_profiles_description")
@@ -768,6 +804,7 @@ impl WorkspaceApp {
             )
             .child(
                 self.render_oxide_option_row(
+                    "export-mosh",
                     self.i18n.t("export.include_mosh_profiles"),
                     self.i18n
                         .t("export.include_mosh_profiles_description")
@@ -791,6 +828,7 @@ impl WorkspaceApp {
             )
             .child(
                 self.render_oxide_option_row(
+                    "export-desktops",
                     self.i18n.t("export.include_remote_desktop_profiles"),
                     self.i18n
                         .t("export.include_remote_desktop_profiles_description")
@@ -817,7 +855,32 @@ impl WorkspaceApp {
                     cx,
                 ),
             )
+            .child(
+                self.render_oxide_option_row(
+                    "export-ble",
+                    self.i18n.t("export.include_ble_profiles"),
+                    self.i18n
+                        .t("export.include_ble_profiles_description")
+                        .replace(
+                            "{{count}}",
+                            &self.connection_store.ble_profiles().len().to_string(),
+                        ),
+                    include_ble_profiles,
+                    cx.listener(|this, _event, _window, cx| {
+                        this.session_manager.update(cx, |manager, cx| {
+                            if let Some(dialog) = manager.oxide_export_dialog.as_mut() {
+                                dialog.include_ble_profiles = !dialog.include_ble_profiles;
+                            }
+                            cx.notify();
+                        });
+                        this.refresh_oxide_export_preflight(cx);
+                        cx.stop_propagation();
+                    }),
+                    cx,
+                ),
+            )
             .child(self.render_oxide_option_row(
+                "export-plugin-settings",
                 self.i18n.t("export.include_plugin_settings"),
                 self.i18n.t("export.include_plugin_settings_description"),
                 include_plugin_settings,
@@ -840,6 +903,7 @@ impl WorkspaceApp {
                 cx,
             ))
             .child(self.render_oxide_option_row(
+                "export-secrets",
                 self.i18n.t("export.include_portable_secrets"),
                 self.i18n.t("export.include_portable_secrets_description"),
                 include_portable_secrets,
@@ -1020,6 +1084,7 @@ impl WorkspaceApp {
                     .opacity(if enabled { 1.0 } else { 0.6 })
                     .cursor_pointer()
                     .child(self.render_oxide_checkbox(
+                        format!("oxide-plugin-{row_plugin_id}"),
                         String::new(),
                         selected,
                         cx.listener(move |this, _event, _window, cx| {

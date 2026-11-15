@@ -65,6 +65,10 @@ pub fn set_detect_file_paths_as_links(settings: &mut PersistedSettings, value: b
     settings.terminal.detect_file_paths_as_links = value;
 }
 
+pub fn set_timestamp_hover(settings: &mut PersistedSettings, value: bool) {
+    settings.terminal.timestamp_hover = value;
+}
+
 pub fn set_selection_requires_shift(settings: &mut PersistedSettings, value: bool) {
     settings.terminal.selection_requires_shift = value;
 }
@@ -141,6 +145,10 @@ pub fn terminal_cjk_font_options() -> &'static [&'static str] {
         "Microsoft YaHei UI",
         "Malgun Gothic",
     ]
+}
+
+pub fn cjk_font_is_custom(family: &str) -> bool {
+    !terminal_cjk_font_options().contains(&family.trim())
 }
 
 pub fn terminal_encoding_options() -> &'static [TerminalEncoding] {
@@ -477,6 +485,10 @@ pub fn set_command_bar_current_directory_awareness(settings: &mut PersistedSetti
     settings.terminal.command_bar.current_directory_awareness = value;
 }
 
+pub fn set_command_bar_ssh_latency(settings: &mut PersistedSettings, value: bool) {
+    settings.terminal.command_bar.ssh_latency = value;
+}
+
 pub fn set_command_bar_show_current_directory(settings: &mut PersistedSettings, value: bool) {
     settings.terminal.command_bar.show_current_directory = value;
 }
@@ -516,8 +528,16 @@ pub fn set_autosuggest_local_history(settings: &mut PersistedSettings, value: bo
     settings.terminal.autosuggest.local_shell_history = value;
 }
 
+pub fn set_save_command_history(settings: &mut PersistedSettings, value: bool) {
+    settings.terminal.autosuggest.save_history = value;
+}
+
 pub fn set_command_marks_enabled(settings: &mut PersistedSettings, value: bool) {
     settings.terminal.command_marks.enabled = value;
+}
+
+pub fn set_command_folding_enabled(settings: &mut PersistedSettings, value: bool) {
+    settings.terminal.command_marks.folding_enabled = value;
 }
 
 pub fn set_command_marks_hover_actions(settings: &mut PersistedSettings, value: bool) {
@@ -572,6 +592,25 @@ pub fn settings_slider_anchor_id(slider: SettingsSlider) -> SelectAnchorId {
         SettingsSlider::AppearanceBackgroundBlur => {
             SelectAnchorId::SettingsAppearanceBackgroundBlurSlider
         }
+        SettingsSlider::BackgroundEffectSpeed => SelectAnchorId::SettingsBackgroundEffectSpeed,
+        SettingsSlider::BackgroundReadability => SelectAnchorId::SettingsBackgroundReadability,
+        SettingsSlider::BackgroundEffectStrength => {
+            SelectAnchorId::SettingsBackgroundEffectStrength
+        }
+        SettingsSlider::BackgroundEffectSheen => SelectAnchorId::SettingsBackgroundEffectSheen,
+        SettingsSlider::BackgroundEffectSize => SelectAnchorId::SettingsBackgroundEffectSize,
+        SettingsSlider::BackgroundEffectBrightness => {
+            SelectAnchorId::SettingsBackgroundEffectBrightness
+        }
+        SettingsSlider::BackgroundEffectRoughness => {
+            SelectAnchorId::SettingsBackgroundEffectRoughness
+        }
+        SettingsSlider::BackgroundEffectDirection => {
+            SelectAnchorId::SettingsBackgroundEffectDirection
+        }
+        SettingsSlider::BackgroundParticleCount => SelectAnchorId::SettingsBackgroundParticleCount,
+        SettingsSlider::BackgroundCameraAmount => SelectAnchorId::SettingsBackgroundCameraAmount,
+        SettingsSlider::BackgroundCameraSpeed => SelectAnchorId::SettingsBackgroundCameraSpeed,
     }
 }
 

@@ -121,6 +121,12 @@ impl CloudSyncPageRenderer {
                 cx,
             ),
             self.render_scope_bool_toggle(
+                "plugin.cloud_sync.settings.sync_ble_profiles",
+                scope.sync_ble_profiles,
+                |scope, next| scope.sync_ble_profiles = Some(next),
+                cx,
+            ),
+            self.render_scope_bool_toggle(
                 "plugin.cloud_sync.settings.sync_telnet_profiles",
                 scope.sync_telnet_profiles,
                 |scope, next| scope.sync_telnet_profiles = Some(next),
@@ -290,6 +296,7 @@ impl CloudSyncPageRenderer {
     ) -> AnyElement {
         let theme = self.tokens.ui;
         let focused = self.input.focused_input == Some(input);
+        let target = WorkspaceImeTarget::Settings(input);
         let input_control = {
             let cloud_sync = self.cloud_sync.read(cx);
             let value = if focused {
@@ -299,7 +306,7 @@ impl CloudSyncPageRenderer {
                 // masked by the input primitive and never copied into the renderer.
                 cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).unwrap_or_default()
             };
-            text_input(
+            oxideterm_gpui_ui::text_input::text_input_with_viewport(
                 &self.tokens,
                 TextInputView {
                     value,
@@ -311,12 +318,13 @@ impl CloudSyncPageRenderer {
                     selected_range: self.input.selected_range.clone(),
                     marked_text: self.input.marked_text.as_deref(),
                 },
+                &self.input_anchors.viewport(target.anchor_id()),
+                self.input.active_offset,
             )
             .w_full()
             .min_w(px(0.0))
             .cursor(CursorStyle::IBeam)
         };
-        let target = WorkspaceImeTarget::Settings(input);
         let click_cloud_sync = self.cloud_sync.clone();
         let move_cloud_sync = self.cloud_sync.clone();
         let anchor_cloud_sync = self.cloud_sync.clone();
@@ -388,16 +396,15 @@ impl CloudSyncPageRenderer {
         secret_key: &'static str,
         cx: &mut App,
     ) -> AnyElement {
-        let stored = self
-            .cloud_sync
-            .read(cx)
-            .controller
-            .store
-            .state()
-            .secret_hints
-            .get(secret_key)
-            .copied()
-            .unwrap_or(false);
+        let stored = {
+            let state = self.cloud_sync.read(cx).controller.store.state();
+            let key = if secret_key == secret_keys::SYNC_PASSWORD {
+                state.settings.password_secret_key()
+            } else {
+                secret_key
+            };
+            state.secret_hints.get(key).copied().unwrap_or(false)
+        };
         let placeholder = if stored {
             "plugin.cloud_sync.placeholders.secret_stored"
         } else {
@@ -995,6 +1002,10 @@ impl WorkspaceApp {
         show_success_toast: bool,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.cloud_sync.read(cx).operation_in_flight() {
+            return false;
+        }
+        self.cancel_causal_sync(cx);
         self.apply_focused_cloud_sync_input_draft(cx);
         self.invalidate_cloud_sync_snapshot_caches(cx);
         let (mut settings, interval) = {
@@ -1002,6 +1013,24 @@ impl WorkspaceApp {
             cloud_sync_settings_from_form(&cloud_sync.view.form)
         };
         settings.local_file_mode = self.cloud_sync.read(cx).view.local_file_mode;
+        settings.sync_password_ref = self
+            .cloud_sync
+            .read(cx)
+            .controller
+            .store
+            .state()
+            .settings
+            .sync_password_ref
+            .clone();
+        let current = self
+            .cloud_sync
+            .read(cx)
+            .controller
+            .store
+            .state()
+            .settings
+            .clone();
+        let destination_changed = !settings.same_destination(&current);
         let mut provider = CloudSyncKeychainSecretProvider::new(
             self.cloud_sync
                 .read(cx)
@@ -1011,10 +1040,68 @@ impl WorkspaceApp {
                 .secret_hints
                 .clone(),
         );
-        let secret_handoff = self.cloud_sync.update(cx, |cloud_sync, _cx| {
+        let changing_password = (|| -> anyhow::Result<bool> {
+            let cloud_sync = self.cloud_sync.read(cx);
+            let state = cloud_sync.controller.store.state();
+            let password_touched = !settings.local_file_mode
+                && !destination_changed
+                && cloud_sync.view.form.sync_password_touched
+                && state
+                    .secret_hints
+                    .get(
+                        state
+                            .settings
+                            .sync_password_ref
+                            .as_deref()
+                            .unwrap_or(secret_keys::SYNC_PASSWORD),
+                    )
+                    .copied()
+                    .unwrap_or(false);
+            if !password_touched {
+                return Ok(false);
+            }
+            // Restoring the bound password is a settings repair, not another rotation.
+            let requires_rotation = oxideterm_cloud_sync::operation::CloudSyncOperationService::local_sync_password_requires_rotation(
+                self.settings_store.path(),
+                &current,
+                &mut provider,
+                cloud_sync.view.form.sync_password.trim(),
+            )?;
+            Ok(requires_rotation.unwrap_or(state.remote_exists))
+        })();
+        let changing_password = match changing_password {
+            Ok(value) => value,
+            Err(error) => {
+                self.finish_cloud_sync_error("sync", error.to_string(), cx);
+                return false;
+            }
+        };
+        if changing_password {
+            self.cloud_sync.update(cx, |cloud_sync, cx| {
+                cloud_sync.view.confirm = Some(CloudSyncConfirm::ChangePassword);
+                cloud_sync.view.confirm_presence.reopen();
+                cloud_sync.view.confirm_focused_action = None;
+                cx.notify();
+            });
+            return false;
+        }
+        let mut secret_handoff = self.cloud_sync.update(cx, |cloud_sync, _cx| {
             cloud_sync.view.form.take_secret_handoff()
         });
-        let secret_result = store_cloud_sync_touched_secrets(&secret_handoff, &mut provider);
+        let secret_result = (|| -> anyhow::Result<()> {
+            if !settings.local_file_mode {
+                if let Some(value) = secret_handoff.sync_password.as_deref() {
+                    let reference = format!("sync-v3-password-{}", uuid::Uuid::new_v4());
+                    provider.store_secret(
+                        &reference,
+                        oxideterm_gpui_cloud_sync::non_empty_secret(value),
+                    )?;
+                    settings.sync_password_ref = Some(reference);
+                }
+                secret_handoff.sync_password = None;
+            }
+            store_cloud_sync_touched_secrets(&secret_handoff, &mut provider)
+        })();
         if let Err(error) = secret_result {
             // Credential-store failures contain operation context and platform
             // status details, never the submitted secret values.
@@ -1033,9 +1120,19 @@ impl WorkspaceApp {
             return false;
         }
         let save_result = self.cloud_sync.update(cx, |cloud_sync, _cx| {
+            let previous = cloud_sync.controller.store.state().clone();
             cloud_sync.controller.store.state_mut().settings = settings;
             cloud_sync.controller.store.state_mut().secret_hints = provider.hints().clone();
-            cloud_sync.controller.store.save()
+            if destination_changed {
+                oxideterm_cloud_sync::state_transitions::reset_destination_state(
+                    cloud_sync.controller.store.state_mut(),
+                );
+            }
+            let result = cloud_sync.controller.store.save();
+            if result.is_err() {
+                *cloud_sync.controller.store.state_mut() = previous;
+            }
+            result
         });
         if let Err(error) = save_result {
             self.cloud_sync.update(cx, |cloud_sync, _cx| {

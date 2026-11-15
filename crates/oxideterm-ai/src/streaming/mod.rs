@@ -38,7 +38,7 @@ fn chat_stream_provider_family(provider_type: &str) -> ChatStreamProviderFamily 
         "ollama" => ChatStreamProviderFamily::Ollama,
         "anthropic" => ChatStreamProviderFamily::Anthropic,
         "gemini" => ChatStreamProviderFamily::Gemini,
-        "openai" | "openai_compatible" | "deepseek" | "kimi" | "glm" | "xai" => {
+        "openai" | "openai_compatible" | "deepseek" | "kimi" | "glm" | "xai" | "mimo" => {
             ChatStreamProviderFamily::OpenAiCompatible
         }
         _ => ChatStreamProviderFamily::OpenAiCompatible,
@@ -52,9 +52,19 @@ fn stream_protocol_type(config: &AiChatStreamConfig) -> &str {
 
 pub async fn stream_chat_completion(
     config: AiChatStreamConfig,
-    messages: Vec<AiChatMessage>,
+    mut messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) {
+    crate::prepare_image_history(&mut messages, &config);
+    if messages
+        .iter()
+        .any(|message| !crate::message_images(message).is_empty())
+        && crate::model_image_input(&config.provider_type, &config.model, config.image_input)
+            == Some(false)
+    {
+        let _ = events.send(AiStreamEvent::Error("ai_image_model_unsupported".into()));
+        return;
+    }
     for attempt in 0.. {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         let mut request = Box::pin(stream_once(config.clone(), messages.clone(), sender));
@@ -107,6 +117,7 @@ async fn stream_once(
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> anyhow::Result<()> {
+    crate::images::validate_image_request(messages.iter().flat_map(crate::message_images))?;
     let responses = config.api_protocol == crate::AiApiProtocol::Responses;
     if responses {
         if config.uses_responses() {
@@ -157,6 +168,8 @@ mod tests {
         // 协议分派必须看 `protocol_type`；否则 Anthropic / Gemini 平台会被发成
         // OpenAI 兼容请求。
         let mut config = AiChatStreamConfig {
+            image_input: Default::default(),
+            omit_history_images: false,
             api_protocol: crate::AiApiProtocol::default(),
             execution_backend: crate::AiExecutionBackend::Backend,
             provider_id: None,
@@ -205,7 +218,9 @@ mod tests {
     fn managed_path_never_dispatches_to_the_ollama_stream() {
         // Ollama 是本地服务，不进后端托管目录；托管协议族里没有 `ollama`，
         // 因此托管路径不可能落到 Ollama 分支（该分支不认后端错误信封）。
-        let mut config = AiChatStreamConfig {
+        let config = AiChatStreamConfig {
+            image_input: Default::default(),
+            omit_history_images: false,
             api_protocol: crate::AiApiProtocol::default(),
             execution_backend: crate::AiExecutionBackend::Backend,
             provider_id: None,
@@ -247,6 +262,9 @@ pub(crate) use responses_payload::responses_body;
 /// An allowlist of transport categories, never remote error text.
 pub fn stream_error_label(error: &str) -> Option<&'static str> {
     match error {
+        "ai_image_model_unsupported" => Some("ai.images.model_unavailable"),
+        "ai_image_missing" => Some("ai.images.missing"),
+        "ai_image_request_limit" => Some("ai.images.request_limit"),
         "agent_compaction_failed" => Some("settings_view.ai.agent_compaction_failed"),
         "agent_context_full" => Some("settings_view.ai.agent_context_full"),
         "ai_stream_interrupted" => Some("settings_view.ai.stream_interrupted"),

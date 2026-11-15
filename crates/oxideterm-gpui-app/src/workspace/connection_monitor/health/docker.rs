@@ -21,8 +21,7 @@ impl WorkspaceApp {
                 .map(|connection| connection.connection_id.as_str())
         });
         let terminal_available = selected_connection_id
-            .and_then(|connection_id| self.node_router.node_id_for_connection(connection_id))
-            .is_some_and(|node_id| self.ssh_nodes.contains_key(&node_id));
+            .is_some_and(|connection_id| self.host_tools_terminal_available(connection_id));
         self.host_tools.update(cx, |host_tools, cx| {
             host_tools.render_host_docker_panel(
                 search_ime,
@@ -121,15 +120,13 @@ impl WorkspaceApp {
         let tokens = self.tokens;
         let i18n = &self.i18n;
         let mono_font_family = settings_mono_font_family(self.settings_store.settings());
-        let follow_terminal_available = self
-            .host_tools
-            .read(cx)
-            .docker_logs_dialog()
-            .and_then(|dialog| {
-                self.node_router
-                    .node_id_for_connection(&dialog.request.connection_id)
-            })
-            .is_some_and(|node_id| self.ssh_nodes.contains_key(&node_id));
+        let follow_terminal_available =
+            self.host_tools
+                .read(cx)
+                .docker_logs_dialog()
+                .is_some_and(|dialog| {
+                    self.host_tools_terminal_available(&dialog.request.connection_id)
+                });
         self.host_tools.update(cx, |host_tools, cx| {
             host_tools.render_host_docker_logs_dialog(
                 follow_terminal_available,
@@ -146,7 +143,7 @@ struct HostDockerPanelSnapshot {
     connections: Vec<MonitorConnectionOption>,
     selected_connection_id: String,
     rows: Vec<ResourceDockerContainer>,
-    visible_count: usize,
+    visible_count: Option<usize>,
     status: ResourceDockerStatus,
     has_metrics: bool,
 }
@@ -173,14 +170,22 @@ impl HostToolsEntity {
                 )
             })
             .unwrap_or_default();
-        let status = metrics
+        let mut status = metrics
             .map(|metrics| metrics.docker.status.clone())
             .unwrap_or_default();
+        if matches!(status, ResourceDockerStatus::Unknown)
+            && self
+                .profiler_registry()
+                .failure(&selected_connection_id)
+                .is_some()
+        {
+            status = ResourceDockerStatus::Incomplete;
+        }
 
         Some(HostDockerPanelSnapshot {
             connections,
             selected_connection_id,
-            visible_count: rows.len(),
+            visible_count: matches!(status, ResourceDockerStatus::Available).then_some(rows.len()),
             rows,
             status,
             has_metrics: current.is_some(),
@@ -277,7 +282,7 @@ impl HostToolsEntity {
         let anchor_frame = ime.clone();
         text_input_anchor_probe(
             ime.anchor_id(),
-            text_input(
+            ime.text_input(
                 tokens,
                 TextInputView {
                     value: &self.ui.host_docker_search_query,
@@ -319,7 +324,7 @@ impl HostToolsEntity {
 
     fn render_host_docker_status_row(
         &self,
-        visible_count: usize,
+        visible_count: Option<usize>,
         selected_connection_id: String,
         tokens: &ThemeTokens,
         i18n: &I18n,
@@ -334,11 +339,13 @@ impl HostToolsEntity {
             .min_w_0()
             .text_size(px(11.0))
             .text_color(rgb(theme.text_muted))
-            .child(div().flex_none().child(format!(
-                "{} {}",
-                visible_count,
-                i18n.t("sidebar.host_docker.count_suffix")
-            )))
+            .child(div().flex_none().when_some(visible_count, |this, count| {
+                this.child(format!(
+                    "{} {}",
+                    count,
+                    i18n.t("sidebar.host_docker.count_suffix")
+                ))
+            }))
             .child(host_tools_tooltip_icon_button(
                 tokens,
                 LucideIcon::RefreshCw,
@@ -396,6 +403,15 @@ impl HostToolsEntity {
                     cx,
                 );
             }
+            ResourceDockerStatus::DaemonUnavailable { .. } => {
+                return host_tools_center_state(
+                    LucideIcon::AlertTriangle,
+                    MONITOR_RED,
+                    i18n.t("sidebar.host_docker.daemon_unavailable"),
+                    selectable_text,
+                    cx,
+                );
+            }
             ResourceDockerStatus::Error { message } => {
                 return host_tools_center_state(
                     LucideIcon::AlertTriangle,
@@ -406,7 +422,30 @@ impl HostToolsEntity {
                     cx,
                 );
             }
-            ResourceDockerStatus::Unknown | ResourceDockerStatus::Available => {}
+            ResourceDockerStatus::Unknown => {
+                return host_tools_center_state(
+                    LucideIcon::Layers,
+                    tokens.ui.text_muted,
+                    i18n.t("sidebar.host_docker.sampling"),
+                    selectable_text,
+                    cx,
+                );
+            }
+            ResourceDockerStatus::Incomplete | ResourceDockerStatus::OutputLimit => {
+                let key = if matches!(status, ResourceDockerStatus::OutputLimit) {
+                    "sidebar.host_docker.output_limit"
+                } else {
+                    "sidebar.host_docker.incomplete"
+                };
+                return host_tools_center_state(
+                    LucideIcon::AlertTriangle,
+                    MONITOR_RED,
+                    i18n.t(key),
+                    selectable_text,
+                    cx,
+                );
+            }
+            ResourceDockerStatus::Available => {}
         }
         if rows.is_empty() {
             return host_tools_center_state(
@@ -527,6 +566,11 @@ impl HostToolsEntity {
         };
 
         div()
+            .id(host_tools_row_id(
+                "host-docker-row",
+                connection_id,
+                container.id.clone(),
+            ))
             .w_full()
             .min_w_0()
             .border_b_1()
@@ -1142,7 +1186,6 @@ impl HostToolsEntity {
     }
 
     fn refresh_host_docker_snapshot(&mut self, connection_id: String, cx: &mut Context<Self>) {
-        self.profiler_registry().stop(&connection_id);
         self.request_profiler_refresh(connection_id, cx);
     }
 
@@ -1650,8 +1693,7 @@ impl HostToolsEntity {
                 succeeded: delivery.result.unwrap_or(false),
             },
         ));
-        // Force a new Docker sample after the remote state transition.
-        self.profiler_registry.stop(&delivery.request.connection_id);
+        // Sample the remote state transition without clearing the current list.
         self.request_profiler_refresh(delivery.request.connection_id, cx);
         cx.notify();
     }

@@ -7,13 +7,23 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         match content {
+            PreviewContent::AssetFile {
+                kind: AssetFileKind::Document,
+                ..
+            } => self
+                .sftp_view()
+                .read(cx)
+                .preview_plugin
+                .clone()
+                .map(|view| view.into_any_element())
+                .unwrap_or_else(|| div().into_any_element()),
             PreviewContent::Text {
                 data,
                 mime_type,
                 language,
                 ..
             } if sftp_preview_is_markdown(language.as_deref(), mime_type.as_deref()) => {
-                if self.sftp_view.read(cx).preview_markdown_source_mode {
+                if self.sftp_view().read(cx).preview_markdown_source_mode {
                     self.render_sftp_preview_code(data, Some("markdown"), cx)
                 } else {
                     self.render_sftp_preview_markdown(data, cx)
@@ -60,6 +70,11 @@ impl WorkspaceApp {
             } => {
                 self.render_sftp_preview_hex(data, *total_size, *offset, *chunk_size, *has_more, cx)
             }
+            PreviewContent::Unsupported { reason, .. }
+                if reason == "file_preview.sqlite_snapshot_required" =>
+            {
+                self.render_sftp_preview_text(self.i18n.t(reason))
+            }
             PreviewContent::TooLarge { .. } | PreviewContent::Unsupported { .. } => {
                 self.render_sftp_preview_text(preview_content_text(content))
             }
@@ -75,9 +90,10 @@ impl WorkspaceApp {
         has_more: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let ui = self.sftp_ui_metrics();
         let theme = self.tokens.ui;
         let showing = offset.saturating_add(chunk_size).min(total_size);
-        let loading_more = self.sftp_view.read(cx).preview_hex_loading_more;
+        let loading_more = self.sftp_view().read(cx).preview_hex_loading_more;
         div()
             .flex()
             .flex_col()
@@ -87,7 +103,7 @@ impl WorkspaceApp {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .text_size(px(SFTP_TEXT_XS))
+                    .text_size(px(ui.text_xs))
                     .text_color(rgb(theme.text_muted))
                     .child(self.render_selectable_display_text(
                         "sftp-preview-hex-header",
@@ -125,7 +141,7 @@ impl WorkspaceApp {
             .child(
                 div()
                     .font_family(settings_mono_font_family(self.settings_store.settings()))
-                    .text_size(px(SFTP_TEXT_XS))
+                    .text_size(px(ui.text_xs))
                     .line_height(px(20.0))
                     .text_color(rgb(theme.text))
                     .child(self.render_selectable_display_text(
@@ -146,7 +162,7 @@ impl WorkspaceApp {
                     self.render_sftp_text_button(
                         label,
                         false,
-                        cx.listener(move |this, _event, _window, cx| {
+                        self.sftp_listener(cx, move |this, _event, _window, cx| {
                             if !loading_more {
                                 this.load_more_sftp_preview_hex(cx);
                             }

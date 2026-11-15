@@ -1,5 +1,90 @@
-use gpui::{BoxShadow, Div, IntoColor, Rgba, Styled, div, point, prelude::*, px, rgb, rgba};
+use gpui::{
+    AnyElement, BoxShadow, Corners, Div, Rgba, Styled, canvas, div, point, prelude::*, px, rgb,
+    rgba,
+};
 use oxideterm_theme::ThemeTokens;
+
+/// Tab content shares a tint budget; media and accent colors retain their own opacity.
+pub fn tab_surface(tokens: &ThemeTokens, content: AnyElement) -> AnyElement {
+    TabSurface {
+        content,
+        limit: (tokens.metrics.sidebar_vibrancy_alpha.clamp(0.0, 1.0) * 255.0).round() / 255.0,
+        colors: [
+            tokens.ui.bg,
+            tokens.ui.bg_panel,
+            tokens.ui.bg_card,
+            tokens.ui.bg_elevated,
+            tokens.ui.bg_sunken,
+            tokens.ui.bg_hover,
+        ]
+        .map(|color| rgb(color).into()),
+    }
+    .into_any_element()
+}
+
+struct TabSurface {
+    content: AnyElement,
+    limit: f32,
+    colors: [gpui::Hsla; 6],
+}
+
+impl IntoElement for TabSurface {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl gpui::Element for TabSurface {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> (gpui::LayoutId, ()) {
+        (self.content.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: gpui::Bounds<gpui::Pixels>,
+        _: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        self.content.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: gpui::Bounds<gpui::Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) {
+        window.with_surface_tint_limit(self.limit, &self.colors, |window| {
+            self.content.paint(window, cx);
+        });
+    }
+}
 
 const TAURI_CARD_DARK_SHADOW_1_ALPHA: u32 = 0x66; // Tauri --theme-card-shadow rgba(0,0,0,0.4).
 const TAURI_CARD_DARK_SHADOW_2_ALPHA: u32 = 0x40; // Tauri --theme-card-shadow rgba(0,0,0,0.25).
@@ -10,13 +95,44 @@ const LOW_SURFACE_SEPARATION: f32 = 0.035;
 const MEDIUM_SURFACE_SEPARATION: f32 = 0.08;
 const SEMANTIC_SURFACE_STRONG_ALPHA: u32 = 0xf2;
 const SEMANTIC_SURFACE_PANEL_ALPHA: u32 = 0xe6;
-const SEMANTIC_SURFACE_CARD_BACKGROUND_ALPHA: u32 = 0x66; // Tauri [data-bg-active] card fill uses 40% opacity.
-const SEMANTIC_SURFACE_CARD_MID_BACKGROUND_ALPHA: u32 = 0x7a;
-const SEMANTIC_SURFACE_CARD_DARK_BACKGROUND_ALPHA: u32 = 0x8f;
 const SEMANTIC_SURFACE_INSET_ALPHA: u32 = 0x99;
 const SEMANTIC_SURFACE_BORDER_ALPHA: u32 = 0x80;
 const SEMANTIC_SURFACE_STRONG_BORDER_ALPHA: u32 = 0x99;
 const SEMANTIC_SURFACE_ACTIVE_ALPHA: u32 = 0x33;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MaterialRole {
+    StickyHeader,
+    Popover,
+    Dialog,
+}
+
+/// Only overlapping surfaces sample the framebuffer; fixed panels retain their cached wallpaper.
+pub fn material_surface(tokens: &ThemeTokens, surface: Div, role: MaterialRole) -> Div {
+    let (color, opacity, blur) = match role {
+        MaterialRole::StickyHeader => (tokens.ui.bg, tokens.metrics.sidebar_vibrancy_alpha, 8.0),
+        MaterialRole::Popover => (
+            tokens.ui.bg_elevated,
+            tokens.metrics.panel_vibrancy_alpha,
+            12.0,
+        ),
+        // The modal backdrop already blurs the window. A second pass inside the dialog
+        // would compound both its tint and the cost of sampling the framebuffer.
+        MaterialRole::Dialog => (
+            tokens.ui.bg_elevated,
+            tokens.metrics.panel_vibrancy_alpha,
+            0.0,
+        ),
+    };
+    if crate::modal::backdrop_blur_allowed() {
+        surface
+            .when(blur > 0.0, |surface| surface.backdrop_blur(px(blur)))
+            .bg(rgba((color << 8) | (opacity * 255.0).round() as u32))
+    } else {
+        // A translucent fallback would reveal sharp content underneath floating text.
+        surface.bg(rgb(color))
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ThemeElevationSpec {
@@ -117,7 +233,10 @@ pub fn semantic_surface(tokens: &ThemeTokens, options: SurfaceOptions) -> Div {
     match options.kind {
         SurfaceKind::Inspector => theme_card_surface_shadow(surface, tokens),
         SurfaceKind::ElevatedPopover | SurfaceKind::TerminalOverlay => {
-            theme_overlay_surface_shadow(surface, tokens)
+            theme_overlay_surface_shadow(
+                material_surface(tokens, surface, MaterialRole::Popover),
+                tokens,
+            )
         }
         _ => surface,
     }
@@ -199,17 +318,9 @@ pub fn surface_chrome(tokens: &ThemeTokens, options: SurfaceOptions) -> SurfaceC
     }
 }
 
-/// Preserve Paper Oxide's light glass while giving dark palettes enough fill
-/// to remain legible over images with bright or high-frequency detail.
+/// Leave a small part of the sidebar tint budget for inset controls.
 pub fn theme_glass_card_background_alpha(tokens: &ThemeTokens) -> u32 {
-    let background_luma = color_luma(tokens.ui.bg);
-    if background_luma < 0.18 {
-        SEMANTIC_SURFACE_CARD_DARK_BACKGROUND_ALPHA
-    } else if background_luma < TAURI_CARD_LIGHT_LUMA_THRESHOLD {
-        SEMANTIC_SURFACE_CARD_MID_BACKGROUND_ALPHA
-    } else {
-        SEMANTIC_SURFACE_CARD_BACKGROUND_ALPHA
-    }
+    ((tokens.metrics.sidebar_vibrancy_alpha - 0.04).clamp(0.0, 1.0) * 255.0).floor() as u32
 }
 
 pub fn surface_padding_px(tokens: &ThemeTokens, padding: SurfacePadding) -> f32 {
@@ -297,7 +408,102 @@ pub fn theme_card_surface(
         has_background_image,
         background_alpha,
     ));
-    theme_card_surface_shadow(surface, tokens)
+    theme_card_surface_shadow(surface, tokens).child(panel_edge_highlight(
+        tokens,
+        if has_background_image {
+            background_alpha as f32 / 255.0
+        } else {
+            1.0
+        },
+        tokens.radii.lg,
+    ))
+}
+
+/// Paint-only chrome adds no hitbox, focus target, animation, or framebuffer sampling.
+pub fn panel_edge_highlight(tokens: &ThemeTokens, opacity: f32, radius: f32) -> AnyElement {
+    let shadows = panel_edge_shadows(tokens, opacity);
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            if bounds.size.width <= px(2.0) || bounds.size.height <= px(2.0) {
+                return;
+            }
+            let inset = gpui::Bounds::new(
+                bounds.origin + point(px(1.0), px(1.0)),
+                bounds.size - gpui::size(px(2.0), px(2.0)),
+            );
+            let reach = shadows
+                .iter()
+                .map(|shadow| {
+                    shadow.blur_radius * 3.0 + shadow.offset.y.abs() + shadow.spread_radius
+                })
+                .fold(px(radius), |a, b| a.max(b));
+            let edge = (reach + px(2.0)).min(inset.size.width.min(inset.size.height) * 0.5);
+            let middle = (inset.size.height - edge * 2.0).max(px(0.0));
+            // Thin chrome must not shade the whole area of large translucent panels every frame.
+            for strip in [
+                gpui::Bounds::new(inset.origin, gpui::size(inset.size.width, edge)),
+                gpui::Bounds::new(
+                    point(inset.left(), inset.bottom() - edge),
+                    gpui::size(inset.size.width, edge),
+                ),
+                gpui::Bounds::new(
+                    point(inset.left(), inset.top() + edge),
+                    gpui::size(edge, middle),
+                ),
+                gpui::Bounds::new(
+                    point(inset.right() - edge, inset.top() + edge),
+                    gpui::size(edge, middle),
+                ),
+            ] {
+                if !strip.is_empty() {
+                    window.with_content_mask(Some(gpui::ContentMask { bounds: strip }), |window| {
+                        window.paint_inset_shadows(
+                            inset,
+                            Corners::all(px((radius - 1.0).max(0.0))),
+                            &shadows,
+                        );
+                    });
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
+fn panel_edge_shadows(tokens: &ThemeTokens, opacity: f32) -> [BoxShadow; 2] {
+    let transparency = 1.0 - opacity.clamp(0.0, 1.0);
+    let light = color_luma(tokens.ui.bg) >= TAURI_CARD_LIGHT_LUMA_THRESHOLD;
+    [
+        BoxShadow {
+            color: rgb(0xffffff)
+                .alpha(if light {
+                    0.12 + transparency * 0.18
+                } else {
+                    0.035 + transparency * 0.12
+                })
+                .into(),
+            offset: point(px(0.0), px(1.0)),
+            blur_radius: px(2.5),
+            spread_radius: px(0.25),
+            inset: true,
+        },
+        BoxShadow {
+            color: rgb(0)
+                .alpha(if light {
+                    0.035 + transparency * 0.06
+                } else {
+                    0.06 + transparency * 0.09
+                })
+                .into(),
+            offset: point(px(0.0), px(-1.0)),
+            blur_radius: px(3.0),
+            spread_radius: px(0.0),
+            inset: true,
+        },
+    ]
 }
 
 pub fn tauri_glass_surface_shadow(surface: Div, color: u32) -> Div {
@@ -361,14 +567,14 @@ fn shadows_with_alpha(
 ) -> Vec<BoxShadow> {
     vec![
         BoxShadow {
-            color: rgba(near_alpha).into_color(),
+            color: rgba(near_alpha).into(),
             offset: point(px(0.0), px(1.0)),
             blur_radius: px(near_blur),
             spread_radius: px(0.0),
             inset: false,
         },
         BoxShadow {
-            color: rgba(far_alpha).into_color(),
+            color: rgba(far_alpha).into(),
             offset: point(px(0.0), px(4.0)),
             blur_radius: px(far_blur),
             spread_radius: px(0.0),
@@ -423,6 +629,114 @@ fn color_luma(color: u32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn tab_tint_budget_caps_nested_surfaces_without_fading_accents(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        let mut tokens = oxideterm_theme::default_tokens();
+        tokens.ui.bg_card = 0x102030;
+        tokens.ui.bg_elevated = 0x304050;
+        tokens.ui.bg_sunken = 0x506070;
+        tokens.ui.accent = 0x00aaff;
+        tokens.metrics.sidebar_vibrancy_alpha = 0.64;
+        window.draw(
+            point(px(0.0), px(0.0)),
+            gpui::size(px(200.0), px(200.0)),
+            |_, _| {
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(tab_surface(
+                        &tokens,
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .h(px(50.0))
+                                    .bg(rgb(tokens.ui.bg_card).alpha(0.6))
+                                    .child(
+                                        div()
+                                            .h(px(30.0))
+                                            .bg(rgb(tokens.ui.bg_elevated).alpha(0.5))
+                                            .child(
+                                                div()
+                                                    .h(px(10.0))
+                                                    .bg(rgb(tokens.ui.bg_sunken).alpha(0.5)),
+                                            ),
+                                    )
+                                    .child(div().h(px(5.0)).bg(rgb(tokens.ui.accent))),
+                            )
+                            .child(div().h(px(40.0)).bg(rgb(tokens.ui.bg_card).alpha(0.6)))
+                            .into_any_element(),
+                    ))
+                    .child(div().h(px(20.0)).bg(rgb(tokens.ui.bg_elevated).alpha(0.5)))
+            },
+        );
+        window.update(|window, _| {
+            let fills: Vec<_> = window
+                .painted_quads()
+                .iter()
+                .filter_map(|quad| {
+                    quad.background
+                        .as_solid()
+                        .map(|color| (quad.bounds.size.height.0 / window.scale_factor(), color.a))
+                })
+                .collect();
+            let alpha = |height| fills.iter().find(|(h, _)| *h == height).unwrap().1;
+            assert!((alpha(50.0) - 0.6).abs() < 0.001);
+            assert!((alpha(30.0) - 0.0980392).abs() < 0.001);
+            assert!(!fills.iter().any(|(height, _)| *height == 10.0));
+            assert_eq!(alpha(5.0), 1.0, "accent controls retain their color");
+            assert!(
+                (alpha(40.0) - 0.6).abs() < 0.001,
+                "siblings have independent budgets"
+            );
+            assert_eq!(
+                alpha(20.0),
+                0.5,
+                "the limit must not escape the tab subtree"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn edge_highlights_leave_panel_controls_clickable(cx: &mut gpui::TestAppContext) {
+        struct Panel {
+            clicks: usize,
+        }
+        impl gpui::Render for Panel {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                div()
+                    .relative()
+                    .size_full()
+                    .child(div().id("panel-control").size_full().on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.clicks += 1),
+                    ))
+                    .child(panel_edge_highlight(
+                        &oxideterm_theme::default_tokens(),
+                        0.4,
+                        12.0,
+                    ))
+            }
+        }
+        let (panel, cx) = cx.add_window_view(|_, _| Panel { clicks: 0 });
+        cx.simulate_resize(gpui::size(px(200.0), px(100.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_mouse_down(
+            point(px(25.0), px(25.0)),
+            gpui::MouseButton::Left,
+            Default::default(),
+        );
+        panel.read_with(cx, |panel, _| assert_eq!(panel.clicks, 1));
+    }
 
     #[test]
     fn custom_low_contrast_palette_gets_extra_surface_separation() {

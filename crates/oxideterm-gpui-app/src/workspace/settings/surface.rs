@@ -4,12 +4,6 @@ use crate::workspace::root::init::terminal_preference_overrides;
 
 const SETTINGS_CONNECTION_IMPORTERS_SECTION_INDEX: usize = 5;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct SettingsNavSelectionMotion {
-    duration: Duration,
-    spatial: bool,
-}
-
 fn settings_nav_item_index(groups: &[Vec<SettingsTab>], tab: SettingsTab) -> Option<usize> {
     let mut item_index = 0;
     for (group_index, group) in groups.iter().enumerate() {
@@ -26,13 +20,6 @@ fn settings_nav_item_index(groups: &[Vec<SettingsTab>], tab: SettingsTab) -> Opt
     None
 }
 
-fn settings_nav_selection_motion(tokens: &ThemeTokens) -> Option<SettingsNavSelectionMotion> {
-    oxideterm_gpui_ui::segmented_control_motion(tokens).map(|motion| SettingsNavSelectionMotion {
-        duration: motion.duration,
-        spatial: motion.spatial,
-    })
-}
-
 fn settings_nav_vertical_offset(
     scroll_handle: &ScrollHandle,
     source_index: usize,
@@ -44,6 +31,29 @@ fn settings_nav_vertical_offset(
 }
 
 impl WorkspaceApp {
+    pub(in crate::workspace) fn open_appearance_settings(
+        &mut self,
+        scheme: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_workspace.update(cx, |settings, cx| {
+            settings.set_active_tab(SettingsTab::Appearance, cx)
+        });
+        self.appearance_edit_dark = scheme.or(self.appearance_edit_dark);
+        self.close_settings_select();
+        self.focused_settings_input = None;
+        self.settings_slider_drag = None;
+        self.clear_ime_selection();
+        self.sync_settings_section_list_state(cx);
+        self.settings_section_list_state
+            .scroll_to(gpui::ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.0),
+            });
+        self.open_settings(window, cx);
+    }
+
     pub(in crate::workspace) fn open_settings(
         &mut self,
         window: &mut Window,
@@ -88,8 +98,6 @@ impl WorkspaceApp {
         self.focused_settings_input = None;
         self.settings_slider_drag = None;
         self.clear_ime_selection();
-        // 托管向量目录是懒加载的：进入知识库页签时才拉。
-        self.refresh_ai_backend_embedding_catalog(cx);
         self.sync_settings_section_list_state(cx);
         self.open_settings(window, cx);
     }
@@ -100,7 +108,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let close_active_settings_tab = self
-            .active_tab(cx)
+            .active_content_tab(cx)
             .is_some_and(|tab| tab.kind == TabKind::Settings);
         self.active_surface = ActiveSurface::Terminal;
         self.terminal_trigger_settings_pane = None;
@@ -110,12 +118,16 @@ impl WorkspaceApp {
         self.close_settings_select();
         self.settings_workspace.update(cx, |settings, cx| {
             settings.close_navigation_editor(cx);
+            settings.totp_draft = None;
+            settings.totp_error = None;
             settings.close_settings_search(true, cx);
         });
         self.focused_settings_input = None;
         self.settings_slider_drag = None;
         if close_active_settings_tab {
-            self.close_active_tab(window, cx);
+            if let Some(tab_id) = self.active_content_tab_id(cx) {
+                self.close_tab_by_id(tab_id, window, cx);
+            }
             return;
         }
         self.focus_active_pane(window, cx);
@@ -169,7 +181,7 @@ impl WorkspaceApp {
             .size_full()
             .min_w(px(0.0))
             .min_h(px(0.0))
-            .on_scroll_wheel(cx.listener(|this, _event, _window, cx| {
+            .on_scroll(cx.listener(|this, _event, _window, cx| {
                 this.pause_settings_caret_blink_during_scroll(cx);
                 // Tauri only closes an open select on page scroll. When no select is
                 // visible, keep wheel scrolling free of state writes so large settings
@@ -263,13 +275,6 @@ impl WorkspaceApp {
                     settings.ai.enabled,
                 )
             }
-            (AiSettingsPage::Agents, 0) => {
-                let settings = self.settings_store.settings();
-                self.ai_disabled_settings_card(
-                    self.ai_acp_agents_section(settings, cx),
-                    settings.ai.enabled,
-                )
-            }
             (AiSettingsPage::Context, 0) => {
                 let settings = self.settings_store.settings();
                 self.ai_disabled_settings_card(
@@ -306,18 +311,25 @@ impl WorkspaceApp {
                     settings.ai.enabled,
                 )
             }
-            (AiSettingsPage::Tools, 1) => self.ai_disabled_settings_card(
+            (AiSettingsPage::Tools, 1) => {
+                let settings = self.settings_store.settings();
+                self.ai_disabled_settings_card(
+                    self.ai_web_search_section(settings, cx),
+                    settings.ai.enabled,
+                )
+            }
+            (AiSettingsPage::Tools, 2) => self.ai_disabled_settings_card(
                 self.render_ai_agent_settings(cx),
                 self.settings_store.settings().ai.enabled,
             ),
-            (AiSettingsPage::Tools, 2) => {
+            (AiSettingsPage::Tools, 3) => {
                 let settings = self.settings_store.settings();
                 self.ai_disabled_settings_card(
                     self.ai_skills_section(settings, cx),
                     settings.ai.enabled,
                 )
             }
-            (AiSettingsPage::Tools, 3) => {
+            (AiSettingsPage::Tools, 4) => {
                 let settings = self.settings_store.settings();
                 self.ai_disabled_settings_card(
                     self.ai_mcp_servers_section(settings, cx),
@@ -488,9 +500,49 @@ impl WorkspaceApp {
                 settings.sftp.speed_limit_enabled.hash(&mut hasher);
             }
             SettingsTab::Appearance => {
-                // App icon selection only changes paint state. Keeping it out
-                // of the height signature prevents scroll anchoring from
-                // jumping when the icon picker updates its selected badge.
+                let section = index.saturating_sub(SETTINGS_SECTION_HEADER_ITEM_COUNT);
+                if matches!(section, 0 | 3) {
+                    settings
+                        .appearance
+                        .follow_system_appearance
+                        .hash(&mut hasher);
+                    settings.appearance.manual_scheme.hash(&mut hasher);
+                    self.appearance_edit_dark.hash(&mut hasher);
+                    let dark = self.appearance_edit_scheme().unwrap_or(self.system_dark);
+                    let style = settings.terminal.background_for_scheme(Some(dark));
+                    (style.enabled && style.day_cycle).hash(&mut hasher);
+                    if style.day_cycle {
+                        (style.image.is_some() || style.effect.is_some()).hash(&mut hasher);
+                        (self.settings_workspace.read(cx).theme_preview_page as u8)
+                            .hash(&mut hasher);
+                        style.enabled_tabs.hash(&mut hasher);
+                        (style.scope == BackgroundScope::Window).hash(&mut hasher);
+                    }
+                }
+                if section == 0 {
+                    let dark = self.appearance_edit_scheme().unwrap_or(self.system_dark);
+                    for target in [ThemeTarget::Application, ThemeTarget::Terminal] {
+                        is_custom_theme_id(target.scheme_id(settings, dark)).hash(&mut hasher);
+                    }
+                } else if section == 3 {
+                    // Source and effect capabilities add rows; paint-only adjustments keep scroll anchoring stable.
+                    let style = settings
+                        .terminal
+                        .background_for_scheme(self.appearance_edit_scheme());
+                    style.image.is_some().hash(&mut hasher);
+                    style.parallax.hash(&mut hasher);
+                    style.camera.is_some().hash(&mut hasher);
+                    style
+                        .effect
+                        .as_ref()
+                        .map(|effect| (effect.kind as u8, effect.has_motion()))
+                        .hash(&mut hasher);
+                    (style.scope == BackgroundScope::Content).hash(&mut hasher);
+                    self.settings_workspace
+                        .read(cx)
+                        .background_media_has_animation(style.image.as_deref())
+                        .hash(&mut hasher);
+                }
             }
             SettingsTab::Network => {
                 self.settings_workspace
@@ -538,6 +590,22 @@ impl WorkspaceApp {
                 settings.general.update_channel.hash(&mut hasher);
             }
             SettingsTab::Connections => {
+                if index == SETTINGS_SECTION_HEADER_ITEM_COUNT + 6 {
+                    let state = &self.settings_workspace.read(cx).known_hosts;
+                    state.query.hash(&mut hasher);
+                    state.task.is_some().hash(&mut hasher);
+                    state.error.hash(&mut hasher);
+                    state
+                        .snapshot
+                        .as_ref()
+                        .map(|snapshot| snapshot.entries.len())
+                        .hash(&mut hasher);
+                    state
+                        .pending_delete
+                        .as_ref()
+                        .map(|entry| (&entry.host, entry.port, &entry.fingerprint))
+                        .hash(&mut hasher);
+                }
                 self.connection_store.connections().len().hash(&mut hasher);
                 self.connection_store
                     .managed_ssh_keys()
@@ -558,6 +626,25 @@ impl WorkspaceApp {
                 }
             }
             SettingsTab::Privilege => {
+                self.connection_store
+                    .list_privilege_credentials(SSH_COMMON_PRIVILEGE_SCOPE_ID)
+                    .map(|credentials| credentials.len())
+                    .unwrap_or(0)
+                    .hash(&mut hasher);
+                self.connection_store
+                    .totp_credentials()
+                    .len()
+                    .hash(&mut hasher);
+                self.settings_workspace
+                    .read(cx)
+                    .totp_draft
+                    .is_some()
+                    .hash(&mut hasher);
+                self.settings_workspace
+                    .read(cx)
+                    .totp_error
+                    .is_some()
+                    .hash(&mut hasher);
                 self.connection_store.connections().len().hash(&mut hasher);
                 self.connection_store
                     .connections()
@@ -594,6 +681,8 @@ impl WorkspaceApp {
                 match (route.ai_page, index) {
                     (AiSettingsPage::Providers, 2) => {
                         settings.ai.providers.len().hash(&mut hasher);
+                        settings.ai.web_search.enabled.hash(&mut hasher);
+                        settings.ai.web_search.provider_id.hash(&mut hasher);
                         self.ai_entity
                             .read(cx)
                             .hash_settings_provider_layout(&mut hasher);
@@ -611,9 +700,6 @@ impl WorkspaceApp {
                             }
                         }
                     }
-                    (AiSettingsPage::Agents, 2) => {
-                        settings.ai.acp_agents.len().hash(&mut hasher);
-                    }
                     (AiSettingsPage::Context, 5) => {
                         settings.ai.providers.len().hash(&mut hasher);
                         self.ai_entity
@@ -621,41 +707,54 @@ impl WorkspaceApp {
                             .hash_settings_context_layout(&mut hasher);
                     }
                     (AiSettingsPage::Tools, 2) => {
+                        settings.ai.tool_use.disabled_tools.hash(&mut hasher);
                         self.ai_entity
                             .read(cx)
                             .settings_section_expanded(AiSettingsViewSection::ToolUse)
                             .hash(&mut hasher);
                     }
                     (AiSettingsPage::Tools, 3) => {
+                        settings.ai.web_search.enabled.hash(&mut hasher);
+                        settings.ai.web_search.provider_id.hash(&mut hasher);
+                        settings.ai.providers.len().hash(&mut hasher);
+                    }
+                    (AiSettingsPage::Tools, 4) => {
+                        settings.ai.tool_use.enabled.hash(&mut hasher);
                         let ai = self.ai_entity.read(cx);
                         ai.agents.settings_model_picker_open.hash(&mut hasher);
-                        ai.conversation_state()
-                            .active_conversation_id
+                        let options = self.global_agent_options();
+                        options.enabled.hash(&mut hasher);
+                        options
+                            .default_model
+                            .as_ref()
+                            .map(|model| (&model.provider_id, &model.model))
                             .hash(&mut hasher);
-                        if let Some(conversation) = ai.conversation_state().active_conversation() {
-                            conversation.title.hash(&mut hasher);
-                            let options = ai.agent_options(&conversation.id);
-                            options.enabled.hash(&mut hasher);
-                            options
-                                .default_model
-                                .as_ref()
-                                .map(|model| (&model.provider_id, &model.model))
-                                .hash(&mut hasher);
-                        }
                         for provider in ai_provider_views(settings) {
                             provider.id.hash(&mut hasher);
                             provider.enabled.hash(&mut hasher);
                             provider.models.hash(&mut hasher);
                         }
                     }
-                    (AiSettingsPage::Tools, 4) => {
+                    (AiSettingsPage::Tools, 5) => {
+                        let state = self.settings_workspace.read(cx);
+                        state.skill_search_query.hash(&mut hasher);
+                        format!("{:?}", state.skill_scope_filter).hash(&mut hasher);
+                        state.skill_diagnostics_expanded.hash(&mut hasher);
                         let registry = self.skill_registry.read();
                         for skill in registry.records() {
                             skill.id.hash(&mut hasher);
+                            skill.skill_path.hash(&mut hasher);
+                            state
+                                .expanded_skill_paths
+                                .contains(&skill.skill_path)
+                                .hash(&mut hasher);
                             skill.enabled.hash(&mut hasher);
                             skill.content_hash.hash(&mut hasher);
                         }
-                        registry.diagnostics().len().hash(&mut hasher);
+                        for diagnostic in registry.diagnostics() {
+                            diagnostic.path.hash(&mut hasher);
+                            diagnostic.message.hash(&mut hasher);
+                        }
                     }
                     _ => {}
                 }
@@ -664,6 +763,7 @@ impl WorkspaceApp {
                 let ai = self.ai_entity.read(cx);
                 ai.knowledge_selected_collection_id().hash(&mut hasher);
                 ai.knowledge_document_page_index().hash(&mut hasher);
+                ai.knowledge_stats_cache_key().hash(&mut hasher);
                 ai.knowledge_embedding_config_expanded().hash(&mut hasher);
                 ai.knowledge_error().is_some().hash(&mut hasher);
                 ai.knowledge_import_progress().hash(&mut hasher);
@@ -692,11 +792,6 @@ impl WorkspaceApp {
                     entry.normalized_keybinding.hash(&mut hasher);
                     entry.label.hash(&mut hasher);
                 }
-            }
-            SettingsTab::Account => {
-                // 余额卡片只有余额行影响高度：订阅弹窗挂在工作区根节点，
-                // 不占卡片高度，不参与虚拟列表的行高签名。
-                self.payment.balances.len().hash(&mut hasher);
             }
             _ => {}
         }
@@ -970,12 +1065,6 @@ impl WorkspaceApp {
         let active = self.settings_workspace.read(cx).route_snapshot().active_tab == tab;
         let nav_item_index = settings_nav_item_index(navigation_groups, tab);
         let navigation_groups_for_click = navigation_groups.to_vec();
-        let selection_transition = active.then_some(()).and_then(|()| {
-            self.segmented_control_user_transition(
-                selection_motion::SETTINGS_NAVIGATION_ID,
-                nav_item_index?,
-            )
-        });
         let transition_scroll_handle = settings_nav_scroll.clone();
         let selection_surface = active.then(|| {
             let surface = div()
@@ -987,46 +1076,14 @@ impl WorkspaceApp {
                 .bg(self.settings_panel_background(theme.bg_panel));
             let surface = oxideterm_gpui_ui::theme_card_surface_shadow(surface, &self.tokens);
 
-            let Some((generation, vertical_offset_y)) = selection_transition else {
-                return surface.into_any_element();
-            };
-            let Some(motion) = settings_nav_selection_motion(&self.tokens) else {
-                return surface.into_any_element();
-            };
-
-            let animation_id = (
-                gpui::ElementId::from(selection_motion::SETTINGS_NAVIGATION_ID),
-                format!("selection-{generation}"),
-            );
-            if motion.spatial
-                && let Some(vertical_offset_y) = vertical_offset_y
-            {
-                // The measured item bounds include real group separators and
-                // flex growth, so the indicator crosses groups continuously.
-                return surface
-                    .with_animation(
-                        animation_id,
-                        Animation::new(motion.duration)
-                            .with_easing(oxideterm_gpui_ui::motion::ease_in_out_cubic),
-                        move |surface, progress| {
-                            let offset =
-                                oxideterm_gpui_ui::motion::lerp(vertical_offset_y, 0.0, progress);
-                            // Moving both edges preserves the absolute
-                            // indicator's height throughout the transition.
-                            surface.top(px(offset)).bottom(px(-offset))
-                        },
-                    )
-                    .into_any_element();
+            match nav_item_index {
+                Some(index) => self.render_vertical_selection_surface(
+                    selection_motion::SETTINGS_NAVIGATION_ID,
+                    index,
+                    surface,
+                ),
+                None => surface.into_any_element(),
             }
-
-            surface
-                .with_animation(
-                    animation_id,
-                    Animation::new(motion.duration)
-                        .with_easing(oxideterm_gpui_ui::motion::ease_out_cubic),
-                    |surface, progress| surface.opacity(progress),
-                )
-                .into_any_element()
         });
         div()
             // Keep selection and hover surfaces stable when the settings
@@ -1105,23 +1162,6 @@ impl WorkspaceApp {
                     }
                     if tab == SettingsTab::Portable {
                         this.refresh_portable_settings_snapshot(true, cx);
-                    }
-                    if tab == SettingsTab::Knowledge {
-                        // 托管向量目录是懒加载的：进入知识库页签时才拉，
-                        // 避免应用启动就发请求。
-                        this.refresh_ai_backend_embedding_catalog(cx);
-                    }
-                    if tab == SettingsTab::Account {
-                        // 与上方几个 tab 同一模式:进入页签时按需拉一次后端状态,
-                        // 不在 render 里发请求。identity 不持久化,所以每次进入
-                        // 都要重新取。
-                        this.refresh_account_member(cx);
-                        // 余额同样每次进入都拉一次:它随时可能被 AI 会话消耗,
-                        // 停在旧值会让用户误判额度。
-                        this.refresh_account_balance(cx);
-                        // 目录同样按需预取一次:用户点充值时数据多半已在，
-                        // 弹窗内 loading 只是兜底。
-                        this.prefetch_payment_catalog(cx);
                     }
                     cx.stop_propagation();
                     cx.notify();
@@ -1262,6 +1302,12 @@ impl WorkspaceApp {
     ) {
         if previous_settings.keybindings != settings.keybindings {
             crate::keybindings::install_context_keybindings(&settings.keybindings.overrides, cx);
+            #[cfg(target_os = "macos")]
+            {
+                let menus = crate::platform::app_menus(settings);
+                // Settings callbacks install the new bindings after this settings update.
+                cx.defer(move |cx| cx.set_menus(menus));
+            }
         }
         install_application_proxy_policy_from_settings(settings, &self.connection_store);
         if previous_settings.appearance.app_icon != settings.appearance.app_icon {
@@ -1285,13 +1331,36 @@ impl WorkspaceApp {
         }
         self.i18n
             .set_locale(locale_from_settings(settings.general.language));
+        if previous_settings.terminal.autosuggest != settings.terminal.autosuggest {
+            self.terminal_history_store.configure(
+                settings.terminal.autosuggest.save_history,
+                settings.terminal.autosuggest.history_retention_days,
+            );
+        }
         if previous_settings.general.language != settings.general.language {
+            self.refresh_native_plugin_terminal_hooks(cx);
             cx.set_menus(crate::platform::app_menus(settings));
+            oxideterm_gpui_editor::EditorLanguagePlugins::set_labels(
+                self.i18n.t("plugin.language_missing"),
+                self.i18n.t("plugin.load_failed_default"),
+                self.i18n.t("plugin.language_manage"),
+                self.i18n.t("plugin.language_dismiss"),
+                cx,
+            );
         }
         oxideterm_desktop_presence::set_keep_running_on_close(
             settings.general.minimize_to_tray_on_close,
         );
-        self.tokens = tokens_from_settings(&settings);
+        self.appearance_edit_dark.get_or_insert_with(|| {
+            settings
+                .appearance
+                .active_scheme(self.system_dark)
+                .is_some_and(oxideterm_settings::AppearanceScheme::is_dark)
+        });
+        // A new settings update supersedes an in-flight appearance transition.
+        self.theme_transition_task = None;
+        self.tokens = tokens_from_settings(&settings, self.system_dark);
+        self.active_background = settings.resolved_background(self.system_dark);
         self.render_policy = compute_render_policy(
             self.render_profile_override
                 .unwrap_or(settings.appearance.render_profile),
@@ -1314,27 +1383,30 @@ impl WorkspaceApp {
             // feature should not leave an orphaned popover around.
             self.close_terminal_cwd_picker(cx);
         }
-        if let Some(group_id) = self.terminal.read(cx).selected_broadcast_group_id() {
-            if settings
-                .terminal
-                .broadcast_groups
-                .iter()
-                .any(|group| group.id == group_id)
+        let saved_group_ids = settings
+            .terminal
+            .broadcast_groups
+            .iter()
+            .map(|group| group.id)
+            .collect();
+        self.terminal.update(cx, |terminal, _| {
+            // Settings refresh cannot recruit new windows into an already-running group.
+            terminal.sync_groups_mut().retain_groups(&saved_group_ids);
+            if terminal
+                .selected_broadcast_group_id()
+                .is_some_and(|id| !saved_group_ids.contains(&id))
             {
-                let targets = self.resolve_terminal_broadcast_group(group_id, cx);
-                self.terminal.update(cx, |terminal, _cx| {
-                    terminal.refresh_selected_broadcast_group(group_id, &targets);
-                });
-            } else {
-                self.terminal.update(cx, |terminal, _cx| {
-                    terminal.clear_selected_broadcast_group();
-                });
+                terminal.clear_selected_broadcast_group();
             }
-        }
+        });
         self.ssh_registry.set_idle_timeout(Some(Duration::from_secs(
             settings.connection_pool.idle_timeout_secs as u64,
         )));
         self.workspace_runtime.update(cx, |runtime, cx| {
+            runtime.configure_ssh_latency(
+                settings.terminal.command_bar.enabled && settings.terminal.command_bar.ssh_latency,
+                settings.terminal.command_bar.ssh_latency_interval_secs,
+            );
             runtime.configure_reconnect(
                 settings.reconnect.enabled,
                 reconnect_timing_from_settings(&settings),
@@ -1344,6 +1416,7 @@ impl WorkspaceApp {
             runtime.configure_remote_shell_integration(
                 settings.terminal.remote_shell_integration_mode,
                 settings.terminal.command_bar.current_directory_awareness,
+                settings.terminal.remote_shell_integration_deferred.clone(),
             );
         });
         self.tab_host.update(cx, |tab_host, _cx| {
@@ -1490,11 +1563,15 @@ impl WorkspaceApp {
                 }
             });
         }
+        // Toolbar chips are pane render state outside the preference snapshot;
+        // a locale switch changes their labels, so re-push them here.
+        self.sync_plugin_toolbar_state(cx);
         // Tauri's IDE reads Settings.ide live from settingsStore. Native IDE
         // surfaces keep their own GPUI owners, so push typography/wrap/autosave
         // changes into each open surface after the settings store changes.
         self.apply_ide_runtime_settings_to_surfaces(cx);
         self.sync_terminal_command_sender_appearance(cx);
+        self.sync_search_editor_appearance(cx);
         self.sync_active_terminal_metadata_context(cx);
     }
 
@@ -1504,12 +1581,15 @@ impl WorkspaceApp {
         settings: &PersistedSettings,
         cx: &mut Context<Self>,
     ) {
-        if previous_settings.terminal.theme != settings.terminal.theme {
+        let previous_theme =
+            ThemeTarget::Application.resolved_id(previous_settings, self.system_dark);
+        let theme = ThemeTarget::Application.resolved_id(settings, self.system_dark);
+        if previous_theme != theme {
             self.emit_native_plugin_event_to_subscribers(
                 plugin_host::NATIVE_PLUGIN_APP_THEME_CHANGED_EVENT,
                 serde_json::json!({
                     "theme": crate::workspace::plugin_lifecycle::native_plugin_theme_snapshot(
-                        &settings.terminal.theme
+                        theme
                     ),
                 }),
                 cx,

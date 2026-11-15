@@ -18,6 +18,7 @@ static TAURI_BACKDROP_BLUR_ALLOWED: AtomicBool = AtomicBool::new(true);
 // Tauri/Radix portals use z-50 for dialog/select/popover surfaces; GPUI uses
 // deferred priority instead of CSS stacking, so keep the source z-index value
 // named and centralized for every migrated floating layer.
+pub const MODAL_KEY_CONTEXT: &str = "Modal";
 pub const TAURI_POPOVER_LAYER_PRIORITY: usize = 50;
 pub const TAURI_SELECT_LAYER_PRIORITY: usize = 50;
 // Tauri TooltipContent uses z-[9999], intentionally above normal portals.
@@ -73,6 +74,10 @@ pub fn set_tauri_backdrop_blur_allowed(allowed: bool) {
     TAURI_BACKDROP_BLUR_ALLOWED.store(allowed, Ordering::Relaxed);
 }
 
+pub(crate) fn backdrop_blur_allowed() -> bool {
+    TAURI_BACKDROP_BLUR_ALLOWED.load(Ordering::Relaxed)
+}
+
 pub fn backdrop_source_effect(role: TauriBackdropRole) -> TauriBackdropEffect {
     let blur_px = match role {
         // Tauri DialogOverlay always includes linuxBackdropBlurClass("backdrop-blur-sm");
@@ -104,7 +109,7 @@ pub fn backdrop_effect_with_blur_allowed(
 }
 
 pub fn backdrop_effect(role: TauriBackdropRole) -> TauriBackdropEffect {
-    backdrop_effect_with_blur_allowed(role, TAURI_BACKDROP_BLUR_ALLOWED.load(Ordering::Relaxed))
+    backdrop_effect_with_blur_allowed(role, backdrop_blur_allowed())
 }
 
 pub fn backdrop_color(role: TauriBackdropRole) -> Rgba {
@@ -142,7 +147,7 @@ pub fn modal_backdrop(backdrop: Rgba) -> Div {
         .bg(backdrop)
         .occlude()
         .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
 pub fn dialog_backdrop() -> Div {
@@ -211,7 +216,7 @@ pub fn popover_backdrop() -> Div {
         .bottom_0()
         .bg(backdrop_color(role))
         .occlude()
-        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
 pub fn overlay_content_boundary<E>(content: E) -> E
@@ -228,7 +233,7 @@ where
         .on_mouse_down(MouseButton::Right, |_event, _window, cx| {
             cx.stop_propagation();
         })
-        .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
 pub fn dialog_overlay(tokens: &ThemeTokens, dialog: impl IntoElement) -> AnyElement {
@@ -262,13 +267,21 @@ pub fn rounded_shell_child_radius(radius: f32) -> f32 {
 
 pub fn dialog_content(tokens: &ThemeTokens) -> Div {
     let theme = tokens.ui;
-    div()
+    crate::surface::material_surface(tokens, div(), crate::surface::MaterialRole::Dialog)
         .w(px(tokens.metrics.modal_width))
         .rounded(px(tokens.radii.md))
         .overflow_hidden()
         .border_1()
         .border_color(rgb(theme.border))
-        .bg(rgb(theme.bg_elevated))
+        .child(crate::surface::panel_edge_highlight(
+            tokens,
+            if backdrop_blur_allowed() {
+                tokens.metrics.panel_vibrancy_alpha
+            } else {
+                1.0
+            },
+            tokens.radii.md,
+        ))
 }
 
 pub fn modal_header(tokens: &ThemeTokens, title: String, subtitle: String) -> AnyElement {
@@ -291,7 +304,7 @@ pub fn dialog_header(tokens: &ThemeTokens) -> Div {
         // children need matching corners so painted header backgrounds cannot
         // show rectangular pixels outside the shell radius.
         .rounded_t(px(rounded_shell_child_radius(tokens.radii.md)))
-        .bg(rgb(theme.bg_panel))
+        .bg(rgba((theme.bg_panel << 8) | 0x26))
         .border_b_1()
         .border_color(rgb(theme.border))
 }
@@ -340,5 +353,5 @@ pub fn dialog_footer(tokens: &ThemeTokens) -> Div {
         // Mirrors browser clipping for the footer background at the bottom
         // edge of shared DialogContent surfaces.
         .rounded_b(px(rounded_shell_child_radius(tokens.radii.md)))
-        .bg(rgb(theme.bg_panel))
+        .bg(rgba((theme.bg_panel << 8) | 0x26))
 }

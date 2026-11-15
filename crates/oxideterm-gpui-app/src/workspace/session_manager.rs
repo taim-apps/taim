@@ -15,11 +15,11 @@ use crate::workspace::session_icons;
 use chrono::{DateTime, Datelike, Local, Utc};
 use gpui::{Div, EventEmitter, Pixels, Point, Rgba, Task, prelude::*, rgba};
 use oxideterm_connections::{
-    AuthType, ConnectionAuthDraft, ConnectionAuthDraftKind, ConnectionDraft, ConnectionInfo,
-    ConnectionStore, MoshProfile, ProxyHopDraft, RemoteDesktopProfile, SaveConnectionRequest,
-    SavedAuth, SavedConnection, SavedProxyCommand, SavedUpstreamProxyAuth,
-    SavedUpstreamProxyConfig, SavedUpstreamProxyPolicy, SavedUpstreamProxyProtocol, SecretString,
-    SerialProfile, SshConfigHost, TelnetProfile,
+    AuthType, BleProfile, ConnectionAuthDraft, ConnectionAuthDraftKind, ConnectionDraft,
+    ConnectionInfo, ConnectionStore, LocalTerminalProfile, MoshProfile, ProxyHopDraft,
+    RemoteDesktopProfile, SaveConnectionRequest, SavedAuth, SavedConnection, SavedProxyCommand,
+    SavedUpstreamProxyAuth, SavedUpstreamProxyConfig, SavedUpstreamProxyPolicy,
+    SavedUpstreamProxyProtocol, SecretString, SerialProfile, SshConfigHost, TelnetProfile,
     oxide_file::{
         ExportPreflightResult, ForwardDetail, ImportConflictStrategy, ImportPreview,
         ImportResultEnvelope, OxideExportOptions, OxideFile, OxideFileError, OxideForwardRecord,
@@ -44,9 +44,6 @@ use oxideterm_gpui_ui::{
     },
     modal::{dismissible_dialog_backdrop, modal_backdrop, overlay_content_boundary},
     surface::{color_for_background, color_for_background_or_alpha},
-    text_input::{
-        text_caret, text_input_secret_mask, text_input_value_segments, text_input_visual_range,
-    },
 };
 use oxideterm_session_adapter::upstream_proxy_config_from_saved_policy;
 use oxideterm_settings::{
@@ -59,7 +56,7 @@ use zeroize::Zeroizing;
 use super::*;
 use crate::workspace::ime::WorkspaceImeTarget;
 
-const BG_ACTIVE_THEME_ALPHA: u32 = 0x66; // Tauri [data-bg-active] color-mix(... 40%, transparent)
+const BG_ACTIVE_THEME_ALPHA: u32 = 0x99; // Nested fills share the tab's sidebar-bounded tint budget.
 const BG_ACTIVE_HOVER_ALPHA: u32 = 0x80; // Tauri bg-hover 50%
 const BG_ACTIVE_ROW_HOVER_ALPHA: u32 = 0x4d; // Keep full-width row hover quieter than compact controls.
 const ROW_HOVER_ALPHA: u32 = 0x66; // Plain-theme rows use the same restrained hierarchy as image-backed rows.
@@ -140,6 +137,9 @@ pub(super) enum SessionManagerInput {
     OxideExportPassword,
     OxideExportConfirmPassword,
     OxideExportDescription,
+    BatchPassword,
+    BatchKeyPath,
+    BatchTemplateName,
 }
 
 impl SessionManagerInput {
@@ -151,6 +151,9 @@ impl SessionManagerInput {
             Self::OxideExportPassword => 5,
             Self::OxideExportConfirmPassword => 6,
             Self::OxideExportDescription => 7,
+            Self::BatchPassword => 8,
+            Self::BatchKeyPath => 9,
+            Self::BatchTemplateName => 10,
         }
     }
 
@@ -160,6 +163,7 @@ impl SessionManagerInput {
             Self::OxideImportPassword
                 | Self::OxideExportPassword
                 | Self::OxideExportConfirmPassword
+                | Self::BatchPassword
         )
     }
 }
@@ -280,6 +284,14 @@ pub(super) enum SessionManagerDeleteConfirm {
         id: String,
         name: String,
     },
+    BleProfile {
+        id: String,
+        name: String,
+    },
+    LocalTerminalProfile {
+        id: String,
+        name: String,
+    },
     TelnetProfile {
         id: String,
         name: String,
@@ -306,8 +318,12 @@ pub(super) enum SessionManagerDeleteConfirm {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) enum SessionManagerSelectionTarget {
+    Tunnel(String),
+    Plugin(String),
     Connection(String),
     Serial(String),
+    Ble(String),
+    LocalTerminal(String),
     Telnet(String),
     Ftp(String),
     Mosh(String),
@@ -336,8 +352,12 @@ impl SessionManagerDrag {
 
 #[derive(Clone, Debug)]
 pub(super) enum SessionManagerRowActionTarget {
+    Tunnel(String),
+    Plugin(String),
     Connection(String),
     Serial(String),
+    Ble(String),
+    LocalTerminal(String),
     Telnet(String),
     Ftp(String),
     Mosh(String),
@@ -407,11 +427,10 @@ impl OxideTransferProgress {
     }
 
     pub(super) fn percent(&self) -> usize {
-        if self.total == 0 {
-            0
-        } else {
-            ((self.current.min(self.total) * 100) / self.total).min(100)
-        }
+        (self.current.min(self.total) * 100)
+            .checked_div(self.total)
+            .unwrap_or(0)
+            .min(100)
     }
 }
 
@@ -470,6 +489,8 @@ pub(super) struct SessionManagerState {
     oxide_worker_threads: HashMap<oxide_actions::OxideWorkerKey, std::thread::JoinHandle<()>>,
     ssh_config_load_generation: u64,
     ssh_config_load_task: Option<Task<()>>,
+    pub(super) batch_add: Option<BatchAddDialogState>,
+    pub(super) batch_add_exit_task: Option<Task<()>>,
 }
 
 impl Default for SessionManagerState {
@@ -500,6 +521,8 @@ impl Default for SessionManagerState {
             oxide_export_dialog: None,
             status: None,
             ssh_config_hosts: Vec::new(),
+            batch_add: None,
+            batch_add_exit_task: None,
             main_grid_list_state: tauri_virtual_list_state(
                 0,
                 ListAlignment::Top,
@@ -657,7 +680,27 @@ impl SessionManagerState {
                 .oxide_export_dialog
                 .as_ref()
                 .map(|dialog| dialog.description.as_str()),
+            SessionManagerInput::BatchPassword => self
+                .batch_add
+                .as_ref()
+                .map(|dialog| dialog.password.as_str()),
+            SessionManagerInput::BatchKeyPath => self
+                .batch_add
+                .as_ref()
+                .map(|dialog| dialog.key_path.as_str()),
+            SessionManagerInput::BatchTemplateName => self
+                .batch_add
+                .as_ref()
+                .map(|dialog| dialog.rename_draft.as_str()),
         }
+    }
+
+    /// The key picker trigger only exists while the dialog authenticates with a
+    /// key, so its overlay anchor is valid only in that mode.
+    pub(in crate::workspace) fn batch_add_uses_key_auth(&self) -> bool {
+        self.batch_add
+            .as_ref()
+            .is_some_and(|dialog| dialog.auth_kind == batch_add_dialogs::BatchAddAuthKind::Key)
     }
 
     pub(in crate::workspace) fn replace_input(
@@ -700,6 +743,27 @@ impl SessionManagerState {
                 };
                 dialog.error = None;
                 &mut dialog.description
+            }
+            SessionManagerInput::BatchPassword => {
+                let Some(dialog) = self.batch_add.as_mut() else {
+                    return false;
+                };
+                dialog.error = None;
+                &mut dialog.password
+            }
+            SessionManagerInput::BatchKeyPath => {
+                let Some(dialog) = self.batch_add.as_mut() else {
+                    return false;
+                };
+                dialog.error = None;
+                &mut dialog.key_path
+            }
+            SessionManagerInput::BatchTemplateName => {
+                let Some(dialog) = self.batch_add.as_mut() else {
+                    return false;
+                };
+                dialog.error = None;
+                &mut dialog.rename_draft
             }
         };
         replace_utf16(value, replacement_range, text);
@@ -904,6 +968,7 @@ pub(super) struct OxideExportDialogState {
     pub(super) include_telnet_profiles: bool,
     pub(super) include_mosh_profiles: bool,
     pub(super) include_remote_desktop_profiles: bool,
+    pub(super) include_ble_profiles: bool,
     pub(super) include_plugin_settings: bool,
     pub(super) plugin_groups: HashMap<String, usize>,
     pub(super) selected_plugin_ids: HashSet<String>,
@@ -947,6 +1012,7 @@ impl Default for OxideExportDialogState {
             include_telnet_profiles: true,
             include_mosh_profiles: true,
             include_remote_desktop_profiles: true,
+            include_ble_profiles: true,
             include_plugin_settings: true,
             plugin_groups: HashMap::new(),
             selected_plugin_ids: HashSet::new(),
@@ -991,10 +1057,12 @@ impl std::fmt::Debug for OxideExportDialogState {
             .field("include_quick_commands", &self.include_quick_commands)
             .field("include_serial_profiles", &self.include_serial_profiles)
             .field("include_telnet_profiles", &self.include_telnet_profiles)
+            .field("include_mosh_profiles", &self.include_mosh_profiles)
             .field(
                 "include_remote_desktop_profiles",
                 &self.include_remote_desktop_profiles,
             )
+            .field("include_ble_profiles", &self.include_ble_profiles)
             .field("include_plugin_settings", &self.include_plugin_settings)
             .field("plugin_groups", &self.plugin_groups)
             .field("selected_plugin_ids", &self.selected_plugin_ids)
@@ -1025,6 +1093,9 @@ impl std::fmt::Debug for OxideExportDialogState {
 
 // Keep the manager split by UI surface and behavior while preserving one workspace boundary.
 mod actions;
+mod batch_add_dialogs;
+mod batch_add_templates;
+mod ble_actions;
 mod controls;
 mod dialogs;
 mod helpers;
@@ -1044,21 +1115,25 @@ mod views;
 // Recreate the former flat include scope without exposing internal helpers to the workspace.
 #[allow(unused_imports)]
 use self::{
-    actions::*, controls::*, dialogs::*, helpers::*, oxide_actions::*, oxide_dialog_common::*,
-    oxide_dialog_helpers::*, oxide_export_dialogs::*, oxide_export_selection_dialogs::*,
-    oxide_export_summary_dialogs::*, oxide_import_dialogs::*, oxide_import_preview_dialogs::*,
-    oxide_import_result_dialogs::*, surface::*, tree::*, views::*,
+    actions::*, batch_add_dialogs::*, batch_add_templates::*, ble_actions::*, controls::*,
+    dialogs::*, helpers::*, oxide_actions::*, oxide_dialog_common::*, oxide_dialog_helpers::*,
+    oxide_export_dialogs::*, oxide_export_selection_dialogs::*, oxide_export_summary_dialogs::*,
+    oxide_import_dialogs::*, oxide_import_preview_dialogs::*, oxide_import_result_dialogs::*,
+    surface::*, tree::*, views::*,
 };
 
 // Preserve the workspace-facing session manager API at its original visibility.
 #[cfg(test)]
 pub(in crate::workspace) use self::helpers::save_request_from_form;
 pub(in crate::workspace) use self::helpers::{
-    RuntimeSecretHandoff, duplicate_connection_template_name, form_from_saved_connection,
-    restore_legacy_jump_host_in_form, save_request_from_form_with_existing_auth,
-    save_request_from_form_with_proxy_hop_prefix, saved_upstream_proxy_policy_from_form,
-    upstream_proxy_config_from_form,
+    RuntimeSecretHandoff, auth_draft_from_form, duplicate_connection_template_name,
+    form_from_saved_connection, restore_legacy_jump_host_in_form,
+    save_request_from_form_with_existing_auth, save_request_from_form_with_proxy_hop_prefix,
+    saved_upstream_proxy_policy_from_form, upstream_proxy_config_from_form,
+};
+pub(in crate::workspace) use self::views::{
+    SessionManagerDisplayItem, SessionManagerOpenTarget, saved_session_manager_items,
 };
 
 #[cfg(test)]
-mod tests;
+pub(in crate::workspace) mod tests;

@@ -11,7 +11,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::{CompiledTriggerSet, TerminalTriggerDispatch};
 
-const MAX_LOGICAL_LINE_BYTES: usize = 16 * 1024;
+pub const MAX_LOGICAL_LINE_BYTES: usize = 16 * 1024;
 const RETAINED_LOGICAL_LINE_BYTES: usize = 8 * 1024;
 const MAX_RETAINED_MATCH_RANGES: usize = 512;
 const MAX_PENDING_MATCHES: usize = 128;
@@ -124,6 +124,11 @@ pub struct TerminalTriggerStream {
 }
 
 impl TerminalTriggerStream {
+    /// A new shell keeps the rules but cannot complete matches from the old stream.
+    pub fn reset_stream(&mut self) {
+        *self = Self::new(self.rules.clone());
+    }
+
     pub fn new(rules: Arc<CompiledTriggerSet>) -> Self {
         let trigger_count = rules.len();
         Self {
@@ -478,6 +483,65 @@ impl TerminalTriggerStream {
     }
 }
 
+impl CompiledTriggerSet {
+    /// Pointer interactions inspect only the bounded visible logical line under the cursor.
+    pub fn interaction_at(
+        &self,
+        text: &str,
+        byte: usize,
+    ) -> Option<(
+        std::ops::Range<usize>,
+        TriggerMatched,
+        &crate::TerminalTriggerAction,
+    )> {
+        if text.len() > MAX_LOGICAL_LINE_BYTES {
+            return None;
+        }
+        for index in self.interactive_candidates.matches(text).iter() {
+            let rule = &self.interactions[index];
+            let Some(action) = rule.interaction.as_ref() else {
+                continue;
+            };
+            for captures in rule.matcher.captures_iter(text) {
+                let matched = captures.get(0)?;
+                if !(matched.start()..matched.end()).contains(&byte)
+                    || !whole_word_matches(
+                        text,
+                        matched.start(),
+                        matched.end(),
+                        true,
+                        rule.whole_word,
+                    )
+                {
+                    continue;
+                }
+                return Some((
+                    matched.range(),
+                    TriggerMatched {
+                        trigger_id: rule.id.clone(),
+                        generation: self.generation,
+                        delay_ms: 0,
+                        full_match: Zeroizing::new(matched.as_str().to_owned()),
+                        captures: Zeroizing::new(
+                            rule.capture_names
+                                .iter()
+                                .map(|name| TriggerCapture {
+                                    name: name.clone(),
+                                    value: captures.name(name).map_or_else(String::new, |value| {
+                                        value.as_str().to_owned()
+                                    }),
+                                })
+                                .collect(),
+                        ),
+                    },
+                    action,
+                ));
+            }
+        }
+        None
+    }
+}
+
 fn whole_word_matches(
     line: &str,
     start: usize,
@@ -568,6 +632,7 @@ mod tests {
     fn literal_matches_survive_every_ascii_and_utf8_chunk_split_exactly_once() {
         for (input, pattern) in [
             ("prefix READY suffix", "READY"),
+            ("prefix [ready] suffix", "[ready]"),
             ("prefix 密码 suffix", "密码"),
         ] {
             for split in 0..=input.len() {
@@ -616,7 +681,7 @@ mod tests {
     }
 
     #[test]
-    fn preserves_named_captures_and_split_unicode() {
+    fn preserves_named_captures_and_split_unicode_without_debug_disclosure() {
         let mut capture_rule = rule(
             "capture",
             r"用户=(?P<name>\p{Han}{2})",
@@ -634,6 +699,9 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].capture("name"), Some("张三"));
         assert_eq!(events[0].capture("match"), Some("用户=张三"));
+        let debug = format!("{:?}", events[0]);
+        assert!(debug.contains("<redacted>"));
+        assert!(!debug.contains("张三"));
     }
 
     #[test]
@@ -747,20 +815,6 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].trigger_id(), "literal");
         assert_eq!(events[1].trigger_id(), "regex");
-    }
-
-    #[test]
-    fn debug_output_redacts_terminal_content() {
-        let mut stream = make_stream(vec![rule(
-            "redacted",
-            "token-value",
-            TerminalTriggerMatchMode::Literal,
-        )]);
-        let events = observe_at(&mut stream, "token-value", Instant::now());
-        let debug = format!("{:?}", events[0]);
-
-        assert!(debug.contains("<redacted>"));
-        assert!(!debug.contains("token-value"));
     }
 
     #[test]

@@ -1,10 +1,14 @@
 #![allow(dead_code)]
 
+pub const WORKSPACE_STATUS_BAR_HEIGHT: f32 = 32.0;
+
 pub mod action_row;
 pub mod ai;
 pub mod badge;
+pub mod bounds_probe;
 pub mod button;
 pub mod checkbox;
+pub mod choice_dialog;
 pub mod command;
 pub mod command_panel;
 pub mod confirm;
@@ -23,6 +27,7 @@ pub mod motion;
 pub mod progress;
 pub mod radio_group;
 pub mod scroll;
+pub mod search_bar;
 pub mod section;
 pub mod segmented_control;
 pub mod select;
@@ -34,6 +39,7 @@ pub mod surface;
 pub mod table;
 pub mod tabs;
 pub mod text_input;
+pub mod text_selection;
 pub mod toast;
 pub mod toaster;
 pub mod tooltip;
@@ -45,6 +51,7 @@ pub use badge::{
     IconBadgeMetrics, StatusPillColors, StatusPillOptions, StatusPillSize, StatusTone, icon_badge,
     icon_badge_metrics_from_tokens, status_pill, status_pill_colors, status_pill_element,
 };
+pub use bounds_probe::BoundsProbe;
 pub use button::{
     ActionChipOptions, ActionChipTextTone, ButtonTone, ContextChipOptions, IconButtonOptions,
     SplitFooterButtonOptions, ToolbarButtonIconPosition, ToolbarButtonOptions, action_chip,
@@ -61,7 +68,7 @@ pub use entity_row::{EntityListRowDensity, EntityListRowOptions, entity_list_row
 pub use form_field::form_field;
 pub use modal::{modal_body, modal_container, modal_footer, modal_header, modal_overlay};
 pub use scroll::{Scrollable, ScrollableElement, Scrollbar, ScrollbarAxis};
-pub use section::{SectionHeaderOptions, section_header};
+pub use section::{SectionHeaderOptions, page_header, section_header};
 pub use segmented_control::{
     SegmentedControlLayout, SegmentedControlMotion, SegmentedControlOptions, segmented_control,
     segmented_control_item, segmented_control_item_auto_sized, segmented_control_item_content,
@@ -74,17 +81,17 @@ pub use state::{
     state_shell, state_title,
 };
 pub use surface::{
-    SurfaceChrome, SurfaceKind, SurfaceOptions, SurfacePadding, color_for_background,
+    MaterialRole, SurfaceChrome, SurfaceKind, SurfaceOptions, SurfacePadding, color_for_background,
     color_for_background_or_alpha, color_with_alpha, color_with_background_scaled_alpha,
-    scale_alpha_byte, semantic_surface, surface_chrome, surface_padding_px, tauri_card_shadow,
-    tauri_card_surface, tauri_glass_surface_shadow, theme_card_shadow, theme_card_surface,
-    theme_card_surface_shadow, theme_glass_card_background_alpha, theme_overlay_shadow,
-    theme_overlay_surface_shadow,
+    material_surface, scale_alpha_byte, semantic_surface, surface_chrome, surface_padding_px,
+    tauri_card_shadow, tauri_card_surface, tauri_glass_surface_shadow, theme_card_shadow,
+    theme_card_surface, theme_card_surface_shadow, theme_glass_card_background_alpha,
+    theme_overlay_shadow, theme_overlay_surface_shadow,
 };
 pub use table::{
     TauriTableCellOptions, TauriTableCellStyle, TauriTableColors, TauriTableMetrics,
-    tauri_table_cell, tauri_table_checkbox_cell, tauri_table_header, tauri_table_row,
-    tauri_table_sort_header, tauri_table_spacer_cell,
+    shaped_text_width, tauri_table_cell, tauri_table_checkbox_cell, tauri_table_header,
+    tauri_table_row, tauri_table_sort_header, tauri_table_spacer_cell,
 };
 pub use tabs::{segmented_tab, segmented_tabs};
 pub use text_input::{TextInputView, text_input, text_input_anchor_probe};

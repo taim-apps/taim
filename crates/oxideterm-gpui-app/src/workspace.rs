@@ -6,6 +6,8 @@ mod ai_lazy;
 mod ai_runtime_context;
 mod ai_state;
 mod app_lock;
+mod audit;
+mod background_tasks;
 mod breadcrumb_scroll;
 mod browser_behavior;
 mod cloud_sync;
@@ -19,9 +21,11 @@ mod graphics;
 mod graphics_vnc;
 mod history_quit;
 pub(crate) use history_quit::request_app_quit;
+mod acp_plugins;
 mod ide;
 mod ime;
 mod knowledge;
+mod local_sessions;
 #[cfg(not(feature = "app-store-distribution"))]
 mod local_shell_launcher;
 mod local_terminal_background;
@@ -33,9 +37,12 @@ mod overlay;
 mod payment;
 mod pane_tree;
 mod path_completion;
+mod plugin_connections;
 mod plugin_entity;
 mod plugin_lifecycle;
 mod plugin_manager;
+mod plugin_preview;
+mod plugin_toolbar;
 mod plugin_ui;
 mod public_mcp;
 mod quick_commands;
@@ -63,8 +70,10 @@ mod settings;
 mod sftp;
 mod sign_in_prompt;
 mod sidebar;
+mod ssh_tunnels;
 mod standalone_connections;
 mod tabs;
+mod terminal_archive;
 mod terminal_cast;
 mod terminal_command_bar;
 mod terminal_command_sender;
@@ -73,6 +82,7 @@ mod terminal_cwd;
 mod terminal_entity;
 mod terminal_git;
 mod terminal_project;
+mod terminal_sync_groups;
 mod terminal_triggers_runtime;
 mod virtual_list;
 mod window_intent;
@@ -108,10 +118,10 @@ use anyhow::Result;
 use gpui::{
     AnchoredPositionMode, Animation, AnimationExt, AnyElement, AnyWindowHandle, App, Bounds,
     ClipboardEntry, ClipboardItem, Context, Corner, CursorStyle, Entity, FocusHandle, Focusable,
-    FollowMode, Image, ImageFormat, IntoColor, IntoElement, KeyDownEvent, KeyUpEvent,
+    FollowMode, FontWeight, Image, ImageFormat, IntoElement, KeyDownEvent, KeyUpEvent,
     ListAlignment, ListState, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ObjectFit, ParentElement, PathPromptOptions, Pixels, Point, Render, RenderImage,
-    Rgba, ScrollHandle, ScrollWheelEvent, SharedString, Styled, StyledImage, Subscription, Task,
+    Rgba, ScrollEvent, ScrollHandle, SharedString, Styled, StyledImage, Subscription, Task,
     TextLayout, Timer, UniformListScrollHandle, Window, anchored, canvas, deferred, div,
     prelude::*, px, relative, rgb, rgba, svg,
 };
@@ -134,8 +144,9 @@ use oxideterm_connection_monitor::{
     build_docker_action_command, build_docker_exec_shell_command, build_docker_follow_logs_command,
     build_docker_logs_command, build_filesystem_diagnostic_command,
     build_filesystem_snapshot_command, build_log_follow_command, build_log_snapshot_command,
-    build_package_inspect_command, build_package_snapshot_command, build_port_diagnostic_command,
-    build_port_snapshot_command, build_process_action_command, build_scheduled_task_action_command,
+    build_package_inspect_command, build_package_snapshot_command, build_package_uninstall_command,
+    build_package_upgrade_command, build_port_diagnostic_command, build_port_snapshot_command,
+    build_process_action_command, build_scheduled_task_action_command,
     build_scheduled_task_diagnostic_command, build_scheduled_task_logs_command,
     build_scheduled_task_snapshot_command, build_service_action_command,
     build_service_follow_logs_command, build_service_logs_command, build_tmux_action_command,
@@ -146,10 +157,11 @@ use oxideterm_connection_monitor::{
     filesystem_entry_severity, filesystem_filter_label_key, filesystem_kind_label_key,
     filesystem_read_only_label_key, filesystem_row_signature, format_bytes,
     gpu_device_row_signature, log_level_label_key, log_preset_label_key, log_row_signature,
-    package_filter_label_key, package_row_signature, package_status_label_key, parse_log_snapshot,
-    parse_package_snapshot, parse_port_snapshot, percent_level, port_endpoint,
-    port_filter_label_key, port_is_risky_exposure, port_row_signature, port_state_label_key,
-    process_display_command, process_display_name, process_row_signature, process_state_label_key,
+    package_filter_label_key, package_filter_manager, package_filter_options,
+    package_row_signature, package_status_label_key, parse_log_snapshot, parse_package_snapshot,
+    parse_port_snapshot, percent_level, port_endpoint, port_filter_label_key,
+    port_is_risky_exposure, port_row_signature, port_state_label_key, process_display_command,
+    process_display_name, process_row_signature, process_state_label_key,
     scheduled_task_active_label_key, scheduled_task_enabled_label_key,
     scheduled_task_filter_label_key, scheduled_task_row_signature, scheduled_task_source_label_key,
     service_action_succeeded, service_enabled_label_key, service_row_signature,
@@ -161,7 +173,7 @@ use oxideterm_connection_monitor::{
 use oxideterm_connections::{
     ConnectionStore, ConnectionTerminalOptions, ConnectionTerminalSessionLogPolicy,
     MoshIpFamily as SavedMoshIpFamily, MoshPredictionMode,
-    MoshUdpPortSelection as SavedMoshUdpPortSelection, PrivilegeCredentialKind,
+    MoshUdpPortSelection as SavedMoshUdpPortSelection, PrivilegePromptType, PrivilegeResponseMode,
     SaveConnectionRequest, SavedPrivilegeCredential, SshConfigSyncService,
 };
 use oxideterm_forwarding::{
@@ -178,23 +190,24 @@ use oxideterm_gpui_terminal::{
     TerminalBackgroundFit, TerminalBackgroundPreferences, TerminalBroadcastInputKind,
     TerminalCommandSelectionLabels, TerminalContextAction, TerminalHighlightMatchScope,
     TerminalHighlightRenderMode, TerminalHighlightRule as UiHighlightRule,
-    TerminalHighlightRuleSetOverride, TerminalInputBroadcaster, TerminalInputInterceptor,
-    TerminalInputInterceptorResult, TerminalKittyFileTransmissionLabels, TerminalModemLabels,
-    TerminalNotice, TerminalNoticeVariant, TerminalOutputProcessor, TerminalPane,
-    TerminalPaneEvent, TerminalPasteLabels, TerminalRecordingState, TerminalRecordingStatus,
-    TerminalSearchStatus, TerminalSerialControlLabels, TerminalSessionLogContext,
-    TerminalSessionLogLabels, TerminalSessionLogOptions, TerminalSessionLogState,
-    TerminalSessionLogStatus, TerminalTmuxLabels, TerminalTrzszLabels,
-    TerminalUiPreferenceOverrides, TerminalUiPreferences, TerminalUiTheme,
-    TerminalWorkingDirectorySource, detect_custom_privilege_prompt, prune_terminal_session_logs,
-    resolved_terminal_semantic_scheme, terminal_semantic_line_band,
-    terminal_semantic_variant_color,
+    TerminalHighlightRuleSetOverride, TerminalHistoryStore, TerminalInputBroadcaster,
+    TerminalInputInterceptor, TerminalInputInterceptorResult, TerminalKittyFileTransmissionLabels,
+    TerminalModemLabels, TerminalNotice, TerminalNoticeVariant, TerminalOutputProcessor,
+    TerminalPane, TerminalPaneEvent, TerminalPasteLabels, TerminalRecordingState,
+    TerminalRecordingStatus, TerminalSearchStatus, TerminalSerialControlLabels,
+    TerminalSessionLogContext, TerminalSessionLogLabels, TerminalSessionLogOptions,
+    TerminalSessionLogState, TerminalSessionLogStatus, TerminalTmuxLabels,
+    TerminalToolbarActionSpec, TerminalTrzszLabels, TerminalUiPreferenceOverrides,
+    TerminalUiPreferences, TerminalUiTheme, TerminalWorkingDirectorySource,
+    detect_custom_privilege_prompt, prune_terminal_session_logs, resolved_terminal_semantic_scheme,
+    terminal_semantic_line_band, terminal_semantic_variant_color,
 };
 use oxideterm_gpui_ui::scroll::ScrollableElement;
 use oxideterm_gpui_ui::{
-    ConfirmDialogAction, ConfirmDialogVariant, ConfirmDialogView, checkbox,
+    ConfirmDialogAction, ConfirmDialogVariant, ConfirmDialogView, MaterialRole, checkbox,
+    material_surface,
     modal::{popover_backdrop, set_tauri_backdrop_blur_allowed},
-    text_input::{TextInputView, text_input},
+    text_input::TextInputView,
     toast::{ToastVariant, ToastView, toast_action, toast_close},
     toaster::toaster,
     tooltip::tooltip_surface,
@@ -203,10 +216,8 @@ use oxideterm_i18n::{I18n, Locale};
 use oxideterm_ide_fs::NodeAgentIdeFileSystem;
 use oxideterm_notification_center::{
     ActivityView as WorkspaceActivityView, EventCategory as WorkspaceEventCategory,
-    EventCategoryFilter as WorkspaceEventCategoryFilter, EventLogEntry as WorkspaceEventLogEntry,
-    EventSeverity as WorkspaceEventSeverity, EventSeverityFilter as WorkspaceEventSeverityFilter,
-    NotificationCenterState, NotificationEntry as WorkspaceNotificationEntry,
-    NotificationKind as WorkspaceNotificationKind,
+    EventSeverity as WorkspaceEventSeverity, NotificationCenterState,
+    NotificationEntry as WorkspaceNotificationEntry, NotificationKind as WorkspaceNotificationKind,
     NotificationKindFilter as WorkspaceNotificationKindFilter,
     NotificationScope as WorkspaceNotificationScope,
     NotificationSeverity as WorkspaceNotificationSeverity,
@@ -260,9 +271,10 @@ use oxideterm_ssh_launch::{
     NativeConnectionLaunch, TemporaryMoshLaunch, TemporarySshLaunch, TemporaryTelnetLaunch,
 };
 use oxideterm_terminal::{
-    LocalPtyConfig, MoshTerminalConfig, RemoteShellIntegrationStatus, SerialSessionConfig,
-    ShellInfo, SshSessionConfig, TelnetSessionConfig, TerminalCommandMarkDetectionSource,
-    TerminalCursorShape, TerminalLifecycle, load_local_shell_history_commands, scan_shells,
+    BleGattHandle, BleSessionConfig, LocalPtyConfig, MoshTerminalConfig,
+    RemoteShellIntegrationStatus, SerialSessionConfig, ShellInfo, SshSessionConfig,
+    TelnetSessionConfig, TerminalCommandMarkDetectionSource, TerminalCursorShape,
+    TerminalLifecycle, load_local_shell_history_commands, scan_shells,
 };
 use oxideterm_theme::{
     AppUiColors, TerminalTheme, ThemeTokens, UiDensityProfile, UiMotionProfile, UiRadii,
@@ -353,12 +365,12 @@ pub(super) use selectable_text::{
 };
 pub(super) use virtual_list::{
     TauriVirtualListSpec, TauriVirtualScrollAlign, scroll_tauri_virtual_list_to_index,
-    tauri_virtual_list, tauri_virtual_list_is_near_bottom, tauri_virtual_list_state,
-    tauri_virtual_uniform_list, uniform_list_edge_autoscroll,
+    tauri_virtual_list, tauri_virtual_list_state, tauri_virtual_uniform_list,
+    uniform_list_edge_autoscroll,
 };
 use virtual_list::{
-    VirtualListSignatureCache, sync_tauri_variable_list_state_by_signatures,
-    sync_tauri_virtual_list_state_by_signatures,
+    VirtualListSignatureCache, expandable_row_signature,
+    sync_tauri_variable_list_state_by_signatures, sync_tauri_virtual_list_state_by_signatures,
 };
 
 const SETTINGS_SECTION_LIST_INITIAL_ITEM_COUNT: usize = 4;
@@ -464,6 +476,59 @@ struct AiMarkdownProjection {
 struct AiCachedMarkdownDocument {
     projection: Arc<AiMarkdownProjection>,
     layout: MarkdownBlockLayout,
+}
+
+// Preview payloads are immutable. A weak owner identifies replacement without copying source text.
+struct MarkdownPreviewCache<T> {
+    owner: Option<std::sync::Weak<T>>,
+    smart_punctuation: bool,
+    document: Option<MarkdownDocument>,
+}
+
+impl<T> Default for MarkdownPreviewCache<T> {
+    fn default() -> Self {
+        Self {
+            owner: None,
+            smart_punctuation: false,
+            document: None,
+        }
+    }
+}
+
+impl<T> MarkdownPreviewCache<T> {
+    fn document(
+        &mut self,
+        owner: &Arc<T>,
+        source: &str,
+        smart_punctuation: bool,
+        scroll: &mut MarkdownVirtualListScrollHandle,
+    ) -> MarkdownDocument {
+        let owner = Arc::downgrade(owner);
+        if !self
+            .owner
+            .as_ref()
+            .is_some_and(|previous| previous.ptr_eq(&owner))
+            || self.smart_punctuation != smart_punctuation
+        {
+            self.owner = Some(owner);
+            self.smart_punctuation = smart_punctuation;
+            self.document = None;
+            scroll.invalidate_document_cache();
+        }
+        self.document
+            .get_or_insert_with(|| {
+                oxideterm_gpui_markdown::parser::parse_with_smart_punctuation(
+                    source,
+                    smart_punctuation,
+                )
+            })
+            .clone()
+    }
+
+    fn release(&mut self, scroll: &mut MarkdownVirtualListScrollHandle) {
+        self.document = None;
+        scroll.release_document_cache();
+    }
 }
 
 const AI_CHAT_LIST_ROW_HEIGHT_ESTIMATE: f32 = 80.0;
@@ -615,17 +680,20 @@ enum TabDragMode {
     Pending,
     Reorder,
     Detach,
+    Content,
 }
 
 #[derive(Clone, Debug)]
 struct TabDragState {
     tab_id: TabId,
     from_index: usize,
+    destination_tab: Option<TabId>,
     start_x: f32,
     start_y: f32,
     current_x: f32,
     current_y: f32,
     tab_widths: Vec<f32>,
+    last_edge_scroll_frame: Option<Instant>,
     active: bool,
     mode: TabDragMode,
     drop_target_index: usize,
@@ -653,10 +721,12 @@ struct ExitingTabVisual {
     width: f32,
     visual_index: usize,
     was_active: bool,
+    started_at: Instant,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::workspace) enum TabCloseConfirm {
+    ApplicationQuit,
     Single { tab_id: TabId },
     LocalChildProcess { tab_id: TabId },
     LocalChildProcessBatch { tab_ids: Vec<TabId> },
@@ -696,6 +766,8 @@ struct TabbarScrollbarDragState {
 #[derive(Clone, Copy, Debug)]
 struct DetachedTabReturnDrag {
     tab_id: TabId,
+    source_bounds: Bounds<Pixels>,
+    native_window_move: bool,
     start_screen_x: f32,
     start_screen_y: f32,
     current_screen_x: f32,
@@ -716,12 +788,6 @@ struct DetachedTabReturnHandoff {
     tab_id: TabId,
     origin: TabWindowHandoffOrigin,
     generation: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct DetachedTabReturnPlaceholder {
-    tab_id: TabId,
-    visible_index: usize,
 }
 
 impl WorkspaceWindowTabState {
@@ -756,12 +822,17 @@ pub(crate) struct WorkspaceApp {
     detached_tab_return_handoff: Option<DetachedTabReturnHandoff>,
     next_tab_window_handoff_generation: u64,
     main_window_tabbar_drop_bounds: Option<Bounds<Pixels>>,
+    split_drop_regions: Rc<RefCell<Vec<tabs::split_drop::SplitDropRegion>>>,
+    split_drop_target: Option<tabs::split_drop::SplitDropTarget>,
     pending_auto_close_terminal_sessions: HashSet<TerminalSessionId>,
     auto_close_terminal_sessions_scheduled: bool,
     tab_host: Entity<tabs::WorkspaceTabHostEntity>,
     _tab_host_subscription: Subscription,
     search: actions::TerminalSearchState,
     terminal_recording_menu_open: bool,
+    privilege_credential_picker: Option<terminal_command_bar::PrivilegeCredentialPicker>,
+    pending_privilege_totp: Option<terminal_command_bar::PendingPrivilegeTotp>,
+    privilege_prompt_sync_task: Option<Task<()>>,
     terminal_highlight_popover_open: bool,
     // Settings keep the source pane stable while editing session-only trigger overrides.
     terminal_trigger_settings_pane: Option<PaneId>,
@@ -778,7 +849,10 @@ pub(crate) struct WorkspaceApp {
     terminal_command_sender: Entity<terminal_command_sender::TerminalCommandSenderEntity>,
     _terminal_command_sender_observation: Subscription,
     local_terminal_command_history: SharedTerminalCommandHistory,
-    // Runtime history follows NodeRouter identity without owning or prolonging the transport.
+    terminal_history_store: TerminalHistoryStore,
+    _terminal_history_updates: Task<()>,
+    terminal_history_all_connections: bool,
+    // Active nodes retain history handles without owning or prolonging the transport.
     ssh_terminal_command_histories: HashMap<NodeId, SharedTerminalCommandHistory>,
     detached_local_terminals: HashMap<TerminalSessionId, DetachedLocalTerminalSession>,
     detached_local_terminal_order: Vec<TerminalSessionId>,
@@ -812,6 +886,10 @@ pub(crate) struct WorkspaceApp {
     detached_local_terminal_list_state: ListState,
     detached_local_terminal_list_cache: RefCell<VirtualListSignatureCache>,
     plugin_entity: Entity<plugin_entity::PluginWorkspaceEntity>,
+    // Shared behind a mutex so plugin host-call resolvers resolve handles per
+    // call instead of holding a frozen activation-time snapshot.
+    ble_gatt_handles: Arc<std::sync::Mutex<HashMap<TerminalSessionId, BleGattHandle>>>,
+    ble_notification_router: plugin_lifecycle::BleNotificationRouter,
     _plugin_entity_subscription: Subscription,
     split_drag: Option<SplitDrag>,
     disclosure_motions: disclosure_motion::DisclosureMotions,
@@ -828,6 +906,22 @@ pub(crate) struct WorkspaceApp {
     context_sidebar_motion: oxideterm_gpui_ui::motion::SidebarMotion,
     ai_entity: Entity<ai_state::AiWorkspaceEntity>,
     acp_entity: Entity<acp_workspace::AcpWorkspaceEntity>,
+    mosh_plugin_sessions: Arc<oxideterm_mosh::MoshPluginSessions>,
+    // Panes whose plugin toolbar state currently declares `overlay`; one
+    // member per pane, in-memory only, never persisted. The single physical
+    // card binds to whichever member is the active pane; the binding is
+    // derived from focus, never stored. The host owns the binding
+    // transitions, the render gate, and the card chrome, while the plugin
+    // owns the card content and refresh semantics.
+    plugin_overlay_members: HashMap<PaneId, plugin_toolbar::PluginOverlayAnchor>,
+    // Monotonic counter feeding each claimed anchor's generation so retired
+    // poll loops can detect that a newer claim replaced theirs.
+    plugin_overlay_generation: u64,
+    // Authoritative per-pane toolbar state for plugin-contributed chips:
+    // (plugin id, action id, pane id) -> state id. A missing entry means the
+    // action's declared default state; the pane's toolbar specs are only a
+    // render mirror pushed from here. Entries exist for open panes only.
+    plugin_toolbar_states: HashMap<(String, String, PaneId), String>,
     skill_registry: std::sync::Arc<parking_lot::RwLock<oxideterm_skills::SkillRegistry>>,
     skill_workspace_root: Option<std::path::PathBuf>,
     loaded_conversation_skills: HashMap<String, HashMap<String, String>>,
@@ -842,6 +936,8 @@ pub(crate) struct WorkspaceApp {
     active_surface: ActiveSurface,
     active_session_sidebar_view_mode: ActiveSessionSidebarViewMode,
     session_sort_menu_open: bool,
+    context_tools_menu: Option<ContextSidebarTool>,
+    context_tools_menu_scroll: ScrollHandle,
     session_search_open: bool,
     session_search_query: String,
     active_session_sidebar_focused_node_id: Option<NodeId>,
@@ -849,6 +945,8 @@ pub(crate) struct WorkspaceApp {
     active_session_sidebar_list_cache: RefCell<VirtualListSignatureCache>,
     knowledge_workspace_list_state: ListState,
     open_settings_select: Option<SettingsSelect>,
+    settings_theme_preview: Option<String>,
+    settings_theme_scroll: ScrollHandle,
     // A root-mounted select portal must only use the trigger geometry from the
     // native window that opened it.
     open_settings_select_owner_window_id: Option<gpui::WindowId>,
@@ -904,12 +1002,13 @@ pub(crate) struct WorkspaceApp {
     forwarding_service: forwards::ForwardingRuntimeService,
     forwarding_runtime: Arc<tokio::runtime::Runtime>,
     sftp_transfer_manager: Arc<SftpTransferManager>,
+    background_transfers: Vec<background_tasks::TransferSummary>,
+    _background_transfer_observation: Task<()>,
     sftp_progress_store: Arc<dyn ProgressStore>,
     node_router: NodeRouter,
     notification_center: NotificationCenterState,
     notification_sidebar_list_state: ListState,
     notification_sidebar_list_cache: RefCell<VirtualListSignatureCache>,
-    event_log_sidebar_scroll_handle: UniformListScrollHandle,
     /// Taim account sign-in state (Apple OAuth). `None` until the
     /// workspace finishes loading; once populated, it owns the bearer
     /// token and is the only source the rest of the app should read
@@ -954,7 +1053,12 @@ pub(crate) struct WorkspaceApp {
     ssh_nodes: HashMap<NodeId, WorkspaceSshNode>,
     saved_ssh_nodes: HashMap<String, NodeId>,
     expanded_ssh_nodes: HashSet<NodeId>,
+    /// Host view disclosure state keyed by synthetic group row ids. Host headers
+    /// default to expanded so the grouping is visible immediately; user rows
+    /// default to collapsed so their option stacks stay out of the way.
+    session_group_expanded: HashMap<NodeId, bool>,
     expanded_standalone_connections: HashSet<String>,
+    local_session_group_expanded: bool,
     active_ssh_node_id: Option<NodeId>,
     next_ssh_node_id: u64,
     forwarding: Entity<forwards::ForwardingWorkspaceEntity>,
@@ -979,6 +1083,11 @@ pub(crate) struct WorkspaceApp {
     _ide_workspace_subscription: Subscription,
     knowledge_workspace: Entity<knowledge::KnowledgeWorkspaceEntity>,
     sftp_view: Entity<sftp::SftpWorkspaceEntity>,
+    sftp_pages: HashMap<TabId, sftp::views::SftpPage>,
+    sftp_dispatch_surface: Rc<Cell<Option<sftp::SftpSurfaceId>>>,
+    sftp_focused_surface: sftp::SftpSurfaceId,
+    sftp_path_bookmarks: Vec<sftp::SftpPathBookmark>,
+    sftp_path_bookmarks_loaded: bool,
     _sftp_observation: Subscription,
     _sftp_subscription: Subscription,
     graphics: Entity<GraphicsWorkspaceEntity>,
@@ -991,6 +1100,10 @@ pub(crate) struct WorkspaceApp {
     _cloud_sync_subscription: Subscription,
     i18n: I18n,
     tokens: ThemeTokens,
+    theme_transition_task: Option<Task<()>>,
+    system_dark: bool,
+    appearance_edit_dark: Option<bool>,
+    active_background: oxideterm_settings::BackgroundStyle,
     detected_graphics: DetectedGraphics,
     render_profile_override: Option<RenderProfile>,
     render_policy: EffectiveRenderPolicy,
@@ -1014,14 +1127,19 @@ pub(crate) struct WorkspaceApp {
     local_shell_launcher_open: bool,
     #[allow(dead_code)]
     local_shell_launcher_selected_id: Option<String>,
+    archive_command: Option<terminal_archive::ArchiveCommandPreview>,
+    ssh_tunnels: ssh_tunnels::SshTunnels,
     terminal: Entity<WorkspaceTerminalEntity>,
     _terminal_subscription: Subscription,
     overlay: Entity<WorkspaceOverlayEntity>,
     _overlay_observation: Subscription,
+    // Producers release before the writer, so their final cancellation records can drain.
+    audit: audit::AuditState,
 }
 
 impl Drop for WorkspaceApp {
     fn drop(&mut self) {
+        self.archive_command = None;
         // App Lock and Cloud Sync move the focused secret into this window IME
         // adapter, so window destruction must zeroize it even without a blur event.
         zeroize::Zeroize::zeroize(&mut self.settings_input_draft);

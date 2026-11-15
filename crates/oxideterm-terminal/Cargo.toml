@@ -19,15 +19,21 @@ version.workspace = true
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
+oxideterm-audit = { path = "../oxideterm-audit" }
 alacritty_terminal.workspace = true
 anyhow.workspace = true
 app-store-distribution = { path = "../app-store-distribution" }
 async-channel.workspace = true
+btleplug.workspace = true
 crossbeam-channel.workspace = true
+futures-util.workspace = true
 fernomade-predict = { path = "../fernomade/predict" }
 libc.workspace = true
 memchr.workspace = true
+regex.workspace = true
 oxideterm-ssh = { path = "../oxideterm-ssh" }
+oxideterm-ble = { path = "../oxideterm-ble" }
+oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-modem-transfer = { path = "../oxideterm-modem-transfer" }
 oxideterm-mosh = { path = "../oxideterm-mosh" }
 oxideterm-network-proxy = { path = "../oxideterm-network-proxy" }
@@ -37,13 +43,16 @@ oxideterm-terminal-model = { path = "../oxideterm-terminal-model" }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-tmux = { path = "../oxideterm-tmux" }
 oxideterm-trzsz = { path = "../oxideterm-trzsz" }
+parking_lot.workspace = true
 polling.workspace = true
 serialport.workspace = true
 serde.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 tempfile = "3.23"
 unicode-segmentation.workspace = true
+uuid.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
@@ -60,4 +69,8 @@ harness = false
 
 [[bench]]
 name = "privilege_prompt_stream"
+harness = false
+
+[[bench]]
+name = "history_search"
 harness = false

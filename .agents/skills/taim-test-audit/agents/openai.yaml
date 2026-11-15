@@ -1,0 +1,4 @@
+interface:
+  display_name: "Taim Test Audit"
+  short_description: "Review Taim tests by behavior and risk"
+  default_prompt: "Use $taim-test-audit to review the requested Taim tests, identify the behavior each protects, and make evidence-backed changes within the requested scope."

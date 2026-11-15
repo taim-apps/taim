@@ -1,7 +1,12 @@
 use super::ime::WorkspaceImeTarget;
 use super::tabs::TabCloseConfirmKeyAction;
 use super::*;
-use oxideterm_gpui_ui::text_input::{text_caret, text_input_value_segments_with_color};
+use gpui::EntityInputHandler;
+use oxideterm_gpui_editor::{EditorContextMenuLabels, TextEditorView};
+use oxideterm_gpui_ui::search_bar::{
+    search_action_button, search_input_height, search_mode_button, search_mode_group, search_panel,
+    search_row,
+};
 use oxideterm_quick_commands::{
     PreparedQuickCommand, QuickCommand, QuickCommandContextValues, QuickCommandRisk,
     QuickCommandTargetContext, QuickCommandTargetProtocol,
@@ -14,6 +19,49 @@ const TERMINAL_FONT_SIZE_MIN: i64 = 8;
 const TERMINAL_FONT_SIZE_MAX: i64 = 32;
 const TERMINAL_FONT_SIZE_DEFAULT: i64 = 14;
 const TERMINAL_FONT_SIZE_HUD_DURATION: Duration = Duration::from_millis(1200);
+
+fn dispatch_quick_command_batch(
+    command_id: &str,
+    targets: impl IntoIterator<Item = (PaneId, Zeroizing<String>)>,
+    target_count: usize,
+    active_pane_id: Option<PaneId>,
+    mut send: impl FnMut(PaneId, &str, TerminalCommandMarkDetectionSource, Option<&str>) -> bool,
+) -> usize {
+    let mut batch = oxideterm_audit::AuditOperation::begin(
+        oxideterm_audit::AuditCategory::Automation,
+        "quick_command_batch",
+        None,
+        Some(command_id),
+    );
+    let parent_id = batch.id().map(str::to_string);
+    let mut sent_count = 0usize;
+    for (pane_id, command) in targets {
+        let source = if Some(pane_id) == active_pane_id {
+            TerminalCommandMarkDetectionSource::QuickCommand
+        } else {
+            TerminalCommandMarkDetectionSource::Broadcast
+        };
+        if send(pane_id, &command, source, parent_id.as_deref()) {
+            sent_count += 1;
+        }
+    }
+    batch.summary(&format!(
+        "config={command_id}; targets={target_count}; sent={sent_count}"
+    ));
+    batch.finish(
+        if sent_count == target_count && target_count > 0 {
+            oxideterm_audit::AuditOutcome::Sent
+        } else if sent_count > 0 {
+            oxideterm_audit::AuditOutcome::Partial
+        } else {
+            oxideterm_audit::AuditOutcome::Failed
+        },
+        oxideterm_audit::AuditEvidence::Dispatch,
+        None,
+        None,
+    );
+    sent_count
+}
 
 fn adjusted_terminal_font_size(current: i64, delta: i64) -> Option<i64> {
     let next = (current + delta).clamp(TERMINAL_FONT_SIZE_MIN, TERMINAL_FONT_SIZE_MAX);
@@ -50,6 +98,9 @@ pub(in crate::workspace) fn terminal_broadcast_target_ref(
         }
         oxideterm_terminal_triggers::SavedConnectionKind::Serial => {
             oxideterm_settings::TerminalBroadcastTargetKind::Serial
+        }
+        oxideterm_terminal_triggers::SavedConnectionKind::Ble => {
+            oxideterm_settings::TerminalBroadcastTargetKind::Ble
         }
     };
     oxideterm_settings::TerminalBroadcastTargetRef {
@@ -100,19 +151,6 @@ impl TerminalSearchState {
         self.focused == Some(pane_id) && self.blur()
     }
 
-    pub(super) fn replace_query(
-        &mut self,
-        pane_id: PaneId,
-        range: Option<std::ops::Range<usize>>,
-        text: &str,
-    ) -> bool {
-        let Some(search) = self.panes.get_mut(&pane_id).filter(|search| search.visible) else {
-            return false;
-        };
-        oxideterm_editor_core::utf16::replace_utf16(&mut search.query, range, text);
-        true
-    }
-
     pub(super) fn remove(&mut self, pane_id: PaneId) {
         self.panes.remove(&pane_id);
         if self.focused == Some(pane_id) {
@@ -125,14 +163,20 @@ impl TerminalSearchState {
 pub(super) struct SearchBarState {
     pub(super) visible: bool,
     pub(super) query: String,
+    pub(super) options: oxideterm_terminal::TerminalSearchOptions,
+    editor: Option<Entity<TextEditorView>>,
+    _editor_subscription: Option<Subscription>,
+    editor_version: u64,
     pub(super) active_match: Option<usize>,
     pub(super) match_count: usize,
+    invalid_regex: bool,
 }
 
 impl SearchBarState {
     pub(super) fn sync_from_terminal(&mut self, status: TerminalSearchStatus) {
         self.active_match = status.active_match;
         self.match_count = status.match_count;
+        self.invalid_regex = status.invalid_regex;
     }
 
     fn clear_match_state(&mut self) {
@@ -153,13 +197,166 @@ fn terminal_tab_capture_keystroke(keystroke: &gpui::Keystroke) -> bool {
 mod terminal_search_tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[gpui::test]
+    fn terminal_search_accepts_multiline_paste_without_inserting_newlines(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_SEARCH_INPUT_TEST_DIR";
+        let Some(fixture_dir) = std::env::var_os(fixture_key) else {
+            // Workspace storage is process-wide; isolate it in a portable child.
+            let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+            let child = directory.path().join(executable.file_name().unwrap());
+            std::fs::hard_link(&executable, &child).unwrap();
+            std::fs::write(directory.path().join("portable"), []).unwrap();
+            let output = std::process::Command::new(child)
+                .arg(cx.test_function_name().unwrap())
+                .arg("--nocapture")
+                .env(fixture_key, directory.path())
+                .env_remove("APPIMAGE")
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        };
+        let settings_path = default_settings_path();
+        assert!(settings_path.starts_with(PathBuf::from(fixture_dir)));
+        let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
+        settings.settings_mut().ssh_config.auto_load_hosts = false;
+        settings.settings_mut().onboarding_completed = true;
+        settings.save().unwrap();
+        cx.update(|cx| {
+            cx.bind_keys(crate::platform::app_key_bindings(settings.settings()));
+            crate::keybindings::install_context_keybindings(
+                &settings.settings().keybindings.overrides,
+                cx,
+            );
+        });
+        cx.executor().allow_parking();
+        let pane_id = PaneId(100);
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            workspace.update(cx, |workspace, cx| {
+                let pane = cx.new(|cx| {
+                    TerminalPane::new_local_with_config_and_preferences(
+                        oxideterm_terminal::LocalPtyConfig {
+                            shell: Some(oxideterm_terminal::ShellInfo::new(
+                                "test-cat", "cat", "/bin/cat",
+                            )),
+                            load_profile: false,
+                            ..Default::default()
+                        },
+                        Default::default(),
+                        window,
+                        cx,
+                    )
+                    .unwrap()
+                });
+                let session = oxideterm_workspace::TerminalSessionId(100);
+                workspace.tab_host.update(cx, |host, cx| {
+                    host.register_terminal_pane(pane_id, session, pane, window.window_handle(), cx);
+                    host.insert_and_select_main_tab(Tab {
+                        id: TabId(100),
+                        kind: TabKind::LocalTerminal,
+                        title: "Terminal".into(),
+                        title_source: TabTitleSource::Static,
+                        root_pane: Some(oxideterm_workspace::PaneNode::leaf(pane_id, session)),
+                        active_pane_id: Some(pane_id),
+                    });
+                });
+            });
+            crate::workspace::window_shell::WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+        cx.simulate_resize(gpui::size(px(1000.0), px(650.0)));
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_search_for_pane(pane_id, window, cx)
+            });
+            window.draw(cx).clear(cx);
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("α\r\nβ".into()));
+        });
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        cx.simulate_keystrokes(&format!("{modifier}-v"));
+        cx.simulate_keystrokes(&format!("{modifier}-enter"));
+        cx.simulate_input("γ");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            let search = &workspace.search.panes[&pane_id];
+            assert_eq!(search.query, "α\nβγ");
+            assert_eq!(
+                search.editor.as_ref().unwrap().read(cx).buffer().text(),
+                "α\nβγ"
+            );
+            assert_eq!(workspace.active_ime_target(cx), None);
+        });
+        cx.simulate_keystrokes("enter");
+        workspace.read_with(cx, |workspace, _| {
+            assert_eq!(workspace.search.panes[&pane_id].query, "α\nβγ")
+        });
+        cx.simulate_keystrokes("escape");
+        workspace.read_with(cx, |workspace, _| {
+            assert!(!workspace.search.panes[&pane_id].visible)
+        });
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_search_for_pane(pane_id, window, cx)
+            });
+        });
+        cx.simulate_input("替换");
+        workspace.read_with(cx, |workspace, _| {
+            assert_eq!(workspace.search.panes[&pane_id].query, "替换");
+        });
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.detach_tab_to_window(TabId(100), None, window, cx);
+            });
+        });
+        let detached = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .tab_host
+                .read(cx)
+                .detached_window_handle(TabId(100))
+                .unwrap()
+        });
+        let mut detached_cx = gpui::VisualTestContext::from_window(detached, cx);
+        detached_cx.run_until_parked();
+        detached_cx.update(|window, cx| {
+            // Detached content mounts on the first platform frame.
+            window.simulate_next_frame(cx);
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_search_for_pane(pane_id, window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        detached_cx.simulate_keystrokes("tab");
+        detached_cx.update(|window, cx| {
+            let workspace = workspace.read(cx);
+            let pane = &workspace.tab_host.read(cx).panes()[&pane_id];
+            assert!(pane.read(cx).focus_handle(cx).is_focused(window));
+            assert!(workspace.search.panes[&pane_id].visible);
+            assert_eq!(workspace.search.focused, None);
+        });
+    }
+
     #[test]
     fn pane_searches_keep_their_queries_and_matches_across_focus_and_close() {
         let mut searches = TerminalSearchState::default();
         let first = PaneId(10);
         let second = PaneId(20);
         searches.open(first);
-        searches.replace_query(first, None, "错误🦀");
+        searches.panes.get_mut(&first).unwrap().query = "错误日志".into();
         searches
             .panes
             .get_mut(&first)
@@ -168,12 +365,13 @@ mod terminal_search_tests {
                 query: Some("错误🦀".into()),
                 active_match: Some(2),
                 match_count: 4,
+                invalid_regex: false,
             });
         searches.blur();
         assert!(searches.panes[&first].visible);
         assert_eq!(searches.focused, None);
         searches.open(second);
-        searches.replace_query(second, None, "warning");
+        searches.panes.get_mut(&second).unwrap().query = "warning".into();
         searches
             .panes
             .get_mut(&second)
@@ -182,6 +380,7 @@ mod terminal_search_tests {
                 query: Some("warning".into()),
                 active_match: Some(0),
                 match_count: 1,
+                invalid_regex: false,
             });
         searches.open(first);
         assert_eq!(
@@ -190,10 +389,8 @@ mod terminal_search_tests {
                 searches.panes[&first].active_match,
                 searches.panes[&first].match_count
             ),
-            ("错误🦀", Some(2), 4)
+            ("错误日志", Some(2), 4)
         );
-        searches.replace_query(first, Some(2..4), "日志");
-        assert_eq!(searches.panes[&first].query, "错误日志");
         assert_eq!(
             (
                 &*searches.panes[&second].query,
@@ -203,7 +400,6 @@ mod terminal_search_tests {
             ("warning", Some(0), 1)
         );
         searches.close(first);
-        assert!(!searches.replace_query(first, None, "late input"));
         searches.open(first);
         assert_eq!(searches.panes[&first].query, "错误日志");
         searches.remove(first);
@@ -215,14 +411,334 @@ mod terminal_search_tests {
     }
 }
 
+#[cfg(all(test, unix))]
+mod knowledge_dialog_key_tests {
+    use super::*;
+
+    /// Re-enters the current test inside a portable child process so the
+    /// workspace fixture cannot poison the shared test process during teardown.
+    ///
+    /// Returns `false` in the parent process, where the test must stop after the
+    /// child reported its result.
+    fn enter_portable_fixture(cx: &mut gpui::TestAppContext) -> bool {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_KNOWLEDGE_DIALOG_TEST_DIR";
+        let Some(fixture_dir) = std::env::var_os(fixture_key) else {
+            let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+            let child = directory.path().join(executable.file_name().unwrap());
+            std::fs::hard_link(&executable, &child).unwrap();
+            std::fs::write(directory.path().join("portable"), []).unwrap();
+            let test_name = std::thread::current()
+                .name()
+                .expect("libtest must name the test thread")
+                .to_owned();
+            let test_function = cx
+                .test_function_name()
+                .expect("GPUI must name the current test function");
+            assert!(
+                test_name == test_function || test_name.ends_with(&format!("::{test_function}")),
+                "test thread name {test_name:?} does not match GPUI test function {test_function:?}"
+            );
+            let output = std::process::Command::new(child)
+                .arg(test_name)
+                .arg("--exact")
+                .arg("--nocapture")
+                .env(fixture_key, directory.path())
+                .env_remove("APPIMAGE")
+                .current_dir(directory.path())
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return false;
+        };
+        cx.executor().allow_parking();
+        assert!(default_settings_path().starts_with(std::path::PathBuf::from(fixture_dir)));
+        let mut settings = SettingsStore::load_from_path(default_settings_path()).unwrap();
+        settings.settings_mut().onboarding_completed = true;
+        settings.save().unwrap();
+        true
+    }
+
+    #[gpui::test]
+    fn knowledge_document_title_enter_creates_document(cx: &mut gpui::TestAppContext) {
+        if !enter_portable_fixture(cx) {
+            return;
+        }
+
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            crate::workspace::window_shell::WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+        let collection_id = workspace.read_with(cx, |workspace, cx| {
+            let store = workspace.ai_entity.read(cx).rag_store();
+            oxideterm_ai::rag_create_collection(
+                &store,
+                oxideterm_ai::RagCreateCollectionRequest {
+                    name: "Notes".into(),
+                    scope: oxideterm_ai::RagDocScopeRequest::Global,
+                },
+            )
+            .unwrap()
+            .id
+        });
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_knowledge_workspace_tab(window, cx);
+                workspace.open_knowledge_document_dialog(collection_id.clone(), true, window, cx);
+                workspace.ai_entity.update(cx, |ai, cx| {
+                    assert!(ai.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx));
+                    assert!(ai.replace_settings_input(
+                        SettingsInput::KnowledgeDocumentTitle,
+                        None,
+                        "Runbook",
+                        cx,
+                    ));
+                });
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(
+                !workspace
+                    .ai_entity
+                    .read(cx)
+                    .knowledge_document_dialog_open()
+            );
+            let store = workspace.ai_entity.read(cx).rag_store();
+            let documents =
+                oxideterm_ai::rag_list_documents(&store, &collection_id, None, None).unwrap();
+            assert_eq!(documents.documents.len(), 1);
+            assert_eq!(documents.documents[0].title, "Runbook");
+        });
+
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.open_knowledge_document_dialog(collection_id.clone(), true, window, cx);
+                workspace.ai_entity.update(cx, |ai, cx| {
+                    assert!(ai.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx));
+                });
+            });
+            window.draw(cx).clear(cx);
+        });
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(
+                workspace
+                    .ai_entity
+                    .read(cx)
+                    .knowledge_document_dialog_open()
+            );
+        });
+
+        cx.update(|_window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.ai_entity.update(cx, |ai, cx| {
+                    assert!(ai.replace_settings_input(
+                        SettingsInput::KnowledgeDocumentTitle,
+                        Some(0..0),
+                        "Second",
+                        cx,
+                    ));
+                });
+                assert!(workspace.set_ime_selection_from_anchor(
+                    WorkspaceImeTarget::Settings(SettingsInput::KnowledgeDocumentTitle),
+                    0,
+                    1,
+                ));
+            });
+        });
+        cx.simulate_keystrokes("ctrl-enter");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(
+                workspace
+                    .ai_entity
+                    .read(cx)
+                    .knowledge_document_dialog_open()
+            );
+            let store = workspace.ai_entity.read(cx).rag_store();
+            let documents =
+                oxideterm_ai::rag_list_documents(&store, &collection_id, None, None).unwrap();
+            assert_eq!(documents.documents.len(), 1);
+            assert_eq!(
+                workspace.ai_entity.read(cx).focused_settings_input(),
+                Some(SettingsInput::KnowledgeDocumentTitle),
+                "a modified Enter must keep focus in the dialog input"
+            );
+        });
+
+        // Tab enters the footer at Cancel, cycles to Confirm, then wraps back to
+        // the input; Shift+Tab walks the same cycle backwards.
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.standard_confirm_focus_owner(),
+                Some(ConfirmDialogAction::Cancel)
+            );
+            assert_eq!(workspace.ai_entity.read(cx).focused_settings_input(), None);
+        });
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, _| {
+            assert_eq!(
+                workspace.standard_confirm_focus_owner(),
+                Some(ConfirmDialogAction::Confirm)
+            );
+        });
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(workspace.standard_confirm_focus_owner(), None);
+            assert_eq!(
+                workspace.ai_entity.read(cx).focused_settings_input(),
+                Some(SettingsInput::KnowledgeDocumentTitle)
+            );
+        });
+        cx.simulate_keystrokes("shift-tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.standard_confirm_focus_owner(),
+                Some(ConfirmDialogAction::Confirm)
+            );
+            assert_eq!(workspace.ai_entity.read(cx).focused_settings_input(), None);
+        });
+        cx.simulate_keystrokes("shift-tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, _| {
+            assert_eq!(
+                workspace.standard_confirm_focus_owner(),
+                Some(ConfirmDialogAction::Cancel)
+            );
+        });
+        cx.simulate_keystrokes("shift-tab");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.ai_entity.read(cx).focused_settings_input(),
+                Some(SettingsInput::KnowledgeDocumentTitle)
+            );
+            assert_eq!(workspace.standard_confirm_focus_owner(), None);
+        });
+
+        // Confirming an empty title from the footer must return ownership to the
+        // input instead of leaving neither the input nor the footer focused.
+        cx.update(|_window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.ai_entity.update(cx, |ai, cx| {
+                    assert!(ai.replace_settings_input(
+                        SettingsInput::KnowledgeDocumentTitle,
+                        Some(0..6),
+                        "",
+                        cx,
+                    ));
+                });
+            });
+        });
+        cx.simulate_keystrokes("tab");
+        cx.simulate_keystrokes("tab");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(
+                workspace
+                    .ai_entity
+                    .read(cx)
+                    .knowledge_document_dialog_open()
+            );
+            assert_eq!(
+                workspace.ai_entity.read(cx).focused_settings_input(),
+                Some(SettingsInput::KnowledgeDocumentTitle),
+                "an empty title must keep keyboard ownership in the input"
+            );
+            assert_eq!(workspace.standard_confirm_focus_owner(), None);
+        });
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(
+                !workspace
+                    .ai_entity
+                    .read(cx)
+                    .knowledge_document_dialog_open()
+            );
+            assert!(
+                workspace
+                    .ai_entity
+                    .read(cx)
+                    .focused_settings_input()
+                    .is_none()
+            );
+            assert!(workspace.selected_ime_range.is_none());
+            assert!(workspace.ime_marked_text.is_none());
+            assert!(workspace.standard_confirm_focus().is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn closed_dialog_still_releases_a_focused_title_input(cx: &mut gpui::TestAppContext) {
+        if !enter_portable_fixture(cx) {
+            return;
+        }
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            crate::workspace::window_shell::WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+
+        // The dialog handlers decline every key once the dialog is not open, and
+        // no current path leaves the title input focused in that state. Build it
+        // directly: the key must still reach the shared Escape cleanup instead of
+        // being swallowed with the input focused.
+        cx.update(|window, cx| {
+            workspace.update(cx, |workspace, cx| {
+                workspace.ai_entity.update(cx, |ai, cx| {
+                    assert!(ai.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx));
+                    assert!(
+                        !ai.knowledge_document_dialog_open(),
+                        "the fixture must start without an open dialog"
+                    );
+                });
+            });
+            window.draw(cx).clear(cx);
+        });
+
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.ai_entity.read(cx).focused_settings_input(),
+                None,
+                "Escape must release the focused dialog input"
+            );
+            assert!(workspace.selected_ime_range.is_none());
+            assert!(workspace.ime_marked_text.is_none());
+        });
+    }
+}
+
 fn terminal_tab_capture_blocked_by_workspace_ui(
     active_ime_target: bool,
-    quick_commands_open: bool,
+    quick_commands_focused: bool,
 ) -> bool {
     // Text inputs, command palettes, and quick commands own Tab semantics while
     // they are active. The terminal fallback only handles the platform
     // focus-traversal path that would otherwise swallow a real terminal Tab.
-    active_ime_target || quick_commands_open
+    active_ime_target || quick_commands_focused
 }
 
 impl WorkspaceApp {
@@ -374,13 +890,160 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_terminal_quick_commands_popover(cx);
+        self.blur_terminal_quick_commands_input(cx);
         self.focus_search_pane(pane_id, cx);
         self.search.open(pane_id);
-        window.focus(&self.focus_handle, cx);
+        self.ensure_search_editor(pane_id, cx);
+        self.focus_search_editor(pane_id, window, cx);
+        if let Some(editor) = self
+            .search
+            .panes
+            .get(&pane_id)
+            .and_then(|search| search.editor.clone())
+        {
+            editor.update(cx, |editor, cx| editor.select_all(cx));
+        }
         self.update_search_query_for_pane(pane_id, false, cx);
-        self.select_all_active_text_input(cx);
         cx.notify();
+    }
+
+    fn ensure_search_editor(&mut self, pane_id: PaneId, cx: &mut Context<Self>) {
+        let Some(search) = self.search.panes.get(&pane_id) else {
+            return;
+        };
+        if search.editor.is_some() {
+            return;
+        }
+        let text = search.query.clone();
+        let tokens = self.tokens;
+        let placeholder = self.i18n.t("search.placeholder");
+        let labels = self.search_editor_context_labels();
+        let editor = TextEditorView::new_search_input(&text, &tokens, placeholder, labels, cx);
+        let version = editor.read(cx).buffer().version();
+        let subscription = cx.observe(&editor, move |this, editor, cx| {
+            let version = editor.read(cx).buffer().version();
+            let Some(search) = this.search.panes.get_mut(&pane_id) else {
+                return;
+            };
+            if search.editor_version == version {
+                return;
+            }
+            search.editor_version = version;
+            let text = editor.read(cx).buffer().text();
+            if search.query == text {
+                return;
+            }
+            search.query = text;
+            this.update_search_query_for_pane(pane_id, true, cx);
+        });
+        if let Some(search) = self.search.panes.get_mut(&pane_id) {
+            search.editor = Some(editor);
+            search.editor_version = version;
+            search._editor_subscription = Some(subscription);
+        }
+    }
+
+    fn search_editor_context_labels(&self) -> EditorContextMenuLabels {
+        EditorContextMenuLabels {
+            copy: self.i18n.t("menu.copy"),
+            cut: self.i18n.t("fileManager.cut"),
+            paste: self.i18n.t("menu.paste"),
+            select_all: self.i18n.t("fileManager.selectAll"),
+        }
+    }
+
+    fn focus_search_editor(
+        &mut self,
+        pane_id: PaneId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_search_pane(pane_id, cx);
+        if let Some(editor) = self
+            .search
+            .panes
+            .get(&pane_id)
+            .and_then(|search| search.editor.as_ref())
+        {
+            window.focus(&editor.read(cx).focus_handle(cx), cx);
+        }
+    }
+
+    pub(super) fn search_editor_focused(&self, window: &Window, cx: &App) -> bool {
+        self.search.panes.values().any(|search| {
+            search.visible
+                && search
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
+        })
+    }
+
+    pub(super) fn handle_search_editor_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((pane_id, editor)) = self.search.panes.iter().find_map(|(pane_id, search)| {
+            search
+                .visible
+                .then_some(search.editor.as_ref())
+                .flatten()
+                .filter(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
+                .map(|editor| (*pane_id, editor.clone()))
+        }) else {
+            return false;
+        };
+        if editor.update(cx, |editor, cx| {
+            editor.marked_text_range(window, cx).is_some()
+        }) {
+            return false;
+        }
+        if crate::keybindings::keystroke_matches_action(
+            &event.keystroke,
+            "terminal.search",
+            &self.settings_store.settings().keybindings.overrides,
+        ) {
+            editor.update(cx, |editor, cx| editor.select_all(cx));
+            return true;
+        }
+        match event.keystroke.key.as_str() {
+            "enter" => self.search_next_for_pane(pane_id, !event.keystroke.modifiers.shift, cx),
+            "escape" | "tab" => {
+                if event.keystroke.key == "escape" {
+                    self.hide_search(pane_id, cx);
+                } else {
+                    self.search.blur();
+                }
+                if let Some(pane) = self.tab_host.read(cx).panes().get(&pane_id).cloned() {
+                    pane.update(cx, |pane, cx| pane.focus(window, cx));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub(super) fn sync_search_editor_appearance(&self, cx: &mut Context<Self>) {
+        let tokens = self.tokens;
+        for search in self.search.panes.values() {
+            if let Some(editor) = &search.editor {
+                editor.update(cx, |editor, cx| {
+                    editor.apply_runtime_settings(
+                        &tokens,
+                        tokens.metrics.font_family.to_string(),
+                        tokens.metrics.ui_text_sm,
+                        1.5,
+                        false,
+                        false,
+                        cx,
+                    );
+                    editor.set_placeholder(Some(self.i18n.t("search.placeholder")), cx);
+                    editor.set_context_menu_labels(self.search_editor_context_labels());
+                });
+            }
+        }
     }
 
     pub(super) fn hide_search(&mut self, pane_id: PaneId, cx: &mut Context<Self>) {
@@ -410,6 +1073,9 @@ impl WorkspaceApp {
         let Some(search) = self.search.panes.get_mut(&pane_id) else {
             return;
         };
+        if !search.visible {
+            return;
+        }
         let query = (!search.query.is_empty()).then(|| search.query.clone());
         if reset_match {
             search.active_match = query.as_ref().map(|_| 0);
@@ -420,7 +1086,12 @@ impl WorkspaceApp {
                 status
             } else {
                 pane.update(cx, |pane, cx| {
-                    pane.set_search_query(query, search.active_match, cx)
+                    pane.set_search_query_with_options(
+                        query,
+                        search.options,
+                        search.active_match,
+                        cx,
+                    )
                 })
             };
             search.sync_from_terminal(status);
@@ -471,7 +1142,10 @@ impl WorkspaceApp {
         let terminal_active = self.active_tab(cx).is_some_and(|tab| {
             matches!(
                 tab.kind,
-                TabKind::LocalTerminal | TabKind::SshTerminal | TabKind::MoshTerminal
+                TabKind::LocalTerminal
+                    | TabKind::SshTerminal
+                    | TabKind::MoshTerminal
+                    | TabKind::Workspace
             )
         });
         if !terminal_active {
@@ -498,27 +1172,41 @@ impl WorkspaceApp {
         let entering = !settings.sidebar_ui.zen_mode;
         settings.sidebar_ui.zen_mode = entering;
         if entering {
+            // Zen mode hides chrome without changing the user's sidebar visibility choices.
             self.sidebar_motion.settle(0.0);
             self.context_sidebar_motion.settle(0.0);
-            self.sidebar_collapsed = true;
             self.sidebar_motion_generation = self.sidebar_motion_generation.wrapping_add(1);
             self.context_sidebar_motion_generation =
                 self.context_sidebar_motion_generation.wrapping_add(1);
             self.sidebar_rendered = false;
             self.context_sidebar_rendered = false;
-            settings.sidebar_ui.collapsed = true;
-            settings.sidebar_ui.ai_sidebar_collapsed = true;
             self.clear_ai_sidebar_keyboard_focus(cx);
             const ZEN_HINT_TTL: Duration = Duration::from_millis(2500);
+            let label = tabs::effective_shortcut_label(
+                "app.zenMode",
+                &self.settings_store.settings().keybindings.overrides,
+            )
+            .map_or_else(
+                || self.i18n.t("zen_mode.hint_unbound"),
+                |shortcut| {
+                    self.i18n
+                        .t("zen_mode.hint")
+                        .replace("{{shortcut}}", &shortcut)
+                },
+            );
             self.apply_workspace_overlay_intent(
-                WorkspaceOverlayIntent::ShowZenHint { ttl: ZEN_HINT_TTL },
+                WorkspaceOverlayIntent::ShowZenHint {
+                    ttl: ZEN_HINT_TTL,
+                    label,
+                },
                 cx,
             );
         } else {
-            self.sidebar_collapsed = false;
             self.sidebar_motion_generation = self.sidebar_motion_generation.wrapping_add(1);
-            self.sidebar_rendered = true;
-            settings.sidebar_ui.collapsed = false;
+            self.context_sidebar_motion_generation =
+                self.context_sidebar_motion_generation.wrapping_add(1);
+            self.sidebar_rendered = !self.sidebar_collapsed;
+            self.context_sidebar_rendered = self.context_sidebar_visible();
             self.apply_workspace_overlay_intent(WorkspaceOverlayIntent::ClearZenHint, cx);
         }
         cx.notify();
@@ -567,7 +1255,10 @@ impl WorkspaceApp {
         let terminal_active = self.active_tab(cx).is_some_and(|tab| {
             matches!(
                 tab.kind,
-                TabKind::LocalTerminal | TabKind::SshTerminal | TabKind::MoshTerminal
+                TabKind::LocalTerminal
+                    | TabKind::SshTerminal
+                    | TabKind::MoshTerminal
+                    | TabKind::Workspace
             )
         });
         if matches!(
@@ -732,12 +1423,6 @@ impl WorkspaceApp {
             return true;
         }
 
-        if self.terminal.read(cx).quick_commands.is_open() {
-            self.close_terminal_quick_commands_popover(cx);
-            cx.notify();
-            return true;
-        }
-
         if self.close_terminal_cwd_picker(cx) {
             cx.notify();
             return true;
@@ -767,33 +1452,68 @@ impl WorkspaceApp {
     pub(super) fn handle_terminal_command_overlay_escape(
         &mut self,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if event.keystroke.key.as_str() != "escape" || event.keystroke.modifiers.platform {
             return false;
         }
 
-        self.close_terminal_command_overlays(cx)
+        if self.close_terminal_command_overlays(cx) {
+            return true;
+        }
+        // A dock must not consume Escape from a focused shell or terminal application.
+        if self.focus_handle.is_focused(window) && self.terminal.read(cx).quick_commands.is_open() {
+            self.close_terminal_quick_commands_panel(cx);
+            self.focus_active_pane(window, cx);
+            cx.notify();
+            return true;
+        }
+        false
     }
 
     pub(super) fn toggle_terminal_broadcast(&mut self, cx: &mut Context<Self>) {
-        let (enabled, selected_group_id) = {
-            let terminal = self.terminal.read(cx);
-            (
-                terminal.broadcast_enabled(),
-                terminal.selected_broadcast_group_id(),
-            )
-        };
-        if !enabled && let Some(group_id) = selected_group_id {
-            self.select_terminal_broadcast_group(group_id, cx);
-            self.terminal.update(cx, |terminal, _cx| {
-                terminal.set_broadcast_menu_open(false);
-            });
-        } else {
-            self.terminal
-                .update(cx, |terminal, _cx| terminal.toggle_broadcast());
-        }
+        let active = self.active_pane_id(cx);
+        let member = active.and_then(|pane| self.terminal.read(cx).sync_groups().member(pane));
+        self.terminal.update(cx, |terminal, _| {
+            if let Some(member) = member {
+                if member.isolated {
+                    if let Some(pane) = active {
+                        terminal.sync_groups_mut().toggle_isolated(pane);
+                    }
+                } else {
+                    terminal.sync_groups_mut().toggle_enabled(member.group);
+                }
+            } else {
+                terminal.set_broadcast_menu_open(true);
+            }
+        });
         cx.notify();
+    }
+
+    pub(in crate::workspace) fn toggle_terminal_sync_isolation(
+        &mut self,
+        pane: PaneId,
+        cx: &mut Context<Self>,
+    ) {
+        self.terminal.update(cx, |terminal, _| {
+            terminal.sync_groups_mut().toggle_isolated(pane)
+        });
+        cx.notify();
+    }
+
+    pub(in crate::workspace) fn terminal_sync_group_name(
+        &self,
+        group: Option<uuid::Uuid>,
+    ) -> String {
+        group
+            .and_then(|id| {
+                self.terminal_broadcast_groups()
+                    .iter()
+                    .find(|group| group.id == id)
+            })
+            .map(|group| group.name.clone())
+            .unwrap_or_else(|| self.i18n.t("terminal.broadcast.temporary_group"))
     }
 
     pub(in crate::workspace) fn dismiss_terminal_broadcast_menu(
@@ -814,9 +1534,9 @@ impl WorkspaceApp {
         let should_open = !self.terminal.read(cx).broadcast_menu_open();
         self.dismiss_terminal_broadcast_menu(cx);
         if should_open {
+            self.blur_terminal_quick_commands_input(cx);
             self.dismiss_terminal_recording_menu();
             self.dismiss_terminal_highlight_popover();
-            self.close_terminal_quick_commands_popover(cx);
             self.close_terminal_cwd_picker(cx);
             self.close_terminal_git_branch_picker(cx);
             self.close_terminal_project_panel(cx);
@@ -832,6 +1552,32 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.active_window_modal_owner(cx).is_some() {
+            return;
+        }
+        if matches!(
+            self.active_ime_target_for_window(window.window_handle().window_id(), cx),
+            Some(WorkspaceImeTarget::AuditPolicy(_))
+        ) && self.ime_marked_text.is_none()
+            && event.keystroke.key == "enter"
+        {
+            self.apply_audit_policy_inputs(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.active_ime_target_for_window(window.window_handle().window_id(), cx)
+            == Some(WorkspaceImeTarget::AuditSearch)
+            && self.ime_marked_text.is_none()
+            && event.keystroke.key == "enter"
+        {
+            self.apply_audit_search(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if self.handle_audit_filter_key(&event.keystroke.key, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.session_sort_menu_open {
             if event.keystroke.key == "escape" {
                 self.session_sort_menu_open = false;
@@ -840,9 +1586,15 @@ impl WorkspaceApp {
             cx.stop_propagation();
             return;
         }
+        if self.handle_context_tools_menu_key(&event.keystroke.key, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
 
-        if self.terminal_command_sender_editor_focused(window, cx)
+        if self.search_editor_focused(window, cx)
+            || self.terminal_command_sender_editor_focused(window, cx)
             || self.quick_command_text_editor_focused(window, cx)
+            || self.batch_add_text_editor_focused(window, cx)
         {
             // Child editor handlers own the bubble path while focused.
             return;
@@ -987,8 +1739,21 @@ impl WorkspaceApp {
         if self.handle_host_tmux_input_dialog_key(event, cx) {
             return;
         }
+        if self.handle_host_mux_input_dialog_key(event, window, cx) {
+            return;
+        }
 
         if self.active_surface == ActiveSurface::Settings && self.open_settings_select.is_some() {
+            if self
+                .open_settings_select
+                .and_then(SettingsSelect::theme_target)
+                .is_some()
+                && self.handle_appearance_theme_select_key(event, cx)
+            {
+                window.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
             if key == "escape" && !modifiers.platform {
                 self.close_settings_select();
                 cx.notify();
@@ -1029,7 +1794,7 @@ impl WorkspaceApp {
             return;
         }
 
-        if self.handle_terminal_command_overlay_escape(event, cx) {
+        if self.handle_terminal_command_overlay_escape(event, window, cx) {
             return;
         }
 
@@ -1055,9 +1820,14 @@ impl WorkspaceApp {
             return;
         }
 
-        if self.sftp_view.read(cx).focused_input().is_some()
+        if self.sftp_view().read(cx).focused_input().is_some()
+            || (self.sftp_focused_surface == sftp::SftpSurfaceId::Sidebar
+                && self.focus_handle.is_focused(window)
+                && !self.sidebar_collapsed
+                && self.effective_sidebar_panel_section() == SidebarSection::Sessions
+                && self.embedded_sftp_target(cx).is_some())
             || self
-                .active_tab(cx)
+                .active_content_tab(cx)
                 .is_some_and(|tab| tab.kind == TabKind::Sftp)
         {
             let _ = self.handle_sftp_key(event, window, cx);
@@ -1065,7 +1835,7 @@ impl WorkspaceApp {
         }
 
         if self
-            .active_tab(cx)
+            .active_content_tab(cx)
             .is_some_and(|tab| tab.kind == TabKind::Graphics)
             && self.graphics.read(cx).focused_input().is_some()
         {
@@ -1125,7 +1895,11 @@ impl WorkspaceApp {
 
         if terminal_tab_capture_blocked_by_workspace_ui(
             self.active_ime_target(cx).is_some(),
-            self.terminal.read(cx).quick_commands.is_open(),
+            self.terminal
+                .read(cx)
+                .quick_commands
+                .focused_input()
+                .is_some(),
         ) {
             return false;
         }
@@ -1139,10 +1913,19 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // An inline IDE keeps the terminal tab identity while owning its content.
+        // Unhandled text must reach the IDE input handler, never the hidden PTY.
+        if self.active_ide_surface(cx).is_some() {
+            return false;
+        }
+
         let terminal_active = self.active_tab(cx).is_some_and(|tab| {
             matches!(
                 tab.kind,
-                TabKind::LocalTerminal | TabKind::SshTerminal | TabKind::MoshTerminal
+                TabKind::LocalTerminal
+                    | TabKind::SshTerminal
+                    | TabKind::MoshTerminal
+                    | TabKind::Workspace
             )
         });
         if !terminal_active {
@@ -1322,14 +2105,39 @@ impl WorkspaceApp {
         if !self.ai_entity.read(cx).knowledge_create_dialog_open() {
             return false;
         }
-        match self.handle_standard_confirm_key(event, cx) {
-            Some(ConfirmKeyboardAction::Cancel) => {
-                self.ai_entity.update(cx, |entity, cx| {
-                    entity.close_knowledge_create_dialog(Duration::ZERO, cx);
-                });
+        let Some(action) = self.knowledge_dialog_input_key_action(
+            event,
+            SettingsInput::KnowledgeCollectionName,
+            cx,
+        ) else {
+            return false;
+        };
+        match action {
+            browser_behavior::ModalFooterInputKeyAction::Cancel => {
+                self.dismiss_knowledge_collection_dialog(cx);
                 true
             }
-            Some(ConfirmKeyboardAction::Confirm) => {
+            browser_behavior::ModalFooterInputKeyAction::FocusInput => {
+                self.ai_entity.update(cx, |entity, cx| {
+                    entity.focus_settings_input(SettingsInput::KnowledgeCollectionName, cx);
+                });
+                self.clear_standard_confirm_focus();
+                self.show_active_input_caret(cx);
+                cx.notify();
+                true
+            }
+            browser_behavior::ModalFooterInputKeyAction::FocusFooter(action) => {
+                self.clear_knowledge_dialog_input_state(cx);
+                self.set_standard_confirm_focus(action);
+                cx.notify();
+                true
+            }
+            browser_behavior::ModalFooterInputKeyAction::Activate(action) => {
+                self.clear_standard_confirm_focus();
+                if action == ConfirmDialogAction::Cancel {
+                    self.dismiss_knowledge_collection_dialog(cx);
+                    return true;
+                }
                 if self
                     .ai_entity
                     .read(cx)
@@ -1337,19 +2145,21 @@ impl WorkspaceApp {
                     .trim()
                     .is_empty()
                 {
-                    // Disabled primary buttons retain ownership inside the dialog.
+                    // The primary action is disabled for an empty value; return
+                    // keyboard ownership to the input instead of leaving neither
+                    // the input nor the footer focused.
+                    self.ai_entity.update(cx, |entity, cx| {
+                        entity.focus_settings_input(SettingsInput::KnowledgeCollectionName, cx);
+                    });
                     self.reset_standard_confirm_focus();
+                    self.show_active_input_caret(cx);
                     cx.notify();
                 } else {
                     self.knowledge_create_collection(cx);
-                    self.ai_entity.update(cx, |entity, cx| {
-                        entity.close_knowledge_create_dialog(Duration::ZERO, cx);
-                    });
+                    self.dismiss_knowledge_collection_dialog(cx);
                 }
                 true
             }
-            Some(ConfirmKeyboardAction::Handled) => true,
-            None => false,
         }
     }
 
@@ -1361,14 +2171,39 @@ impl WorkspaceApp {
         if !self.ai_entity.read(cx).knowledge_document_dialog_open() {
             return false;
         }
-        match self.handle_standard_confirm_key(event, cx) {
-            Some(ConfirmKeyboardAction::Cancel) => {
-                self.ai_entity.update(cx, |entity, cx| {
-                    entity.close_knowledge_document_dialog(Duration::ZERO, cx);
-                });
+        let Some(action) = self.knowledge_dialog_input_key_action(
+            event,
+            SettingsInput::KnowledgeDocumentTitle,
+            cx,
+        ) else {
+            return false;
+        };
+        match action {
+            browser_behavior::ModalFooterInputKeyAction::Cancel => {
+                self.dismiss_knowledge_document_dialog(cx);
                 true
             }
-            Some(ConfirmKeyboardAction::Confirm) => {
+            browser_behavior::ModalFooterInputKeyAction::FocusInput => {
+                self.ai_entity.update(cx, |entity, cx| {
+                    entity.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx);
+                });
+                self.clear_standard_confirm_focus();
+                self.show_active_input_caret(cx);
+                cx.notify();
+                true
+            }
+            browser_behavior::ModalFooterInputKeyAction::FocusFooter(action) => {
+                self.clear_knowledge_dialog_input_state(cx);
+                self.set_standard_confirm_focus(action);
+                cx.notify();
+                true
+            }
+            browser_behavior::ModalFooterInputKeyAction::Activate(action) => {
+                self.clear_standard_confirm_focus();
+                if action == ConfirmDialogAction::Cancel {
+                    self.dismiss_knowledge_document_dialog(cx);
+                    return true;
+                }
                 if self
                     .ai_entity
                     .read(cx)
@@ -1376,21 +2211,75 @@ impl WorkspaceApp {
                     .trim()
                     .is_empty()
                 {
-                    // Disabled primary buttons retain ownership inside the dialog.
+                    // The primary action is disabled for an empty value; return
+                    // keyboard ownership to the input instead of leaving neither
+                    // the input nor the footer focused.
+                    self.ai_entity.update(cx, |entity, cx| {
+                        entity.focus_settings_input(SettingsInput::KnowledgeDocumentTitle, cx);
+                    });
                     self.reset_standard_confirm_focus();
+                    self.show_active_input_caret(cx);
                     cx.notify();
                 } else {
                     if self.knowledge_create_blank_document(cx) {
-                        self.ai_entity.update(cx, |entity, cx| {
-                            entity.close_knowledge_document_dialog(Duration::ZERO, cx);
-                        });
+                        self.dismiss_knowledge_document_dialog(cx);
                     }
                 }
                 true
             }
-            Some(ConfirmKeyboardAction::Handled) => true,
-            None => false,
         }
+    }
+
+    fn knowledge_dialog_input_key_action(
+        &self,
+        event: &KeyDownEvent,
+        input: SettingsInput,
+        cx: &App,
+    ) -> Option<browser_behavior::ModalFooterInputKeyAction<ConfirmDialogAction>> {
+        if event.keystroke.modifiers.platform || event.keystroke.modifiers.control {
+            return None;
+        }
+        let input_focused = self.ai_entity.read(cx).focused_settings_input() == Some(input);
+        browser_behavior::modal_footer_input_key_action(
+            event.keystroke.key.as_str(),
+            event.keystroke.modifiers.shift,
+            &CONFIRM_DIALOG_FOOTER_ACTIONS,
+            true,
+            input_focused,
+            self.standard_confirm_focus_owner(),
+            ConfirmDialogAction::Cancel,
+            Some(ConfirmDialogAction::Confirm),
+        )
+    }
+
+    pub(in crate::workspace) fn clear_knowledge_dialog_input_state(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai_entity.update(cx, |entity, cx| {
+            entity.blur_settings_input(cx);
+        });
+        self.ime_marked_text = None;
+        self.clear_ime_selection();
+        self.clear_standard_confirm_focus();
+        self.show_active_input_caret(cx);
+        cx.notify();
+    }
+
+    /// Closes the dialog from a keyboard action without the overlay exit delay:
+    /// the dialog disappears on the same frame the key is handled.
+    fn dismiss_knowledge_collection_dialog(&mut self, cx: &mut Context<Self>) {
+        self.clear_knowledge_dialog_input_state(cx);
+        self.ai_entity.update(cx, |entity, cx| {
+            entity.close_knowledge_create_dialog(Duration::ZERO, cx);
+        });
+    }
+
+    fn dismiss_knowledge_document_dialog(&mut self, cx: &mut Context<Self>) {
+        self.clear_knowledge_dialog_input_state(cx);
+        self.ai_entity.update(cx, |entity, cx| {
+            entity.close_knowledge_document_dialog(Duration::ZERO, cx);
+        });
     }
 
     pub(super) fn handle_knowledge_delete_confirm_key(
@@ -1861,9 +2750,7 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.terminal.read(cx).broadcast_enabled() {
-            self.retain_live_terminal_broadcast_targets(cx);
-        }
+        self.retain_live_terminal_broadcast_targets(cx);
         let parameter_values = command
             .parameters
             .iter()
@@ -1896,6 +2783,7 @@ impl WorkspaceApp {
                     || !prepared.unavailable_targets.is_empty()
             });
         if needs_dialog || prepared.is_err() {
+            self.prepare_terminal_quick_commands_panel(window, cx);
             self.terminal.update(cx, |terminal, _cx| {
                 terminal.quick_commands.request_execution(command.clone())
             });
@@ -1915,9 +2803,7 @@ impl WorkspaceApp {
             return Vec::new();
         };
         let mut pane_ids = vec![active_pane_id];
-        if self.terminal.read(cx).broadcast_enabled() {
-            pane_ids.extend(self.terminal_broadcast_target_panes(active_pane_id, cx));
-        }
+        pane_ids.extend(self.terminal_broadcast_target_panes(active_pane_id, cx));
         pane_ids
             .into_iter()
             .filter_map(|pane_id| {
@@ -1943,7 +2829,9 @@ impl WorkspaceApp {
         let selected_group_name = self
             .terminal
             .read(cx)
-            .selected_broadcast_group_id()
+            .sync_groups()
+            .member(pane_id)
+            .and_then(|member| member.group)
             .and_then(|group_id| {
                 self.settings_store
                     .settings()
@@ -1967,9 +2855,25 @@ impl WorkspaceApp {
             TerminalSessionKind::Telnet => QuickCommandTargetProtocol::Telnet,
             TerminalSessionKind::Mosh => QuickCommandTargetProtocol::Mosh,
             TerminalSessionKind::Serial => QuickCommandTargetProtocol::Serial,
+            TerminalSessionKind::Ble => QuickCommandTargetProtocol::Ble,
         };
         if pane.is_tmux_control_mode() {
             protocol = QuickCommandTargetProtocol::Tmux;
+        }
+        if let Some(node) = self
+            .session_id_for_pane(pane_id, cx)
+            .and_then(|session_id| {
+                self.workspace_runtime
+                    .read(cx)
+                    .ssh_terminal_node_id(session_id)
+            })
+            .and_then(|node_id| self.ssh_nodes.get(&node_id))
+        {
+            // Temporary SSH sessions have endpoint metadata even before the shell reports a cwd.
+            values.host = Some(Zeroizing::new(node.endpoint.host.clone()));
+            values.username = Some(Zeroizing::new(node.endpoint.username.clone()));
+            values.port = Some(node.endpoint.port);
+            values.connection = Some(Zeroizing::new(node.title.clone()));
         }
         if let Some(saved) = entry
             .as_ref()
@@ -2056,6 +2960,21 @@ impl WorkspaceApp {
                         .or_else(|| values.group.clone());
                 }
             }
+            TerminalBroadcastTargetKind::Ble => {
+                if let Some(profile) = self
+                    .connection_store
+                    .ble_profiles()
+                    .iter()
+                    .find(|profile| profile.id == saved.saved_connection_id)
+                {
+                    values.connection = Some(Zeroizing::new(profile.name.clone()));
+                    values.group = profile
+                        .group
+                        .clone()
+                        .map(Zeroizing::new)
+                        .or_else(|| values.group.clone());
+                }
+            }
         }
     }
 
@@ -2099,6 +3018,7 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let target_count = prepared.targets.len();
         // Expansion is target-specific, so broadcast delivery cannot reuse the
         // old single-string path without losing per-pane context semantics.
         let active_pane_id = self.active_pane_id(cx);
@@ -2106,27 +3026,22 @@ impl WorkspaceApp {
             .targets
             .first()
             .map(|target| target.command.clone());
-        let mut sent = false;
-        for target in prepared.targets {
-            let Some((pane_id, _)) = target_contexts
+        let targets = prepared.targets.into_iter().filter_map(|target| {
+            target_contexts
                 .iter()
                 .find(|(_, context)| context.target_id == target.target_id)
-            else {
-                continue;
-            };
-            self.send_terminal_command_to_pane(
-                *pane_id,
-                &target.command,
-                if Some(*pane_id) == active_pane_id {
-                    TerminalCommandMarkDetectionSource::CommandBar
-                } else {
-                    TerminalCommandMarkDetectionSource::Broadcast
-                },
-                cx,
-            );
-            sent = true;
-        }
-        if sent {
+                .map(|(pane_id, _)| (*pane_id, target.command))
+        });
+        let sent_count = dispatch_quick_command_batch(
+            &prepared.command_id,
+            targets,
+            target_count,
+            active_pane_id,
+            |pane_id, command, source, parent_id| {
+                self.send_terminal_command_to_pane(pane_id, command, source, parent_id, cx)
+            },
+        );
+        if sent_count > 0 {
             if focus_command
                 .as_deref()
                 .is_some_and(|command| self.terminal_command_should_handoff_focus(command))
@@ -2406,9 +3321,11 @@ impl WorkspaceApp {
         let Some(content) = content else {
             return;
         };
+        let audit_context = pane.read(cx).audit_context();
         self.prompt_save_terminal_recording(
             terminal_recording_default_name_label(&session_label),
             content,
+            audit_context,
             cx,
         );
         cx.notify();
@@ -2418,6 +3335,7 @@ impl WorkspaceApp {
         &mut self,
         session_label: String,
         content: String,
+        audit_context: Option<oxideterm_audit::AuditContext>,
         cx: &mut Context<Self>,
     ) {
         let directory = std::env::var_os("HOME")
@@ -2430,15 +3348,39 @@ impl WorkspaceApp {
             .unwrap_or_default();
         let suggested = format!("taim-{session_label}-{timestamp}.cast");
         let receiver = cx.prompt_for_new_path(&directory, Some(&suggested));
+        let mut audit = oxideterm_audit::AuditOperation::in_request(
+            audit_context.as_ref(),
+            oxideterm_audit::AuditCategory::Automation,
+            "terminal_recording_export",
+            Some(&format!("bytes={}", content.len())),
+        );
         cx.spawn(async move |weak, cx| {
+            let content = Zeroizing::new(content);
             let result = match receiver.await {
-                Ok(Ok(Some(path))) => fs::write(&path, content)
+                Ok(Ok(Some(path))) => fs::write(&path, content.as_bytes())
                     .map(|_| Some(path))
                     .map_err(|error| error.to_string()),
                 Ok(Ok(None)) => Ok(None),
                 Ok(Err(error)) => Err(error.to_string()),
                 Err(error) => Err(error.to_string()),
             };
+            if let Ok(Some(path)) = &result {
+                audit.summary(&format!("bytes={}; path={}", content.len(), path.display()));
+            }
+            audit.finish(
+                match &result {
+                    Ok(Some(_)) => oxideterm_audit::AuditOutcome::Succeeded,
+                    Ok(None) => oxideterm_audit::AuditOutcome::Cancelled,
+                    Err(_) => oxideterm_audit::AuditOutcome::Failed,
+                },
+                oxideterm_audit::AuditEvidence::Lifecycle,
+                None,
+                result
+                    .as_ref()
+                    .ok()
+                    .and_then(|path| path.as_ref())
+                    .map(|_| content.len() as u64),
+            );
             let _ = weak.update(cx, |this, cx| {
                 match result {
                     Ok(Some(path)) => {
@@ -2478,14 +3420,15 @@ impl WorkspaceApp {
         pane_id: PaneId,
         command: &str,
         mark_source: TerminalCommandMarkDetectionSource,
+        parent_id: Option<&str>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if let Some(pane) = self.tab_host.read(cx).panes().get(&pane_id).cloned() {
-            let _ = pane.update(cx, |pane, cx| {
-                pane.begin_command_mark(command, mark_source, cx);
-                pane.send_command_line(command, cx);
+            return pane.update(cx, |pane, cx| {
+                pane.send_command_line_with_mark(command, mark_source, parent_id, cx)
             });
         }
+        false
     }
 
     pub(super) fn terminal_broadcast_target_panes(
@@ -2503,7 +3446,9 @@ impl WorkspaceApp {
         candidates
             .retain(|pane_id| *pane_id != source_pane_id && tab_host.panes().contains_key(pane_id));
 
-        self.terminal.read(cx).filter_broadcast_targets(candidates)
+        self.terminal
+            .read(cx)
+            .filter_broadcast_targets(source_pane_id, candidates)
     }
 
     fn retain_live_terminal_broadcast_targets(&mut self, cx: &mut Context<Self>) {
@@ -2530,11 +3475,7 @@ impl WorkspaceApp {
                 if !tab_host.panes().contains_key(&pane_id) {
                     continue;
                 }
-                let label = if root.pane_count() > 1 {
-                    format!("{} · {}", tab.title, pane_id)
-                } else {
-                    tab.title.clone()
-                };
+                let label = self.terminal_pane_label(pane_id, cx);
                 let saved_connection = root
                     .session_id_for_pane(pane_id)
                     .and_then(|session_id| self.terminal_saved_connection_refs.get(&session_id))
@@ -2719,29 +3660,53 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn toggle_terminal_broadcast_group_member(
         &mut self,
-        group_id: uuid::Uuid,
-        target: oxideterm_settings::TerminalBroadcastTargetRef,
+        pane_id: PaneId,
         cx: &mut Context<Self>,
     ) {
-        self.edit_settings(
-            |settings| {
-                let Some(group) = settings
-                    .terminal
-                    .broadcast_groups
-                    .iter_mut()
-                    .find(|group| group.id == group_id)
-                else {
-                    return;
-                };
-                if let Some(index) = group.members.iter().position(|member| member == &target) {
-                    group.members.remove(index);
-                } else {
-                    group.members.push(target);
-                }
-            },
-            cx,
-        );
-        self.select_terminal_broadcast_group(group_id, cx);
+        let group_id = self.terminal.read(cx).selected_broadcast_group_id();
+        if self
+            .terminal
+            .read(cx)
+            .sync_groups()
+            .member(pane_id)
+            .is_some_and(|member| member.group != group_id)
+        {
+            return;
+        }
+        let entry = self
+            .terminal_broadcast_entries(cx)
+            .into_iter()
+            .find(|entry| entry.pane_id == pane_id);
+        self.terminal
+            .update(cx, |terminal, _| terminal.toggle_broadcast_target(pane_id));
+        if let (Some(group_id), Some(target)) =
+            (group_id, entry.and_then(|entry| entry.saved_connection))
+        {
+            let members = self.terminal.read(cx).sync_groups().panes(Some(group_id));
+            let profile_still_used = self.terminal_broadcast_entries(cx).iter().any(|entry| {
+                members.contains(&entry.pane_id) && entry.saved_connection.as_ref() == Some(&target)
+            });
+            self.edit_settings(
+                |settings| {
+                    if let Some(group) = settings
+                        .terminal
+                        .broadcast_groups
+                        .iter_mut()
+                        .find(|group| group.id == group_id)
+                    {
+                        if profile_still_used {
+                            if !group.members.contains(&target) {
+                                group.members.push(target);
+                            }
+                        } else {
+                            group.members.retain(|member| member != &target);
+                        }
+                    }
+                },
+                cx,
+            );
+        }
+        cx.notify();
     }
 
     fn terminal_command_should_handoff_focus(&self, command: &str) -> bool {
@@ -2778,37 +3743,25 @@ impl WorkspaceApp {
     }
 
     pub(super) fn render_search_bar(&self, pane_id: PaneId, cx: &mut Context<Self>) -> AnyElement {
-        const SEARCH_PANEL_BG_ALPHA: u32 = 0xf5; // Tauri bg-theme-bg-elevated translated to native opacity.
-        const SEARCH_PANEL_BORDER_ALPHA: u32 = 0xcc; // Tauri border-theme-border.
-
         let theme = self.tokens.ui;
         let Some(search) = self.search.panes.get(&pane_id) else {
             return div().into_any_element();
         };
-        let focused = self.focused_search_pane(cx) == Some(pane_id);
-        let target = WorkspaceImeTarget::Search(pane_id);
-        let has_query = !search.query.is_empty();
-        let marked_text = self.marked_text_for_target(target, cx);
-        let selected_range = focused
-            .then(|| self.ime_selected_range_for_target(target, cx))
-            .flatten();
-        let input_range = selected_range.filter(|_| has_query && marked_text.is_none());
-        let selection_range = input_range.clone().filter(|range| range.start < range.end);
-        let caret_offset = input_range
-            .as_ref()
-            .filter(|range| range.start == range.end)
-            .map(|range| range.start);
-        let shows_selection = selection_range.is_some();
-        let shows_positioned_caret = caret_offset.is_some() && !shows_selection;
-        let query = if has_query {
-            search.query.clone()
-        } else {
-            self.i18n.t("search.placeholder")
+        let Some(editor) = search.editor.clone() else {
+            return div().into_any_element();
         };
+        let input_height = search_input_height(
+            editor.read(cx).buffer().line_count() as usize,
+            editor.read(cx).line_height(),
+        );
+        let has_query = !search.query.is_empty();
         let match_count = search.match_count;
         let active_match = search.active_match.filter(|index| *index < match_count);
         let navigation_disabled = !has_query || match_count == 0;
-        let result_label = if !has_query {
+        let invalid_pattern = search.invalid_regex;
+        let result_label = if invalid_pattern {
+            self.i18n.t("search.invalid_regex")
+        } else if !has_query {
             String::new()
         } else if match_count == 0 {
             self.i18n.t("search.no_results")
@@ -2816,31 +3769,11 @@ impl WorkspaceApp {
             format!("{}/{}", active_match.unwrap_or(0) + 1, match_count)
         };
 
-        div()
+        search_panel(&self.tokens)
             .id(("terminal-search", pane_id.0))
-            .absolute()
-            .top(px(12.0))
-            .right(px(12.0))
-            .w(px(420.0))
-            .max_w(relative(0.92))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(self.tokens.radii.md))
-            .border_1()
-            .border_color(rgba((theme.border << 8) | SEARCH_PANEL_BORDER_ALPHA))
-            .bg(rgba((theme.bg_elevated << 8) | SEARCH_PANEL_BG_ALPHA))
-            .shadow_lg()
-            .text_size(px(13.0))
-            .text_color(rgb(theme.text))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div()
-                    .h(px(44.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .px(px(12.0))
+                search_row()
                     .border_b_1()
                     .border_color(rgba((theme.border << 8) | 0x99))
                     .child(Self::render_lucide_icon(
@@ -2849,69 +3782,73 @@ impl WorkspaceApp {
                         rgb(theme.text_muted),
                     ))
                     .child(
-                        self.text_input_with_workspace_ime(
-                            target,
-                            div()
-                                .h(px(28.0))
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .flex()
-                                .items_center()
-                                .overflow_hidden()
-                                .rounded(px(self.tokens.radii.sm))
-                                .px(px(2.0))
-                                .cursor_text()
-                                .text_color(if has_query {
-                                    rgb(theme.text)
-                                } else {
-                                    rgb(theme.text_muted)
-                                })
-                                .when(focused && !has_query && marked_text.is_none(), |input| {
-                                    input
-                                        .child(text_caret(&self.tokens, self.input_caret.visible()))
-                                })
-                                .child(if has_query {
-                                    text_input_value_segments_with_color(
-                                        &self.tokens,
-                                        &query,
-                                        false,
-                                        selection_range,
-                                        caret_offset,
-                                        self.input_caret.visible(),
-                                        Some(theme.text),
-                                    )
-                                    .into_any_element()
-                                } else {
-                                    div().child(query).into_any_element()
-                                })
-                                .when_some(marked_text, |input, marked| {
-                                    input.child(
-                                        div()
-                                            .underline()
-                                            .text_color(rgb(theme.text))
-                                            .child(marked.to_string()),
-                                    )
-                                })
-                                .when(
-                                    focused
-                                        && has_query
-                                        && !shows_selection
-                                        && !shows_positioned_caret,
-                                    |input| {
-                                        input.child(text_caret(
-                                            &self.tokens,
-                                            self.input_caret.visible(),
-                                        ))
-                                    },
-                                ),
-                            move |this, cx| this.focus_search_pane(pane_id, cx),
-                            cx,
-                        ),
+                        div()
+                            .id(("terminal-search-input", pane_id.0))
+                            .aria_label(self.i18n.t("search.placeholder"))
+                            .flex_1()
+                            .min_w(px(160.0))
+                            .max_w_full()
+                            .h(px(input_height))
+                            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| {
+                                this.focus_search_pane(pane_id, cx);
+                            }))
+                            .child(editor),
                     )
+                    .child({
+                        let mut row = search_mode_group();
+                        for (index, text, key, selected) in [
+                            (
+                                0usize,
+                                "Aa",
+                                "search.match_case",
+                                search.options.case_sensitive,
+                            ),
+                            (1, ".*", "search.use_regex", search.options.regex),
+                        ] {
+                            let tokens = self.tokens;
+                            let label = self.i18n.t(key);
+                            row = row.child(
+                                search_mode_button(&tokens, text, selected)
+                                    .id(("terminal-search-mode", index))
+                                    .aria_label(label.clone())
+                                    .tooltip(move |_, cx| {
+                                        oxideterm_gpui_ui::tooltip::tooltip_view(
+                                            tokens,
+                                            label.clone(),
+                                            None,
+                                            cx,
+                                        )
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            if let Some(search) =
+                                                this.search.panes.get_mut(&pane_id)
+                                            {
+                                                match index {
+                                                    0 => {
+                                                        search.options.case_sensitive =
+                                                            !search.options.case_sensitive
+                                                    }
+                                                    _ => {
+                                                        search.options.regex = !search.options.regex
+                                                    }
+                                                }
+                                            }
+                                            this.focus_search_editor(pane_id, window, cx);
+                                            this.update_search_query_for_pane(pane_id, true, cx);
+                                            cx.stop_propagation();
+                                        }),
+                                    ),
+                            );
+                        }
+                        row
+                    })
                     .when(has_query, |row| {
                         row.child(
                             div()
                                 .flex_none()
+                                .max_w_full()
                                 .min_w(px(48.0))
                                 .text_size(px(12.0))
                                 .text_color(rgb(theme.text_muted))
@@ -2919,98 +3856,60 @@ impl WorkspaceApp {
                         )
                     })
                     .child(
-                        div()
-                            .size(px(28.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(self.tokens.radii.md))
-                            .cursor_pointer()
-                            .hover(move |style| {
-                                if navigation_disabled {
-                                    style
-                                } else {
-                                    style.bg(rgb(theme.bg_hover))
-                                }
-                            })
-                            .child(Self::render_lucide_icon(
-                                LucideIcon::ArrowUp,
-                                14.0,
-                                if navigation_disabled {
-                                    rgba((theme.text_muted << 8) | 0x66)
-                                } else {
-                                    rgb(theme.text_muted)
-                                },
-                            ))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _event, _window, cx| {
-                                    this.search_next_for_pane(pane_id, false, cx);
-                                    cx.stop_propagation();
-                                }),
-                            ),
+                        search_action_button(
+                            &self.tokens,
+                            ("terminal-search-arrow-up", pane_id.0),
+                            "lucide/arrow-up.svg",
+                            self.i18n.t("ide.find_previous"),
+                            navigation_disabled,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.search_next_for_pane(pane_id, false, cx);
+                                cx.stop_propagation();
+                            }),
+                        ),
                     )
                     .child(
-                        div()
-                            .size(px(28.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(self.tokens.radii.md))
-                            .cursor_pointer()
-                            .hover(move |style| {
-                                if navigation_disabled {
-                                    style
-                                } else {
-                                    style.bg(rgb(theme.bg_hover))
-                                }
-                            })
-                            .child(Self::render_lucide_icon(
-                                LucideIcon::ArrowDown,
-                                14.0,
-                                if navigation_disabled {
-                                    rgba((theme.text_muted << 8) | 0x66)
-                                } else {
-                                    rgb(theme.text_muted)
-                                },
-                            ))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _event, _window, cx| {
-                                    this.search_next_for_pane(pane_id, true, cx);
-                                    cx.stop_propagation();
-                                }),
-                            ),
+                        search_action_button(
+                            &self.tokens,
+                            ("terminal-search-arrow-down", pane_id.0),
+                            "lucide/arrow-down.svg",
+                            self.i18n.t("ide.find_next"),
+                            navigation_disabled,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _event, _window, cx| {
+                                this.search_next_for_pane(pane_id, true, cx);
+                                cx.stop_propagation();
+                            }),
+                        ),
                     )
                     .child(
-                        div()
-                            .size(px(28.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(self.tokens.radii.md))
-                            .cursor_pointer()
-                            .hover(move |style| style.bg(rgb(theme.bg_hover)))
-                            .child(Self::render_lucide_icon(
-                                LucideIcon::X,
-                                14.0,
-                                rgb(theme.text_muted),
-                            ))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _event, window, cx| {
-                                    let restore_focus = this.search.focused == Some(pane_id)
-                                        || this.active_pane_id(cx) == Some(pane_id);
-                                    this.hide_search(pane_id, cx);
-                                    if restore_focus
-                                        && let Some(pane) =
-                                            this.tab_host.read(cx).panes().get(&pane_id).cloned()
-                                    {
-                                        pane.update(cx, |pane, cx| pane.focus(window, cx));
-                                    }
-                                    cx.stop_propagation();
-                                }),
-                            ),
+                        search_action_button(
+                            &self.tokens,
+                            ("terminal-search-x", pane_id.0),
+                            "lucide/x.svg",
+                            self.i18n.t("ide.close_search"),
+                            false,
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _event, window, cx| {
+                                let restore_focus = this.search.focused == Some(pane_id)
+                                    || this.active_pane_id(cx) == Some(pane_id);
+                                this.hide_search(pane_id, cx);
+                                if restore_focus
+                                    && let Some(pane) =
+                                        this.tab_host.read(cx).panes().get(&pane_id).cloned()
+                                {
+                                    pane.update(cx, |pane, cx| pane.focus(window, cx));
+                                }
+                                cx.stop_propagation();
+                            }),
+                        ),
                     ),
             )
             .child(
@@ -3241,8 +4140,9 @@ mod keybinding_update_tests {
                 .key_context("Workspace")
                 .track_focus(&self.focus)
                 .on_action(cx.listener(|this, _: &NewTerminal, _, _| this.actions += 1))
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
-                    this.input.push(event.keystroke.unparse());
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    this.input
+                        .push(event.keystroke.unparse(cx.platform_info().os));
                 }))
         }
     }
@@ -3290,6 +4190,156 @@ mod keybinding_update_tests {
                 assert_eq!(target.input, expected_input, "{label}");
                 assert_eq!(target.actions, expected_actions, "{label}");
             });
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod quick_command_audit_tests {
+    use super::*;
+    use gpui::{AppContext, IntoElement, Render, TestAppContext, div};
+    use oxideterm_audit::{AuditContext, AuditOutcome, AuditQuery, AuditService, AuditSource};
+
+    struct Root;
+    impl Render for Root {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    struct Keys;
+    impl oxideterm_audit::AuditKeyProvider for Keys {
+        fn load(&self, _: &str) -> Result<Zeroizing<Vec<u8>>, oxideterm_audit::AuditError> {
+            Ok(Zeroizing::new(vec![7; 32]))
+        }
+        fn create(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, oxideterm_audit::AuditError> {
+            self.load(id)
+        }
+    }
+
+    #[gpui::test]
+    fn quick_command_three_target_dispatch_records_partial_and_target_results(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let directory = tempfile::tempdir().unwrap();
+        oxideterm_audit::AuditStore::open(&directory.path().join("audit.db"), &Keys)
+            .unwrap()
+            .set_policy(oxideterm_audit::AuditPolicy {
+                enabled: true,
+                ..Default::default()
+            })
+            .unwrap();
+        let service =
+            AuditService::with_key_provider(directory.path().join("audit.db"), Keys).unwrap();
+        let _registration = AuditContext::new(service.client(), AuditSource::User).install();
+        let (_, cx) = cx.add_window_view(|_, _| Root);
+        let panes = cx.update(|window, cx| {
+            (0..3)
+                .map(|_| {
+                    let config = oxideterm_terminal::LocalPtyConfig {
+                        shell: Some(oxideterm_terminal::ShellInfo::new(
+                            "test-cat", "cat", "/bin/cat",
+                        )),
+                        load_profile: false,
+                        ..Default::default()
+                    };
+                    cx.new(|cx| {
+                        TerminalPane::new_local_with_config_and_preferences(
+                            config,
+                            Default::default(),
+                            window,
+                            cx,
+                        )
+                        .unwrap()
+                    })
+                })
+                .collect::<Vec<_>>()
+        });
+        let sessions = panes
+            .iter()
+            .map(|pane| {
+                pane.read_with(cx, |pane, _| {
+                    pane.audit_context().unwrap().session_id.unwrap()
+                })
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(sessions.iter().collect::<HashSet<_>>().len(), 3);
+        panes[2].update(cx, |pane, cx| pane.set_input_locked(true, cx));
+        let targets = vec![
+            (PaneId(10), Zeroizing::new("one".to_string())),
+            (PaneId(20), Zeroizing::new("two".to_string())),
+            (PaneId(30), Zeroizing::new("three".to_string())),
+        ];
+        let sent = dispatch_quick_command_batch(
+            "config-three",
+            targets,
+            3,
+            Some(PaneId(10)),
+            |pane_id, command, source, parent_id| {
+                let index = match pane_id {
+                    PaneId(10) => 0,
+                    PaneId(20) => 1,
+                    PaneId(30) => 2,
+                    _ => unreachable!(),
+                };
+                panes[index].update(cx, |pane, cx| {
+                    pane.send_command_line_with_mark(command, source, parent_id, cx)
+                })
+            },
+        );
+        assert_eq!(sent, 2);
+
+        let page = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(service.client().query(AuditQuery {
+                limit: 80,
+                ..Default::default()
+            }))
+            .unwrap();
+        let operations = page
+            .records
+            .iter()
+            .filter_map(|record| record.details.operation.as_ref())
+            .collect::<Vec<_>>();
+        let batch = operations
+            .iter()
+            .find(|operation| {
+                operation.action == "quick_command_batch"
+                    && operation.outcome == AuditOutcome::Partial
+            })
+            .unwrap();
+        let commands = operations
+            .iter()
+            .filter(|operation| {
+                operation.action == "command_execute"
+                    && operation.parent_id.as_deref() == Some(batch.id.as_str())
+            })
+            .collect::<Vec<_>>();
+        let dispatches = operations
+            .iter()
+            .filter(|operation| {
+                operation.action == "command_dispatch"
+                    && operation.phase == Some(oxideterm_audit::AuditPhase::Result)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(dispatches.len(), 3);
+        for (session, expected) in
+            sessions
+                .iter()
+                .zip([AuditOutcome::Sent, AuditOutcome::Sent, AuditOutcome::Failed])
+        {
+            let dispatch = dispatches
+                .iter()
+                .find(|operation| operation.session_id.as_deref() == Some(session.as_str()))
+                .unwrap();
+            assert_eq!(dispatch.outcome, expected);
+            assert!(
+                dispatch.parent_id.as_deref() == Some(batch.id.as_str())
+                    || commands
+                        .iter()
+                        .any(|command| command.id == *dispatch.parent_id.as_ref().unwrap())
+            );
         }
     }
 }

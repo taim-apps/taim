@@ -16,10 +16,18 @@ impl WorkspaceApp {
             .host_tools_plain_text_ime_frame(HostToolsTextInput::TmuxSearch, cx)
             .expect("tmux search is a non-secret Host Tools input");
         let sidebar_width = self.ai_entity.read(cx).chat_ui().sidebar_width;
+        // Attach buttons need a terminal target; the Entity cannot see the
+        // workspace-owned node router, so the view resolves it once here.
+        let terminal_available = self
+            .host_tools
+            .read(cx)
+            .selected_connection_id_owned()
+            .is_some_and(|connection_id| self.host_tools_terminal_available(&connection_id));
         self.host_tools.update(cx, |host_tools, cx| {
             host_tools.render_host_tmux_panel(
                 search_ime,
                 sidebar_width,
+                terminal_available,
                 &tokens,
                 i18n,
                 mono_font_family,
@@ -171,21 +179,22 @@ impl WorkspaceApp {
             let host_tools = self.host_tools.read(cx);
             let ui = &host_tools.ui;
             let dialog = ui.host_tmux_input_dialog.as_ref()?;
-            let input_control = text_input(
-                &self.tokens,
-                TextInputView {
-                    value: dialog.value.as_str(),
-                    placeholder: self.i18n.t(host_tmux_input_placeholder_key(&dialog.kind)),
-                    focused: ui.input_is_focused(HostToolsTextInput::TmuxDialog),
-                    caret_visible: self.input_caret.visible(),
-                    secret: false,
-                    selected_all: false,
-                    selected_range: self.ime_selected_range_for_target(target, cx),
-                    marked_text: self.marked_text_for_target(target, cx),
-                },
-            )
-            .h(px(34.0))
-            .cursor(CursorStyle::IBeam);
+            let input_control = self
+                .workspace_text_input(
+                    target,
+                    TextInputView {
+                        value: dialog.value.as_str(),
+                        placeholder: self.i18n.t(host_tmux_input_placeholder_key(&dialog.kind)),
+                        focused: ui.input_is_focused(HostToolsTextInput::TmuxDialog),
+                        caret_visible: self.input_caret.visible(),
+                        secret: false,
+                        selected_all: false,
+                        selected_range: self.ime_selected_range_for_target(target, cx),
+                        marked_text: self.marked_text_for_target(target, cx),
+                    },
+                )
+                .h(px(34.0))
+                .cursor(CursorStyle::IBeam);
             (
                 dialog.kind.clone(),
                 dialog.session_name.clone(),
@@ -289,6 +298,7 @@ impl HostToolsEntity {
         &self,
         search_ime: HostToolsPlainTextImeFrame,
         sidebar_width: f32,
+        terminal_available: bool,
         tokens: &ThemeTokens,
         i18n: &I18n,
         mono_font_family: SharedString,
@@ -310,6 +320,22 @@ impl HostToolsEntity {
         let selected_id = selected_connection_id
             .as_deref()
             .unwrap_or(connections[0].connection_id.as_str());
+        if self.host_tmux.mux.provider.is_some() {
+            // Every non-tmux provider shares this tool's header and search box;
+            // the panel below owns its own status row and tree.
+            return self.render_mux_panel(
+                &connections,
+                selected_id,
+                &search_ime,
+                terminal_available,
+                tokens,
+                i18n,
+                mono_font_family,
+                selectable_text,
+                cx,
+            );
+        }
+        let provider_tabs = self.render_mux_tabs(cx, tokens);
         let snapshot = self.tmux_snapshot_for(selected_id);
         let rows = snapshot
             .as_ref()
@@ -352,6 +378,7 @@ impl HostToolsEntity {
                         selectable_text,
                         cx,
                     ))
+                    .child(provider_tabs)
                     .child(self.render_host_tmux_search(&search_ime, tokens, i18n, cx))
                     .child(self.render_host_tmux_status_row(
                         rows.len(),
@@ -378,7 +405,7 @@ impl HostToolsEntity {
             .into_any_element()
     }
 
-    fn render_host_tmux_search(
+    pub(in crate::workspace::connection_monitor) fn render_host_tmux_search(
         &self,
         ime: &HostToolsPlainTextImeFrame,
         tokens: &ThemeTokens,
@@ -389,7 +416,7 @@ impl HostToolsEntity {
         let anchor_frame = ime.clone();
         text_input_anchor_probe(
             ime.anchor_id(),
-            text_input(
+            ime.text_input(
                 tokens,
                 TextInputView {
                     value: &self.ui.host_tmux_search_query,
@@ -813,6 +840,11 @@ impl HostToolsEntity {
         let session_id = session.id.clone();
 
         div()
+            .id(host_tools_row_id(
+                "host-tmux-row",
+                connection_id,
+                session.id.clone(),
+            ))
             .w_full()
             .min_w_0()
             .border_b_1()
@@ -1343,6 +1375,7 @@ impl HostToolsEntity {
         let expanded = self.ui.host_tmux_expanded_window_id.as_deref() == Some(window.id.as_str());
         let window_id = window.id.clone();
         div()
+            .id((gpui::ElementId::from("host-tmux-window"), window.id.clone()))
             .mt_1()
             .rounded(px(tokens.radii.md))
             .border_1()
@@ -1440,6 +1473,7 @@ impl HostToolsEntity {
     ) -> AnyElement {
         let theme = tokens.ui;
         div()
+            .id((gpui::ElementId::from("host-tmux-pane"), pane.id.clone()))
             .px_2()
             .py_1()
             .flex()
@@ -1770,6 +1804,9 @@ impl HostToolsEntity {
         self.host_tmux.snapshot_running = None;
         let (snapshot, notice) = match delivery.result {
             Ok(mut output) => {
+                // The error-marker payload quotes raw host output, which can
+                // carry credentials; only the request's fallback copy may
+                // reach renderable state.
                 let mut snapshot =
                     tmux_capture_snapshot(&output.stdout, &output.stderr, output.exit_code);
                 zeroize::Zeroize::zeroize(&mut output.stdout);

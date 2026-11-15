@@ -5,11 +5,12 @@ use std::{
 };
 
 use gpui::SharedString;
-use oxideterm_terminal::{TerminalCell, TerminalColor, TerminalSnapshot};
+use oxideterm_terminal::{TerminalCell, TerminalSnapshot};
+use zeroize::Zeroizing;
 
-#[derive(Clone, Debug)]
 struct LinkText {
-    text: String,
+    // URL and path scans share one character buffer; terminal contents stay local to this row.
+    text: Zeroizing<Vec<char>>,
     boundaries: Vec<usize>,
 }
 
@@ -27,6 +28,7 @@ pub(crate) struct TerminalLinkRange {
 pub(crate) enum TerminalLinkKind {
     Url,
     Path,
+    Trigger,
 }
 
 pub(crate) fn link_should_be_styled(
@@ -35,6 +37,13 @@ pub(crate) fn link_should_be_styled(
     row: usize,
     col: usize,
 ) -> bool {
+    if hovered.is_some_and(|link| {
+        link.kind == TerminalLinkKind::Trigger
+            && link.row == row
+            && (link.start_col..link.end_col).contains(&col)
+    }) {
+        return true;
+    }
     ranges
         .iter()
         .find(|range| range.row == row && col >= range.start_col && col < range.end_col)
@@ -43,11 +52,12 @@ pub(crate) fn link_should_be_styled(
 
 pub(crate) fn is_link_stylable_cell(cell: &TerminalCell) -> bool {
     // Auto-detected links must not replace colors chosen by the terminal application.
-    cell.bg == TerminalColor::rgb(0x0d, 0x0f, 0x12) && !cell.style_origin.foreground_explicit()
+    is_link_interactive_cell(cell) && !cell.style_origin.foreground_explicit()
 }
 
 pub(crate) fn is_link_interactive_cell(cell: &TerminalCell) -> bool {
-    cell.bg == TerminalColor::rgb(0x0d, 0x0f, 0x12)
+    // Application-painted backgrounds usually mark UI chrome rather than plain output.
+    !cell.style_origin.background_explicit()
 }
 
 #[cfg(test)]
@@ -118,8 +128,8 @@ pub(super) fn detect_link_ranges_for_rows_with_path_detection(
 }
 
 fn link_text_for_row(row: &oxideterm_terminal::TerminalRow) -> LinkText {
-    let mut text = String::new();
-    let mut boundaries = Vec::new();
+    let mut text = Zeroizing::new(Vec::with_capacity(row.cells.len()));
+    let mut boundaries = Vec::with_capacity(row.cells.len() + 1);
     let mut skip_wide_spacer = false;
     let mut last_end_col = 0;
 
@@ -200,7 +210,7 @@ fn detect_url_ranges(
     const HTTPS_PREFIX: [char; 8] = ['h', 't', 't', 'p', 's', ':', '/', '/'];
     const HTTP_PREFIX: [char; 7] = ['h', 't', 't', 'p', ':', '/', '/'];
 
-    let chars: Vec<char> = link_text.text.chars().collect();
+    let chars = link_text.text.as_slice();
     let mut ranges = Vec::new();
     let mut index = 0;
     while index < chars.len() {
@@ -220,7 +230,7 @@ fn detect_url_ranges(
         while index < chars.len() && !is_link_terminator(chars[index]) {
             index += 1;
         }
-        let end = trim_link_end(&chars, start, index);
+        let end = trim_link_end(chars, start, index);
         if end > start + prefix_len {
             let Some((start_col, end_col)) = char_range_to_cell_range(link_text, start, end) else {
                 continue;
@@ -247,7 +257,7 @@ fn detect_path_ranges(
     link_text: &LinkText,
     existing_links: &[TerminalLinkRange],
 ) -> Vec<TerminalLinkRange> {
-    let chars: Vec<char> = link_text.text.chars().collect();
+    let chars = link_text.text.as_slice();
     let mut ranges = Vec::new();
     let mut index = 0;
     while index < chars.len() {
@@ -255,10 +265,22 @@ fn detect_path_ranges(
             index += 1;
         }
         let start = index;
-        while index < chars.len() && !chars[index].is_whitespace() {
-            index += 1;
+        let quoted_archive_end = chars
+            .get(start)
+            .filter(|ch| matches!(ch, '\'' | '"'))
+            .and_then(|quote| {
+                let end = (start + 1..chars.len()).find(|&i| chars[i] == *quote)?;
+                let path: String = chars[start + 1..end].iter().collect();
+                oxideterm_environment::archive::is_archive_path(&path).then_some(end + 1)
+            });
+        if let Some(end) = quoted_archive_end {
+            index = end;
+        } else {
+            while index < chars.len() && !chars[index].is_whitespace() {
+                index += 1;
+            }
         }
-        let end = trim_link_end(&chars, start, index);
+        let end = trim_link_end(chars, start, index);
         if end <= start {
             continue;
         }
@@ -295,6 +317,7 @@ pub(crate) fn is_path_like(token: &str) -> bool {
         || token.starts_with("../")
         || token.starts_with("~/")
         || (token.contains('/') && token.contains('.'))
+        || oxideterm_environment::archive::is_archive_path(token)
 }
 
 pub(crate) fn path_link_to_file_url(target: &str, base_dir: &Path) -> Option<String> {
@@ -310,25 +333,12 @@ pub(crate) fn path_link_to_file_url(target: &str, base_dir: &Path) -> Option<Str
         }
     };
 
-    Some(format!("file://{}", percent_encode_path(&path)))
+    // File URLs require platform-aware handling of drive letters and UNC roots.
+    url::Url::from_file_path(path).ok().map(String::from)
 }
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
     env::var_os("HOME").map(PathBuf::from)
-}
-
-pub(crate) fn percent_encode_path(path: &Path) -> String {
-    let path = path.to_string_lossy();
-    let mut encoded = String::with_capacity(path.len());
-    for byte in path.as_bytes() {
-        match *byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(*byte as char)
-            }
-            byte => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
 }
 
 pub(crate) fn is_link_terminator(ch: char) -> bool {

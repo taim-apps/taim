@@ -58,7 +58,6 @@ pub enum TerminalSettingsPage {
 pub enum AiSettingsPage {
     General,
     Providers,
-    Agents,
     Context,
     Tools,
 }
@@ -81,11 +80,17 @@ pub enum SettingsKeybindingScopeFilter {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsSelect {
+    PluginMarketplaceSort,
     Language,
     UpdateChannel,
     UpdateProxyMode,
     UpdateProxyProtocol,
     AppearanceTheme,
+    AppearanceTerminalTheme,
+    AppearanceThemeLight,
+    AppearanceThemeDark,
+    AppearanceTerminalThemeLight,
+    AppearanceTerminalThemeDark,
     AppearanceDensity,
     AppearanceAnimation,
     AppearanceRenderProfile,
@@ -97,13 +102,16 @@ pub enum SettingsSelect {
     TerminalFontFamily,
     TerminalCjkFontFamily,
     TerminalEncoding,
+    SshLatencyInterval,
     TerminalBackspaceSequence,
     TerminalDeleteSequence,
     TerminalSessionLogFileMode,
     TerminalCursorStyle,
     RemoteShellIntegrationMode,
+    XmodemBlockSize,
     TerminalTriggerMatchMode,
     TerminalTriggerAction,
+    TerminalTriggerClickAction,
     TerminalTriggerProcessMode,
     TerminalTriggerQuickCommand,
     TerminalTriggerTiming,
@@ -111,6 +119,9 @@ pub enum SettingsSelect {
     IdeAgentMode,
     LocalShell,
     LocalShellSemanticScheme(usize),
+    LocalPrivilegePromptType,
+    LocalPrivilegeResponseMode,
+    LocalPrivilegeTotpCredential,
     LocalPrivilegeKind,
     ConnectionIdleTimeout,
     ReconnectMaxAttempts,
@@ -122,6 +133,7 @@ pub enum SettingsSelect {
     AiProviderTemplate,
     AiEmbeddingProvider,
     AiEmbeddingModel,
+    AiWebSearchProvider,
     KnowledgeCollectionScope,
     KnowledgeDocumentFormat,
     AiMcpTransport,
@@ -142,31 +154,81 @@ pub enum SettingsSelect {
     ConnectionImportDuplicateStrategy,
 }
 
+impl SettingsSelect {
+    pub fn theme_target(self) -> Option<crate::ThemeTarget> {
+        match self {
+            Self::AppearanceTheme | Self::AppearanceThemeLight | Self::AppearanceThemeDark => {
+                Some(crate::ThemeTarget::Application)
+            }
+            Self::AppearanceTerminalTheme
+            | Self::AppearanceTerminalThemeLight
+            | Self::AppearanceTerminalThemeDark => Some(crate::ThemeTarget::Terminal),
+            _ => None,
+        }
+    }
+
+    pub fn theme_system_dark(self) -> Option<bool> {
+        match self {
+            Self::AppearanceThemeLight | Self::AppearanceTerminalThemeLight => Some(false),
+            Self::AppearanceThemeDark | Self::AppearanceTerminalThemeDark => Some(true),
+            _ => None,
+        }
+    }
+
+    pub fn selected_theme_id(
+        self,
+        settings: &oxideterm_settings::PersistedSettings,
+    ) -> Option<&str> {
+        let target = self.theme_target()?;
+        Some(match self.theme_system_dark() {
+            Some(true) => &target.system_themes(settings).dark,
+            Some(false) => &target.system_themes(settings).light,
+            None => target.selected_id(settings),
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum SettingsInput {
     SettingsSearch,
     TerminalCustomFontFamily,
+    TerminalCjkFontFamily,
     TerminalFontSize,
     TerminalFontWeight,
     TerminalScrollback,
+    CommandHistoryRetention,
     TerminalLineHeight,
     TerminalPaddingHorizontal,
     TerminalPaddingVertical,
     IdeFontWeight,
     IdeCustomFontFamily,
+    IdeCjkFontFamily,
     IdeFontSize,
     IdeLineHeight,
     AppearanceUiFont,
+    BackgroundMaxWidth,
+    BackgroundMaxHeight,
+    BackgroundMaxFps,
+    BackgroundEffectMaxFps,
+    BackgroundEffectColor(usize),
     LocalDefaultCwd,
-    LocalGitBashPath,
+    LocalShellPath(usize),
     LocalOhMyPoshTheme,
     LocalPrivilegeLabel,
     LocalPrivilegeUsernameHint,
     LocalPrivilegeSecret,
+    TotpName,
+    TotpSecret,
+    TotpPattern,
+    TotpPeriod,
     LocalPrivilegePromptPatterns,
+    LocalPrivilegeHostPatterns,
+    LocalPrivilegeSecondFactorPatterns,
+    LocalPrivilegeSecondFactorUserHint,
     ConnectionDefaultUsername,
     ConnectionDefaultPort,
     ConnectionImportTargetGroup,
+    KnownHostsSearch,
     NetworkProxyHost,
     NetworkProxyPort,
     NetworkProxyNoProxy,
@@ -194,6 +256,8 @@ pub enum SettingsInput {
     TerminalTriggerDescription,
     TerminalTriggerPattern,
     TerminalTriggerActionValue,
+    TerminalTriggerMenuLabel,
+    TerminalTriggerTooltipText,
     TerminalTriggerExecutable,
     TerminalTriggerArguments,
     TerminalTriggerWorkingDirectory,
@@ -201,6 +265,7 @@ pub enum SettingsInput {
     TerminalTriggerCooldownMs,
     TerminalTriggerConnectionSearch,
     KeybindingSearch,
+    SkillSearch,
     CustomThemeName,
     CustomThemeTerminalColor(usize),
     CustomThemeUiColor(usize),
@@ -268,6 +333,10 @@ pub enum SettingsInput {
     NativePluginInstallChecksum,
     NativePluginRegistryUrl,
     NativePluginMarketplaceSearch,
+    NativePluginInstalledPageSize,
+    NativePluginMarketplacePageSize,
+    NativePluginInstalledPageJump,
+    NativePluginMarketplacePageJump,
     ManagedKeyFilePath,
     ManagedKeyFileName,
     ManagedKeyFilePassphrase,
@@ -288,6 +357,17 @@ pub enum SettingsSlider {
     AppearanceWindowOpacity,
     AppearanceBackgroundOpacity,
     AppearanceBackgroundBlur,
+    BackgroundReadability,
+    BackgroundEffectStrength,
+    BackgroundEffectSheen,
+    BackgroundEffectSpeed,
+    BackgroundEffectSize,
+    BackgroundEffectBrightness,
+    BackgroundEffectRoughness,
+    BackgroundEffectDirection,
+    BackgroundParticleCount,
+    BackgroundCameraAmount,
+    BackgroundCameraSpeed,
 }
 
 impl TerminalSettingsPage {
@@ -320,20 +400,13 @@ impl TerminalSettingsPage {
 
 impl AiSettingsPage {
     pub fn all() -> &'static [Self] {
-        &[
-            Self::General,
-            Self::Providers,
-            Self::Agents,
-            Self::Context,
-            Self::Tools,
-        ]
+        &[Self::General, Self::Providers, Self::Context, Self::Tools]
     }
 
     pub fn label_key(self) -> &'static str {
         match self {
             Self::General => "settings_view.ai.page_general",
             Self::Providers => "settings_view.ai.page_providers",
-            Self::Agents => "settings_view.ai.page_agents",
             Self::Context => "settings_view.ai.page_context",
             Self::Tools => "settings_view.ai.page_tools",
         }
@@ -464,7 +537,7 @@ impl SettingsTab {
             Self::Terminal => "settings_view.terminal.title",
             Self::Appearance => "settings_view.appearance.title",
             Self::Connections => "settings_view.connections.keys_and_connections_title",
-            Self::Privilege => "settings_view.privilege_credentials.title",
+            Self::Privilege => "settings_view.credentials.title",
             Self::Network => "settings_view.network.title",
             Self::Sftp => "settings_view.sftp.title",
             Self::Ide => "settings_view.ide.title",
@@ -483,7 +556,7 @@ impl SettingsTab {
             Self::Terminal => "settings_view.terminal.description",
             Self::Appearance => "settings_view.appearance.description",
             Self::Connections => "settings_view.connections.keys_and_connections_description",
-            Self::Privilege => "settings_view.privilege_credentials.description",
+            Self::Privilege => "settings_view.credentials.description",
             Self::Network => "settings_view.network.description",
             Self::Sftp => "settings_view.sftp.description",
             Self::Ide => "settings_view.ide.description",
@@ -514,6 +587,16 @@ impl SettingsTab {
 }
 
 impl SettingsInput {
+    pub fn is_background(self) -> bool {
+        matches!(
+            self,
+            Self::BackgroundMaxWidth
+                | Self::BackgroundMaxHeight
+                | Self::BackgroundMaxFps
+                | Self::BackgroundEffectMaxFps
+                | Self::BackgroundEffectColor(_)
+        )
+    }
     pub fn accepts_newline(self) -> bool {
         // Keep multiline behavior beside the input identity so IME handling and
         // render controls cannot drift when new settings fields are added.
@@ -522,12 +605,15 @@ impl SettingsInput {
             Self::TerminalCommandBarFocusHandoff
                 | Self::TerminalCommandSpecsJson
                 | Self::TerminalTriggerArguments
+                | Self::TerminalTriggerTooltipText
                 | Self::AiSystemPrompt
                 | Self::AiMemoryContent
                 | Self::AiAcpAgentArgs(_)
                 | Self::AiAcpAgentEnv(_)
                 | Self::AiMcpArgs
                 | Self::LocalPrivilegePromptPatterns
+                | Self::LocalPrivilegeHostPatterns
+                | Self::LocalPrivilegeSecondFactorPatterns
                 | Self::ManagedKeyPastePrivateKey
         )
     }
@@ -543,6 +629,8 @@ impl SettingsInput {
             | Self::AiAcpAgentEnv(_)
             | Self::AiMcpArgs
             | Self::LocalPrivilegePromptPatterns
+            | Self::LocalPrivilegeHostPatterns
+            | Self::LocalPrivilegeSecondFactorPatterns
             | Self::ManagedKeyPastePrivateKey => 20.0,
             _ => DEFAULT_SETTINGS_TEXTAREA_LINE_HEIGHT,
         }
@@ -552,27 +640,43 @@ impl SettingsInput {
         match self {
             Self::SettingsSearch => SETTINGS_SEARCH_INPUT_ANCHOR_KEY,
             Self::TerminalCustomFontFamily => 19,
+            Self::TerminalCjkFontFamily => 24,
             Self::TerminalFontSize => 1,
             Self::TerminalFontWeight => 21,
             Self::TerminalScrollback => 33_000,
+            Self::CommandHistoryRetention => 33_010,
             Self::TerminalLineHeight => 2,
             Self::TerminalPaddingHorizontal => 22,
             Self::TerminalPaddingVertical => 23,
             Self::IdeFontWeight => 34_010,
             Self::IdeCustomFontFamily => 34_011,
+            Self::IdeCjkFontFamily => 34_012,
             Self::IdeFontSize => 3,
             Self::IdeLineHeight => 4,
             Self::AppearanceUiFont => 5,
+            Self::BackgroundMaxWidth => 33_001,
+            Self::BackgroundMaxHeight => 33_002,
+            Self::BackgroundMaxFps => 33_003,
+            Self::BackgroundEffectMaxFps => 33_006,
+            Self::BackgroundEffectColor(index) => 33_004 + index as u64,
             Self::LocalDefaultCwd => 6,
-            Self::LocalGitBashPath => 7,
+            Self::LocalShellPath(index) => 35_000 + index as u64,
             Self::LocalOhMyPoshTheme => 8,
             Self::LocalPrivilegeLabel => 31_000,
             Self::LocalPrivilegeUsernameHint => 31_001,
             Self::LocalPrivilegeSecret => 31_002,
+            Self::TotpName => 31_010,
+            Self::TotpSecret => 31_011,
+            Self::TotpPattern => 31_012,
+            Self::TotpPeriod => 31_013,
             Self::LocalPrivilegePromptPatterns => 31_003,
+            Self::LocalPrivilegeHostPatterns => 31_004,
+            Self::LocalPrivilegeSecondFactorPatterns => 31_005,
+            Self::LocalPrivilegeSecondFactorUserHint => 31_006,
             Self::ConnectionDefaultUsername => 9,
             Self::ConnectionDefaultPort => 10,
             Self::ConnectionImportTargetGroup => 20,
+            Self::KnownHostsSearch => 31_020,
             Self::NetworkProxyHost => 32_000,
             Self::NetworkProxyPort => 32_001,
             Self::NetworkProxyNoProxy => 32_002,
@@ -600,6 +704,8 @@ impl SettingsInput {
             Self::TerminalTriggerDescription => 33_101,
             Self::TerminalTriggerPattern => 33_102,
             Self::TerminalTriggerActionValue => 33_103,
+            Self::TerminalTriggerMenuLabel => 33_110,
+            Self::TerminalTriggerTooltipText => 33_111,
             Self::TerminalTriggerExecutable => 33_104,
             Self::TerminalTriggerArguments => 33_105,
             Self::TerminalTriggerWorkingDirectory => 33_106,
@@ -607,6 +713,7 @@ impl SettingsInput {
             Self::TerminalTriggerCooldownMs => 33_108,
             Self::TerminalTriggerConnectionSearch => 33_109,
             Self::KeybindingSearch => 18,
+            Self::SkillSearch => 22_004,
             Self::CustomThemeName => 10_000,
             Self::CustomThemeTerminalColor(index) => 10_100 + index as u64,
             Self::CustomThemeUiColor(index) => 10_200 + index as u64,
@@ -676,6 +783,10 @@ impl SettingsInput {
             Self::NativePluginInstallChecksum => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 1,
             Self::NativePluginRegistryUrl => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 2,
             Self::NativePluginMarketplaceSearch => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 3,
+            Self::NativePluginInstalledPageSize => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 4,
+            Self::NativePluginMarketplacePageSize => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 5,
+            Self::NativePluginInstalledPageJump => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 6,
+            Self::NativePluginMarketplacePageJump => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 7,
             Self::ManagedKeyFilePath => 30_000,
             Self::ManagedKeyFileName => 30_001,
             Self::ManagedKeyFilePassphrase => 30_002,
@@ -707,6 +818,7 @@ impl SettingsInput {
                 | Self::AppLockNewPassword
                 | Self::AppLockConfirmPassword
                 | Self::LocalPrivilegeSecret
+                | Self::TotpSecret
                 | Self::ManagedKeyFilePassphrase
                 | Self::ManagedKeyPastePrivateKey
                 | Self::ManagedKeyPastePassphrase

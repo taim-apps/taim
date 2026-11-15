@@ -14,12 +14,19 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from conpty_runtime import runtime_files as conpty_runtime_files, verify_digest
+
 
 REQUIRED_DOCUMENTS = {
     "GPUI-CE-LICENSE-APACHE",
     "LICENSE",
     "MICROSOFT-TERMINAL-LICENSE-MIT",
     "NOTICE",
+    "DISTRO-ICONS-NOTICE.md",
+    "CC-BY-SA-3.0.txt",
+    "CC-BY-SA-4.0.txt",
+    "CC-BY-SA-2.5.txt",
+    "CC-BY-4.0.txt",
     "MATERIAL-ICON-THEME-LICENSE-MIT",
     "THIRD_PARTY_NOTICES.md",
     "AGENT_THIRD_PARTY_NOTICES.md",
@@ -27,6 +34,8 @@ REQUIRED_DOCUMENTS = {
 LINUX_DEB_GRAPHICS_RECOMMENDS = {"libegl1", "libvulkan1"}
 LINUX_RPM_GRAPHICS_RECOMMENDS = {"libglvnd-egl", "vulkan-loader"}
 LINUX_GLIBC_MAX_VERSION = (2, 35)
+MACOS_MIN_SDK_VERSION = (26, 0, 0)
+MACOS_MAX_DEPLOYMENT_TARGET = (13, 0, 0)
 PACKAGE_VERSION_FILENAME = "VERSION"
 PORTABLE_PLUGINS_DIR = "data/plugins"
 PORTABLE_UPDATE_MANIFEST_FILENAME = "portable-update.json"
@@ -176,6 +185,10 @@ def verify_portable_archive(path: Path, target: str, expected_version: str) -> N
         raise RuntimeError(f"{path.name} portable update manifest is incomplete")
     if {"data", "portable.json"} & set(managed_entries):
         raise RuntimeError(f"{path.name} portable update manifest includes user data")
+    if "windows" in target:
+        for name, (_, digest) in conpty_runtime_files(target).items():
+            entry = f"/resources/conpty/{name}"
+            verify_digest(archive_entry_bytes(path, entry), digest, entry)
 
 
 def verify_macos_app_zip(path: Path, expected_version: str) -> None:
@@ -221,6 +234,29 @@ def verify_binary_architecture(path: Path, target: str) -> None:
     expected = ("x86-64", "x86_64") if target.startswith("x86_64") else ("arm64", "aarch64")
     if not any(marker in description for marker in expected):
         raise RuntimeError(f"{path.name} does not match {target}: {description.strip()}")
+
+
+def verify_macos_build_version(binary: Path) -> None:
+    """Require modern AppKit styling without raising the supported macOS baseline."""
+    output = run_checked(["xcrun", "vtool", "-show-build", str(binary)])
+    versions = re.findall(
+        r"platform MACOS\s+minos (\d+\.\d+(?:\.\d+)?)\s+sdk (\d+\.\d+(?:\.\d+)?)",
+        output,
+    )
+    if not versions:
+        raise RuntimeError(f"{binary.name} does not declare a macOS build version")
+    for minimum, sdk in versions:
+        minimum_version = tuple(map(int, minimum.split(".")))
+        sdk_version = tuple(map(int, sdk.split(".")))
+        if sdk_version + (0,) * (3 - len(sdk_version)) < MACOS_MIN_SDK_VERSION:
+            raise RuntimeError(
+                f"{binary.name} was linked with macOS SDK {sdk}; SDK 26.0 or newer "
+                "is required for native macOS 26 controls"
+            )
+        if minimum_version + (0,) * (3 - len(minimum_version)) > MACOS_MAX_DEPLOYMENT_TARGET:
+            raise RuntimeError(
+                f"{binary.name} requires macOS {minimum}, exceeding the supported 13.0 baseline"
+            )
 
 
 def extract_portable_binary(path: Path, target: str, destination: Path) -> Path:
@@ -371,7 +407,7 @@ def verify_appimage(path: Path, expected_version: str) -> None:
             raise RuntimeError(f"{path.name} does not contain version {expected_version}")
 
 
-def verify_windows_installer(path: Path, expected_version: str) -> None:
+def verify_windows_installer(path: Path, expected_version: str, target: str) -> None:
     seven_zip = next((shutil.which(name) for name in ("7z", "7zz", "7za") if shutil.which(name)), None)
     if not seven_zip:
         raise RuntimeError("7-Zip is required for NSIS content verification")
@@ -388,6 +424,15 @@ def verify_windows_installer(path: Path, expected_version: str) -> None:
         versions = list(Path(directory).rglob(PACKAGE_VERSION_FILENAME))
         if not versions or all(item.read_text(encoding="utf-8").strip() != expected_version for item in versions):
             raise RuntimeError(f"{path.name} does not contain version {expected_version}")
+
+        # NSIS includes separate normal-install and staged-update payloads.
+        for root in (Path(directory), Path(directory) / "install"):
+            for name, (_, digest) in conpty_runtime_files(target).items():
+                runtime = root / "resources" / "conpty" / name
+                relative = runtime.relative_to(directory).as_posix()
+                if not runtime.is_file():
+                    raise RuntimeError(f"{path.name} must contain {relative}")
+                verify_digest(runtime.read_bytes(), digest, relative)
 
 
 def verify_release(dist: Path, target: str, version: str) -> dict[str, object]:
@@ -414,9 +459,11 @@ def verify_release(dist: Path, target: str, version: str) -> dict[str, object]:
         if "linux" in target:
             verify_linux_dynamic_libraries(binary)
             verify_linux_glibc_compatibility(binary)
+        elif "apple-darwin" in target:
+            verify_macos_build_version(binary)
 
     if "windows" in target:
-        verify_windows_installer(dist / f"Taim_{version}_{label}-setup.exe", version)
+        verify_windows_installer(dist / f"Taim_{version}_{label}-setup.exe", version, target)
     elif "apple-darwin" in target:
         verify_macos_app_zip(dist / f"Taim_{version}_{label}.app.zip", version)
         legacy_archive = dist / f"Taim_{version}_{label}.app.tar.gz"

@@ -35,8 +35,38 @@ pub(super) fn filter_saved_connection_snapshot(
 ) {
     if let Some(selected_ids) = selected_ids {
         snapshot
+            .plugin_profiles
+            .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .plugin_tombstones
+            .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .local_terminal_profiles
+            .retain(|p| selected_ids.contains(&p.id));
+        snapshot
+            .local_terminal_tombstones
+            .retain(|p| selected_ids.contains(&p.id));
+        snapshot
             .records
             .retain(|record| selected_ids.contains(&record.id));
+        let mut credential_ids = BTreeSet::new();
+        for record in &snapshot.records {
+            if let Some(payload) = &record.payload {
+                credential_ids.extend(payload.totp_credential_id.iter().cloned());
+                credential_ids.extend(
+                    payload
+                        .proxy_chain
+                        .iter()
+                        .filter_map(|p| p.totp_credential_id.clone()),
+                );
+            }
+            if let Some(options) = &record.options {
+                credential_ids.extend(options.totp_credential_id.iter().cloned());
+            }
+        }
+        snapshot
+            .totp_credentials
+            .retain(|p| credential_ids.contains(&p.id));
     }
 }
 
@@ -51,6 +81,17 @@ pub(super) fn filter_saved_forwards_snapshot(
     }
 }
 
+pub(super) fn filter_standalone_sftp_deletions(
+    snapshot: &mut StandaloneSftpProfilesSyncSnapshot,
+    selected_ids: Option<&BTreeSet<String>>,
+) {
+    if let Some(selected_ids) = selected_ids {
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
+    }
+}
+
 pub(super) fn filter_serial_profiles_snapshot(
     snapshot: &mut SerialProfilesSyncSnapshot,
     selected_ids: Option<&BTreeSet<String>>,
@@ -59,6 +100,23 @@ pub(super) fn filter_serial_profiles_snapshot(
         snapshot
             .records
             .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
+    }
+}
+
+pub(super) fn filter_ble_profiles_snapshot(
+    snapshot: &mut BleProfilesSyncSnapshot,
+    selected_ids: Option<&BTreeSet<String>>,
+) {
+    if let Some(selected_ids) = selected_ids {
+        snapshot
+            .records
+            .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
     }
 }
 
@@ -70,6 +128,9 @@ pub(super) fn filter_telnet_profiles_snapshot(
         snapshot
             .records
             .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
     }
 }
 
@@ -81,6 +142,9 @@ pub(super) fn filter_mosh_profiles_snapshot(
         snapshot
             .records
             .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
     }
 }
 
@@ -92,6 +156,9 @@ pub(super) fn filter_remote_desktop_profiles_snapshot(
         snapshot
             .records
             .retain(|profile| selected_ids.contains(&profile.id));
+        snapshot
+            .tombstones
+            .retain(|tombstone| selected_ids.contains(&tombstone.id));
     }
 }
 
@@ -222,6 +289,7 @@ pub(super) fn has_structured_conflict(
             || dirty_sections.forwards
             || dirty_sections.quick_commands
             || dirty_sections.serial_profiles
+            || dirty_sections.ble_profiles
             || dirty_sections.telnet_profiles
             || dirty_sections.mosh_profiles
             || dirty_sections.remote_desktop_profiles
@@ -240,6 +308,9 @@ pub(super) fn has_structured_conflict(
         return true;
     }
     if dirty_sections.serial_profiles && remote.serial_profiles != previous.serial_profiles {
+        return true;
+    }
+    if dirty_sections.ble_profiles && remote.ble_profiles != previous.ble_profiles {
         return true;
     }
     if dirty_sections.telnet_profiles && remote.telnet_profiles != previous.telnet_profiles {

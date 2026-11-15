@@ -13,19 +13,18 @@ use gpui::{
 use oxideterm_editor_core::utf16::replace_utf16;
 use oxideterm_gpui_editor::{EditorContextMenuLabels, EditorSettings, TextEditorView};
 use oxideterm_gpui_ui::{
-    CommandPanelOptions, ConfirmDialogVariant, ConfirmDialogView, StatusPillOptions, StatusTone,
-    SurfacePadding, command_panel,
+    ConfirmDialogVariant, ConfirmDialogView, StatusPillOptions, StatusTone,
     confirm::confirm_dialog,
-    modal::{dismissible_dialog_backdrop, overlay_content_boundary, rounded_shell_child_radius},
+    modal::{dismissible_dialog_backdrop, overlay_content_boundary},
     scroll::ScrollableElement,
-    select::SelectAnchorId,
     stack::vertical_stack,
     status_pill,
     text_input::{TextInputView, text_input_with_viewport},
 };
 use oxideterm_i18n::I18n;
 use oxideterm_quick_commands::{
-    QuickCommandRisk, QuickCommandTemplateError, classify_command_risk,
+    FALLBACK_QUICK_COMMAND_CATEGORY_ID, QuickCommandMatchField, QuickCommandRisk,
+    QuickCommandTargetContext, QuickCommandTemplateError, classify_command_risk,
     quick_command_category_draft_can_save, quick_command_has_runtime_substitutions,
     validate_quick_command_template,
 };
@@ -60,36 +59,46 @@ fn quick_command_lucide_icon(icon: QuickCommandIcon) -> LucideIcon {
     }
 }
 
-const QUICK_COMMANDS_POPOVER_MAX_WIDTH: f32 = 680.0;
-const QUICK_COMMANDS_POPOVER_HORIZONTAL_MARGIN: f32 = 12.0;
 const QUICK_COMMANDS_MANAGER_WIDTH: f32 = 1120.0;
 const QUICK_COMMANDS_MANAGER_HEIGHT: f32 = 720.0;
 const QUICK_COMMANDS_MANAGER_COMMAND_LIST_WIDTH: f32 = 360.0;
-const QUICK_COMMANDS_LIST_MAX_HEIGHT: f32 = 360.0;
-const QUICK_COMMANDS_CONTENT_MIN_HEIGHT: f32 = 300.0;
-const QUICK_COMMANDS_BODY_HEADER_HEIGHT: f32 = 49.0;
 const QUICK_COMMAND_CATEGORY_PICKER_MAX_HEIGHT: f32 = 72.0;
+
+#[derive(Clone)]
+struct QuickCommandCategoryDrag {
+    id: String,
+    name: String,
+    position: gpui::Point<gpui::Pixels>,
+    tokens: oxideterm_theme::ThemeTokens,
+}
+
+impl gpui::Render for QuickCommandCategoryDrag {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        let tokens = self.tokens;
+        div().pl(self.position.x).pt(self.position.y).child(
+            div()
+                .px_3()
+                .py_2()
+                .max_w(px(220.0))
+                .truncate()
+                .rounded(px(tokens.radii.md))
+                .border_1()
+                .border_color(rgb(tokens.ui.accent))
+                .bg(rgb(tokens.ui.bg_panel))
+                .text_color(rgb(tokens.ui.text))
+                .font_family(tokens.metrics.font_family)
+                .text_size(px(tokens.metrics.ui_text_sm))
+                .shadow(oxideterm_gpui_ui::theme_overlay_shadow(&tokens))
+                .child(self.name.clone()),
+        )
+    }
+}
 
 fn quick_command_icon_label_key(icon: QuickCommandIcon) -> String {
     format!(
         "terminal.quick_commands.icon_{}",
         quick_command_icon_source_id(icon)
     )
-}
-
-fn quick_commands_popover_width_for_bar(command_bar_width: f32) -> f32 {
-    let available_width = command_bar_width - QUICK_COMMANDS_POPOVER_HORIZONTAL_MARGIN * 2.0;
-    available_width.clamp(0.0, QUICK_COMMANDS_POPOVER_MAX_WIDTH)
-}
-
-fn quick_command_list_height(row_count: usize) -> f32 {
-    (row_count.max(1) as f32 * QUICK_COMMAND_LIST_ESTIMATED_HEIGHT)
-        .min(QUICK_COMMANDS_LIST_MAX_HEIGHT)
-}
-
-fn quick_commands_content_height(row_count: usize) -> f32 {
-    (QUICK_COMMANDS_BODY_HEADER_HEIGHT + quick_command_list_height(row_count))
-        .max(QUICK_COMMANDS_CONTENT_MIN_HEIGHT)
 }
 
 fn quick_command_editor_frame(
@@ -211,6 +220,7 @@ pub(in crate::workspace) fn quick_command_input_uses_monospace(input: QuickComma
     matches!(
         input,
         QuickCommandInput::CommandText
+            | QuickCommandInput::CategoryColor
             | QuickCommandInput::CommandHostPattern
             | QuickCommandInput::ParameterName(_)
             | QuickCommandInput::ParameterDefault(_)
@@ -376,7 +386,7 @@ fn quick_command_row_signature(command: &QuickCommand) -> u64 {
 }
 
 #[derive(Clone)]
-struct QuickCommandsRenderSnapshot {
+pub(super) struct QuickCommandsRenderSnapshot {
     categories: Vec<QuickCommandCategory>,
     category_counts: HashMap<String, usize>,
     active_category: String,
@@ -397,40 +407,38 @@ struct QuickCommandsRenderSnapshot {
 impl TerminalQuickCommandsState {
     fn visible_commands_for_targets(
         &self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
+        target: Option<&QuickCommandTargetContext>,
     ) -> Vec<QuickCommand> {
-        self.store
-            .visible_commands_for_targets(target_fields)
-            .into_iter()
-            .filter(|command| {
-                command.availability.protocols.is_empty()
-                    || protocol
-                        .is_some_and(|protocol| command.availability.protocols.contains(&protocol))
-            })
-            .collect()
+        self.store.visible_commands_for_targets(target)
     }
 
     pub(in crate::workspace) fn quick_bar_snapshot(
         &self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
+        target: Option<&QuickCommandTargetContext>,
+        category_id: Option<&str>,
     ) -> (Vec<QuickCommandCategory>, Vec<QuickCommand>) {
         // QuickBar is a read-only projection of the existing persisted store.
         // Preserve category and command order instead of creating a second model.
+        let category_id =
+            category_id.filter(|id| self.store.categories.iter().any(|c| c.id == *id));
         (
             self.store.categories.clone(),
             self.store
                 .commands
                 .iter()
                 .filter(|command| {
-                    oxideterm_quick_commands::match_quick_command_host_patterns(
-                        &command.availability.host_patterns,
-                        target_fields,
-                    ) && (command.availability.protocols.is_empty()
-                        || protocol.is_some_and(|protocol| {
-                            command.availability.protocols.contains(&protocol)
-                        }))
+                    category_id.is_none_or(|id| command.category == id)
+                        && target.map_or_else(
+                            || {
+                                command.availability.protocols.is_empty()
+                                    && command.availability.host_patterns.is_empty()
+                            },
+                            |target| {
+                                oxideterm_quick_commands::quick_command_available_for_target(
+                                    command, target,
+                                )
+                            },
+                        )
                 })
                 .cloned()
                 .collect(),
@@ -459,6 +467,7 @@ impl TerminalQuickCommandsState {
             || self.store.focused_input.is_some()
             || self.store.highlighted_command.is_some();
         self.open = false;
+        self.panel.finish_resize();
         self.pinned = false;
         self.pending_execution = None;
         self.store.focused_input = None;
@@ -481,9 +490,15 @@ impl TerminalQuickCommandsState {
         // zeroizing owner is part of every completion path.
         self.pending_execution = None;
         self.open = self.pinned;
+        self.store.focused_input = None;
+        if !self.open {
+            self.panel.finish_resize();
+        }
     }
 
     pub(in crate::workspace) fn request_execution(&mut self, command: QuickCommand) {
+        self.editor_scroll = gpui::ScrollHandle::new();
+        self.store.focused_input = None;
         let parameter_values = command
             .parameters
             .iter()
@@ -497,6 +512,7 @@ impl TerminalQuickCommandsState {
     }
 
     fn cancel_execution(&mut self) -> bool {
+        self.store.focused_input = None;
         self.pending_execution.take().is_some()
     }
 
@@ -518,8 +534,9 @@ impl TerminalQuickCommandsState {
 
     fn open_manager(&mut self) {
         // The manager is a workspace modal with an independent lifecycle, so
-        // opening it must release every command-bar popover state first.
+        // opening it must release the dock and its pending execution first.
         self.open = false;
+        self.panel.finish_resize();
         self.pinned = false;
         self.pending_execution = None;
         self.pending_category_delete = None;
@@ -563,10 +580,7 @@ impl TerminalQuickCommandsState {
     }
 
     fn request_category_delete(&mut self, category: QuickCommandCategory) {
-        if default_quick_command_categories()
-            .iter()
-            .any(|default| default.id == category.id)
-        {
+        if category.id == FALLBACK_QUICK_COMMAND_CATEGORY_ID {
             return;
         }
         self.pending_category_delete = Some(QuickCommandCategoryDeletePrompt {
@@ -674,6 +688,11 @@ impl TerminalQuickCommandsState {
                 .category_editor
                 .as_ref()
                 .map(|draft| draft.name.as_str()),
+            QuickCommandInput::CategoryColor => self
+                .store
+                .category_editor
+                .as_ref()
+                .map(|draft| draft.icon_color.as_str()),
         }
     }
 
@@ -741,6 +760,11 @@ impl TerminalQuickCommandsState {
                 .category_editor
                 .as_mut()
                 .map(|draft| &mut draft.name),
+            QuickCommandInput::CategoryColor => self
+                .store
+                .category_editor
+                .as_mut()
+                .map(|draft| &mut draft.icon_color),
         }
     }
 
@@ -765,11 +789,10 @@ impl TerminalQuickCommandsState {
 
     fn move_highlight(
         &mut self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
+        target: Option<&QuickCommandTargetContext>,
         direction: QuickCommandKeyDirection,
     ) {
-        let visible_commands = self.visible_commands_for_targets(target_fields, protocol);
+        let visible_commands = self.visible_commands_for_targets(target);
         self.store.highlighted_command = quick_command_keyboard_highlight(
             &visible_commands,
             self.store.highlighted_command.as_deref(),
@@ -777,13 +800,8 @@ impl TerminalQuickCommandsState {
         );
     }
 
-    fn highlight_edge(
-        &mut self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
-        end: bool,
-    ) {
-        let visible_commands = self.visible_commands_for_targets(target_fields, protocol);
+    fn highlight_edge(&mut self, target: Option<&QuickCommandTargetContext>, end: bool) {
+        let visible_commands = self.visible_commands_for_targets(target);
         self.store.highlighted_command = if end {
             visible_commands.last().map(|command| command.id.clone())
         } else {
@@ -793,10 +811,9 @@ impl TerminalQuickCommandsState {
 
     fn prepare_highlighted_insertion(
         &mut self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
+        target: Option<&QuickCommandTargetContext>,
     ) -> Option<String> {
-        let visible_commands = self.visible_commands_for_targets(target_fields, protocol);
+        let visible_commands = self.visible_commands_for_targets(target);
         let selected_index = quick_command_highlighted_index(
             &visible_commands,
             self.store.highlighted_command.as_deref(),
@@ -810,6 +827,7 @@ impl TerminalQuickCommandsState {
         let mut fields = Vec::new();
         if self.store.category_editor.is_some() {
             fields.push(QuickCommandInput::CategoryName);
+            fields.push(QuickCommandInput::CategoryColor);
         } else if let Some(draft) = self.store.command_editor.as_ref() {
             fields.extend([
                 QuickCommandInput::CommandName,
@@ -847,7 +865,7 @@ impl TerminalQuickCommandsState {
         true
     }
 
-    fn blur_input(&mut self) -> bool {
+    pub(in crate::workspace) fn blur_input(&mut self) -> bool {
         let was_focused = self.store.focused_input.take().is_some();
         was_focused
     }
@@ -862,6 +880,7 @@ impl TerminalQuickCommandsState {
             category: self.store.active_category.clone(),
             description: String::new(),
             host_patterns: String::new(),
+            match_field: QuickCommandMatchField::Host,
             parameters: Vec::new(),
             protocols: Vec::new(),
             confirmation: QuickCommandConfirmationPolicy::Inherit,
@@ -889,6 +908,7 @@ impl TerminalQuickCommandsState {
             category: command.category,
             description: command.description.unwrap_or_default(),
             host_patterns: command.availability.host_patterns.join(", "),
+            match_field: command.availability.match_field,
             parameters: command
                 .parameters
                 .into_iter()
@@ -918,6 +938,7 @@ impl TerminalQuickCommandsState {
             id: None,
             name: String::new(),
             icon: QuickCommandIcon::Zap,
+            icon_color: String::new(),
         });
         self.store.focused_input = Some(QuickCommandInput::CategoryName);
         self.store.highlighted_command = None;
@@ -931,6 +952,7 @@ impl TerminalQuickCommandsState {
             id: Some(category.id),
             name: category.name,
             icon: category.icon,
+            icon_color: category.icon_color.unwrap_or_default(),
         });
         self.store.focused_input = Some(QuickCommandInput::CategoryName);
         self.store.highlighted_command = None;
@@ -1075,7 +1097,11 @@ impl TerminalQuickCommandsState {
         let Some(draft) = self.store.category_editor.take() else {
             return false;
         };
-        self.store.upsert_category(draft);
+        self.store.upsert_category(draft.clone());
+        if self.store.last_persist_error.is_some() {
+            self.store.category_editor = Some(draft);
+            return false;
+        }
         self.store.focused_input = None;
         self.store.highlighted_command = None;
         true
@@ -1083,13 +1109,12 @@ impl TerminalQuickCommandsState {
 
     fn render_snapshot(
         &self,
-        target_fields: &[String],
-        protocol: Option<QuickCommandTargetProtocol>,
+        target: Option<&QuickCommandTargetContext>,
     ) -> QuickCommandsRenderSnapshot {
         let visible_commands = Arc::new(if self.manager_open {
             self.store.visible_commands_for_management()
         } else {
-            self.visible_commands_for_targets(target_fields, protocol)
+            self.visible_commands_for_targets(target)
         });
         let mut category_counts = HashMap::new();
         for command in &self.store.commands {
@@ -1131,27 +1156,45 @@ impl TerminalQuickCommandsState {
 }
 
 impl WorkspaceApp {
-    fn quick_commands_render_snapshot(
+    pub(super) fn quick_commands_render_snapshot(
         &self,
         cx: &mut Context<Self>,
     ) -> QuickCommandsRenderSnapshot {
-        let target_fields = self.terminal_command_context(cx).target_fields();
-        let protocol = self
+        let target = self
             .active_pane_id(cx)
-            .and_then(|pane_id| self.quick_command_context_for_pane(pane_id, cx))
-            .map(|context| context.protocol);
+            .and_then(|pane_id| self.quick_command_context_for_pane(pane_id, cx));
         self.terminal
             .read(cx)
             .quick_commands
-            .render_snapshot(&target_fields, protocol)
+            .render_snapshot(target.as_ref())
     }
 
-    pub(in crate::workspace) fn close_terminal_quick_commands_popover(
+    pub(in crate::workspace) fn blur_terminal_quick_commands_input(
+        &mut self,
+        cx: &mut App,
+    ) -> bool {
+        let changed = self
+            .terminal
+            .update(cx, |terminal, _| terminal.quick_commands.blur_input());
+        if changed {
+            self.ime_marked_text = None;
+            self.clear_ime_selection();
+        }
+        changed
+    }
+
+    pub(in crate::workspace) fn close_terminal_quick_commands_panel(
         &mut self,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.terminal
-            .update(cx, |terminal, _cx| terminal.quick_commands.close())
+        let changed = self
+            .terminal
+            .update(cx, |terminal, _cx| terminal.quick_commands.close());
+        if changed {
+            self.ime_marked_text = None;
+            self.clear_ime_selection();
+        }
+        changed
     }
 
     pub(in crate::workspace) fn open_quick_commands_manager(
@@ -1203,6 +1246,29 @@ impl WorkspaceApp {
             terminal.quick_commands.confirm_category_delete()
         });
         if changed {
+            if self
+                .settings_store
+                .settings()
+                .terminal
+                .command_bar
+                .quick_bar_category
+                .as_ref()
+                .is_some_and(|id| {
+                    !self
+                        .terminal
+                        .read(cx)
+                        .quick_commands
+                        .store
+                        .categories
+                        .iter()
+                        .any(|c| &c.id == id)
+                })
+            {
+                self.edit_settings(
+                    |settings| settings.terminal.command_bar.quick_bar_category = None,
+                    cx,
+                );
+            }
             cx.notify();
         }
         changed
@@ -1236,6 +1302,7 @@ impl WorkspaceApp {
                 .quick_commands
                 .prepare_insertion(command, keep_open)
         });
+        self.ensure_terminal_command_sender_visible(cx);
         self.replace_terminal_command_sender_text(command, cx);
     }
 
@@ -1248,11 +1315,9 @@ impl WorkspaceApp {
         let Some(input) = self.terminal.read(cx).quick_commands.focused_input() else {
             return;
         };
-        let target_fields = self.terminal_command_context(cx).target_fields();
-        let protocol = self
+        let target = self
             .active_pane_id(cx)
-            .and_then(|pane_id| self.quick_command_context_for_pane(pane_id, cx))
-            .map(|context| context.protocol);
+            .and_then(|pane_id| self.quick_command_context_for_pane(pane_id, cx));
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         if input == QuickCommandInput::Search {
@@ -1262,9 +1327,9 @@ impl WorkspaceApp {
                         self.terminal
                             .update(cx, |terminal, _cx| terminal.quick_commands.blur_input());
                     } else {
-                        // The compact launcher follows browser popover dismissal,
-                        // while the workspace manager keeps its own modal lifecycle.
-                        self.close_terminal_quick_commands_popover(cx);
+                        // Escape from the launcher returns input to the terminal.
+                        self.close_terminal_quick_commands_panel(cx);
+                        self.focus_active_pane(window, cx);
                     }
                     self.ime_marked_text = None;
                     cx.notify();
@@ -1272,22 +1337,18 @@ impl WorkspaceApp {
                 }
                 "arrowdown" | "down" if !modifiers.platform && !modifiers.control => {
                     self.terminal.update(cx, |terminal, _cx| {
-                        terminal.quick_commands.move_highlight(
-                            &target_fields,
-                            protocol,
-                            QuickCommandKeyDirection::Next,
-                        )
+                        terminal
+                            .quick_commands
+                            .move_highlight(target.as_ref(), QuickCommandKeyDirection::Next)
                     });
                     cx.notify();
                     return;
                 }
                 "arrowup" | "up" if !modifiers.platform && !modifiers.control => {
                     self.terminal.update(cx, |terminal, _cx| {
-                        terminal.quick_commands.move_highlight(
-                            &target_fields,
-                            protocol,
-                            QuickCommandKeyDirection::Previous,
-                        )
+                        terminal
+                            .quick_commands
+                            .move_highlight(target.as_ref(), QuickCommandKeyDirection::Previous)
                     });
                     cx.notify();
                     return;
@@ -1296,7 +1357,7 @@ impl WorkspaceApp {
                     self.terminal.update(cx, |terminal, _cx| {
                         terminal
                             .quick_commands
-                            .highlight_edge(&target_fields, protocol, false)
+                            .highlight_edge(target.as_ref(), false)
                     });
                     cx.notify();
                     return;
@@ -1305,7 +1366,7 @@ impl WorkspaceApp {
                     self.terminal.update(cx, |terminal, _cx| {
                         terminal
                             .quick_commands
-                            .highlight_edge(&target_fields, protocol, true)
+                            .highlight_edge(target.as_ref(), true)
                     });
                     cx.notify();
                     return;
@@ -1314,10 +1375,12 @@ impl WorkspaceApp {
                     let command = self.terminal.update(cx, |terminal, _cx| {
                         terminal
                             .quick_commands
-                            .prepare_highlighted_insertion(&target_fields, protocol)
+                            .prepare_highlighted_insertion(target.as_ref())
                     });
                     if let Some(command) = command {
-                        self.replace_terminal_command_sender_text(command, cx);
+                        self.ensure_terminal_command_sender_visible(cx);
+                        let sender_id = self.replace_terminal_command_sender_text(command, cx);
+                        self.focus_terminal_command_sender_input(sender_id, window, cx);
                         cx.notify();
                     }
                     return;
@@ -1355,7 +1418,12 @@ impl WorkspaceApp {
                     cx.notify();
                 }
             }
-            "enter" if input == QuickCommandInput::CategoryName => {
+            "enter"
+                if matches!(
+                    input,
+                    QuickCommandInput::CategoryName | QuickCommandInput::CategoryColor
+                ) =>
+            {
                 if self.terminal.update(cx, |terminal, _cx| {
                     terminal.quick_commands.save_category_editor()
                 }) {
@@ -1388,8 +1456,8 @@ impl WorkspaceApp {
                 let caret = replacement_range
                     .as_ref()
                     .map(|range| range.start + " ".encode_utf16().count());
+                self.replace_ime_target_text(target, replacement_range, " ", caret, cx);
                 self.clear_ime_selection();
-                self.replace_ime_target_text(target, replacement_range, " ", cx);
                 if let Some(caret) = caret {
                     self.set_ime_selection_from_anchor(target, caret, caret);
                 }
@@ -1408,71 +1476,6 @@ impl WorkspaceApp {
             .quick_commands
             .input_value(input)
             .map(str::to_string)
-    }
-
-    pub(in crate::workspace) fn render_quick_commands_popover(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let snapshot = self.quick_commands_render_snapshot(cx);
-        let max_width = QUICK_COMMANDS_POPOVER_MAX_WIDTH;
-        let popover_width = self
-            .select_anchors
-            .get(&SelectAnchorId::TerminalCommandBar)
-            .map(|anchor| quick_commands_popover_width_for_bar(f32::from(anchor.bounds.size.width)))
-            .unwrap_or(max_width)
-            .min(max_width);
-        let mut popover = command_panel(
-            &self.tokens,
-            CommandPanelOptions::new()
-                .width(popover_width)
-                .max_height(520.0)
-                .padding(SurfacePadding::None)
-                .terminal_owned(),
-        )
-        .absolute()
-        .bottom(px(56.0))
-        .right(px(QUICK_COMMANDS_POPOVER_HORIZONTAL_MARGIN))
-        // The popover sits inside an occluding outside-dismiss backdrop.
-        // Mark the panel itself as occluding too, so category-row clicks
-        // are hit-tested against this event island instead of the backdrop.
-        .occlude()
-        // Tauri uses `w-[min(860px,calc(100%-1.5rem))]` on a child of
-        // TerminalCommandBar. Compute against the cached command-bar
-        // bounds so AI sidebar and window-width changes shrink the panel
-        // instead of clipping its left edge.
-        .max_w(px(max_width))
-        .text_size(px(self.tokens.metrics.ui_text_sm))
-        .font_family(settings_ui_font_family(
-            &self.settings_store.settings().appearance.ui_font_family,
-        ))
-        .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
-            cx.stop_propagation();
-        })
-        .on_mouse_down(MouseButton::Right, |_event, _window, cx| {
-            cx.stop_propagation();
-        })
-        .on_scroll_wheel(|_, _, cx| {
-            // Match Tauri's popover scroll boundary: wheel input inside
-            // the quick command surface must not close the overlay or leak
-            // to the terminal behind it.
-            cx.stop_propagation();
-        });
-
-        let content_height = quick_commands_content_height(snapshot.visible_commands.len());
-        let sidebar = self.render_quick_command_category_sidebar(&snapshot, cx);
-        let body = self.render_quick_command_body(&snapshot, cx);
-        popover = popover.child(
-            div()
-                // command_panel is column-oriented; quick commands need their
-                // sidebar and body to share one explicit row-height owner.
-                .h(px(content_height))
-                .min_h(px(0.0))
-                .flex()
-                .child(sidebar)
-                .child(body),
-        );
-        popover.into_any_element()
     }
 
     pub(in crate::workspace) fn render_quick_commands_manager_modal(
@@ -1585,10 +1588,18 @@ impl WorkspaceApp {
             .size_full()
             .child(manager_dialog)
             .when_some(snapshot.pending_category_delete.as_ref(), |root, prompt| {
+                let defaults = default_quick_command_categories();
+                let destination = snapshot
+                    .categories
+                    .iter()
+                    .chain(defaults.iter())
+                    .find(|category| category.id == FALLBACK_QUICK_COMMAND_CATEGORY_ID)
+                    .expect("default categories contain the fallback group");
                 let description = self
                     .i18n
                     .t("terminal.quick_commands.delete_group_description")
-                    .replace("{{name}}", &prompt.name);
+                    .replace("{{name}}", &prompt.name)
+                    .replace("{{destination}}", &destination.name);
                 root.child(confirm_dialog(
                     &self.tokens,
                     ConfirmDialogView {
@@ -1841,7 +1852,7 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    fn render_quick_command_category_sidebar(
+    pub(super) fn render_quick_command_category_sidebar(
         &self,
         snapshot: &QuickCommandsRenderSnapshot,
         cx: &mut Context<Self>,
@@ -1852,12 +1863,16 @@ impl WorkspaceApp {
             .h_full()
             .flex_none()
             .overflow_hidden()
-            .when(!snapshot.managing, |sidebar| {
-                sidebar.rounded_l(px(rounded_shell_child_radius(self.tokens.radii.lg)))
-            })
             .border_r_1()
             .border_color(rgba((theme.border << 8) | 0x99))
-            .bg(rgba((theme.bg << 8) | 0x73))
+            .bg(
+                if !snapshot.managing && self.window_background_preferences().is_some() {
+                    // The dock owns the background; categories share its tint budget with controls.
+                    rgba(0x00000000)
+                } else {
+                    rgba((theme.bg << 8) | 0x73)
+                },
+            )
             .p(px(8.0))
             .flex()
             .flex_col()
@@ -1922,8 +1937,9 @@ impl WorkspaceApp {
                             .when(!snapshot.managing, |actions| {
                                 actions.child(self.quick_command_icon_button(
                                     LucideIcon::X,
-                                    |this, _event, _window, cx| {
-                                        this.close_terminal_quick_commands_popover(cx);
+                                    |this, _event, window, cx| {
+                                        this.close_terminal_quick_commands_panel(cx);
+                                        this.focus_active_pane(window, cx);
                                         cx.stop_propagation();
                                         cx.notify();
                                     },
@@ -1942,11 +1958,13 @@ impl WorkspaceApp {
                 .get(category.id.as_str())
                 .copied()
                 .unwrap_or_default();
-            let can_delete = !default_quick_command_categories()
-                .iter()
-                .any(|default| default.id == category.id);
+            let can_delete = category.id != FALLBACK_QUICK_COMMAND_CATEGORY_ID;
             category_list = category_list.child(
                 div()
+                    .id((
+                        gpui::ElementId::from("quick-command-category"),
+                        category_id.clone(),
+                    ))
                     .group("quick-command-category")
                     .cursor_pointer()
                     .rounded(px(self.tokens.radii.md))
@@ -1979,6 +1997,66 @@ impl WorkspaceApp {
                             }
                         }),
                     )
+                    .when(snapshot.managing, |row| {
+                        let target = category_id.clone();
+                        let drag = QuickCommandCategoryDrag {
+                            id: category_id.clone(),
+                            name: category.name.clone(),
+                            position: gpui::Point::default(),
+                            tokens: self.tokens,
+                        };
+                        row.drag_over::<QuickCommandCategoryDrag>(move |row, drag, _, _| {
+                            if drag.id != target {
+                                row.bg(rgba((theme.accent << 8) | 0x33))
+                            } else {
+                                row
+                            }
+                        })
+                        .on_drop(cx.listener({
+                            let target = category_id.clone();
+                            move |this, drag: &QuickCommandCategoryDrag, _, cx| {
+                                this.terminal.update(cx, |terminal, _| {
+                                    if terminal.quick_commands.manager_open() {
+                                        terminal
+                                            .quick_commands
+                                            .store
+                                            .move_category(&drag.id, &target);
+                                    }
+                                });
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .id((
+                                    gpui::ElementId::from("quick-command-category-drag"),
+                                    category_id.clone(),
+                                ))
+                                .size(px(20.0))
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(self.tokens.radii.sm))
+                                .cursor(gpui::CursorStyle::OpenHand)
+                                .hover(move |handle| handle.bg(rgb(theme.bg_hover)))
+                                .child(div().w(px(6.0)).flex().flex_wrap().gap(px(2.0)).children(
+                                    (0..6).map(move |_| {
+                                        div()
+                                            .size(px(2.0))
+                                            .rounded(px(1.0))
+                                            .bg(rgb(theme.text_muted))
+                                    }),
+                                ))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_drag(drag, |drag, position, _, cx| {
+                                    let mut preview = drag.clone();
+                                    preview.position = position;
+                                    cx.new(|_| preview)
+                                }),
+                        )
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -1991,17 +2069,24 @@ impl WorkspaceApp {
                             .child(Self::render_lucide_icon(
                                 quick_command_lucide_icon(category.icon),
                                 14.0,
-                                if active {
-                                    rgb(theme.accent)
-                                } else {
-                                    rgb(theme.text_muted)
-                                },
+                                category
+                                    .icon_color
+                                    .as_deref()
+                                    .and_then(oxideterm_quick_commands::parse_icon_color)
+                                    .map(rgb)
+                                    .unwrap_or_else(|| {
+                                        if active {
+                                            rgb(theme.accent)
+                                        } else {
+                                            rgb(theme.text_muted)
+                                        }
+                                    }),
                             ))
                             .child(div().flex_1().truncate().child(
                                 // Tauri renders category labels as plain spans inside
                                 // a button. Do not attach selectable-text mouse
                                 // handlers here; category clicks must stay inside
-                                // the popover instead of reaching outside-dismiss.
+                                // the category control instead of reaching workspace input blur.
                                 self.render_display_text_with_role(
                                     SelectableTextRole::NonSelectable,
                                     "quick-command-category-cell",
@@ -2059,6 +2144,16 @@ impl WorkspaceApp {
         }
 
         sidebar
+            .when(snapshot.managing, |sidebar| {
+                sidebar.child(
+                    div()
+                        .px_2()
+                        .pb_2()
+                        .text_size(px(self.tokens.metrics.ui_text_xs))
+                        .text_color(rgb(theme.text_muted))
+                        .child(self.i18n.t("terminal.quick_commands.reorder_groups")),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -2082,7 +2177,7 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    fn render_quick_command_body(
+    pub(super) fn render_quick_command_body(
         &self,
         snapshot: &QuickCommandsRenderSnapshot,
         cx: &mut Context<Self>,
@@ -2092,9 +2187,6 @@ impl WorkspaceApp {
             .h_full()
             .min_w(px(0.0))
             .overflow_hidden()
-            .when(!snapshot.managing, |body| {
-                body.rounded_r(px(rounded_shell_child_radius(self.tokens.radii.lg)))
-            })
             .flex()
             .flex_col()
             .child(self.render_quick_command_toolbar(snapshot, cx));
@@ -2121,6 +2213,7 @@ impl WorkspaceApp {
     ) -> AnyElement {
         let theme = self.tokens.ui;
         div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(8.0))
@@ -2377,9 +2470,9 @@ impl WorkspaceApp {
                 )
                 .into_any_element(),
         };
-        div()
-            .flex_1()
-            .min_h(px(0.0))
+        let form = div()
+            .w_full()
+            .flex_none()
             .p(px(12.0))
             .flex()
             .flex_col()
@@ -2404,42 +2497,48 @@ impl WorkspaceApp {
                     .text_color(rgb(theme.text_muted))
                     .child(self.i18n.t("terminal.quick_commands.preview")),
             )
+            .child(preview)
+            .into_any_element();
+        let footer = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.0))
+            .child(self.quick_command_text_button(
+                self.i18n.t("terminal.quick_commands.cancel"),
+                true,
+                cx.listener(|this, _event, _window, cx| {
+                    this.cancel_terminal_quick_command_execution(cx);
+                    cx.stop_propagation();
+                }),
+            ))
             .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scrollbar()
-                    .child(preview),
+                self.quick_command_text_button(
+                    self.i18n.t("terminal.quick_commands.run"),
+                    can_run,
+                    cx.listener(|this, _event, window, cx| {
+                        this.confirm_quick_command_execution(window, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .bg(if can_run {
+                    rgba((theme.accent << 8) | 0x26)
+                } else {
+                    rgba(0x00000000)
+                }),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(8.0))
-                    .child(self.quick_command_text_button(
-                        self.i18n.t("terminal.quick_commands.cancel"),
-                        true,
-                        cx.listener(|this, _event, _window, cx| {
-                            this.cancel_terminal_quick_command_execution(cx);
-                            cx.stop_propagation();
-                        }),
-                    ))
-                    .child(
-                        self.quick_command_text_button(
-                            self.i18n.t("terminal.quick_commands.run"),
-                            can_run,
-                            cx.listener(|this, _event, window, cx| {
-                                this.confirm_quick_command_execution(window, cx);
-                                cx.stop_propagation();
-                            }),
-                        )
-                        .bg(if can_run {
-                            rgba((theme.accent << 8) | 0x26)
-                        } else {
-                            rgba(0x00000000)
-                        }),
-                    ),
-            )
+            .p(px(12.0))
+            .into_any_element();
+        let scroll = self.terminal.read(cx).quick_commands.editor_scroll.clone();
+        div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(quick_command_editor_frame(
+                form,
+                footer,
+                &scroll,
+                &self.tokens,
+            ))
             .into_any_element()
     }
 
@@ -2491,7 +2590,7 @@ impl WorkspaceApp {
         div()
             .flex_1()
             .min_h(px(0.0))
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(tauri_virtual_list(
                 state,
                 spec,
@@ -2618,7 +2717,12 @@ impl WorkspaceApp {
                                     cx,
                                 );
                             }
-                            window.focus(&this.focus_handle, cx);
+                            if managing {
+                                window.focus(&this.focus_handle, cx);
+                            } else {
+                                let sender_id = this.terminal_command_sender.read(cx).active_document_id();
+                                this.focus_terminal_command_sender_input(sender_id, window, cx);
+                            }
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -2659,7 +2763,11 @@ impl WorkspaceApp {
                             })
                             .when_some(
                                 (!command.availability.host_patterns.is_empty())
-                                    .then(|| command.availability.host_patterns.join(", ")),
+                                    .then(|| format!("{}: {}", self.i18n.t(match command.availability.match_field {
+                                        QuickCommandMatchField::Host => "terminal.quick_commands.match_host",
+                                        QuickCommandMatchField::ConnectionName => "terminal.quick_commands.match_connection",
+                                        QuickCommandMatchField::All => "terminal.quick_commands.match_all",
+                                    }), command.availability.host_patterns.join(", "))),
                                 |row, pattern| {
                                 row.child(
                                     status_pill(
@@ -2775,6 +2883,8 @@ impl WorkspaceApp {
             return div().into_any_element();
         };
         let can_save = quick_command_category_draft_can_save(draft);
+        let parsed_color = oxideterm_quick_commands::parse_icon_color(&draft.icon_color);
+        let invalid_color = !draft.icon_color.trim().is_empty() && parsed_color.is_none();
         let mut icon_options = div().flex().items_center().gap(px(4.0));
         for icon in [
             QuickCommandIcon::Terminal,
@@ -2822,11 +2932,13 @@ impl WorkspaceApp {
                     .child(Self::render_lucide_icon(
                         quick_command_lucide_icon(icon),
                         13.0,
-                        if active {
-                            rgb(theme.accent)
-                        } else {
-                            rgb(theme.text_muted)
-                        },
+                        parsed_color.map(rgb).unwrap_or_else(|| {
+                            if active {
+                                rgb(theme.accent)
+                            } else {
+                                rgb(theme.text_muted)
+                            }
+                        }),
                     ))
                     .child(self.render_display_text_with_role(
                         SelectableTextRole::NonSelectable,
@@ -2884,7 +2996,61 @@ impl WorkspaceApp {
                             cx,
                         ),
                     )
-                    .child(icon_options),
+                    .child(icon_options)
+                    .child(
+                        div()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .child(self.i18n.t("terminal.quick_commands.icon_color")),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded(px(self.tokens.radii.md))
+                                    .border_1()
+                                    .border_color(rgb(theme.border))
+                                    .bg(rgb(parsed_color.unwrap_or(theme.text_muted))),
+                            )
+                            .child(div().flex_1().min_w_0().child(
+                                self.render_quick_command_text_input(
+                                    QuickCommandInput::CategoryColor,
+                                    draft.icon_color.clone(),
+                                    snapshot.focused_input,
+                                    self.i18n.t("terminal.quick_commands.icon_color_hint"),
+                                    cx,
+                                ),
+                            ))
+                            .child(self.quick_command_text_button(
+                                self.i18n.t("terminal.quick_commands.icon_color_reset"),
+                                !draft.icon_color.is_empty(),
+                                cx.listener(|this, _, _, cx| {
+                                    this.clear_ime_selection();
+                                    this.ime_marked_text = None;
+                                    this.terminal.update(cx, |terminal, _| {
+                                        if let Some(draft) =
+                                            terminal.quick_commands.store.category_editor.as_mut()
+                                        {
+                                            draft.icon_color.clear();
+                                        }
+                                    });
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .when(invalid_color, |column| {
+                        column.child(
+                            div()
+                                .text_size(px(self.tokens.metrics.ui_text_sm))
+                                .text_color(rgb(theme.error))
+                                .child(self.i18n.t("terminal.quick_commands.icon_color_invalid")),
+                        )
+                    }),
             )
             .child(self.render_quick_editor_buttons(
                 can_save,
@@ -3012,6 +3178,50 @@ impl WorkspaceApp {
                 }),
             );
         }
+        let mut match_fields = div().flex().items_center().gap(px(4.0)).flex_wrap();
+        for (field, label) in [
+            (
+                QuickCommandMatchField::Host,
+                "terminal.quick_commands.match_host",
+            ),
+            (
+                QuickCommandMatchField::ConnectionName,
+                "terminal.quick_commands.match_connection",
+            ),
+            (
+                QuickCommandMatchField::All,
+                "terminal.quick_commands.match_all",
+            ),
+        ] {
+            let active = draft.match_field == field;
+            match_fields = match_fields.child(
+                self.quick_command_text_button(
+                    self.i18n.t(label),
+                    true,
+                    cx.listener(move |this, _, _, cx| {
+                        this.terminal.update(cx, |terminal, _| {
+                            if let Some(draft) =
+                                terminal.quick_commands.store.command_editor.as_mut()
+                            {
+                                draft.match_field = field;
+                            }
+                        });
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .border_color(if active {
+                    rgb(theme.accent)
+                } else {
+                    rgba((theme.border << 8) | 0x99)
+                })
+                .bg(if active {
+                    rgba((theme.accent << 8) | 0x1a)
+                } else {
+                    rgba(0x00000000)
+                }),
+            );
+        }
         let parameters = self.render_quick_command_parameter_editor(draft, snapshot, cx);
         let confirmation_always = draft.confirmation == QuickCommandConfirmationPolicy::Always;
         let scroll = self.terminal.read(cx).quick_commands.editor_scroll.clone();
@@ -3073,14 +3283,33 @@ impl WorkspaceApp {
                         ),
                     )
                     .child(
-                        self.render_quick_command_text_input(
-                            QuickCommandInput::CommandHostPattern,
-                            draft.host_patterns.clone(),
-                            snapshot.focused_input,
-                            self.i18n
-                                .t("terminal.quick_commands.host_pattern_placeholder"),
-                            cx,
-                        ),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                                    .text_color(rgb(theme.text_muted))
+                                    .child(self.i18n.t("terminal.quick_commands.match_field")),
+                            )
+                            .child(match_fields)
+                            .child(
+                                self.render_quick_command_text_input(
+                                    QuickCommandInput::CommandHostPattern,
+                                    draft.host_patterns.clone(),
+                                    snapshot.focused_input,
+                                    self.i18n
+                                        .t("terminal.quick_commands.host_pattern_placeholder"),
+                                    cx,
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                                    .text_color(rgb(theme.text_muted))
+                                    .child(self.i18n.t("terminal.quick_commands.match_hint")),
+                            ),
                     )
                     .child(
                         div()
@@ -3444,8 +3673,12 @@ impl WorkspaceApp {
                 field.font_family(settings_mono_font_family(self.settings_store.settings()))
             }),
             move |this, cx| {
+                this.close_terminal_command_overlays(cx);
                 this.terminal.update(cx, |terminal, _cx| {
                     terminal.quick_commands.set_focused_input(input)
+                });
+                this.terminal_command_sender.update(cx, |sender, cx| {
+                    sender.set_compact_focused(false, cx);
                 });
             },
             cx,
@@ -3618,14 +3851,142 @@ impl WorkspaceApp {
 #[cfg(test)]
 mod terminal_command_bar_quick_command_tests {
     use super::{
-        QuickCommandConfirmationPolicy, QuickCommandEditorDraft, QuickCommandParameterEditorDraft,
-        QuickCommandParameterKind, QuickCommandRiskBadge, quick_command_editor_can_save,
-        quick_command_risk_badge, quick_command_space_inserts_literal,
+        QuickCommandConfirmationPolicy, QuickCommandEditorDraft, QuickCommandMatchField,
+        QuickCommandParameterEditorDraft, QuickCommandParameterKind, QuickCommandRiskBadge,
+        quick_command_editor_can_save, quick_command_risk_badge,
+        quick_command_space_inserts_literal,
     };
     use gpui::{
         Context, InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, Styled, div,
         px,
     };
+
+    #[test]
+    fn quick_bar_filters_independently_and_keeps_empty_groups_selectable() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut state =
+            super::TerminalQuickCommandsState::load(&directory.path().join("settings.json"));
+        let template = oxideterm_quick_commands::default_quick_commands().remove(0);
+        state.store.commands = [("one", "system"), ("two", "files"), ("ssh-only", "system")]
+            .into_iter()
+            .map(|(id, category)| {
+                let mut command = template.clone();
+                command.id = id.into();
+                command.category = category.into();
+                command.availability = Default::default();
+                if id == "ssh-only" {
+                    command.availability.protocols = vec![super::QuickCommandTargetProtocol::Ssh];
+                }
+                command
+            })
+            .collect();
+        state.store.active_category = "files".into();
+        state.store.query = "no matches".into();
+        let target = oxideterm_quick_commands::QuickCommandTargetContext {
+            target_id: "ssh".into(),
+            label: "SSH".into(),
+            protocol: super::QuickCommandTargetProtocol::Ssh,
+            values: Default::default(),
+        };
+        for (category, target, expected) in [
+            (None, None, vec!["one", "two"]),
+            (Some("system"), None, vec!["one"]),
+            (Some("system"), Some(&target), vec!["one", "ssh-only"]),
+            (Some("custom"), None, vec![]),
+            (Some("deleted"), None, vec!["one", "two"]),
+        ] {
+            let (categories, commands) = state.quick_bar_snapshot(target, category);
+            assert_eq!(
+                commands.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+                expected,
+                "{category:?}"
+            );
+            assert!(categories.iter().any(|c| c.id == "custom"));
+        }
+    }
+
+    #[test]
+    fn quick_bar_group_preference_survives_reload_and_clearing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut store = oxideterm_settings::SettingsStore::load_from_path(&path).unwrap();
+        store.settings_mut().terminal.command_bar.quick_bar_category = Some("files".into());
+        store.save().unwrap();
+        let mut loaded = oxideterm_settings::SettingsStore::load_from_path(&path).unwrap();
+        assert_eq!(
+            loaded
+                .settings()
+                .terminal
+                .command_bar
+                .quick_bar_category
+                .as_deref(),
+            Some("files")
+        );
+        loaded
+            .settings_mut()
+            .terminal
+            .command_bar
+            .quick_bar_category = None;
+        loaded.save().unwrap();
+        assert_eq!(
+            oxideterm_settings::SettingsStore::load_from_path(&path)
+                .unwrap()
+                .settings()
+                .terminal
+                .command_bar
+                .quick_bar_category,
+            None
+        );
+    }
+
+    #[test]
+    fn category_color_editor_validates_persists_and_resets_to_theme() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut state = super::TerminalQuickCommandsState::load(&path);
+        let category = state
+            .store
+            .categories
+            .iter()
+            .find(|c| c.id == "system")
+            .unwrap()
+            .clone();
+        state.start_category_edit(category);
+        state.set_focused_input(super::QuickCommandInput::CategoryColor);
+        state.replace_input(super::QuickCommandInput::CategoryColor, None, "#GG0000");
+        assert!(!state.save_category_editor());
+        assert_eq!(
+            state.input_value(super::QuickCommandInput::CategoryColor),
+            Some("#GG0000")
+        );
+        state.replace_input(
+            super::QuickCommandInput::CategoryColor,
+            Some(0..7),
+            "#22D3EE",
+        );
+        assert!(state.save_category_editor());
+        let loaded = oxideterm_quick_commands::load_snapshot(&path).unwrap();
+        let category = loaded
+            .categories
+            .into_iter()
+            .find(|c| c.id == "system")
+            .unwrap();
+        assert_eq!(category.icon_color.as_deref(), Some("#22d3ee"));
+        state.start_category_edit(category);
+        state.set_focused_input(super::QuickCommandInput::CategoryColor);
+        state.replace_input(super::QuickCommandInput::CategoryColor, Some(0..7), "");
+        assert!(state.save_category_editor());
+        let loaded = oxideterm_quick_commands::load_snapshot(&path).unwrap();
+        assert_eq!(
+            loaded
+                .categories
+                .iter()
+                .find(|c| c.id == "system")
+                .unwrap()
+                .icon_color,
+            None
+        );
+    }
 
     struct EditorFormFixture {
         scroll: ScrollHandle,
@@ -3697,6 +4058,43 @@ mod terminal_command_bar_quick_command_tests {
     }
 
     #[test]
+    fn dock_pinning_keeps_launcher_open_and_blur_preserves_confirmation_until_close() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut commands =
+            super::TerminalQuickCommandsState::load(&directory.path().join("settings.json"));
+        let command = oxideterm_quick_commands::default_quick_commands().remove(0);
+        for pinned in [false, true] {
+            commands.open = true;
+            commands.pinned = pinned;
+            commands.set_focused_input(super::QuickCommandInput::Search);
+            assert_eq!(
+                commands.prepare_insertion("printf 'hello'".into(), pinned),
+                "printf 'hello'"
+            );
+            assert_eq!(commands.is_open(), pinned);
+            assert_eq!(commands.focused_input(), None);
+            commands.request_execution(command.clone());
+            commands.set_focused_input(super::QuickCommandInput::Search);
+            commands.blur_input();
+            assert!(commands.is_open());
+            assert_eq!(commands.focused_input(), None);
+            assert_eq!(
+                commands.pending_execution.as_ref().unwrap().command.id,
+                command.id
+            );
+            commands.set_focused_input(super::QuickCommandInput::ParameterDefault(0));
+            commands.finish_execution();
+            assert_eq!(commands.is_open(), pinned);
+            assert_eq!(commands.focused_input(), None);
+            assert!(commands.pending_execution.is_none());
+            commands.request_execution(command.clone());
+            commands.close();
+            assert!(!commands.is_open());
+            assert!(commands.pending_execution.is_none());
+        }
+    }
+
+    #[test]
     fn quick_command_plain_space_is_literal_text() {
         assert!(quick_command_space_inserts_literal(false, false, false));
         assert!(!quick_command_space_inserts_literal(true, false, false));
@@ -3705,7 +4103,7 @@ mod terminal_command_bar_quick_command_tests {
     }
 
     #[test]
-    fn quick_command_editor_rejects_unknown_template_parameter() {
+    fn quick_command_editor_validates_templates_and_secret_defaults() {
         let mut draft = QuickCommandEditorDraft {
             id: None,
             name: "Deploy".to_string(),
@@ -3713,6 +4111,7 @@ mod terminal_command_bar_quick_command_tests {
             category: "custom".to_string(),
             description: String::new(),
             host_patterns: String::new(),
+            match_field: QuickCommandMatchField::Host,
             parameters: vec![QuickCommandParameterEditorDraft {
                 name: "service".to_string(),
                 label: "Service".to_string(),
@@ -3730,32 +4129,11 @@ mod terminal_command_bar_quick_command_tests {
         assert!(!quick_command_editor_can_save(&draft));
         draft.command = "deploy {{param.service|sh}}".to_string();
         assert!(quick_command_editor_can_save(&draft));
-    }
-
-    #[test]
-    fn quick_command_editor_rejects_secret_defaults() {
-        let draft = QuickCommandEditorDraft {
-            id: None,
-            name: "Login".to_string(),
-            command: "login {{param.password}}".to_string(),
-            category: "custom".to_string(),
-            description: String::new(),
-            host_patterns: String::new(),
-            parameters: vec![QuickCommandParameterEditorDraft {
-                name: "password".to_string(),
-                label: "Password".to_string(),
-                kind: QuickCommandParameterKind::Secret,
-                default_value: "must-not-persist".to_string(),
-                choices: String::new(),
-                required: true,
-            }],
-            protocols: Vec::new(),
-            confirmation: QuickCommandConfirmationPolicy::Inherit,
-            created_at: 1,
-            sort_order: 0,
-        };
-
+        draft.parameters[0].kind = QuickCommandParameterKind::Secret;
+        draft.parameters[0].default_value = "must-not-persist".to_string();
         assert!(!quick_command_editor_can_save(&draft));
+        draft.parameters[0].default_value.clear();
+        assert!(quick_command_editor_can_save(&draft));
     }
 
     #[test]

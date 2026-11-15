@@ -2,6 +2,28 @@ use super::external::open_path_in_external_app;
 use super::*;
 
 impl WorkspaceApp {
+    pub(in crate::workspace) fn handle_sftp_editor_search_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(editor) = self.sftp_view().read(cx).preview_editor.clone() else {
+            return false;
+        };
+        if event.keystroke.key == "escape" && editor.read(cx).search_is_open() {
+            return editor.update(cx, |editor, cx| editor.close_search(window, cx));
+        }
+        if crate::keybindings::keystroke_matches_action(
+            &event.keystroke,
+            "editor.find",
+            &self.settings_store.settings().keybindings.overrides,
+        ) {
+            return editor.update(cx, |editor, cx| editor.open_search(cx));
+        }
+        false
+    }
+
     pub(in crate::workspace) fn open_or_preview_sftp_file(
         &mut self,
         pane: SftpPane,
@@ -10,12 +32,24 @@ impl WorkspaceApp {
     ) {
         if file.file_type == SftpFileType::Directory {
             let base = match pane {
-                SftpPane::Local => self.sftp_view.read(cx).local_path.clone(),
-                SftpPane::Remote => self.sftp_view.read(cx).remote_path.clone(),
+                SftpPane::Local => self.sftp_view().read(cx).local_path.clone(),
+                SftpPane::Remote => self.sftp_view().read(cx).remote_path.clone(),
             };
             self.set_sftp_path(pane, join_sftp_path(&base, &file.name), cx);
         } else if pane == SftpPane::Remote {
-            let generation = self.sftp_view.update(cx, |sftp, cx| {
+            // The backend may recognize an executable by its header even without an extension.
+            let plugin_preview = {
+                let plugins = self.plugin_entity.clone();
+                let runtime = self.forwarding_runtime.clone();
+                let tokens = self.tokens;
+                let i18n = self.i18n.clone();
+                Some(cx.new(|cx| {
+                    super::super::super::plugin_preview::PluginFilePreview::new(
+                        plugins, runtime, tokens, i18n, cx,
+                    )
+                }))
+            };
+            let generation = self.sftp_view().update(cx, |sftp, cx| {
                 sftp.active_pane = pane;
                 sftp.clear_context_menu_immediately();
                 sftp.stop_preview_media();
@@ -25,7 +59,9 @@ impl WorkspaceApp {
                 sftp.preview_path = Some(file.path.clone());
                 sftp.preview_content = None;
                 sftp.preview_asset_owner = None;
+                sftp.preview_plugin = plugin_preview;
                 sftp.preview_markdown_scroll = MarkdownVirtualListScrollHandle::new();
+                sftp.preview_markdown_cache = MarkdownPreviewCache::default();
                 sftp.preview_document_scroll = ScrollHandle::new();
                 sftp.font_preview_scroll = ScrollHandle::new();
                 sftp.preview_error = None;
@@ -50,7 +86,7 @@ impl WorkspaceApp {
         name: &str,
         cx: &App,
     ) -> bool {
-        let sftp = self.sftp_view.read(cx);
+        let sftp = self.sftp_view().read(cx);
         if sftp.preview_pane != Some(SftpPane::Remote) {
             return false;
         }
@@ -64,7 +100,7 @@ impl WorkspaceApp {
     }
 
     pub(in crate::workspace::sftp) fn can_edit_sftp_preview(&self, cx: &App) -> bool {
-        let sftp = self.sftp_view.read(cx);
+        let sftp = self.sftp_view().read(cx);
         sftp.preview_pane == Some(SftpPane::Remote)
             && matches!(
                 sftp.preview_content.as_deref(),
@@ -74,7 +110,7 @@ impl WorkspaceApp {
 
     pub(in crate::workspace::sftp) fn sftp_preview_is_markdown_content(&self, cx: &App) -> bool {
         matches!(
-            self.sftp_view.read(cx).preview_content.as_deref(),
+            self.sftp_view().read(cx).preview_content.as_deref(),
             Some(PreviewContent::Text {
                 language,
                 mime_type,
@@ -90,7 +126,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         let Some((data, language, encoding, preview_path)) = ({
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             if sftp.preview_pane != Some(SftpPane::Remote) {
                 None
             } else {
@@ -117,6 +153,7 @@ impl WorkspaceApp {
         let editor_language = sftp_editor_language(language.as_deref(), name);
         let syntax_language =
             sftp_editor_language_id(language.as_deref(), preview_path.as_deref(), name, &data);
+        let syntax_path = preview_path.as_deref().unwrap_or(name).to_string();
         let tokens = self.tokens;
         let runtime_settings = self.ide_runtime_settings();
         let context_menu_labels = EditorContextMenuLabels {
@@ -125,14 +162,16 @@ impl WorkspaceApp {
             paste: self.i18n.t("menu.paste"),
             select_all: self.i18n.t("fileManager.selectAll"),
         };
+        let search_labels = self.editor_search_labels();
         // The SFTP view owns its preview editor, so this backlink must be weak.
-        let sftp_entity = self.sftp_view.downgrade();
+        let sftp_entity = self.sftp_view().downgrade();
         let (editor_text, line_ending) = normalize_text_line_endings(&data);
         let initial_editor_text: Arc<str> = editor_text.into();
-        let existing_editor = self.sftp_view.read(cx).preview_editor.clone();
+        let existing_editor = self.sftp_view().read(cx).preview_editor.clone();
         let configure_editor =
             move |editor: &mut TextEditorView, cx: &mut Context<TextEditorView>| {
                 editor.set_read_only(false);
+                editor.set_search_labels(search_labels);
                 editor.set_context_menu_labels(context_menu_labels);
                 editor.apply_ide_runtime_settings(
                     &tokens,
@@ -145,7 +184,7 @@ impl WorkspaceApp {
                     runtime_settings.background_active,
                     cx,
                 );
-                editor.set_language(syntax_language, cx);
+                editor.set_language_from_path(syntax_path, syntax_language, cx);
                 editor.set_on_save(Box::new(move |text, _window, cx| {
                     let _ = sftp_entity.update(cx, |sftp, cx| {
                         sftp.save_preview_editor_content(text, cx);
@@ -165,12 +204,12 @@ impl WorkspaceApp {
                 editor
             })
         };
-        let observer = self.sftp_view.update(cx, |_sftp, cx| {
+        let observer = self.sftp_view().update(cx, |_sftp, cx| {
             cx.observe(&editor, |sftp, editor, cx| {
                 sftp.sync_preview_editor_state(&editor, cx);
             })
         });
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.preview_editor = Some(editor.clone());
             sftp.preview_editor_observer = Some(observer);
             sftp.preview_editor_initial_content = initial_editor_text.clone();
@@ -198,7 +237,7 @@ impl WorkspaceApp {
 
     pub(in crate::workspace::sftp) fn save_sftp_preview_editor(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = ({
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             (!sftp.preview_editor_saving)
                 .then(|| sftp.preview_editor.clone())
                 .flatten()
@@ -206,7 +245,7 @@ impl WorkspaceApp {
             return;
         };
         let content = editor.read(cx).buffer().text_snapshot();
-        self.sftp_view.update(cx, |sftp, cx| {
+        self.sftp_view().update(cx, |sftp, cx| {
             sftp.sync_preview_editor_state(&editor, cx);
             sftp.save_preview_editor_content(content, cx);
         });
@@ -216,13 +255,13 @@ impl WorkspaceApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        self.sftp_view
+        self.sftp_view()
             .update(cx, |sftp, cx| sftp.retry_preview_editor_save(cx));
     }
 
     pub(in crate::workspace::sftp) fn request_close_sftp_editor(&mut self, cx: &mut Context<Self>) {
         let (name, dirty) = {
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             let name = match sftp.dialog.clone() {
                 Some(SftpDialog::Editor { name }) => name,
                 Some(SftpDialog::EditorCloseConfirm { name }) => name,
@@ -231,7 +270,7 @@ impl WorkspaceApp {
             (name, sftp.preview_editor_dirty)
         };
         if dirty {
-            self.sftp_view.update(cx, |sftp, cx| {
+            self.sftp_view().update(cx, |sftp, cx| {
                 sftp.set_dialog(SftpDialog::EditorCloseConfirm { name });
                 cx.notify();
             });
@@ -246,7 +285,7 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let editor = self.sftp_view.update(cx, |sftp, cx| {
+        let editor = self.sftp_view().update(cx, |sftp, cx| {
             sftp.set_dialog(SftpDialog::Editor { name });
             cx.notify();
             sftp.preview_editor.clone()
@@ -275,7 +314,7 @@ impl WorkspaceApp {
             return;
         };
         let Some((remote_path, local_path, size)) = ({
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             sftp.preview_path.clone().map(|remote_path| {
                 let local_path = join_local_path(&sftp.local_path, name);
                 let size = sftp
@@ -292,7 +331,7 @@ impl WorkspaceApp {
         };
         let transfer_id = new_sftp_transfer_id(&remote_id, name);
         let protocol = self.transfer_protocol_for_remote(&remote_id);
-        let id = self.sftp_view.update(cx, |sftp, cx| {
+        let id = self.sftp_view().update(cx, |sftp, cx| {
             let id = sftp.next_transfer_id;
             sftp.next_transfer_id += 1;
             sftp.transfers.push(SftpTransferItem {
@@ -338,7 +377,7 @@ impl WorkspaceApp {
             return;
         }
         let Some((remote_content, local_file, remote_path)) = ({
-            let sftp = self.sftp_view.read(cx);
+            let sftp = self.sftp_view().read(cx);
             let remote_content = match sftp.preview_content.as_deref() {
                 Some(PreviewContent::Text { data, .. }) => Some(data.clone()),
                 _ => None,
@@ -362,7 +401,7 @@ impl WorkspaceApp {
                 self.i18n.t("sftp.toast.compare_failed"),
                 self.i18n.t("sftp.toast.compare_no_local")
             );
-            self.sftp_view.update(cx, |sftp, cx| {
+            self.sftp_view().update(cx, |sftp, cx| {
                 sftp.preview_error = Some(error);
                 cx.notify();
             });
@@ -371,7 +410,7 @@ impl WorkspaceApp {
 
         match std::fs::read_to_string(&local_file.path) {
             Ok(local_content) => {
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     sftp.diff_scroll = UniformListScrollHandle::new();
                     sftp.diff_document_scroll = ScrollHandle::new();
                     sftp.set_dialog(SftpDialog::Diff {
@@ -385,7 +424,7 @@ impl WorkspaceApp {
             }
             Err(error) => {
                 let error = format!("{}: {}", self.i18n.t("sftp.toast.compare_failed"), error);
-                self.sftp_view.update(cx, |sftp, cx| {
+                self.sftp_view().update(cx, |sftp, cx| {
                     sftp.preview_error = Some(error);
                     cx.notify();
                 });
@@ -398,35 +437,75 @@ impl WorkspaceApp {
         path: &str,
         cx: &mut Context<Self>,
     ) {
-        if let Err(error) = open_path_in_external_app(path) {
+        let audit = oxideterm_audit::AuditContext::current().map(|mut context| {
+            context.source = oxideterm_audit::AuditSource::User;
+            context.target = Some(oxideterm_audit::redact(path));
+            context.operation(
+                oxideterm_audit::AuditCategory::File,
+                "file_external_open",
+                Some("local_application_launch"),
+            )
+        });
+        let result = open_path_in_external_app(path);
+        if let Some(audit) = audit {
+            audit.finish(
+                if result.is_ok() {
+                    oxideterm_audit::AuditOutcome::Sent
+                } else {
+                    oxideterm_audit::AuditOutcome::Failed
+                },
+                oxideterm_audit::AuditEvidence::Dispatch,
+                None,
+                None,
+            );
+        }
+        if let Err(error) = result {
             let error = format!(
                 "{}: {}",
                 self.i18n.t("sftp.toast.open_external_failed"),
                 error
             );
-            self.sftp_view.update(cx, |sftp, cx| {
+            self.sftp_view().update(cx, |sftp, cx| {
                 sftp.preview_error = Some(error);
                 cx.notify();
             });
         }
     }
 
-    fn spawn_remote_sftp_preview(&self, path: String, generation: u64, cx: &App) {
+    fn spawn_remote_sftp_preview(&self, path: String, generation: u64, cx: &mut Context<Self>) {
         let Some(remote_id) = self.visible_sftp_remote_id(cx) else {
             return;
         };
         let Some(backend) = self.sftp_remote_backend(&remote_id) else {
             return;
         };
-        let tx = self.sftp_view.read(cx).worker_sender();
+        let tx = self.sftp_view().read(cx).worker_sender();
         let runtime = self.forwarding_runtime.clone();
-        runtime.spawn(async move {
-            let result = load_remote_sftp_preview(backend, &path).await;
+        let audit_request = oxideterm_audit::AuditContext::current_request().or_else(|| {
+            oxideterm_audit::AuditContext::current().map(|mut context| {
+                context.source = oxideterm_audit::AuditSource::User;
+                context
+            })
+        });
+        let task = runtime.spawn(async move {
+            let task = load_remote_sftp_preview(backend, &path);
+            let result = if let Some(context) = audit_request {
+                context.scope(task).await
+            } else {
+                task.await
+            };
             let _ = tx.send(SftpWorkerResult::PreviewLoaded {
+                asset_owner: result
+                    .as_ref()
+                    .ok()
+                    .and_then(PreviewAssetOwner::from_asset_content_owned_temp),
                 generation,
                 path,
                 result,
             });
+        });
+        self.sftp_view().update(cx, |sftp, _| {
+            sftp.preview_load_task = Some(task.abort_handle())
         });
     }
 
@@ -434,7 +513,7 @@ impl WorkspaceApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        let request = self.sftp_view.update(cx, |sftp, cx| {
+        let request = self.sftp_view().update(cx, |sftp, cx| {
             if sftp.preview_loading || sftp.preview_hex_loading_more {
                 return None;
             }
@@ -466,11 +545,22 @@ impl WorkspaceApp {
         let Some(backend) = self.sftp_remote_backend(&remote_id) else {
             return;
         };
-        let tx = self.sftp_view.read(cx).worker_sender();
+        let tx = self.sftp_view().read(cx).worker_sender();
         let error_prefix = self.i18n.t("sftp.toast.load_more_failed");
         let runtime = self.forwarding_runtime.clone();
+        let audit_request = oxideterm_audit::AuditContext::current_request().or_else(|| {
+            oxideterm_audit::AuditContext::current().map(|mut context| {
+                context.source = oxideterm_audit::AuditSource::User;
+                context
+            })
+        });
         runtime.spawn(async move {
-            let result = load_remote_sftp_preview_hex(backend, &path, offset).await;
+            let task = load_remote_sftp_preview_hex(backend, &path, offset);
+            let result = if let Some(context) = audit_request {
+                context.scope(task).await
+            } else {
+                task.await
+            };
             let _ = tx.send(SftpWorkerResult::PreviewHexLoaded {
                 generation,
                 path,
@@ -482,6 +572,7 @@ impl WorkspaceApp {
 
     pub(in crate::workspace) fn spawn_remote_sftp_preview_save(
         &self,
+        expected_version: Option<String>,
         path: String,
         content: Arc<str>,
         encoding: Arc<str>,
@@ -497,16 +588,35 @@ impl WorkspaceApp {
             return false;
         };
         let network_error_message = self.i18n.t("sftp.preview.network_error");
+        let conflict_message = self
+            .i18n
+            .t("ide.conflict_desc")
+            .replace("{{fileName}}", &oxideterm_sftp::display_remote_path(&path));
         let runtime = self.forwarding_runtime.clone();
+        let audit_request = oxideterm_audit::AuditContext::current_request().or_else(|| {
+            oxideterm_audit::AuditContext::current().map(|mut context| {
+                context.source = oxideterm_audit::AuditSource::User;
+                context
+            })
+        });
         runtime.spawn(async move {
-            let result = save_remote_sftp_preview(
+            let task = save_remote_sftp_preview(
                 backend,
                 &path,
+                expected_version.as_deref(),
                 content.as_ref(),
                 encoding.as_ref(),
                 line_ending,
-            )
-            .await;
+            );
+            let result = if let Some(context) = audit_request {
+                context.scope(task).await
+            } else {
+                task.await
+            }
+            .map_err(|error| match error {
+                oxideterm_sftp::SftpError::Conflict(_) => conflict_message,
+                error => error.to_string(),
+            });
             let _ = tx.send(SftpWorkerResult::PreviewSaved {
                 generation,
                 path,
@@ -558,6 +668,10 @@ impl SftpWorkspaceEntity {
         self.preview_editor_network_error = false;
         self.preview_generation = self.preview_generation.wrapping_add(1);
         cx.emit(SftpWorkspaceEvent::PreviewSaveRequested {
+            expected_version: match self.preview_content.as_deref() {
+                Some(PreviewContent::Text { version, .. }) => version.clone(),
+                _ => None,
+            },
             path,
             content,
             encoding: Arc::<str>::from(self.preview_editor_encoding.as_str()),
@@ -597,6 +711,39 @@ mod tests {
     use gpui::TestAppContext;
 
     #[gpui::test]
+    fn only_visible_text_previews_receive_editor_keys(cx: &mut TestAppContext) {
+        let entity = cx.new(SftpWorkspaceEntity::new);
+        let editor =
+            cx.new(|cx| TextEditorView::new("# title", &oxideterm_theme::default_tokens(), cx));
+        entity.update(cx, |sftp, _| {
+            sftp.preview_editor = Some(editor);
+            sftp.preview_content = Some(Arc::new(PreviewContent::Text {
+                version: None,
+                data: "# title".into(),
+                mime_type: Some("text/markdown".into()),
+                language: Some("markdown".into()),
+                encoding: "utf-8".into(),
+                confidence: 1.0,
+                has_bom: false,
+            }));
+            sftp.set_dialog(SftpDialog::Preview {
+                name: "readme.md".into(),
+            });
+            assert!(!sftp.preview_text_editor_visible());
+            sftp.preview_markdown_source_mode = true;
+            assert!(sftp.preview_text_editor_visible());
+            sftp.set_dialog(SftpDialog::Editor {
+                name: "readme.md".into(),
+            });
+            assert!(sftp.preview_text_editor_visible());
+            sftp.set_dialog(SftpDialog::EditorCloseConfirm {
+                name: "readme.md".into(),
+            });
+            assert!(!sftp.preview_text_editor_visible());
+        });
+    }
+
+    #[gpui::test]
     fn preview_save_shares_the_captured_version_across_later_edits(cx: &mut TestAppContext) {
         let entity = cx.new(SftpWorkspaceEntity::new);
         let original: Arc<str> = "saved\n中文".into();
@@ -607,13 +754,29 @@ mod tests {
             sftp.preview_editor_initial_content = original.clone();
             sftp.preview_editor_observed_content = original.clone();
             sftp.preview_path = Some("/tmp/shared.txt".into());
+            sftp.preview_content = Some(Arc::new(PreviewContent::Text {
+                data: original.to_string(),
+                version: Some("sftp-sha256:opened".into()),
+                mime_type: None,
+                language: None,
+                encoding: "UTF-8".into(),
+                confidence: 1.0,
+                has_bom: false,
+            }));
         });
         let captured = Arc::new(std::sync::Mutex::new(None));
         let observed = captured.clone();
         let _subscription = entity.update(cx, |_, cx| {
             cx.subscribe(&entity, move |_, _, event: &SftpWorkspaceEvent, _| {
-                if let SftpWorkspaceEvent::PreviewSaveRequested { path, content, .. } = event {
+                if let SftpWorkspaceEvent::PreviewSaveRequested {
+                    path,
+                    content,
+                    expected_version,
+                    ..
+                } = event
+                {
                     assert_eq!(path, "/tmp/shared.txt");
+                    assert_eq!(expected_version.as_deref(), Some("sftp-sha256:opened"));
                     *observed.lock().unwrap() = Some(content.clone());
                 }
             })
