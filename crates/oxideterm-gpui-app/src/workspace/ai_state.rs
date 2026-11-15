@@ -6669,7 +6669,7 @@ pub(in crate::workspace) mod entity_tests {
             "format": "PlainText", "content_hash": "fixture", "indexed_at": 2, "chunk_count": chunks.len(), "version": 1,
         })).unwrap(), &chunks, None).unwrap();
         store.store_embeddings_batch(&(0..768).map(|i| serde_json::from_value(json!({
-            "chunk_id": format!("chunk-{i:04}"), "vector": vec![0.5; 1536], "model_name": "fixture", "dimensions": 1536,
+            "chunk_id": format!("chunk-{i:04}"), "vector": vec![0.5; 1536], "space_id": "fixture", "dimensions": 1536,
         })).unwrap()).collect::<Vec<_>>()).unwrap();
         let start = Instant::now();
         for _ in 0..120 {
@@ -6810,7 +6810,7 @@ pub(in crate::workspace) mod entity_tests {
         refresh(cx, (1, 1, 0));
         let chunks = store.get_chunks_for_doc(&document.id).unwrap();
         store.as_ref().clone().store_embedding(&serde_json::from_value(serde_json::json!({
-            "chunk_id": chunks[0].id, "vector": [1.0, 0.0], "dimensions": 2, "model_name": "fixture",
+            "chunk_id": chunks[0].id, "vector": [1.0, 0.0], "dimensions": 2, "space_id": "fixture",
         })).unwrap()).unwrap();
         refresh(cx, (1, 1, 1));
         oxideterm_ai::rag_remove_document(&store, &document.id).unwrap();

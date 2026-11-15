@@ -309,7 +309,7 @@ fn integrated_zsh_loads_history_from_user_config_in_a_real_pty() {
     session.shutdown();
 
     assert!(
-        screen.contains("oxideterm-history-probe"),
+        screen.contains("taim-history-probe"),
         "integrated Zsh PTY did not load configured history"
     );
 }

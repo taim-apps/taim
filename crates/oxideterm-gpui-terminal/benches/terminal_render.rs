@@ -571,7 +571,7 @@ fn benchmark_image_background(
     kind: Option<oxideterm_gpui_background::GeneratedEffectKind>,
 ) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../oxideterm-gpui-app/resources/backgrounds/oxide-ambient-v1.png");
+        .join("../oxideterm-gpui-app/resources/backgrounds/taim-ambient-v1.png");
     let name = kind.map_or_else(|| "Image".into(), |kind| format!("Image-{kind:?}"));
     benchmark_background(cx, kind, Some(path), kind.is_some(), &name);
 }
