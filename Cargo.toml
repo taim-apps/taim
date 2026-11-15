@@ -258,7 +258,9 @@ tower-service = "0.3"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-tree-sitter = { version = "0.27.0", features = ["wasm"] }
+# tree-sitter 0.27.2 的 WASM 解析器在暂停后不再恢复，切片工作会提前截断高亮结果，
+# 因此锁定到经过验证的 0.27.0。
+tree-sitter = { version = "=0.27.0", features = ["wasm"] }
 tree-sitter-bash = "0.23.3"
 tree-sitter-cmake = "0.7.1"
 tree-sitter-diff = "0.1.0"

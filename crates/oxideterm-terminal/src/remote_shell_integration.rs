@@ -327,6 +327,7 @@ fn integration_versions(content: &str) -> impl Iterator<Item = u32> + '_ {
         let line = line.trim();
         let version = line
             .strip_prefix("# taim-shell-integration-version: ")
+            .or_else(|| line.strip_prefix("# Taim remote shell integration v"))
             .or_else(|| line.strip_prefix("Version: "));
         version.and_then(|version| version.trim_end_matches('.').trim().parse::<u32>().ok())
     })
@@ -904,8 +905,8 @@ mod tests {
                 "fish.fish",
                 "nushell.nu",
                 "powershell.ps1",
-                "oxideterm-free-type.vim",
-                "oxideterm-free-type.el",
+                "taim-free-type.vim",
+                "taim-free-type.el",
             ]
         );
         for (name, content) in integration_files() {
@@ -913,7 +914,7 @@ mod tests {
                 !content.as_bytes().contains(&b'\r'),
                 "{name} contains a carriage return"
             );
-            if !name.starts_with("oxideterm-free-type") {
+            if !name.starts_with("taim-free-type") {
                 assert_eq!(
                     integration_versions(&content).collect::<Vec<_>>(),
                     vec![6],
