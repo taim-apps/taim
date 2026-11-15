@@ -6,10 +6,10 @@
 use super::*;
 
 /// Official catalog endpoint shipped with Taim builds.
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str =
-    "https://raw.githubusercontent.com/AnalyseDeCircuit/taim-plugins/main/registry/v1/index.json";
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL: &str =
-    "https://raw.githubusercontent.com/AnalyseDeCircuit/taim-plugins/main/registry/v2/index.json";
+/// 插件目录由 `AnalyseDeCircuit/oxideterm-plugins` 仓库发布，其仓库名与目录格式
+/// 属于上游发布合同，改名会让客户端取不到目录。
+pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v1/index.json";
+pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v2/index.json";
 const NATIVE_PLUGIN_REGISTRY_VERSION: u32 = 1;
 // The catalog is metadata, not a package transport. Keep malformed endpoints
 // from allocating package-sized responses on the application runtime.
@@ -255,7 +255,7 @@ impl NativePluginRegistry {
     /// The terminal session owns this process and its private pipe.
     pub fn mosh_executable(&self) -> Option<PathBuf> {
         self.plugins.iter().find_map(|plugin| {
-            if plugin.manifest.id != "com.taim.terminal.mosh"
+            if plugin.manifest.id != "com.oxideterm.terminal.mosh"
                 || !native_plugin_state_is_active_like(plugin.state)
                 || native_plugin_requires_permission_review(
                     &plugin.manifest,
@@ -278,7 +278,7 @@ impl NativePluginRegistry {
     /// Only the approved FIDO provider may receive private SSH key handles.
     pub fn security_key_executable(&self) -> Option<PathBuf> {
         self.plugins.iter().find_map(|plugin| {
-            if plugin.manifest.id != "com.taim.auth.fido2"
+            if plugin.manifest.id != "com.oxideterm.auth.fido2"
                 || !native_plugin_state_is_active_like(plugin.state)
                 || native_plugin_requires_permission_review(
                     &plugin.manifest,

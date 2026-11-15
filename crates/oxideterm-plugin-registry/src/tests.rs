@@ -378,7 +378,7 @@ fn language_packages_validate_assets_and_follow_install_update_disable_uninstall
     let directory = unique_temp_dir("language-package");
     let settings = directory.join("settings.json");
     let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/elixir.zip");
-    let id = "com.taim.language.elixir";
+    let id = "com.oxideterm.language.elixir";
     NativePluginRegistry::install_managed_plugin_package(&settings, id, None, package, false)
         .unwrap();
     let mut registry = NativePluginRegistry::discover(&settings);
@@ -472,7 +472,7 @@ fn embedded_language_assets_are_verified_before_replacing_a_package() {
     let directory = unique_temp_dir("embedded-language-assets");
     let settings = directory.join("settings.json");
     let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/vue.zip");
-    let id = "com.taim.language.vue";
+    let id = "com.oxideterm.language.vue";
     NativePluginRegistry::install_managed_plugin_package(&settings, id, None, package, false)
         .unwrap();
     for unsafe_path in [false, true] {
@@ -669,6 +669,55 @@ fn cached_catalog_tags_are_available_offline_and_follow_catalog_updates() {
     let registry = NativePluginRegistry::discover(&settings);
     assert_eq!(registry.catalog_tags("com.example.demo"), &["utilities"]);
     fs::remove_dir_all(directory).unwrap();
+}
+
+/// 官方目录按上游发布格式使用 `engines.oxideterm` 声明宿主版本范围，
+/// 若读不到该键，目录摘要会被判为缺少宿主范围而整体拒绝。
+#[test]
+fn official_catalog_published_engine_key_resolves_host_range() {
+    let catalog: NativePluginRegistryIndex = serde_json::from_value(serde_json::json!({
+        "version": 2,
+        "plugins": [{
+            "id": "com.oxideterm.examples.host-tools-dashboard",
+            "name": "Workspace Dashboard",
+            "version": "0.4.2",
+            "engines": {"oxideterm": ">2.2.0"},
+            "history": {
+                "downloadUrl": "https://example.invalid/demo.zip",
+                "checksum": format!("sha256:{}", "0".repeat(64)),
+                "size": 1
+            }
+        }]
+    }))
+    .unwrap();
+
+    assert_eq!(
+        catalog.plugins[0]
+            .engines
+            .as_ref()
+            .and_then(|engines| engines.taim.as_deref()),
+        Some(">2.2.0")
+    );
+    assert!(catalog.plugins[0].history_pending());
+    crate::registry::validate_native_plugin_registry(&catalog).unwrap();
+}
+
+/// 目录仓库名属于上游发布合同，改名后客户端会取不到目录。
+#[test]
+fn official_catalog_endpoints_point_at_the_published_repository() {
+    for url in [
+        OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL,
+        OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL,
+    ] {
+        assert!(
+            url.starts_with(
+                "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/"
+            ),
+            "官方目录地址必须指向已发布的目录仓库: {url}"
+        );
+    }
+    assert!(OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL.contains("/registry/v1/index.json"));
+    assert!(OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL.contains("/registry/v2/index.json"));
 }
 
 #[test]
@@ -1410,7 +1459,7 @@ fn helper_manifests_preserve_published_provider_routes_and_approvals() {
         fs::create_dir_all(directory.join("bin")).unwrap();
         fs::write(directory.join("bin/helper"), b"fixture").unwrap();
         let mut manifest = minimal_manifest();
-        manifest.id = "com.taim.terminal.mosh".into();
+        manifest.id = "com.oxideterm.terminal.mosh".into();
         manifest.runtime = Some(NativePluginRuntime {
             kind,
             entry: "bin/helper".into(),
@@ -1711,7 +1760,7 @@ fn mosh_transport_requires_a_compatible_trusted_provider_and_supported_pipe_vers
     fs::create_dir_all(directory.join("bin")).unwrap();
     fs::write(directory.join("bin/helper"), b"fixture").unwrap();
     let mut manifest = minimal_manifest();
-    manifest.id = "com.taim.terminal.mosh".into();
+    manifest.id = "com.oxideterm.terminal.mosh".into();
     manifest.tags = Some(vec!["remote-connections".into()]);
     manifest.runtime = Some(NativePluginRuntime {
         kind: NativePluginRuntimeKind::TerminalTransport,
@@ -1767,7 +1816,7 @@ fn security_key_provider_requires_trust_compatibility_and_private_runtime() {
     fs::create_dir_all(directory.join("bin")).unwrap();
     fs::write(directory.join("bin/helper"), b"fixture").unwrap();
     let mut manifest = minimal_manifest();
-    manifest.id = "com.taim.auth.fido2".into();
+    manifest.id = "com.oxideterm.auth.fido2".into();
     manifest.runtime = Some(NativePluginRuntime {
         kind: NativePluginRuntimeKind::Helper,
         entry: "bin/helper".into(),

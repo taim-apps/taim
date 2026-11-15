@@ -64,7 +64,8 @@ pub struct NativePluginPermissions {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct NativePluginEngines {
-    #[serde(default)]
+    /// 官方目录与已发布插件包沿用上游 `oxideterm` 键名，此处按上游发布格式读取。
+    #[serde(default, alias = "oxideterm")]
     pub taim: Option<String>,
 }
 

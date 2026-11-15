@@ -30,8 +30,9 @@ const PLUGIN_MANAGER_TW_ALPHA_50: u32 = 0x80;
 // Keep legacy panel fills aligned with the shared light-theme card strength.
 const PLUGIN_MANAGER_BG_ACTIVE_THEME_ALPHA: u32 = 0x99;
 const PLUGIN_MANAGER_BG_ACTIVE_BORDER_HALF_ALPHA: u32 = 0x60;
+// 插件市场首页指向官方目录仓库，仓库名属于上游发布合同。
 const OFFICIAL_PLUGIN_MARKETPLACE_HOME: &str =
-    "https://github.com/AnalyseDeCircuit/taim-plugins";
+    "https://github.com/AnalyseDeCircuit/oxideterm-plugins";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum NativePluginManagerOperationStatus {
