@@ -83,7 +83,7 @@ impl RecoveryJournal {
         let mut pending = Vec::new();
         for entry in entries {
             let entry = entry?;
-            if entry.file_type()?.is_dir() && entry.path().join("recovery.oxide").try_exists()? {
+            if entry.file_type()?.is_dir() && entry.path().join("recovery.taim").try_exists()? {
                 pending.push(entry.path());
             }
         }

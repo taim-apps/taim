@@ -330,7 +330,7 @@ pub struct EncryptedPrivilegeCredential {
 }
 
 /// Archives written before the prompt/response split stored a single `kind`.
-/// Keep that shape readable so an older `.oxide` file still imports.
+/// Keep that shape readable so an older `.taim` file still imports.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct EncryptedPrivilegeCredentialWire {

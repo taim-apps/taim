@@ -177,7 +177,7 @@ pub(super) fn validate_container(bytes: &[u8]) -> Result<u32, OxideFileError> {
 }
 
 fn invalid_container() -> OxideFileError {
-    OxideFileError::InvalidFormat("Invalid .oxide container or document purpose".into())
+    OxideFileError::InvalidFormat("Invalid .taim container or document purpose".into())
 }
 
 #[cfg(test)]

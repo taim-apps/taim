@@ -268,7 +268,7 @@ fn encrypted_replica_reopens_and_retries_the_exact_pending_publication() {
     let id = PublicationId::parse(&pending.path).unwrap();
     assert_eq!(id.sequence, 1);
     assert_eq!(record.next_sequence, 2);
-    let disk_bytes = std::fs::read(path.join("replica.oxide")).unwrap();
+    let disk_bytes = std::fs::read(path.join("replica.taim")).unwrap();
     assert!(
         !disk_bytes
             .windows(b"synthetic-private-value".len())
@@ -322,7 +322,7 @@ fn encrypted_replica_reopens_and_retries_the_exact_pending_publication() {
     drop(store);
     secrets.0.clear();
     assert!(ReplicaStore::open(&path, &mut secrets).is_err());
-    assert!(path.join("replica.oxide").exists());
+    assert!(path.join("replica.taim").exists());
     std::fs::remove_dir_all(path).unwrap();
 }
 

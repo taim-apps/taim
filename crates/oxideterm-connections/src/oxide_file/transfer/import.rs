@@ -254,7 +254,7 @@ fn apply_oxide_import_with_options_inner(
         .map(|snapshot_json| {
             serde_json::from_str::<BleProfilesSyncSnapshot>(snapshot_json).map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Invalid BLE profiles snapshot in .oxide payload: {error}"
+                    "Invalid BLE profiles snapshot in .taim payload: {error}"
                 ))
             })
         })
@@ -267,7 +267,7 @@ fn apply_oxide_import_with_options_inner(
         {
             profile.validate().map_err(|error| {
                 OxideFileError::InvalidFormat(format!(
-                    "Failed to validate BLE profiles from .oxide payload: {error}"
+                    "Failed to validate BLE profiles from .taim payload: {error}"
                 ))
             })?;
         }
@@ -604,7 +604,7 @@ fn apply_oxide_import_with_options_inner(
                     .apply_ble_profiles_snapshot(ble_profiles_snapshot)
                     .map_err(|error| {
                         OxideFileError::InvalidFormat(format!(
-                            "Failed to import BLE profiles from .oxide payload: {error}"
+                            "Failed to import BLE profiles from .taim payload: {error}"
                         ))
                     })?;
                 result.skipped_ble_profiles =

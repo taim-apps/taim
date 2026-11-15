@@ -25,7 +25,7 @@ impl CloudSyncBackend {
         };
         let mut result = BTreeSet::new();
         for path in paths {
-            if path.ends_with(".oxide") {
+            if path.ends_with(".taim") {
                 result.insert(PublicationId::parse(&path)?);
             }
         }

@@ -517,61 +517,61 @@ mod tests {
             (
                 "https://oss-cn-hangzhou.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://s3.oss-cn-hangzhou.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oxide-test.oss-cn-hangzhou.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oss-cn-hangzhou-internal.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-cn-hangzhou-internal.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-cn-hangzhou-internal.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oss-accelerate.aliyuncs.com",
                 "oxide-test",
-                "https://oxide-test.s3.oss-accelerate.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oxide-test.s3.oss-accelerate.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oss-cn-hangzhou.aliyuncs.com",
                 "oss-cn-hangzhou",
-                "https://oss-cn-hangzhou.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oss-cn-hangzhou.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oss-cn-hangzhou.oss-cn-hangzhou.aliyuncs.com",
                 "oss-cn-hangzhou",
-                "https://oss-cn-hangzhou.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.oxide",
+                "https://oss-cn-hangzhou.s3.oss-cn-hangzhou.aliyuncs.com/team/snapshot%201.taim",
             ),
             (
                 "https://oss-cn-hangzhou.aliyuncs.com.example.test",
                 "oxide-test",
-                "https://oss-cn-hangzhou.aliyuncs.com.example.test/oxide-test/team/snapshot%201.oxide",
+                "https://oss-cn-hangzhou.aliyuncs.com.example.test/oxide-test/team/snapshot%201.taim",
             ),
             (
                 "https://s3.amazonaws.com",
                 "oxide-test",
-                "https://s3.amazonaws.com/oxide-test/team/snapshot%201.oxide",
+                "https://s3.amazonaws.com/oxide-test/team/snapshot%201.taim",
             ),
             (
                 "http://127.0.0.1:9000/root",
                 "oxide-test",
-                "http://127.0.0.1:9000/root/oxide-test/team/snapshot%201.oxide",
+                "http://127.0.0.1:9000/root/oxide-test/team/snapshot%201.taim",
             ),
         ] {
             assert_eq!(
-                join_s3_object_url(endpoint, bucket, "team/snapshot 1.oxide")
+                join_s3_object_url(endpoint, bucket, "team/snapshot 1.taim")
                     .unwrap()
                     .as_str(),
                 expected,

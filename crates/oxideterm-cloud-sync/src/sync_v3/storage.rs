@@ -157,7 +157,7 @@ impl ReplicaStore {
     }
 
     pub(super) fn read_recovery(&self) -> Result<Option<Zeroizing<Vec<u8>>>> {
-        let bytes = match fs::read(self.directory.join("recovery.oxide")) {
+        let bytes = match fs::read(self.directory.join("recovery.taim")) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error).context("Cannot read cloud sync recovery record"),
@@ -171,12 +171,12 @@ impl ReplicaStore {
 
     pub(super) fn write_recovery(&self, plaintext: &[u8]) -> Result<()> {
         let bytes = seal_local_oxide_document(OxideDocumentKind::Recovery, plaintext, &self.key)?;
-        durable_write(&self.directory.join("recovery.oxide"), &bytes)
+        durable_write(&self.directory.join("recovery.taim"), &bytes)
             .context("Cannot persist cloud sync recovery record")
     }
 
     pub(super) fn clear_recovery(&self) -> Result<()> {
-        durable_remove(&self.directory.join("recovery.oxide"))
+        durable_remove(&self.directory.join("recovery.taim"))
             .context("Cannot remove completed cloud sync recovery record")
     }
 
@@ -247,7 +247,7 @@ impl ReplicaStore {
     }
 
     pub fn load(&self) -> Result<Option<LocalReplica>> {
-        let bytes = match fs::read(self.directory.join("replica.oxide")) {
+        let bytes = match fs::read(self.directory.join("replica.taim")) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error).context("Cannot read cloud sync replica"),
@@ -268,7 +268,7 @@ impl ReplicaStore {
         );
         let bytes =
             seal_local_oxide_document(OxideDocumentKind::LocalReplica, &plaintext, &self.key)?;
-        durable_write(&self.directory.join("replica.oxide"), &bytes)
+        durable_write(&self.directory.join("replica.taim"), &bytes)
             .context("Cannot persist cloud sync replica")
     }
 
@@ -341,7 +341,7 @@ fn contains_encrypted_state(directory: &Path) -> Result<bool> {
         if entry?
             .path()
             .extension()
-            .is_some_and(|extension| extension == "oxide")
+            .is_some_and(|extension| extension == "taim")
         {
             return Ok(true);
         }

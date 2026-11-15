@@ -71,7 +71,7 @@ impl CloudSyncBackend {
                             webdav_object_url(config, &format!("sync-v3/{relative}"))
                         ))?);
                     }
-                } else if relative.ends_with(".oxide") {
+                } else if relative.ends_with(".taim") {
                     files.push(format!("sync-v3/{relative}"));
                 }
             }

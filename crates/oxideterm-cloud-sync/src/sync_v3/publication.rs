@@ -22,7 +22,7 @@ pub struct PublicationId {
 impl PublicationId {
     pub fn path(&self) -> String {
         format!(
-            "sync-v3/{}/{}-{}.oxide",
+            "sync-v3/{}/{}-{}.taim",
             self.writer, self.sequence, self.digest
         )
     }
@@ -35,7 +35,7 @@ impl PublicationId {
         let writer = Uuid::parse_str(parts[1])
             .map_err(|_| anyhow::anyhow!("Invalid sync writer identity"))?;
         let (sequence, digest) = parts[2]
-            .strip_suffix(".oxide")
+            .strip_suffix(".taim")
             .and_then(|name| name.split_once('-'))
             .ok_or_else(|| anyhow::anyhow!("Invalid sync publication filename"))?;
         let sequence = sequence

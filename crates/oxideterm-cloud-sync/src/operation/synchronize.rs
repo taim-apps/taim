@@ -104,13 +104,13 @@ impl CloudSyncOperationService {
             bail!("sync_cleanup_pending");
         }
         let mut exists = replica_directory(settings_path, settings)?
-            .join("replica.oxide")
+            .join("replica.taim")
             .try_exists()?;
         if !exists && settings.backend_type == BackendType::GithubGist {
             let mut bootstrap = settings.clone();
             bootstrap.git_repository.clear();
             exists = replica_directory(settings_path, &bootstrap)?
-                .join("replica.oxide")
+                .join("replica.taim")
                 .try_exists()?;
         }
         if !exists {
@@ -158,7 +158,7 @@ impl CloudSyncOperationService {
     ) -> Result<PreparedSync> {
         if settings.local_file_mode {
             bail!(
-                "Cloud synchronization requires a remote backend; use .oxide import/export in local-file mode"
+                "Cloud synchronization requires a remote backend; use .taim import/export in local-file mode"
             );
         }
         let permit = self
@@ -873,7 +873,7 @@ fn open_replica(
         let mut initial = settings.clone();
         initial.git_repository.clear();
         let bootstrap = replica_directory(settings_path, &initial)?;
-        if bootstrap.join("replica.oxide").try_exists()? {
+        if bootstrap.join("replica.taim").try_exists()? {
             let store = ReplicaStore::open(&bootstrap, provider)?;
             if store
                 .load()?
@@ -1315,7 +1315,7 @@ mod tests {
         let writer = local.writer;
         local.created_gist_id = Some("created-gist".into());
         local.next_sequence = 7;
-        let path = format!("sync-v3/{writer}/6-{:x}.oxide", Sha256::digest([4, 2, 7]));
+        let path = format!("sync-v3/{writer}/6-{:x}.taim", Sha256::digest([4, 2, 7]));
         local.pending = Some(crate::sync_v3::PendingPublication {
             path: path.clone(),
             bytes: vec![4, 2, 7],
@@ -1467,7 +1467,7 @@ mod tests {
                 "applied field changed during persistence: {field:?}"
             );
         }
-        assert!(!directory.join("replica/recovery.oxide").exists());
+        assert!(!directory.join("replica/recovery.taim").exists());
         connections
             .upsert_local_terminal_profile(SaveLocalTerminalProfileRequest {
                 id: Some("terminal".into()),

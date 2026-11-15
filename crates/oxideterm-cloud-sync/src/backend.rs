@@ -1103,14 +1103,14 @@ mod tests {
         let bytes = b"encrypted-publication-fixture".to_vec();
         let pending = crate::sync_v3::PendingPublication {
             path: format!(
-                "sync-v3/{}/2-{}.oxide",
+                "sync-v3/{}/2-{}.taim",
                 uuid::Uuid::from_u128(1),
                 sha256_hex(&bytes).trim_start_matches("sha256:")
             ),
             bytes: bytes.clone(),
         };
         let old_path = format!(
-            "sync-v3/{}/1-{}.oxide",
+            "sync-v3/{}/1-{}.taim",
             uuid::Uuid::from_u128(1),
             "a".repeat(64)
         );
@@ -1256,14 +1256,14 @@ mod tests {
     #[tokio::test]
     async fn v3_enumeration_follows_pages_and_publication_verifies_bytes_after_write_error() {
         let path = format!(
-            "sync-v3/{}/1-{}.oxide",
+            "sync-v3/{}/1-{}.taim",
             uuid::Uuid::from_u128(1),
             "a".repeat(64)
         );
         let bytes = b"encrypted-publication-fixture".to_vec();
         let pending = crate::sync_v3::PendingPublication {
             path: format!(
-                "sync-v3/{}/2-{}.oxide",
+                "sync-v3/{}/2-{}.taim",
                 uuid::Uuid::from_u128(1),
                 sha256_hex(&bytes).trim_start_matches("sha256:")
             ),
@@ -1341,7 +1341,7 @@ mod tests {
     #[tokio::test]
     async fn v3_http_json_requires_listing_and_webdav_reads_writer_directories() {
         let writer = uuid::Uuid::from_u128(12);
-        let filename = format!("1-{}.oxide", "b".repeat(64));
+        let filename = format!("1-{}.taim", "b".repeat(64));
         let executor = Arc::new(FakeHttpExecutor::new([
             response(StatusCode::NOT_FOUND, HeaderMap::new(), Value::Null),
             HttpResponseSnapshot::new(StatusCode::MULTI_STATUS, HeaderMap::new(), format!("<d:multistatus xmlns:d='DAV:'><d:response><d:href>/team/sync-v3/</d:href></d:response><d:response><d:href>/team/sync-v3/{writer}/</d:href></d:response></d:multistatus>").into_bytes()),
@@ -1380,7 +1380,7 @@ mod tests {
             let bytes = b"first encrypted publication".to_vec();
             let pending = crate::sync_v3::PendingPublication {
                 path: format!(
-                    "sync-v3/{}/1-{}.oxide",
+                    "sync-v3/{}/1-{}.taim",
                     uuid::Uuid::from_u128(1),
                     sha256_hex(&bytes).trim_start_matches("sha256:")
                 ),
