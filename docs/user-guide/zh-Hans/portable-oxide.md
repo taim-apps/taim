@@ -62,8 +62,8 @@
 
 ### 设置便携文件夹
 
-1. 将应用放在可写的文件夹中。macOS 使用 `OxideTerm.app` 所在文件夹，AppImage 使用文件本身所在文件夹，解压运行的程序使用可执行文件所在文件夹。
-2. 关闭 OxideTerm，在该文件夹中新建名为 `portable` 的空文件。下次启动时，数据将使用其中的 `data` 子目录。
+1. 将应用放在可写的文件夹中。macOS 使用 `Taim.app` 所在文件夹，AppImage 使用文件本身所在文件夹，解压运行的程序使用可执行文件所在文件夹。
+2. 关闭 Taim，在该文件夹中新建名为 `portable` 的空文件。下次启动时，数据将使用其中的 `data` 子目录。
 3. 也可以在该文件夹创建 `portable.json`，指定相对数据目录：
 
    ```json
@@ -71,16 +71,16 @@
    ```
 
    `dataDir` 必须位于便携文件夹内，不能使用绝对路径或包含 `.`、`..` 的路径。`portable.json` 的优先级高于空标记文件。
-4. 启动 OxideTerm，按提示设置便携密码或解锁。在“设置 → 常规”确认显示的数据目录和便携状态，再导入便携包。
-5. 导入所需的 `.oxide` 数据并试连一台主机。移动便携安装时，先关闭应用，再一起复制程序、标记或配置文件，以及完整的数据目录，包括其中的 `keystore.vault`。
+4. 启动 Taim，按提示设置便携密码或解锁。在“设置 → 常规”确认显示的数据目录和便携状态，再导入便携包。
+5. 导入所需的 `.taim` 数据并试连一台主机。移动便携安装时，先关闭应用，再一起复制程序、标记或配置文件，以及完整的数据目录，包括其中的 `keystore.vault`。
 
 换设备时仍需保留便携密码，当前设备的自动解锁不能替代它。便携模式下的 SSH 配置读取规则见 [OpenSSH 配置](connections-and-forwards.md#openssh-配置)。
 
 ## 数据目录备份
 
-在“设置 → 常规 → 数据目录”查看实际位置，或运行 `oxideterm paths --json`。普通安装可能使用自定义目录，便携模式使用上述选定目录。
+在“设置 → 常规 → 数据目录”查看实际位置，或运行 `taim paths --json`。普通安装可能使用自定义目录，便携模式使用上述选定目录。
 
-完整复制目录前，退出 OxideTerm 并停止命令行操作，以便一起保存本地数据库、历史和录制文件。普通安装中的受保护密钥还依赖原系统的凭据存储，单独复制数据目录不足以完成凭据迁移。换设备时，应通过加密 `.oxide` 导出所需凭据；便携配置则需要完整的密钥库和便携密码。
+完整复制目录前，退出 Taim 并停止命令行操作，以便一起保存本地数据库、历史和录制文件。普通安装中的受保护密钥还依赖原系统的凭据存储，单独复制数据目录不足以完成凭据迁移。换设备时，应通过加密 `.taim` 导出所需凭据；便携配置则需要完整的密钥库和便携密码。
 
 更改数据目录需要重启，不会自动搬移已有文件。先记下原位置，在应用关闭时复制需要的数据，重启后核对所选目录和恢复结果。在确认恢复成功前保留原副本。
 
@@ -91,7 +91,7 @@
 ```sh
 taim oxide validate ./profile.taim
 taim oxide preview-import ./profile.taim --password-stdin --json
-taim oxide diff ./profile.taim --strategy merge --password-env OXIDE_PASSWORD
+taim oxide diff ./profile.taim --strategy merge --password-env TAIM_PASSWORD
 taim portable status --json
 ```
 

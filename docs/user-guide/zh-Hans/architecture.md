@@ -116,7 +116,7 @@ flowchart TB
     subgraph Durable["配置、持久数据与凭据"]
         direction TB
         Stores["连接 / 设置 / 同步服务<br/>校验、保存、导入、导出"]
-        Bundles["同步快照 / 备份 / .oxide 包"]
+        Bundles["同步快照 / 备份 / .taim 包"]
         Metadata["设置与保存配置<br/>插件元数据、凭据引用"]
         Secrets["系统钥匙串 / 加密凭据存储<br/>凭据值、供应商密钥、令牌"]
         Knowledge["AI 对话 / RAG 存储<br/>可选审计与会话录制"]
@@ -1569,7 +1569,7 @@ Dropbox、OneDrive、Google Drive、GitHub Gist、S3 和 Git，并支持按分�
 flowchart TB
     State["所选持久领域<br/>连接、设置、转发与插件设置"]
     Export["导出选择与凭据包含策略"]
-    Bundle["加密 .oxide 包"]
+    Bundle["加密 .taim 包"]
     Backup["本地回滚备份"]
     Import["读取、解密与校验输入"]
     Preview["导入或恢复预览<br/>所选变更与冲突"]

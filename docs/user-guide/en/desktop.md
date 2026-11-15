@@ -109,7 +109,7 @@ Folding requires reliable command-start, output-start, and completion informatio
 
 An outdated remote integration can trigger an update reminder when a new SSH terminal opens. Choosing **Later** leaves it unchanged; you can update manually from the same settings page.
 
-The remote integration installs readable hooks for Bash, Zsh, Fish, Nushell, and PowerShell. If folding remains unavailable after updating and opening a new terminal, check the actual shell and whether its startup files load the integration. Prompt themes and terminal multiplexers may also affect whether complete command boundaries reach OxideTerm.
+The remote integration installs readable hooks for Bash, Zsh, Fish, Nushell, and PowerShell. If folding remains unavailable after updating and opening a new terminal, check the actual shell and whether its startup files load the integration. Prompt themes and terminal multiplexers may also affect whether complete command boundaries reach Taim.
 
 ### Free Type Mode
 
@@ -204,7 +204,7 @@ To jump to your terminal's working directory, use **Go to terminal directory** b
 
 ### Transfer files through a terminal
 
-In an SSH terminal, start the matching transfer program on the remote host. OxideTerm recognizes its transfer request and opens the local file or destination picker.
+In an SSH terminal, start the matching transfer program on the remote host. Taim recognizes its transfer request and opens the local file or destination picker.
 
 | Task | Remote command | Local action |
 | --- | --- | --- |
@@ -213,7 +213,7 @@ In an SSH terminal, start the matching transfer program on the remote host. Oxid
 | Upload with ZMODEM | `rz` | Choose local files |
 | Download with ZMODEM | `sz report.txt` | Choose a destination folder |
 
-The remote host needs the corresponding program installed. For a download that should replace an existing local file, run `tsz -y report.txt` or `sz -y report.txt`. Without that overwrite request, a conflicting filename is renamed. OxideTerm keeps the existing file while receiving its replacement: trzsz commits after validation, and ZMODEM commits replacements after the batch succeeds. Cancelling the transfer preserves the existing file.
+The remote host needs the corresponding program installed. For a download that should replace an existing local file, run `tsz -y report.txt` or `sz -y report.txt`. Without that overwrite request, a conflicting filename is renamed. Taim keeps the existing file while receiving its replacement: trzsz commits after validation, and ZMODEM commits replacements after the batch succeeds. Cancelling the transfer preserves the existing file.
 
 For serial devices, open **Binary transfer** in the terminal control bar and choose the matching XMODEM, YMODEM, or ZMODEM upload/receive action. Put the device into its matching transfer mode first. XMODEM reception also needs a destination filename because the protocol does not carry one.
 

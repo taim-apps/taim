@@ -81,4 +81,4 @@ Extend the existing [mapping and replica tests](../../crates/oxideterm-cloud-syn
 - an interrupted domain write recovering its prior or committed state;
 - credential inclusion and clearing, when the new mapping handles secrets.
 
-Run the owning domain tests and `cargo test -p oxideterm-cloud-sync`; check the app and CLI when their integration changes. Archive import/export remains a separate contract: `.oxide` archive strategies such as skip or rename must not be applied as alternative algorithms for v3 cloud synchronization.
+Run the owning domain tests and `cargo test -p oxideterm-cloud-sync`; check the app and CLI when their integration changes. Archive import/export remains a separate contract: `.taim` archive strategies such as skip or rename must not be applied as alternative algorithms for v3 cloud synchronization.

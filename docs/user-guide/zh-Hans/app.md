@@ -92,7 +92,7 @@
 
 “文件传输”设置默认为**自动**：SFTP 仍负责浏览并作为首选传输协议；只有已连接的 POSIX 主机无法打开 SFTP 子系统时，才回退到传统 SCP。也可以强制选择 SFTP 或 SCP 做兼容性测试。SCP 在当前通道在线时可以暂停和继续，但传统 SCP 没有按偏移恢复协议，因此断线后的重试会从头开始。
 
-终端原生 modem 传输和 SFTP 是两条路径。在远端运行传输程序（如上传用 `rz`，下载用 `sz <文件>`），OxideTerm 检测到传输后会提示选择本地文件或目录。需要手动协商的串口设备，可先启动设备的传输程序，再使用串口控制栏中的“二进制传输”。
+终端原生 modem 传输和 SFTP 是两条路径。在远端运行传输程序（如上传用 `rz`，下载用 `sz <文件>`），Taim 检测到传输后会提示选择本地文件或目录。需要手动协商的串口设备，可先启动设备的传输程序，再使用串口控制栏中的“二进制传输”。
 
 覆盖重要远端文件前，先确认路径并保留备份。远端写入就是目标系统上的真实写入。
 
@@ -128,7 +128,7 @@ IDE 工作区状态和普通终端标签页不同。当前编辑器标签页、�
 
 在「终端复用器」中选择本机或 SSH 主机，再切换到 tmux、Zellij 或 Herdr。展开运行中的会话会加载其层级：Zellij 显示标签和窗格，Herdr 显示工作区、标签和窗格。窗格行优先显示您或程序设置的名称，其次是终端标题，最后才是其中运行的代理名称；服务器报告已知状态时，另有一枚状态标记标明该状态。每行按对象类型提供聚焦、新建、拆分、重命名、在窗格中执行命令、读取窗格最近输出或关闭等操作。关闭对象、停止会话和删除已停止会话都会先请求确认。「接入」会在所选主机上新开终端，「附加到会话」可重新打开已退出或已停止的会话；对 Herdr 还会在服务器报告为未关联代理的窗格上提供「附加到代理」。
 
-使用远程桌面前，先在**插件管理器 → 插件市场**安装并启用 **RDP** 或 **VNC**，再从新建连接或会话管理打开连接。OxideTerm 管理连接配置、SSH 网关和原生查看器，插件负责协议。详见[图形与 VNC](connections-and-forwards.md#图形与-vnc)。Windows 的 WSL 图形使用独立的内置查看器，不需要这两个远程桌面插件。
+使用远程桌面前，先在**插件管理器 → 插件市场**安装并启用 **RDP** 或 **VNC**，再从新建连接或会话管理打开连接。Taim 管理连接配置、SSH 网关和原生查看器，插件负责协议。详见[图形与 VNC](connections-and-forwards.md#图形与-vnc)。Windows 的 WSL 图形使用独立的内置查看器，不需要这两个远程桌面插件。
 
 ## AI 侧边栏
 
@@ -257,19 +257,19 @@ CLI 伴侣工具适合无界面、可重复或诊断类工作：
 在设置中安装命令行工具后，可以在项目目录中新建标签：
 
 ```sh
-oxideterm terminal --cwd ~/project
-oxideterm terminal --cwd ~/project -- claude --resume SESSION_ID
-oxideterm terminal --cwd ~/project -- codex resume SESSION_ID
+taim terminal --cwd ~/project
+taim terminal --cwd ~/project -- claude --resume SESSION_ID
+taim terminal --cwd ~/project -- codex resume SESSION_ID
 ```
 
-OxideTerm 未运行时会启动应用；已经运行时交给现有实例新建标签。此命令使用桌面应用当前的数据目录，不接受命令行工具用于隔离配置的 `--config-dir` 和 `--profile` 选项。
+Taim 未运行时会启动应用；已经运行时交给现有实例新建标签。此命令使用桌面应用当前的数据目录，不接受命令行工具用于隔离配置的 `--config-dir` 和 `--profile` 选项。
 
 不指定程序时使用已配置的默认 Shell。指定程序时，按照调用方的 `PATH` 查找，并逐个原样传递参数。带空格的路径需要加引号。相对工作目录以调用方当前目录为准，相对可执行文件路径以指定的工作目录为准。Windows 批处理文件需要显式使用 `cmd.exe /c` 调用。
 
 需要管道、变量展开等 Shell 语法时，显式指定 Shell：
 
 ```sh
-oxideterm terminal --cwd ~/project -- /bin/zsh -lc 'echo hello; exec zsh'
+taim terminal --cwd ~/project -- /bin/zsh -lc 'echo hello; exec zsh'
 ```
 
 启动参数通过一次性管道及经过身份验证的本机通信传递，不写入临时文件。请求上限为 60 KiB。返回零表示启动请求已发送，不代表目标程序运行成功。分屏使用已配置的 Shell，不会重放这次启动命令。

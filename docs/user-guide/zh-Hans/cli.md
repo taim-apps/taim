@@ -73,8 +73,8 @@ taim connections export --format raw-safe --json
 重复：只有账号与凭据都相同（`user@host:port` 加同一个密钥或密码）的行才算同一条连接，这类重复行始终跳过；显示名已存在且 `user@host:port` 相同时，默认跳过策略下完全一致的行报告为 `batchUnchanged`，有差异的行报告为 `batchUpdate`（新增的 `group=`/`tags=` 落到原连接上）；同名但目标不同时默认跳过，传 `--duplicate rename` 才自动改名。模板包含 `ProxyCommand` 时，需要在应用设置中开启 ProxyCommand 授权。
 
 ```sh
-oxideterm connections batch-create --template-file ./template.conf --data-file ./hosts.txt --dry-run
-oxideterm connections batch-create --template-file ./template.conf --data-file ./hosts.txt --password-env OX_SSH_PW --yes
+taim connections batch-create --template-file ./template.conf --data-file ./hosts.txt --dry-run
+taim connections batch-create --template-file ./template.conf --data-file ./hosts.txt --password-env OX_SSH_PW --yes
 ```
 
 数据文件或 spec 文件中的行内凭据是磁盘上的明文：共享密码优先使用 `--password-stdin`/`--password-env`，并保护或删除携带凭据的文件。
@@ -104,7 +104,7 @@ taim cloud-sync secrets status --json
 
 运行 CLI 同步前先关闭桌面应用，包括试运行：命令需要独占配置。`sync --dry-run` 从远端后端准备计划，不应用也不发布；`preview` 和 `diff` 查看缓存状态。检查计划后再使用 `--yes`。
 
-当前因果同步会合并独立变更。保留的 `push`、`pull` 和 `apply --from remote` 命令使用同一合并协调器，名称不表示仅上传或仅下载。`pull` 和 `apply` 只接受 merge 策略。逐项选择远端冲突候选应使用桌面预览；`resolve --strategy local-wins` 为冲突选择本地候选，应用前先检查试运行结果。skip、rename、replace 等归档导入策略用于 `.oxide` 导入。
+当前因果同步会合并独立变更。保留的 `push`、`pull` 和 `apply --from remote` 命令使用同一合并协调器，名称不表示仅上传或仅下载。`pull` 和 `apply` 只接受 merge 策略。逐项选择远端冲突候选应使用桌面预览；`resolve --strategy local-wins` 为冲突选择本地候选，应用前先检查试运行结果。skip、rename、replace 等归档导入策略用于 `.taim` 导入。
 
 本地应用与远端发布具有独立结果。本地变更应用后若发布失败，应保留配置并重试同步。恢复步骤参见[冲突与中断恢复](cloud-sync-and-backups.md#冲突与中断恢复)。
 

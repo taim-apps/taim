@@ -116,7 +116,7 @@ flowchart TB
     subgraph Durable["Configuration, durable data and secrets"]
         direction TB
         Stores["Connections / settings / sync services<br/>validation, save, import, export"]
-        Bundles["Sync snapshots / backups / .oxide bundles"]
+        Bundles["Sync snapshots / backups / .taim bundles"]
         Metadata["Settings and saved profiles<br/>plugin metadata, secret references"]
         Secrets["OS keychain / encrypted secret storage<br/>credential values, provider keys, tokens"]
         Knowledge["AI conversations / RAG storage<br/>optional audit and session recordings"]
@@ -1582,7 +1582,7 @@ Every import, restore, or sync apply should be previewable. Support bundles shou
 flowchart TB
     State["Selected durable domains<br/>connections, settings, forwards, plugin settings"]
     Export["Export selection and secret inclusion policy"]
-    Bundle["Encrypted .oxide bundle"]
+    Bundle["Encrypted .taim bundle"]
     Backup["Local rollback backup"]
     Import["Read / decrypt / validate input"]
     Preview["Import or restore preview<br/>selected mutations and conflicts"]

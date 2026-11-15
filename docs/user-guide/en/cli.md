@@ -73,8 +73,8 @@ Input: `--spec <path>` points to a JSON file with `template`, `data`, and an opt
 Duplicates: rows are the same connection only when the account and the credential match (`user@host:port` plus the same key or password); such a repeated row is always skipped. A name that already exists for the same `user@host:port` is reported as `batchUnchanged` when the row repeats it under the default skip policy, and as `batchUpdate` when the row differs (a new `group=` or `tags=` lands on the stored connection); the same name on a different target is skipped by default, or suffixed when you pass `--duplicate rename`. A `ProxyCommand` template needs ProxyCommand authorization enabled in the app settings.
 
 ```sh
-oxideterm connections batch-create --template-file ./template.conf --data-file ./hosts.txt --dry-run
-oxideterm connections batch-create --template-file ./template.conf --data-file ./hosts.txt --password-env OX_SSH_PW --yes
+taim connections batch-create --template-file ./template.conf --data-file ./hosts.txt --dry-run
+taim connections batch-create --template-file ./template.conf --data-file ./hosts.txt --password-env OX_SSH_PW --yes
 ```
 
 Inline credentials in a data or spec file are plaintext on disk: prefer `--password-stdin`/`--password-env` for a shared password, and protect or delete any file that carries one.
@@ -104,7 +104,7 @@ taim cloud-sync secrets status --json
 
 Close the desktop app before running CLI sync, including a dry-run: the command requires exclusive access to the configuration. `sync --dry-run` prepares a plan from the remote backend without applying or publishing it. `preview` and `diff` inspect cached state. Review the plan before using `--yes`.
 
-The current causal sync merges independent changes. The retained `push`, `pull` and `apply --from remote` commands use the same merge coordinator; their names do not select upload-only or download-only behavior. `pull` and `apply` accept only the merge strategy. Choose individual remote conflict candidates in the desktop preview. `resolve --strategy local-wins` selects local candidates for conflicts; inspect its dry-run before applying. Archive-import strategies such as skip, rename and replace belong to `.oxide` imports.
+The current causal sync merges independent changes. The retained `push`, `pull` and `apply --from remote` commands use the same merge coordinator; their names do not select upload-only or download-only behavior. `pull` and `apply` accept only the merge strategy. Choose individual remote conflict candidates in the desktop preview. `resolve --strategy local-wins` selects local candidates for conflicts; inspect its dry-run before applying. Archive-import strategies such as skip, rename and replace belong to `.taim` imports.
 
 Local application and remote publication have separate outcomes. If publication fails after local changes were applied, retain the configuration and retry sync. See [conflicts and interrupted sync](cloud-sync-and-backups.md#conflicts-and-interrupted-sync) for recovery.
 

@@ -29,7 +29,7 @@ For performance changes, include before-and-after measurements using the same wo
 
 ## Keep the UI consistent across platforms
 
-Prefer OxideTerm's existing GPUI-rendered controls over operating-system-native widgets and dialogs. Reuse the shared buttons, text fields, menus, modals, and scrollbars, together with their theme tokens and interaction handling. This keeps appearance and behavior consistent across macOS, Windows, and Linux. Read the [product UI guide](development/gpui-product-ui.md) and the complete implementation of a similar interaction before making UI changes.
+Prefer Taim's existing GPUI-rendered controls over operating-system-native widgets and dialogs. Reuse the shared buttons, text fields, menus, modals, and scrollbars, together with their theme tokens and interaction handling. This keeps appearance and behavior consistent across macOS, Windows, and Linux. Read the [product UI guide](development/gpui-product-ui.md) and the complete implementation of a similar interaction before making UI changes.
 
 Use native UI only when a required platform integration cannot reasonably be handled by the existing components, and explain that need in the PR. Do not build a separate custom control when a shared component already covers the interaction.
 
@@ -62,8 +62,8 @@ AI-assisted contributions are welcome, including from contributors still learnin
 
 ## Reports and questions
 
-Use the [issue templates](https://github.com/AnalyseDeCircuit/taim/issues/new/choose) for bug reports and feature requests. Include the application version, platform, reproduction steps, and expected behavior. Remove credentials and private connection details from logs and screenshots.
+Use the [issue templates](https://gitee.com/lyttonlee/taim-app/issues/new/choose) for bug reports and feature requests. Include the application version, platform, reproduction steps, and expected behavior. Remove credentials and private connection details from logs and screenshots.
 
-Ask usage questions in [Discussions](https://github.com/AnalyseDeCircuit/oxideterm/discussions/categories/q-a). Report security vulnerabilities through [private vulnerability reporting](https://github.com/AnalyseDeCircuit/OxideTerm/security/advisories/new), rather than a public issue or PR.
+Ask usage questions in [Discussions](https://github.com/AnalyseDeCircuit/oxideterm/discussions/categories/q-a). Report security vulnerabilities through [private vulnerability reporting](https://gitee.com/lyttonlee/taim-app/issues), rather than a public issue or PR.
 
 > **Note on Ideas:** The maintainer may independently implement suggestions submitted via issues. Submitting an idea or proposal does not create joint authorship, shared copyright, or intellectual property rights over any subsequent implementation.

@@ -69,7 +69,7 @@ For serial terminal issues, start from the device and permission boundary:
 | A download gets a new filename | The default keeps the existing file; use the sender's explicit overwrite request only when replacement is intended |
 | A remote edit reports a file conflict | Compare your buffer with the current remote file, then choose whether to reload or overwrite; keep a copy of edits you still need |
 
-If output stops during an SSH network interruption, watch the reconnect phase. OxideTerm first probes the existing connection before replacing it. Reopening or deleting the profile is not required for this recovery. Check transfer and editor status after reconnection before repeating an operation that may already have completed.
+If output stops during an SSH network interruption, watch the reconnect phase. Taim first probes the existing connection before replacing it. Reopening or deleting the profile is not required for this recovery. Check transfer and editor status after reconnection before repeating an operation that may already have completed.
 
 If no audit recording appears, check both **Enable audit** and **Record terminal output**. They are initially off, so there is no earlier output to replay. Missing or expired-content indicators are explained in [session recordings](desktop.md#audit-and-session-recordings).
 

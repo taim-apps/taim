@@ -20,7 +20,7 @@ If a plugin appears to be installed but inactive, check the plugin manager first
 
 ## Updates and Host Compatibility
 
-The marketplace offers the highest plugin release compatible with both your app version and platform. A newer incompatible release shows its requirements rather than replacing the installed version. Incompatible installed plugins keep their files and settings but cannot activate. Refresh the marketplace and check the required app version when an update is missing; older clients using the frozen v1 catalog must upgrade OxideTerm to discover newer releases.
+The marketplace offers the highest plugin release compatible with both your app version and platform. A newer incompatible release shows its requirements rather than replacing the installed version. Incompatible installed plugins keep their files and settings but cannot activate. Refresh the marketplace and check the required app version when an update is missing; older clients using the frozen v1 catalog must upgrade Taim to discover newer releases.
 
 Saved plugin connection profiles and supported credentials can travel through encrypted export and cloud sync. Install the provider separately on each device. Review credentials and routes before connecting; live plugin instances are not synchronized. Updating or disabling a connection provider stops its active instances while retaining saved profiles.
 
