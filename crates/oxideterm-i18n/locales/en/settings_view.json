@@ -135,6 +135,7 @@
       "reconnect": "Reconnect",
       "help": "Help & About",
       "keybindings": "Keybindings",
+      "account": "Account",
       "graphics": "Graphics",
       "network": "Network & External Access"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "Success",
         "ui_warning": "Warning",
         "ui_error": "Error",
-        "ui_info": "Info"
+        "ui_info": "Info",
+        "ui_saturated_green": "Saturated Green",
+        "ui_saturated_blue": "Saturated Blue",
+        "ui_saturated_violet": "Saturated Violet"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "Imported managed key \"{{name}}\".",
       "rename_success": "Renamed managed key to \"{{name}}\".",
       "delete_success": "Deleted managed key.",
-      "action_failed": "Managed key operation failed: {{error}}"
+      "action_failed": "Managed key operation failed: {{error}}",
+      "app_store_authorize_title": "Authorize ~/.ssh/ access",
+      "app_store_authorize_description": "Taim runs inside the Mac App Store sandbox. Pick ~/.ssh/ once so SSH config and known_hosts load on every launch.",
+      "app_store_authorize_button": "Authorize ~/.ssh/",
+      "app_store_revoke_button": "Revoke ~/.ssh/ authorization",
+      "app_store_status_authorized": "~/.ssh/ is authorized at {{path}}.",
+      "app_store_status_stale": "The saved ~/.ssh/ bookmark is stale. Re-authorize to refresh.",
+      "app_store_status_unauthorized": "~/.ssh/ is not authorized yet. Local key discovery is disabled in the Mac App Store build.",
+      "app_store_status_available": "Detected ~/.ssh/ on this Mac. Click Authorize to let taim read your SSH config, known_hosts, and identity files.",
+      "app_store_status_missing": "No ~/.ssh/ directory was found in the home folder. Create it (e.g. by generating a key with ssh-keygen) and reopen this page to authorize it.",
+      "app_store_revoke_success": "Revoked ~/.ssh/ authorization. Taim will ask again next launch.",
+      "app_store_panel_title": "taim needs access to your SSH directory",
+      "app_store_panel_message": "Select the .ssh folder in your home directory so taim can read your SSH config, known_hosts, and identity files. Hidden files are shown.",
+      "app_store_panel_prompt": "Authorize"
     },
     "ai": {
       "web_title": "Web search",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "Outcome unknown",
       "wait_until": "Until {{time}}",
       "dependency_failed": "A prerequisite failed; this operation was not executed.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "This cloud model has no enabled API key on the server.",
+      "cloud_api_key_url_invalid": "The server rejected this cloud model's API endpoint.",
+      "cloud_api_key_url_missing": "This cloud model has no API endpoint configured on the server.",
+      "cloud_balance_insufficient": "Balance insufficient. Please top up before trying again.",
+      "cloud_balance_rate_missing": "This model is temporarily unavailable. Please try again later.",
+      "cloud_catalog_empty": "No cloud models are available for this account yet.",
+      "cloud_catalog_loading": "Loading cloud models…",
+      "cloud_catalog_refresh": "Refresh",
+      "cloud_catalog_unavailable": "Cloud models could not be loaded. Check the connection and try again.",
+      "cloud_gateway_error": "The cloud gateway rejected this request.",
+      "cloud_model_not_found": "This cloud model is no longer available. Pick another model.",
+      "cloud_not_logged_in": "You are not signed in. Sign in to load cloud models.",
+      "cloud_provider_unauthorized": "The model provider rejected the credentials. Try again later.",
+      "cloud_provider_forbidden": "The model provider denied access to this model. Try again later.",
+      "cloud_provider_rate_limited": "The model provider is busy. Try again later.",
+      "cloud_provider_bad_request": "The model provider refused this request. Try again later.",
+      "cloud_provider_error": "The model provider is temporarily unavailable. Try again later.",
+      "cloud_upstream_error": "The model provider could not be reached. Try again later.",
+      "hosted_models": "Taim Cloud Models",
+      "self_hosted_provider_notice": "Models listed above are hosted by Taim and billed through your Taim account. Providers configured below are self-hosted: their API keys are stored on this device and usage is billed directly by that provider.",
+      "taim_backend": "Taim Cloud"
     },
     "sftp": {
       "unlimited_placeholder": "0 = unlimited",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "Failed to create group: {{error}}",
       "delete_group_failed": "Failed to delete group: {{error}}",
       "import_success": "Successfully imported \"{{name}}\" as a saved connection!",
-      "import_failed": "Failed to import host: {{error}}"
+      "import_failed": "Failed to import host: {{error}}",
+      "generic": "Operation failed: {{error}}"
     },
     "mcp": {
       "title": "MCP Tool Servers",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "Increase Font Size",
           "fontDecrease": "Decrease Font Size",
           "fontReset": "Reset Font Size",
-          "showShortcuts": "Show Keyboard Shortcuts"
+          "showShortcuts": "Show Keyboard Shortcuts",
+          "showMainWindow": "Show Main Window"
         },
         "terminal": {
           "search": "Find in Terminal",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "Create Standard Client",
       "create_full_client": "Create Full-Access Client",
       "no_pending_approvals": "No action is waiting for approval."
+    },
+    "account": {
+      "title": "Account",
+      "description": "Sign in with Apple and manage your Taim account.",
+      "section_title": "Account",
+      "signed_in": "Signed in",
+      "signed_out": "Not signed in",
+      "sign_in_with_apple": "Sign in with Apple",
+      "signing_in": "Signing in…",
+      "signin_failed": "Sign-in failed, please retry",
+      "logout": "Log out",
+      "logged_out_hint": "You have been signed out",
+      "session_restore_hint": "Your session will be restored on next launch",
+      "member_email_label": "Email:",
+      "member_id_label": "Member ID:",
+      "copy_id_hint": "Copied",
+      "balance_title": "Balance",
+      "balance_empty": "No balance records yet",
+      "balance_available_label": "Available balance",
+      "balance_debt": "Owed {{amount}}",
+      "top_up": "Top up",
+      "top_up_unavailable": "No products available for purchase",
+      "top_up_sign_in_title": "Sign in to top up",
+      "top_up_sign_in_description": "Your balance is insufficient. Please sign in to your Taim account to continue.",
+      "cloud_model_sign_in_title": "Sign in to use cloud models",
+      "cloud_model_sign_in_description": "Please sign in to your Taim account to load cloud models and continue the conversation.",
+      "generic_sign_in_title": "Sign in to continue",
+      "generic_sign_in_description": "Please sign in to your Taim account to continue.",
+      "restore_purchases": "Restore purchases",
+      "topup_failed": "Top-up failed, please retry",
+      "restore_failed": "Could not restore purchases",
+      "purchase_cancelled": "Purchase cancelled",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Choose the plan that works for you. You can change or cancel it anytime.",
+      "subscription_monthly": "Monthly",
+      "subscription_annual": "Annual",
+      "subscription_discount": "Save {{percent}}%",
+      "subscription_monthly_per": "per month",
+      "subscription_annual_per": "per year",
+      "subscription_features_title": "What's included with Pro",
+      "subscription_feature_1": "End-to-end encrypted sync: hosts, keys, and passwords are encrypted on-device; the server stores ciphertext only",
+      "subscription_feature_2": "Cloud AI balance granted each billing period, spent by usage across popular models",
+      "subscription_feature_3": "Sync across devices with the same Taim account; new devices unlock with the same encryption passphrase",
+      "subscription_cta": "Subscribe · {{price}}",
+      "subscription_loading": "Loading plans…",
+      "subscription_auto_renew": "Payment is charged to your Apple ID at confirmation of purchase. The subscription renews automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel it in iPhone Settings > Apple ID > Subscriptions.",
+      "subscription_terms": "Terms of Use",
+      "subscription_privacy": "Privacy Policy"
     }
   },
   "terminal": {

@@ -1381,12 +1381,38 @@
     "unlock_submit": "잠금 해제하고 계속",
     "unlock_pending": "포터블 데이터를 잠금 해제하는 중..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "Apple로 로그인",
+      "retry": "로그인 재시도",
+      "dismiss": "닫기"
+    },
+    "signed_in_as": "테넌트 {{tenant_id}}(으)로 로그인됨",
+    "signed_out": "로그인되지 않음",
+    "sign_in_failed_modal": "로그인 실패",
+    "error": {
+      "misconfigured": "계정 로그인이 올바르게 구성되지 않았습니다. 지원팀에 문의하세요.",
+      "misconfigured_modal_title": "로그인할 수 없음",
+      "misauthenticated": "Apple이 로그인 요청을 거부했습니다. 다시 시도하세요.",
+      "misauthenticated_modal_title": "로그인 거부됨",
+      "identity_token_rejected": "Apple이 로그인을 유효하지 않다고 표시했습니다. 다시 인증하세요.",
+      "identity_token_modal_title": "로그인 무효",
+      "backend_rejected": "서버가 로그인 요청을 거부했습니다.",
+      "conflict": "로그인이 중단되었습니다. 다시 시도하세요.",
+      "timeout": "로그인 시간이 너무 오래 걸렸습니다. 다시 시도하세요.",
+      "bridge_expired": "로그인 창이 만료되었습니다. 다시 시도하세요.",
+      "platform": "Apple 로그인이 취소되었거나 실패했습니다.",
+      "cancelled": "로그인이 취소되었습니다.",
+      "unknown": "로그인에 실패했습니다. 다시 시도하세요."
+    }
+  },
   "local_session": {
     "directory": "시작 디렉터리",
     "inherit_directory": "비워 두면 설정의 기본 디렉터리 사용",
     "inherit_shell": "설정의 기본 셸 사용",
     "shell_unavailable": "저장된 셸을 이 기기에서 사용할 수 없습니다. 세션을 편집하여 설치된 셸을 선택하세요.",
     "directory_unavailable": "시작 디렉터리가 없습니다. 세션을 편집하여 기존 디렉터리를 선택하세요.",
-    "name_required": "로컬 세션을 저장할 이름을 입력하세요."
+    "name_required": "로컬 세션을 저장할 이름을 입력하세요.",
+    "unavailable_in_app_store": "Mac App Store 빌드에서는 로컬 터미널을 사용할 수 없습니다."
   }
 }

@@ -135,6 +135,7 @@
       "reconnect": "自動再接続",
       "help": "ヘルプと詳細",
       "keybindings": "キーバインド",
+      "account": "アカウント",
       "graphics": "グラフィックス",
       "network": "ネットワークと外部アクセス"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "成功",
         "ui_warning": "警告",
         "ui_error": "エラー",
-        "ui_info": "情報"
+        "ui_info": "情報",
+        "ui_saturated_green": "飽和グリーン",
+        "ui_saturated_blue": "飽和ブルー",
+        "ui_saturated_violet": "飽和バイオレット"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "管理対象キー「{{name}}」をインポートしました。",
       "rename_success": "管理対象キーの名前を「{{name}}」に変更しました。",
       "delete_success": "管理対象キーを削除しました。",
-      "action_failed": "管理対象キーの操作に失敗しました: {{error}}"
+      "action_failed": "管理対象キーの操作に失敗しました: {{error}}",
+      "app_store_authorize_title": "~/.ssh/ へのアクセスを認可",
+      "app_store_authorize_description": "Taim は Mac App Store のサンドボックスで動作します。~/.ssh/ を一度選択すると、起動ごとに SSH config と known_hosts を読み込めます。",
+      "app_store_authorize_button": "~/.ssh/ を認可",
+      "app_store_revoke_button": "~/.ssh/ の認可を取り消す",
+      "app_store_status_authorized": "~/.ssh/ は {{path}} で認可済みです。",
+      "app_store_status_stale": "保存済みの ~/.ssh/ ブックマークは古くなっています。再度認可してください。",
+      "app_store_status_unauthorized": "~/.ssh/ はまだ認可されていません。Mac App Store ビルドではローカル鍵の自動検出は無効です。",
+      "app_store_status_available": "この Mac に ~/.ssh/ ディレクトリが見つかりました。「認可」をクリックすると、Taim が SSH config・known_hosts・鍵ファイルを読み取れるようになります。",
+      "app_store_status_missing": "ホームディレクトリに ~/.ssh/ ディレクトリが見つかりません。先にディレクトリを作成（例: ssh-keygen で鍵を生成）し、このページを再度開いて認可してください。",
+      "app_store_revoke_success": "~/.ssh/ の認可を取り消しました。次回起動時に再度求められます。",
+      "app_store_panel_title": "Taim が SSH ディレクトリへのアクセスを求めています",
+      "app_store_panel_message": "ホームディレクトリの .ssh フォルダを選択してください。Taim は SSH config・known_hosts・鍵ファイルを読み取るためにこれが必要です。隠しファイルは表示されるように設定されています。",
+      "app_store_panel_prompt": "認可"
     },
     "ai": {
       "web_title": "ウェブ検索",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "結果不明",
       "wait_until": "{{time}} まで待機",
       "dependency_failed": "前提となる処理が失敗したため、この操作は実行されませんでした。",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "このクラウドモデルの API キーはサーバー側で有効になっていません。",
+      "cloud_api_key_url_invalid": "サーバーがこのクラウドモデルの API エンドポイントを拒否しました。",
+      "cloud_api_key_url_missing": "このクラウドモデルには API エンドポイントがサーバー側で設定されていません。",
+      "cloud_balance_insufficient": "残高が不足しています。購入してから再試行してください。",
+      "cloud_balance_rate_missing": "このモデルは現在利用できません。後でもう一度お試しください。",
+      "cloud_catalog_empty": "このアカウントで利用可能なクラウドモデルはまだありません。",
+      "cloud_catalog_loading": "クラウドモデルを読み込んでいます…",
+      "cloud_catalog_refresh": "更新",
+      "cloud_catalog_unavailable": "クラウドモデルを読み込めませんでした。接続を確認して再試行してください。",
+      "cloud_gateway_error": "クラウドゲートウェイがリクエストを拒否しました。",
+      "cloud_model_not_found": "このクラウドモデルは利用できなくなりました。別のモデルを選択してください。",
+      "cloud_not_logged_in": "ログインしていません。ログインしてクラウドモデルを読み込んでください。",
+      "cloud_provider_unauthorized": "モデルプロバイダーが認証を拒否しました。後でもう一度お試しください。",
+      "cloud_provider_forbidden": "モデルプロバイダーがこのモデルへのアクセスを拒否しました。後でもう一度お試しください。",
+      "cloud_provider_rate_limited": "モデルプロバイダーが混み合っています。後でもう一度お試しください。",
+      "cloud_provider_bad_request": "モデルプロバイダーがリクエストを拒否しました。後でもう一度お試しください。",
+      "cloud_provider_error": "モデルプロバイダーが一時的に利用できません。後でもう一度お試しください。",
+      "cloud_upstream_error": "モデルプロバイダーに接続できませんでした。後でもう一度お試しください。",
+      "hosted_models": "Taim クラウドモデル",
+      "self_hosted_provider_notice": "上に一覧されたモデルは Taim がホストし、Taim アカウントを通じて課金されます。下で設定したプロバイダーはセルフホスト型で、API キーはこの端末に保存され、使用量はプロバイダーから直接請求されます。",
+      "taim_backend": "Taim クラウド"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 制限なし",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "グループの作成に失敗しました: {{error}}",
       "delete_group_failed": "グループの削除に失敗しました: {{error}}",
       "import_success": "\"{{name}}\"を保存済み接続として正常にインポートしました！",
-      "import_failed": "ホストのインポートに失敗しました: {{error}}"
+      "import_failed": "ホストのインポートに失敗しました: {{error}}",
+      "generic": "操作に失敗しました: {{error}}"
     },
     "mcp": {
       "title": "MCP ツールサーバー",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "フォントを拡大",
           "fontDecrease": "フォントを縮小",
           "fontReset": "フォントサイズをリセット",
-          "showShortcuts": "ショートカット表示"
+          "showShortcuts": "ショートカット表示",
+          "showMainWindow": "メインウィンドウを表示"
         },
         "terminal": {
           "search": "ターミナル内検索",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "Create Standard Client",
       "create_full_client": "Create Full-Access Client",
       "no_pending_approvals": "No action is waiting for approval."
+    },
+    "account": {
+      "title": "アカウント",
+      "description": "Apple でサインインして、Taim アカウントを管理します。",
+      "section_title": "アカウント",
+      "signed_in": "サインイン済み",
+      "signed_out": "サインアウト",
+      "sign_in_with_apple": "Apple でサインイン",
+      "signing_in": "サインイン中…",
+      "signin_failed": "サインインに失敗しました。もう一度お試しください",
+      "logout": "サインアウト",
+      "logged_out_hint": "サインアウトしました",
+      "session_restore_hint": "次回起動時にセッションが復元されます",
+      "member_email_label": "メールアドレス:",
+      "member_id_label": "メンバー ID:",
+      "copy_id_hint": "コピーしました",
+      "balance_title": "残高",
+      "balance_empty": "残高の記録はまだありません",
+      "balance_available_label": "利用可能残高",
+      "balance_debt": "不足額 {{amount}}",
+      "top_up": "チャージ",
+      "top_up_unavailable": "購入できる商品がありません",
+      "top_up_sign_in_title": "チャージするにはログインしてください",
+      "top_up_sign_in_description": "残高が不足しています。続けるには Taim アカウントにログインしてください。",
+      "cloud_model_sign_in_title": "クラウドモデルを使うにはログインしてください",
+      "cloud_model_sign_in_description": "続けるには Taim アカウントにログインしてクラウドモデルを読み込んでください。",
+      "generic_sign_in_title": "続けるにはログインしてください",
+      "generic_sign_in_description": "続けるには Taim アカウントにログインしてください。",
+      "restore_purchases": "購入を復元",
+      "topup_failed": "チャージに失敗しました。もう一度お試しください",
+      "restore_failed": "購入を復元できませんでした",
+      "purchase_cancelled": "購入をキャンセルしました",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "ぴったりのプランを選べます。いつでも変更・キャンセル可能です。",
+      "subscription_monthly": "月額",
+      "subscription_annual": "年額",
+      "subscription_discount": "{{percent}}%お得",
+      "subscription_monthly_per": "月あたり",
+      "subscription_annual_per": "年あたり",
+      "subscription_features_title": "Proに含まれる内容",
+      "subscription_feature_1": "エンドツーエンド暗号化で同期：ホスト・鍵・パスワードは端末上で暗号化し、サーバーは暗号文のみ保存",
+      "subscription_feature_2": "課金期間ごとにクラウドAI残高を付与、主要モデルで利用量に応じて消費",
+      "subscription_feature_3": "同じTaimアカウントで複数端末を同期；新しい端末は同じ暗号化パスフレーズで解除",
+      "subscription_cta": "登録する · {{price}}",
+      "subscription_loading": "プランを読み込み中…",
+      "subscription_auto_renew": "購入の確定時にApple IDアカウントに請求されます。現在の期間が終了する24時間前までにキャンセルしない限り、サブスクリプションは自動更新されます。iPhoneの「設定 > Apple ID > サブスクリプション」で管理・キャンセルできます。",
+      "subscription_terms": "利用規約",
+      "subscription_privacy": "プライバシーポリシー"
     }
   },
   "terminal": {

@@ -2148,6 +2148,7 @@ impl WorkspaceApp {
         });
     }
 
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(super) fn open_terminal_at_file_manager_path(
         &mut self,
         window: &mut Window,

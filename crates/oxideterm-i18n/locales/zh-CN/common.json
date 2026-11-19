@@ -1381,12 +1381,38 @@
     "unlock_submit": "解锁并继续",
     "unlock_pending": "正在解锁便携数据..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "使用 Apple 登录",
+      "retry": "重试登录",
+      "dismiss": "忽略"
+    },
+    "signed_in_as": "已登录,租户 {{tenant_id}}",
+    "signed_out": "未登录",
+    "sign_in_failed_modal": "登录失败",
+    "error": {
+      "misconfigured": "账号登录未正确设置。请联系技术支持。",
+      "misconfigured_modal_title": "无法登录",
+      "misauthenticated": "Apple 拒绝了登录请求,请重试。",
+      "misauthenticated_modal_title": "登录被拒绝",
+      "identity_token_rejected": "Apple 报告登录无效,请重新授权。",
+      "identity_token_modal_title": "登录无效",
+      "backend_rejected": "服务器拒绝了登录请求。",
+      "conflict": "登录被中断,请重试。",
+      "timeout": "登录超时,请重试。",
+      "bridge_expired": "登录窗口已过期,请重试。",
+      "platform": "Apple 登录已取消或失败。",
+      "cancelled": "登录已取消。",
+      "unknown": "登录失败,请重试。"
+    }
+  },
   "local_session": {
     "directory": "启动目录",
     "inherit_directory": "留空使用设置中的默认目录",
     "inherit_shell": "使用设置中的默认 Shell",
     "shell_unavailable": "本机没有此会话保存的 Shell，请编辑会话并选择已安装的 Shell。",
     "directory_unavailable": "启动目录不存在，请编辑会话并选择有效目录。",
-    "name_required": "请输入名称以保存本地会话。"
+    "name_required": "请输入名称以保存本地会话。",
+    "unavailable_in_app_store": "Mac App Store 版本不提供本地终端。"
   }
 }

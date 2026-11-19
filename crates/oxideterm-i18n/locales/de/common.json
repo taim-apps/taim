@@ -1381,12 +1381,38 @@
     "unlock_submit": "Entsperren und fortfahren",
     "unlock_pending": "Portable Daten werden entsperrt..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "Mit Apple anmelden",
+      "retry": "Anmeldung wiederholen",
+      "dismiss": "Schließen"
+    },
+    "signed_in_as": "Angemeldet als Mandant {{tenant_id}}",
+    "signed_out": "Nicht angemeldet",
+    "sign_in_failed_modal": "Anmeldung fehlgeschlagen",
+    "error": {
+      "misconfigured": "Die Konto-Anmeldung ist nicht korrekt konfiguriert. Bitte Support kontaktieren.",
+      "misconfigured_modal_title": "Anmeldung nicht verfügbar",
+      "misauthenticated": "Apple hat die Anmeldung abgelehnt. Bitte erneut versuchen.",
+      "misauthenticated_modal_title": "Anmeldung abgelehnt",
+      "identity_token_rejected": "Apple meldet die Anmeldung als ungültig. Bitte neu autorisieren.",
+      "identity_token_modal_title": "Anmeldung ungültig",
+      "backend_rejected": "Der Server hat die Anmeldung abgelehnt.",
+      "conflict": "Anmeldung unterbrochen. Bitte erneut versuchen.",
+      "timeout": "Anmeldung hat zu lange gedauert. Bitte erneut versuchen.",
+      "bridge_expired": "Anmeldefenster abgelaufen. Bitte erneut versuchen.",
+      "platform": "Apple-Anmeldung wurde abgebrochen oder ist fehlgeschlagen.",
+      "cancelled": "Anmeldung abgebrochen.",
+      "unknown": "Anmeldung fehlgeschlagen. Bitte erneut versuchen."
+    }
+  },
   "local_session": {
     "directory": "Startverzeichnis",
     "inherit_directory": "Standardverzeichnis aus den Einstellungen verwenden",
     "inherit_shell": "Standard-Shell aus den Einstellungen verwenden",
     "shell_unavailable": "Die gespeicherte Shell ist auf diesem Gerät nicht verfügbar. Bearbeiten Sie die Sitzung und wählen Sie eine installierte Shell.",
     "directory_unavailable": "Das Startverzeichnis ist nicht verfügbar. Wählen Sie in der Sitzung ein vorhandenes Verzeichnis.",
-    "name_required": "Geben Sie einen Namen zum Speichern der lokalen Sitzung ein."
+    "name_required": "Geben Sie einen Namen zum Speichern der lokalen Sitzung ein.",
+    "unavailable_in_app_store": "Lokale Terminals sind im Mac App Store-Build nicht verfügbar."
   }
 }

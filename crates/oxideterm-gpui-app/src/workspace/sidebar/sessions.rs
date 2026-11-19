@@ -131,6 +131,8 @@ fn session_endpoint_label(username: &str, host: &str, port: u16) -> String {
     }
 }
 
+// App Store 构建不列本地终端分组，这个聚合状态随之不需要。
+#[cfg(not(feature = "app-store-distribution"))]
 struct LocalSessionRowState {
     terminal_ids: Vec<TerminalSessionId>,
     search: String,
@@ -138,6 +140,7 @@ struct LocalSessionRowState {
     active_count: usize,
 }
 
+#[cfg(not(feature = "app-store-distribution"))]
 impl Default for LocalSessionRowState {
     fn default() -> Self {
         Self {
@@ -1093,117 +1096,122 @@ impl WorkspaceApp {
                 .iter()
                 .map(|record| self.standalone_active_session_sidebar_row(record, cx)),
         );
-        let host = self.tab_host.read(cx);
-        let mut local_instances = host.local_sessions.iter().collect::<Vec<_>>();
-        local_instances.sort_by_key(|(id, _)| id.0);
-        let profiles = self.connection_store.local_terminal_profiles();
-        let known_profiles = profiles
-            .iter()
-            .map(|profile| profile.id.as_str())
-            .collect::<HashSet<_>>();
-        let mut local_rows = HashMap::<Option<String>, LocalSessionRowState>::new();
-        for (id, instance) in local_instances {
-            let Some(location) = host.terminal_location(*id) else {
-                continue;
-            };
-            let Some(pane) = host.panes().get(&location.pane_id) else {
-                continue;
-            };
-            let profile_id = instance
-                .profile_id
-                .as_deref()
-                .filter(|profile_id| known_profiles.contains(*profile_id))
-                .map(str::to_owned);
-            let state = local_rows.entry(profile_id).or_default();
-            state.terminal_ids.push(*id);
-            state.search.push(' ');
-            state.search.push_str(&instance.title);
-            if let Some(cwd) = &instance.cwd {
+        // App Store 构建没有本地终端：档案入口已移除，本地 PTY 也派生不出来，
+        // 因此侧边栏不列出本地分组，避免出现点开就失败的条目。
+        #[cfg(not(feature = "app-store-distribution"))]
+        {
+            let host = self.tab_host.read(cx);
+            let mut local_instances = host.local_sessions.iter().collect::<Vec<_>>();
+            local_instances.sort_by_key(|(id, _)| id.0);
+            let profiles = self.connection_store.local_terminal_profiles();
+            let known_profiles = profiles
+                .iter()
+                .map(|profile| profile.id.as_str())
+                .collect::<HashSet<_>>();
+            let mut local_rows = HashMap::<Option<String>, LocalSessionRowState>::new();
+            for (id, instance) in local_instances {
+                let Some(location) = host.terminal_location(*id) else {
+                    continue;
+                };
+                let Some(pane) = host.panes().get(&location.pane_id) else {
+                    continue;
+                };
+                let profile_id = instance
+                    .profile_id
+                    .as_deref()
+                    .filter(|profile_id| known_profiles.contains(*profile_id))
+                    .map(str::to_owned);
+                let state = local_rows.entry(profile_id).or_default();
+                state.terminal_ids.push(*id);
                 state.search.push(' ');
-                state.search.push_str(&cwd.display().to_string());
+                state.search.push_str(&instance.title);
+                if let Some(cwd) = &instance.cwd {
+                    state.search.push(' ');
+                    state.search.push_str(&cwd.display().to_string());
+                }
+                let session_readiness = terminal_lifecycle_readiness(&pane.read(cx).lifecycle());
+                if session_readiness == ActiveSessionReadiness::Ready {
+                    state.active_count += 1;
+                }
+                if session_readiness == ActiveSessionReadiness::Ready
+                    || state.readiness == ActiveSessionReadiness::Disconnected
+                {
+                    state.readiness = session_readiness;
+                }
             }
-            let session_readiness = terminal_lifecycle_readiness(&pane.read(cx).lifecycle());
-            if session_readiness == ActiveSessionReadiness::Ready {
-                state.active_count += 1;
-            }
-            if session_readiness == ActiveSessionReadiness::Ready
-                || state.readiness == ActiveSessionReadiness::Disconnected
-            {
-                state.readiness = session_readiness;
-            }
-        }
-        for profile in profiles {
-            if self
-                .settings_store
-                .settings()
-                .sidebar_ui
-                .hidden_local_terminal_profile_ids
-                .contains(&profile.id)
-            {
-                continue;
-            }
-            let state = local_rows
-                .remove(&Some(profile.id.clone()))
-                .unwrap_or_default();
-            let node_id = super::super::local_sessions::local_profile_node_id(&profile.id);
-            rows.push(ActiveSessionSidebarRow {
-                node_id: node_id.clone(),
-                parent_id: None,
-                saved_connection_id: None,
-                title: profile.name.clone(),
-                host: format!(
-                    "{} {}",
-                    profile.cwd.as_deref().unwrap_or_default(),
-                    state.search
-                ),
-                username: String::new(),
-                port: 0,
-                node_view: ActiveSessionNode {
-                    id: node_id.0,
+            for profile in profiles {
+                if self
+                    .settings_store
+                    .settings()
+                    .sidebar_ui
+                    .hidden_local_terminal_profile_ids
+                    .contains(&profile.id)
+                {
+                    continue;
+                }
+                let state = local_rows
+                    .remove(&Some(profile.id.clone()))
+                    .unwrap_or_default();
+                let node_id = super::super::local_sessions::local_profile_node_id(&profile.id);
+                rows.push(ActiveSessionSidebarRow {
+                    node_id: node_id.clone(),
+                    parent_id: None,
+                    saved_connection_id: None,
                     title: profile.name.clone(),
+                    host: format!(
+                        "{} {}",
+                        profile.cwd.as_deref().unwrap_or_default(),
+                        state.search
+                    ),
+                    username: String::new(),
                     port: 0,
-                    terminal_ids: state.terminal_ids,
-                    readiness: state.readiness,
-                },
-                depth: 0,
-                is_last: true,
-                has_children: false,
-                standalone_session: None,
-                local_group: true,
-                local_profile_id: Some(profile.id.clone()),
-                active_local_session_count: state.active_count,
-                group: None,
-            });
-        }
-        if let Some(state) = local_rows.remove(&None) {
-            let title = self
-                .i18n
-                .t("modals.new_connection.transport_local_terminal");
-            let node_id = "local-terminal-group".to_string();
-            rows.push(ActiveSessionSidebarRow {
-                node_id: NodeId::new(node_id.clone()),
-                parent_id: None,
-                saved_connection_id: None,
-                title: title.clone(),
-                host: state.search,
-                username: String::new(),
-                port: 0,
-                node_view: ActiveSessionNode {
-                    id: node_id,
-                    title,
+                    node_view: ActiveSessionNode {
+                        id: node_id.0,
+                        title: profile.name.clone(),
+                        port: 0,
+                        terminal_ids: state.terminal_ids,
+                        readiness: state.readiness,
+                    },
+                    depth: 0,
+                    is_last: true,
+                    has_children: false,
+                    standalone_session: None,
+                    local_group: true,
+                    local_profile_id: Some(profile.id.clone()),
+                    active_local_session_count: state.active_count,
+                    group: None,
+                });
+            }
+            if let Some(state) = local_rows.remove(&None) {
+                let title = self
+                    .i18n
+                    .t("modals.new_connection.transport_local_terminal");
+                let node_id = "local-terminal-group".to_string();
+                rows.push(ActiveSessionSidebarRow {
+                    node_id: NodeId::new(node_id.clone()),
+                    parent_id: None,
+                    saved_connection_id: None,
+                    title: title.clone(),
+                    host: state.search,
+                    username: String::new(),
                     port: 0,
-                    terminal_ids: state.terminal_ids,
-                    readiness: state.readiness,
-                },
-                depth: 0,
-                is_last: true,
-                has_children: false,
-                standalone_session: None,
-                local_group: true,
-                local_profile_id: None,
-                active_local_session_count: state.active_count,
-                group: None,
-            });
+                    node_view: ActiveSessionNode {
+                        id: node_id,
+                        title,
+                        port: 0,
+                        terminal_ids: state.terminal_ids,
+                        readiness: state.readiness,
+                    },
+                    depth: 0,
+                    is_last: true,
+                    has_children: false,
+                    standalone_session: None,
+                    local_group: true,
+                    local_profile_id: None,
+                    active_local_session_count: state.active_count,
+                    group: None,
+                });
+            }
         }
         rows
     }
@@ -2168,7 +2176,10 @@ impl WorkspaceApp {
                     if let Some(profile_id) = profile_id.as_deref() {
                         this.open_saved_local_terminal_profile(profile_id, window, cx);
                     } else {
+                        #[cfg(not(feature = "app-store-distribution"))]
                         this.open_local_shell_launcher(cx);
+                        #[cfg(feature = "app-store-distribution")]
+                        let _ = this;
                     }
                     cx.stop_propagation();
                 }),
@@ -2299,7 +2310,10 @@ impl WorkspaceApp {
                     if let Some(profile_id) = profile_id.as_deref() {
                         this.open_saved_local_terminal_profile(profile_id, window, cx);
                     } else {
+                        #[cfg(not(feature = "app-store-distribution"))]
                         this.open_local_shell_launcher(cx);
+                        #[cfg(feature = "app-store-distribution")]
+                        let _ = this;
                     }
                     cx.stop_propagation();
                 }),

@@ -135,6 +135,7 @@
       "reconnect": "Tự động kết nối lại",
       "help": "Trợ giúp & Giới thiệu",
       "keybindings": "Phím tắt",
+      "account": "Tài khoản",
       "graphics": "Đồ họa",
       "network": "Mạng và truy cập bên ngoài"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "Thành công",
         "ui_warning": "Cảnh báo",
         "ui_error": "Lỗi",
-        "ui_info": "Thông tin"
+        "ui_info": "Thông tin",
+        "ui_saturated_green": "Xanh lá bão hòa",
+        "ui_saturated_blue": "Xanh dương bão hòa",
+        "ui_saturated_violet": "Tím bão hòa"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "Đã nhập key được quản lý \"{{name}}\".",
       "rename_success": "Đã đổi tên key được quản lý thành \"{{name}}\".",
       "delete_success": "Đã xóa key được quản lý.",
-      "action_failed": "Thao tác với key được quản lý thất bại: {{error}}"
+      "action_failed": "Thao tác với key được quản lý thất bại: {{error}}",
+      "app_store_authorize_title": "Cấp quyền truy cập ~/.ssh/",
+      "app_store_authorize_description": "Taim chạy trong sandbox của Mac App Store. Hãy chọn ~/.ssh/ một lần để cấu hình SSH và known_hosts được tải mỗi lần khởi động.",
+      "app_store_authorize_button": "Cấp quyền ~/.ssh/",
+      "app_store_revoke_button": "Thu hồi quyền ~/.ssh/",
+      "app_store_status_authorized": "~/.ssh/ đã được cấp quyền tại {{path}}.",
+      "app_store_status_stale": "Bookmark ~/.ssh/ đã lưu đã cũ. Hãy cấp quyền lại để làm mới.",
+      "app_store_status_unauthorized": "~/.ssh/ chưa được cấp quyền. Tự động phát hiện key cục bộ bị tắt trong bản Mac App Store.",
+      "app_store_status_available": "Đã phát hiện thư mục ~/.ssh/ trên máy Mac này. Bấm Cấp quyền để taim có thể đọc cấu hình SSH, known_hosts và các file key của bạn.",
+      "app_store_status_missing": "Không tìm thấy thư mục ~/.ssh/ trong thư mục home. Hãy tạo thư mục trước (ví dụ bằng ssh-keygen), rồi mở lại trang này để cấp quyền.",
+      "app_store_revoke_success": "Đã thu hồi quyền ~/.ssh/. Taim sẽ hỏi lại ở lần khởi động tiếp theo.",
+      "app_store_panel_title": "taim cần truy cập thư mục SSH của bạn",
+      "app_store_panel_message": "Hãy chọn thư mục .ssh trong thư mục home để taim đọc cấu hình SSH, known_hosts và các file key. Các file ẩn đang được hiển thị.",
+      "app_store_panel_prompt": "Cấp quyền"
     },
     "ai": {
       "web_title": "Tìm kiếm web",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "Chưa rõ kết quả",
       "wait_until": "Chờ đến {{time}}",
       "dependency_failed": "Một bước tiên quyết đã thất bại; thao tác này chưa được thực hiện.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "Mô hình đám mây này chưa có khóa API nào được bật ở máy chủ.",
+      "cloud_api_key_url_invalid": "Máy chủ đã từ chối điểm cuối API của mô hình đám mây này.",
+      "cloud_api_key_url_missing": "Mô hình đám mây này chưa được cấu hình điểm cuối API ở máy chủ.",
+      "cloud_balance_insufficient": "Số dư không đủ. Hãy nạp thêm trước khi thử lại.",
+      "cloud_balance_rate_missing": "Mô hình này tạm thời không khả dụng. Hãy thử lại sau.",
+      "cloud_catalog_empty": "Tài khoản này chưa có mô hình đám mây nào khả dụng.",
+      "cloud_catalog_loading": "Đang tải mô hình đám mây…",
+      "cloud_catalog_refresh": "Làm mới",
+      "cloud_catalog_unavailable": "Không thể tải mô hình đám mây. Hãy kiểm tra kết nối và thử lại.",
+      "cloud_gateway_error": "Cổng đám mây đã từ chối yêu cầu này.",
+      "cloud_model_not_found": "Mô hình đám mây này không còn khả dụng. Hãy chọn mô hình khác.",
+      "cloud_not_logged_in": "Chưa đăng nhập. Hãy đăng nhập để tải mô hình đám mây.",
+      "cloud_provider_unauthorized": "Nhà cung cấp mô hình đã từ chối xác thực. Hãy thử lại sau.",
+      "cloud_provider_forbidden": "Nhà cung cấp mô hình đã từ chối quyền truy cập mô hình này. Hãy thử lại sau.",
+      "cloud_provider_rate_limited": "Nhà cung cấp mô hình đang bận. Hãy thử lại sau.",
+      "cloud_provider_bad_request": "Nhà cung cấp mô hình đã từ chối yêu cầu này. Hãy thử lại sau.",
+      "cloud_provider_error": "Nhà cung cấp mô hình tạm thời không khả dụng. Hãy thử lại sau.",
+      "cloud_upstream_error": "Không thể kết nối tới nhà cung cấp mô hình. Hãy thử lại sau.",
+      "hosted_models": "Mô hình đám mây Taim",
+      "self_hosted_provider_notice": "Các mô hình liệt kê ở trên do Taim cung cấp và được tính phí qua tài khoản Taim của bạn. Các nhà cung cấp được cấu hình bên dưới là tự quản lý: khóa API của họ được lưu trên thiết bị này và mức sử dụng do nhà cung cấp tính phí trực tiếp.",
+      "taim_backend": "Taim Cloud"
     },
     "sftp": {
       "unlimited_placeholder": "0 = không giới hạn",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "Không thể tạo nhóm: {{error}}",
       "delete_group_failed": "Không thể xóa nhóm: {{error}}",
       "import_success": "Đã nhập thành công \"{{name}}\" làm kết nối đã lưu!",
-      "import_failed": "Không thể nhập host: {{error}}"
+      "import_failed": "Không thể nhập host: {{error}}",
+      "generic": "Thao tác thất bại: {{error}}"
     },
     "mcp": {
       "title": "Máy chủ công cụ MCP",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "Tăng cỡ chữ",
           "fontDecrease": "Giảm cỡ chữ",
           "fontReset": "Đặt lại cỡ chữ",
-          "showShortcuts": "Hiển thị phím tắt"
+          "showShortcuts": "Hiển thị phím tắt",
+          "showMainWindow": "Hiện cửa sổ chính"
         },
         "terminal": {
           "search": "Tìm trong terminal",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "Create Standard Client",
       "create_full_client": "Create Full-Access Client",
       "no_pending_approvals": "No action is waiting for approval."
+    },
+    "account": {
+      "title": "Tài khoản",
+      "description": "Đăng nhập bằng Apple và quản lý tài khoản Taim của bạn.",
+      "section_title": "Tài khoản",
+      "signed_in": "Đã đăng nhập",
+      "signed_out": "Chưa đăng nhập",
+      "sign_in_with_apple": "Đăng nhập bằng Apple",
+      "signing_in": "Đang đăng nhập…",
+      "signin_failed": "Đăng nhập thất bại, vui lòng thử lại",
+      "logout": "Đăng xuất",
+      "logged_out_hint": "Bạn đã đăng xuất",
+      "session_restore_hint": "Phiên sẽ được khôi phục khi khởi động lần sau",
+      "member_email_label": "Email:",
+      "member_id_label": "ID thành viên:",
+      "copy_id_hint": "Đã sao chép",
+      "balance_title": "Số dư",
+      "balance_empty": "Chưa có bản ghi số dư",
+      "balance_available_label": "Số dư khả dụng",
+      "balance_debt": "Còn nợ {{amount}}",
+      "top_up": "Nạp tiền",
+      "top_up_unavailable": "Không có sản phẩm nào để mua",
+      "top_up_sign_in_title": "Đăng nhập để nạp thêm",
+      "top_up_sign_in_description": "Số dư của bạn không đủ. Vui lòng đăng nhập tài khoản Taim để tiếp tục.",
+      "cloud_model_sign_in_title": "Hãy đăng nhập để dùng mô hình đám mây",
+      "cloud_model_sign_in_description": "Vui lòng đăng nhập tài khoản Taim để tải mô hình đám mây và tiếp tục cuộc trò chuyện.",
+      "generic_sign_in_title": "Hãy đăng nhập để tiếp tục",
+      "generic_sign_in_description": "Vui lòng đăng nhập tài khoản Taim để tiếp tục.",
+      "restore_purchases": "Khôi phục giao dịch",
+      "topup_failed": "Nạp tiền thất bại, vui lòng thử lại",
+      "restore_failed": "Không thể khôi phục giao dịch",
+      "purchase_cancelled": "Đã hủy giao dịch",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Chọn gói phù hợp với bạn. Có thể đổi hoặc hủy bất cứ lúc nào.",
+      "subscription_monthly": "Theo tháng",
+      "subscription_annual": "Theo năm",
+      "subscription_discount": "Tiết kiệm {{percent}}%",
+      "subscription_monthly_per": "mỗi tháng",
+      "subscription_annual_per": "mỗi năm",
+      "subscription_features_title": "Quyền lợi Pro",
+      "subscription_feature_1": "Đồng bộ mã hóa đầu-cuối: máy chủ, khóa và mật khẩu được mã hóa trên thiết bị; máy chủ chỉ lưu bản mã",
+      "subscription_feature_2": "Số dư AI đám mây cấp mỗi kỳ thanh toán, trừ theo mức dùng trên các mô hình phổ biến",
+      "subscription_feature_3": "Đồng bộ nhiều thiết bị với cùng tài khoản Taim; thiết bị mới mở khóa bằng cùng cụm mật mã hóa",
+      "subscription_cta": "Đăng ký · {{price}}",
+      "subscription_loading": "Đang tải các gói…",
+      "subscription_auto_renew": "Khoản thanh toán được trừ vào tài khoản Apple ID khi xác nhận mua. Gói sẽ tự động gia hạn trừ khi bạn hủy ít nhất 24 giờ trước khi kỳ hiện tại kết thúc. Quản lý trong Cài đặt iPhone > Apple ID > Gói đăng ký.",
+      "subscription_terms": "Điều khoản sử dụng",
+      "subscription_privacy": "Chính sách quyền riêng tư"
     }
   },
   "terminal": {

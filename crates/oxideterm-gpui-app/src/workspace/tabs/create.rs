@@ -413,7 +413,6 @@ impl WorkspaceApp {
         self.open_remote_desktop_connection_tab(profile, password, window, cx);
     }
 
-    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn create_local_terminal_tab(
         &mut self,
         window: &mut Window,
@@ -424,7 +423,6 @@ impl WorkspaceApp {
         self.create_local_terminal_tab_with_config(terminal_config, title, window, cx)
     }
 
-    #[cfg(not(feature = "app-store-distribution"))]
     pub(in crate::workspace) fn create_local_terminal_tab_with_config(
         &mut self,
         terminal_config: LocalPtyConfig,
@@ -434,6 +432,20 @@ impl WorkspaceApp {
     ) -> Result<()> {
         self.create_local_terminal_tab_with_owned_session(terminal_config, title, window, cx)
             .map(|_| ())
+    }
+
+    /// App Store 构建不能派生本地进程：沙箱不允许分配 pty，本地 Shell 也
+    /// 拿不到宿主侧的启动配置。入口在两种构建里都保留，让每个启动面都能
+    /// 回报同一个原因，而不是静默无响应。
+    #[cfg(feature = "app-store-distribution")]
+    pub(in crate::workspace) fn create_local_terminal_tab_with_owned_session(
+        &mut self,
+        _terminal_config: LocalPtyConfig,
+        _title: String,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Result<(TerminalSessionId, SharedTerminalSession)> {
+        anyhow::bail!("{}", self.i18n.t("local_session.unavailable_in_app_store"))
     }
 
     #[cfg(not(feature = "app-store-distribution"))]

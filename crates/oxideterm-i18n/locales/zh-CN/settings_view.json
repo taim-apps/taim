@@ -135,6 +135,7 @@
       "reconnect": "自动重连",
       "help": "帮助与关于",
       "keybindings": "快捷键",
+      "account": "账号",
       "graphics": "图形",
       "network": "网络与外部访问"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "成功",
         "ui_warning": "警告",
         "ui_error": "错误",
-        "ui_info": "信息"
+        "ui_info": "信息",
+        "ui_saturated_green": "饱和绿",
+        "ui_saturated_blue": "饱和蓝",
+        "ui_saturated_violet": "饱和紫"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "已导入托管密钥“{{name}}”。",
       "rename_success": "已将托管密钥重命名为“{{name}}”。",
       "delete_success": "已删除托管密钥。",
-      "action_failed": "托管密钥操作失败：{{error}}"
+      "action_failed": "托管密钥操作失败：{{error}}",
+      "app_store_authorize_title": "授权访问 ~/.ssh/",
+      "app_store_authorize_description": "Taim 在 Mac App Store 沙盒中运行。请选择 ~/.ssh/ 一次，以便每次启动时加载 SSH config 与 known_hosts。",
+      "app_store_authorize_button": "授权 ~/.ssh/",
+      "app_store_revoke_button": "撤销 ~/.ssh/ 授权",
+      "app_store_status_authorized": "已授权 ~/.ssh/，路径 {{path}}。",
+      "app_store_status_stale": "已保存的 ~/.ssh/ 书签已失效。请重新授权以刷新。",
+      "app_store_status_unauthorized": "尚未授权 ~/.ssh/。Mac App Store 版已停用本地密钥自动发现。",
+      "app_store_status_available": "已在这台 Mac 上检测到 ~/.ssh/ 目录。点击“授权”以让 Taim 读取你的 SSH config、known_hosts 和密钥文件。",
+      "app_store_status_missing": "未在主目录中找到 ~/.ssh/ 目录。请先创建该目录（例如用 ssh-keygen 生成密钥），然后重新打开此页面进行授权。",
+      "app_store_revoke_success": "已撤销 ~/.ssh/ 授权。下次启动时 Taim 将再次询问。",
+      "app_store_panel_title": "Taim 需要访问你的 SSH 目录",
+      "app_store_panel_message": "请在弹出窗口中选择主目录下的 .ssh 文件夹，以便 Taim 读取你的 SSH config、known_hosts 和密钥文件。已开启显示隐藏文件。",
+      "app_store_panel_prompt": "授权"
     },
     "ai": {
       "web_title": "联网搜索",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "结果未知",
       "wait_until": "等待至 {{time}}",
       "dependency_failed": "前置步骤失败，此操作未执行。",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "该云端模型在服务端没有启用中的 API 密钥。",
+      "cloud_api_key_url_invalid": "服务端拒绝了该云端模型的 API 地址。",
+      "cloud_api_key_url_missing": "该云端模型在服务端没有配置 API 地址。",
+      "cloud_balance_insufficient": "余额不足，请先充值后再试。",
+      "cloud_balance_rate_missing": "该模型暂不可用，请稍后重试。",
+      "cloud_catalog_empty": "当前账号暂无可用的云端模型。",
+      "cloud_catalog_loading": "正在加载云端模型…",
+      "cloud_catalog_refresh": "刷新",
+      "cloud_catalog_unavailable": "云端模型加载失败，请检查网络后重试。",
+      "cloud_gateway_error": "云端网关拒绝了本次请求。",
+      "cloud_model_not_found": "该云端模型已不可用，请重新选择模型。",
+      "cloud_not_logged_in": "尚未登录，登录后可加载云端模型。",
+      "cloud_provider_unauthorized": "模型服务鉴权失败，请稍后重试。",
+      "cloud_provider_forbidden": "模型服务拒绝访问该模型，请稍后重试。",
+      "cloud_provider_rate_limited": "模型服务繁忙，请稍后重试。",
+      "cloud_provider_bad_request": "模型服务拒绝了本次请求，请稍后重试。",
+      "cloud_provider_error": "模型服务暂时不可用，请稍后重试。",
+      "cloud_upstream_error": "无法连接模型提供方，请稍后重试。",
+      "hosted_models": "Taim 云端模型",
+      "self_hosted_provider_notice": "上方列出的模型由 Taim 托管，费用通过你的 Taim 账号结算。下方配置的提供方属于自管模式：API 密钥保存在本机，用量由该提供方直接计费。",
+      "taim_backend": "Taim 云端"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 不限速",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "创建分组失败: {{error}}",
       "delete_group_failed": "删除分组失败: {{error}}",
       "import_success": "成功将 \"{{name}}\" 导入为保存的连接！",
-      "import_failed": "导入主机失败: {{error}}"
+      "import_failed": "导入主机失败: {{error}}",
+      "generic": "操作失败: {{error}}"
     },
     "mcp": {
       "title": "MCP 工具服务器",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "增大字体",
           "fontDecrease": "减小字体",
           "fontReset": "重置字体大小",
-          "showShortcuts": "显示快捷键"
+          "showShortcuts": "显示快捷键",
+          "showMainWindow": "显示主窗口"
         },
         "terminal": {
           "search": "终端查找",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "创建普通模式客户端",
       "create_full_client": "创建完全权限客户端",
       "no_pending_approvals": "当前没有等待批准的操作。"
+    },
+    "account": {
+      "title": "账号",
+      "description": "使用 Apple 登录并管理你的 Taim 账号。",
+      "section_title": "账号",
+      "signed_in": "已登录",
+      "signed_out": "未登录",
+      "sign_in_with_apple": "使用 Apple 登录",
+      "signing_in": "正在登录…",
+      "signin_failed": "登录失败，请重试",
+      "logout": "退出登录",
+      "logged_out_hint": "你已退出登录",
+      "session_restore_hint": "下次启动时会自动恢复会话",
+      "member_email_label": "邮箱:",
+      "member_id_label": "账号 ID:",
+      "copy_id_hint": "已复制",
+      "balance_title": "余额",
+      "balance_empty": "暂无余额记录",
+      "balance_available_label": "可用余额",
+      "balance_debt": "欠费 {{amount}}",
+      "top_up": "充值",
+      "top_up_unavailable": "暂无可购买的商品",
+      "top_up_sign_in_title": "需要登录后充值",
+      "top_up_sign_in_description": "余额不足。请先登录 Taim 账号，再继续充值。",
+      "cloud_model_sign_in_title": "需要登录后使用云端模型",
+      "cloud_model_sign_in_description": "请先登录 Taim 账号，再加载云端模型并继续对话。",
+      "generic_sign_in_title": "需要登录后继续",
+      "generic_sign_in_description": "请先登录 Taim 账号，再继续操作。",
+      "restore_purchases": "恢复购买",
+      "topup_failed": "充值失败，请重试",
+      "restore_failed": "恢复购买失败",
+      "purchase_cancelled": "已取消购买",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "选择适合你的方案，可随时更改或取消。",
+      "subscription_monthly": "按月",
+      "subscription_annual": "按年",
+      "subscription_discount": "立省 {{percent}}%",
+      "subscription_monthly_per": "每月",
+      "subscription_annual_per": "每年",
+      "subscription_features_title": "Pro 包含的权益",
+      "subscription_feature_1": "端到端加密同步：主机、密钥与密码在本地加密后同步，服务端只存密文",
+      "subscription_feature_2": "每周期发放云端 AI 余额，主流大模型按用量扣减",
+      "subscription_feature_3": "同一 Taim 账号多设备同步，新设备用同一加密口令解锁",
+      "subscription_cta": "订阅 · {{price}}",
+      "subscription_loading": "正在加载方案…",
+      "subscription_auto_renew": "购买确认后将从你的 Apple ID 扣款。除非在当前周期结束前至少 24 小时取消，订阅会自动续订。可在 iPhone「设置 > Apple ID > 订阅」中管理或取消。",
+      "subscription_terms": "使用条款",
+      "subscription_privacy": "隐私政策"
     }
   },
   "terminal": {

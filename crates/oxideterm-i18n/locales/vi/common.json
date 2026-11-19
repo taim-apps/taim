@@ -1381,12 +1381,38 @@
     "unlock_submit": "Mở khóa và tiếp tục",
     "unlock_pending": "Đang mở khóa dữ liệu portable..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "Đăng nhập với Apple",
+      "retry": "Thử đăng nhập lại",
+      "dismiss": "Đóng"
+    },
+    "signed_in_as": "Đã đăng nhập với tenant {{tenant_id}}",
+    "signed_out": "Chưa đăng nhập",
+    "sign_in_failed_modal": "Đăng nhập thất bại",
+    "error": {
+      "misconfigured": "Đăng nhập tài khoản chưa được cấu hình đúng. Vui lòng liên hệ hỗ trợ.",
+      "misconfigured_modal_title": "Không thể đăng nhập",
+      "misauthenticated": "Apple đã từ chối yêu cầu đăng nhập. Vui lòng thử lại.",
+      "misauthenticated_modal_title": "Đăng nhập bị từ chối",
+      "identity_token_rejected": "Apple báo đăng nhập không hợp lệ. Vui lòng ủy quyền lại.",
+      "identity_token_modal_title": "Đăng nhập không hợp lệ",
+      "backend_rejected": "Máy chủ đã từ chối yêu cầu đăng nhập.",
+      "conflict": "Đăng nhập bị gián đoạn. Vui lòng thử lại.",
+      "timeout": "Đăng nhập mất quá nhiều thời gian. Vui lòng thử lại.",
+      "bridge_expired": "Cửa sổ đăng nhập đã hết hạn. Vui lòng thử lại.",
+      "platform": "Đăng nhập Apple đã bị hủy hoặc thất bại.",
+      "cancelled": "Đăng nhập đã bị hủy.",
+      "unknown": "Đăng nhập thất bại. Vui lòng thử lại."
+    }
+  },
   "local_session": {
     "directory": "Thư mục khởi động",
     "inherit_directory": "Dùng thư mục mặc định trong Cài đặt",
     "inherit_shell": "Dùng shell mặc định trong Cài đặt",
     "shell_unavailable": "Shell đã lưu không có trên thiết bị này. Hãy sửa phiên và chọn shell đã cài đặt.",
     "directory_unavailable": "Thư mục khởi động không tồn tại. Hãy sửa phiên và chọn thư mục có sẵn.",
-    "name_required": "Nhập tên để lưu phiên cục bộ này."
+    "name_required": "Nhập tên để lưu phiên cục bộ này.",
+    "unavailable_in_app_store": "Terminal cục bộ không khả dụng trong bản dựng cho Mac App Store."
   }
 }

@@ -135,6 +135,7 @@
       "reconnect": "自動重連",
       "help": "說明與關於",
       "keybindings": "快捷鍵",
+      "account": "帳號",
       "graphics": "圖形",
       "network": "網路與外部存取"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "成功",
         "ui_warning": "警告",
         "ui_error": "錯誤",
-        "ui_info": "資訊"
+        "ui_info": "資訊",
+        "ui_saturated_green": "飽和綠",
+        "ui_saturated_blue": "飽和藍",
+        "ui_saturated_violet": "飽和紫"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "已匯入託管金鑰「{{name}}」。",
       "rename_success": "已將託管金鑰重新命名為「{{name}}」。",
       "delete_success": "已刪除託管金鑰。",
-      "action_failed": "託管金鑰操作失敗：{{error}}"
+      "action_failed": "託管金鑰操作失敗：{{error}}",
+      "app_store_authorize_title": "授權存取 ~/.ssh/",
+      "app_store_authorize_description": "Taim 在 Mac App Store 沙盒中執行。請挑選 ~/.ssh/ 一次，這樣 SSH config 與 known_hosts 會在每次啟動時載入。",
+      "app_store_authorize_button": "授權 ~/.ssh/",
+      "app_store_revoke_button": "撤銷 ~/.ssh/ 授權",
+      "app_store_status_authorized": "已授權 ~/.ssh/，路徑 {{path}}。",
+      "app_store_status_stale": "已儲存的 ~/.ssh/ 書籤已失效。請重新授權以刷新。",
+      "app_store_status_unauthorized": "尚未授權 ~/.ssh/。Mac App Store 版本已停用本機金鑰自動探索。",
+      "app_store_status_available": "已在這台 Mac 上偵測到 ~/.ssh/ 目錄。請點擊「授權」讓 Taim 讀取你的 SSH config、known_hosts 和金鑰檔案。",
+      "app_store_status_missing": "未在主目錄中找到 ~/.ssh/ 目錄。請先建立該目錄（例如用 ssh-keygen 產生金鑰），然後重新開啟此頁面進行授權。",
+      "app_store_revoke_success": "已撤銷 ~/.ssh/ 授權。下次啟動時 Taim 將再次詢問。",
+      "app_store_panel_title": "Taim 需要存取你的 SSH 目錄",
+      "app_store_panel_message": "請在彈出視窗中選擇主目錄下的 .ssh 資料夾，以便 Taim 讀取你的 SSH config、known_hosts 和金鑰檔案。已開啟顯示隱藏檔案。",
+      "app_store_panel_prompt": "授權"
     },
     "ai": {
       "web_title": "網路搜尋",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "結果未知",
       "wait_until": "等待至 {{time}}",
       "dependency_failed": "前置步驟失敗，此操作未執行。",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "該雲端模型在伺服器端沒有啟用中的 API 金鑰。",
+      "cloud_api_key_url_invalid": "伺服器端拒絕了該雲端模型的 API 位址。",
+      "cloud_api_key_url_missing": "該雲端模型在伺服器端沒有設定 API 位址。",
+      "cloud_balance_insufficient": "餘額不足，請先儲值後再試。",
+      "cloud_balance_rate_missing": "該模型暫不可用，請稍後再試。",
+      "cloud_catalog_empty": "目前帳號尚無可用的雲端模型。",
+      "cloud_catalog_loading": "正在載入雲端模型…",
+      "cloud_catalog_refresh": "重新整理",
+      "cloud_catalog_unavailable": "雲端模型載入失敗，請檢查網路後再試。",
+      "cloud_gateway_error": "雲端閘道拒絕了本次請求。",
+      "cloud_model_not_found": "該雲端模型已無法使用，請重新選擇模型。",
+      "cloud_not_logged_in": "尚未登入，登入後即可載入雲端模型。",
+      "cloud_provider_unauthorized": "模型服務鑑權失敗，請稍後再試。",
+      "cloud_provider_forbidden": "模型服務拒絕存取該模型，請稍後再試。",
+      "cloud_provider_rate_limited": "模型服務忙碌中，請稍後再試。",
+      "cloud_provider_bad_request": "模型服務拒絕了本次請求，請稍後再試。",
+      "cloud_provider_error": "模型服務暫時無法使用，請稍後再試。",
+      "cloud_upstream_error": "無法連線至模型供應商，請稍後再試。",
+      "hosted_models": "Taim 雲端模型",
+      "self_hosted_provider_notice": "上方列出的模型由 Taim 託管，費用透過你的 Taim 帳號結算。下方設定的供應商屬於自管模式：API 金鑰儲存在本機，用量由該供應商直接計費。",
+      "taim_backend": "Taim 雲端"
     },
     "sftp": {
       "unlimited_placeholder": "0 = 不限速",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "無法建立群組：{{error}}",
       "delete_group_failed": "無法刪除群組：{{error}}",
       "import_success": "已成功將「{{name}}」匯入為已儲存的連線！",
-      "import_failed": "無法匯入主機：{{error}}"
+      "import_failed": "無法匯入主機：{{error}}",
+      "generic": "操作失敗：{{error}}"
     },
     "mcp": {
       "title": "MCP 工具伺服器",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "放大字體",
           "fontDecrease": "縮小字體",
           "fontReset": "重設字體大小",
-          "showShortcuts": "顯示快捷鍵"
+          "showShortcuts": "顯示快捷鍵",
+          "showMainWindow": "顯示主視窗"
         },
         "terminal": {
           "search": "終端搜尋",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "建立一般模式用戶端",
       "create_full_client": "建立完整權限用戶端",
       "no_pending_approvals": "目前沒有等待核准的操作。"
+    },
+    "account": {
+      "title": "帳號",
+      "description": "使用 Apple 登入並管理你的 Taim 帳號。",
+      "section_title": "帳號",
+      "signed_in": "已登入",
+      "signed_out": "未登入",
+      "sign_in_with_apple": "使用 Apple 登入",
+      "signing_in": "登入中…",
+      "signin_failed": "登入失敗，請重試",
+      "logout": "登出",
+      "logged_out_hint": "你已登出",
+      "session_restore_hint": "下次啟動時會自動還原工作階段",
+      "member_email_label": "信箱:",
+      "member_id_label": "帳號 ID:",
+      "copy_id_hint": "已複製",
+      "balance_title": "餘額",
+      "balance_empty": "尚無餘額紀錄",
+      "balance_available_label": "可用餘額",
+      "balance_debt": "欠費 {{amount}}",
+      "top_up": "儲值",
+      "top_up_unavailable": "尚無可購買的商品",
+      "top_up_sign_in_title": "需要登入後儲值",
+      "top_up_sign_in_description": "餘額不足。請先登入 Taim 帳號，再繼續儲值。",
+      "cloud_model_sign_in_title": "需要登入後使用雲端模型",
+      "cloud_model_sign_in_description": "請先登入 Taim 帳號，再載入雲端模型並繼續對話。",
+      "generic_sign_in_title": "需要登入後繼續",
+      "generic_sign_in_description": "請先登入 Taim 帳號，再繼續操作。",
+      "restore_purchases": "恢復購買",
+      "topup_failed": "儲值失敗，請重試",
+      "restore_failed": "恢復購買失敗",
+      "purchase_cancelled": "已取消購買",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "選擇適合你的方案，可隨時更改或取消。",
+      "subscription_monthly": "按月",
+      "subscription_annual": "按年",
+      "subscription_discount": "立省 {{percent}}%",
+      "subscription_monthly_per": "每月",
+      "subscription_annual_per": "每年",
+      "subscription_features_title": "Pro 包含的權益",
+      "subscription_feature_1": "端對端加密同步：主機、金鑰與密碼在本機加密後同步，伺服器只存密文",
+      "subscription_feature_2": "每週期發放雲端 AI 額度，主流大模型按用量扣減",
+      "subscription_feature_3": "同一 Taim 帳號多裝置同步，新裝置用同一加密口令解鎖",
+      "subscription_cta": "訂閱 · {{price}}",
+      "subscription_loading": "正在載入方案…",
+      "subscription_auto_renew": "購買確認後將從你的 Apple ID 扣款。除非在目前週期結束前至少 24 小時取消，訂閱會自動續訂。可在 iPhone「設定 > Apple ID > 訂閱項目」中管理或取消。",
+      "subscription_terms": "使用條款",
+      "subscription_privacy": "隱私權政策"
     }
   },
   "terminal": {

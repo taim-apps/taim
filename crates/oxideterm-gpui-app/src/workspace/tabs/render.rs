@@ -1330,6 +1330,8 @@ impl WorkspaceApp {
                     .child(self.i18n.t("layout.empty.get_started")),
             )
             .child({
+                // App Store 构建不渲染本地终端入口，`tools` 不会被重新赋值。
+                #[cfg_attr(feature = "app-store-distribution", allow(unused_mut))]
                 let mut tools = div()
                     .w_full()
                     .flex()

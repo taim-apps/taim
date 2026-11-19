@@ -1381,12 +1381,38 @@
     "unlock_submit": "解除して続行",
     "unlock_pending": "ポータブルデータを解除しています..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "Apple でサインイン",
+      "retry": "サインインを再試行",
+      "dismiss": "閉じる"
+    },
+    "signed_in_as": "テナント {{tenant_id}} としてサインイン中",
+    "signed_out": "サインインしていません",
+    "sign_in_failed_modal": "サインインに失敗しました",
+    "error": {
+      "misconfigured": "アカウントのサインインが正しく設定されていません。サポートにお問い合わせください。",
+      "misconfigured_modal_title": "サインインできません",
+      "misauthenticated": "Apple がサインイン要求を拒否しました。もう一度お試しください。",
+      "misauthenticated_modal_title": "サインインが拒否されました",
+      "identity_token_rejected": "Apple がサインインを無効と報告しました。再度認可してください。",
+      "identity_token_modal_title": "サインインが無効です",
+      "backend_rejected": "サーバーがサインイン要求を拒否しました。",
+      "conflict": "サインインが中断されました。もう一度お試しください。",
+      "timeout": "サインインに時間がかかりすぎました。もう一度お試しください。",
+      "bridge_expired": "サインインウィンドウの有効期限が切れました。もう一度お試しください。",
+      "platform": "Apple サインインがキャンセルされたか失敗しました。",
+      "cancelled": "サインインがキャンセルされました。",
+      "unknown": "サインインに失敗しました。もう一度お試しください。"
+    }
+  },
   "local_session": {
     "directory": "開始ディレクトリ",
     "inherit_directory": "空欄の場合は設定の既定ディレクトリを使用",
     "inherit_shell": "設定の既定シェルを使用",
     "shell_unavailable": "保存されたシェルはこのデバイスで利用できません。セッションを編集してインストール済みのシェルを選択してください。",
     "directory_unavailable": "開始ディレクトリがありません。セッションを編集して既存のディレクトリを選択してください。",
-    "name_required": "ローカルセッションを保存する名前を入力してください。"
+    "name_required": "ローカルセッションを保存する名前を入力してください。",
+    "unavailable_in_app_store": "Mac App Store ビルドではローカルターミナルを利用できません。"
   }
 }

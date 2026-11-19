@@ -1381,12 +1381,38 @@
     "unlock_submit": "Unlock & continue",
     "unlock_pending": "Unlocking portable data..."
   },
+  "account": {
+    "sign_in": {
+      "apple": "Sign in with Apple",
+      "retry": "Retry sign-in",
+      "dismiss": "Dismiss"
+    },
+    "signed_in_as": "Signed in as tenant {{tenant_id}}",
+    "signed_out": "Not signed in",
+    "sign_in_failed_modal": "Sign-in failed",
+    "error": {
+      "misconfigured": "Account sign-in is not configured correctly. Please contact support.",
+      "misconfigured_modal_title": "Sign-in unavailable",
+      "misauthenticated": "Apple rejected the sign-in request. Please try again.",
+      "misauthenticated_modal_title": "Sign-in rejected",
+      "identity_token_rejected": "Apple reported the sign-in as invalid. Please re-authorize.",
+      "identity_token_modal_title": "Sign-in invalid",
+      "backend_rejected": "The server rejected the sign-in request.",
+      "conflict": "Sign-in was interrupted. Please try again.",
+      "timeout": "Sign-in took too long. Please try again.",
+      "bridge_expired": "Sign-in window expired before it could complete. Please try again.",
+      "platform": "Apple sign-in was cancelled or failed.",
+      "cancelled": "Sign-in was cancelled.",
+      "unknown": "Sign-in failed. Please try again."
+    }
+  },
   "local_session": {
     "directory": "Startup directory",
     "inherit_directory": "Use the default directory from Settings",
     "inherit_shell": "Use the default shell from Settings",
     "shell_unavailable": "The saved shell is unavailable on this device. Edit the session to choose an installed shell.",
     "directory_unavailable": "The startup directory is unavailable. Edit the session to choose an existing directory.",
-    "name_required": "Enter a name to save this local session."
+    "name_required": "Enter a name to save this local session.",
+    "unavailable_in_app_store": "Local terminals are not available in the Mac App Store build."
   }
 }

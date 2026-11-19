@@ -135,6 +135,7 @@
       "reconnect": "Reconexão",
       "help": "Ajuda e Sobre",
       "keybindings": "Atalhos de teclado",
+      "account": "Conta",
       "graphics": "Gráficos",
       "network": "Rede e acesso externo"
     },
@@ -1032,7 +1033,10 @@
         "ui_success": "Sucesso",
         "ui_warning": "Aviso",
         "ui_error": "Erro",
-        "ui_info": "Info"
+        "ui_info": "Info",
+        "ui_saturated_green": "Verde saturado",
+        "ui_saturated_blue": "Azul saturado",
+        "ui_saturated_violet": "Violeta saturado"
       }
     },
     "connections": {
@@ -1207,7 +1211,20 @@
       "import_success": "Chave gerenciada \"{{name}}\" importada.",
       "rename_success": "Chave gerenciada renomeada para \"{{name}}\".",
       "delete_success": "Chave gerenciada excluída.",
-      "action_failed": "Falha na operação de chave gerenciada: {{error}}"
+      "action_failed": "Falha na operação de chave gerenciada: {{error}}",
+      "app_store_authorize_title": "Autorizar acesso a ~/.ssh/",
+      "app_store_authorize_description": "O Taim roda no sandbox da Mac App Store. Selecione ~/.ssh/ uma vez para que a configuração SSH e o known_hosts carreguem a cada inicialização.",
+      "app_store_authorize_button": "Autorizar ~/.ssh/",
+      "app_store_revoke_button": "Revogar autorização de ~/.ssh/",
+      "app_store_status_authorized": "~/.ssh/ está autorizado em {{path}}.",
+      "app_store_status_stale": "O marcador salvo de ~/.ssh/ está desatualizado. Reautorize para atualizar.",
+      "app_store_status_unauthorized": "~/.ssh/ ainda não foi autorizado. A descoberta local de chaves está desativada na versão da Mac App Store.",
+      "app_store_status_available": "Foi detectado o diretório ~/.ssh/ neste Mac. Clique em Autorizar para que o taim possa ler sua configuração SSH, known_hosts e arquivos de chaves.",
+      "app_store_status_missing": "Nenhum diretório ~/.ssh/ foi encontrado na pasta pessoal. Crie o diretório primeiro (por exemplo, com ssh-keygen) e abra esta página novamente para autorizá-lo.",
+      "app_store_revoke_success": "Autorização de ~/.ssh/ revogada. O Taim perguntará novamente na próxima inicialização.",
+      "app_store_panel_title": "taim precisa acessar seu diretório SSH",
+      "app_store_panel_message": "Selecione a pasta .ssh na sua pasta pessoal para que o taim possa ler sua configuração SSH, known_hosts e arquivos de chaves. Arquivos ocultos são exibidos.",
+      "app_store_panel_prompt": "Autorizar"
     },
     "ai": {
       "web_title": "Pesquisa na web",
@@ -1505,7 +1522,28 @@
       "resource_unknown": "Resultado desconhecido",
       "wait_until": "Até {{time}}",
       "dependency_failed": "Uma etapa necessária falhou; esta operação não foi executada.",
-      "provider_template_xai": "xAI (Grok)"
+      "provider_template_xai": "xAI (Grok)",
+      "cloud_api_key_disabled": "Este modelo de nuvem não tem chave de API habilitada no servidor.",
+      "cloud_api_key_url_invalid": "O servidor recusou o endpoint de API deste modelo de nuvem.",
+      "cloud_api_key_url_missing": "Este modelo de nuvem não tem endpoint de API configurado no servidor.",
+      "cloud_balance_insufficient": "Saldo insuficiente. Recarregue antes de tentar novamente.",
+      "cloud_balance_rate_missing": "Este modelo está temporariamente indisponível. Tente novamente mais tarde.",
+      "cloud_catalog_empty": "Ainda não há modelos de nuvem disponíveis para esta conta.",
+      "cloud_catalog_loading": "Carregando modelos de nuvem…",
+      "cloud_catalog_refresh": "Atualizar",
+      "cloud_catalog_unavailable": "Não foi possível carregar os modelos de nuvem. Verifique a conexão e tente novamente.",
+      "cloud_gateway_error": "O gateway de nuvem recusou esta solicitação.",
+      "cloud_model_not_found": "Este modelo de nuvem não está mais disponível. Escolha outro modelo.",
+      "cloud_not_logged_in": "Sem sessão. Inicie sessão para carregar os modelos de nuvem.",
+      "cloud_provider_unauthorized": "O provedor do modelo rejeitou as credenciais. Tente novamente mais tarde.",
+      "cloud_provider_forbidden": "O provedor do modelo negou acesso a este modelo. Tente novamente mais tarde.",
+      "cloud_provider_rate_limited": "O provedor do modelo está ocupado. Tente novamente mais tarde.",
+      "cloud_provider_bad_request": "O provedor do modelo recusou esta solicitação. Tente novamente mais tarde.",
+      "cloud_provider_error": "O provedor do modelo está temporariamente indisponível. Tente novamente mais tarde.",
+      "cloud_upstream_error": "Não foi possível contatar o provedor do modelo. Tente novamente mais tarde.",
+      "hosted_models": "Modelos de nuvem da Taim",
+      "self_hosted_provider_notice": "Os modelos listados acima são hospedados pela Taim e cobrados pela sua conta Taim. Os provedores configurados abaixo são auto-hospedados: as chaves de API ficam armazenadas neste dispositivo e o uso é cobrado diretamente pelo provedor.",
+      "taim_backend": "Nuvem Taim"
     },
     "sftp": {
       "unlimited_placeholder": "0 = ilimitado",
@@ -1770,7 +1808,8 @@
       "create_group_failed": "Falha ao criar grupo: {{error}}",
       "delete_group_failed": "Falha ao excluir grupo: {{error}}",
       "import_success": "\"{{name}}\" importado com sucesso como conexão salva!",
-      "import_failed": "Falha ao importar host: {{error}}"
+      "import_failed": "Falha ao importar host: {{error}}",
+      "generic": "Falha na operação: {{error}}"
     },
     "mcp": {
       "title": "Servidores de ferramentas MCP",
@@ -2017,7 +2056,8 @@
           "fontIncrease": "Aumentar fonte",
           "fontDecrease": "Diminuir fonte",
           "fontReset": "Redefinir tamanho da fonte",
-          "showShortcuts": "Mostrar atalhos"
+          "showShortcuts": "Mostrar atalhos",
+          "showMainWindow": "Mostrar janela principal"
         },
         "terminal": {
           "search": "Pesquisar no terminal",
@@ -2275,6 +2315,54 @@
       "create_standard_client": "Create Standard Client",
       "create_full_client": "Create Full-Access Client",
       "no_pending_approvals": "No action is waiting for approval."
+    },
+    "account": {
+      "title": "Conta",
+      "description": "Entre com a Apple e gerencie sua conta da Taim.",
+      "section_title": "Conta",
+      "signed_in": "Conectado",
+      "signed_out": "Desconectado",
+      "sign_in_with_apple": "Entrar com Apple",
+      "signing_in": "Conectando…",
+      "signin_failed": "Falha ao entrar, tente novamente",
+      "logout": "Sair",
+      "logged_out_hint": "Você saiu da conta",
+      "session_restore_hint": "Sua sessão será restaurada no próximo início",
+      "member_email_label": "E-mail:",
+      "member_id_label": "ID do membro:",
+      "copy_id_hint": "Copiado",
+      "balance_title": "Saldo",
+      "balance_empty": "Ainda não há registros de saldo",
+      "balance_available_label": "Saldo disponível",
+      "balance_debt": "Dívida de {{amount}}",
+      "top_up": "Adicionar saldo",
+      "top_up_unavailable": "Nenhum produto disponível para compra",
+      "top_up_sign_in_title": "Entre para recarregar",
+      "top_up_sign_in_description": "Seu saldo é insuficiente. Entre na sua conta Taim para continuar.",
+      "cloud_model_sign_in_title": "Inicie sessão para usar os modelos de nuvem",
+      "cloud_model_sign_in_description": "Entre na sua conta Taim para carregar os modelos de nuvem e continuar a conversa.",
+      "generic_sign_in_title": "Entre para continuar",
+      "generic_sign_in_description": "Entre na sua conta Taim para continuar.",
+      "restore_purchases": "Restaurar compras",
+      "topup_failed": "Falha ao adicionar saldo, tente novamente",
+      "restore_failed": "Não foi possível restaurar as compras",
+      "purchase_cancelled": "Compra cancelada",
+      "subscription_title": "Taim Pro",
+      "subscription_subtitle": "Escolha o plano ideal. Troque ou cancele quando quiser.",
+      "subscription_monthly": "Mensal",
+      "subscription_annual": "Anual",
+      "subscription_discount": "Economize {{percent}}%",
+      "subscription_monthly_per": "por mês",
+      "subscription_annual_per": "por ano",
+      "subscription_features_title": "O que o Pro inclui",
+      "subscription_feature_1": "Sincronização com criptografia de ponta a ponta: hosts, chaves e senhas são criptografados no dispositivo; o servidor guarda apenas texto cifrado",
+      "subscription_feature_2": "Saldo de IA na nuvem a cada período de cobrança, consumido por uso nos modelos mais populares",
+      "subscription_feature_3": "Sincronização entre dispositivos com a mesma conta Taim; novos dispositivos desbloqueiam com a mesma frase de criptografia",
+      "subscription_cta": "Assinar · {{price}}",
+      "subscription_loading": "Carregando planos…",
+      "subscription_auto_renew": "O pagamento é cobrado da conta do ID Apple na confirmação da compra. A assinatura renova automaticamente, salvo cancelamento até 24 horas antes do fim do período atual. Gerencie em Ajustes do iPhone > ID Apple > Assinaturas.",
+      "subscription_terms": "Termos de Uso",
+      "subscription_privacy": "Política de Privacidade"
     }
   },
   "terminal": {

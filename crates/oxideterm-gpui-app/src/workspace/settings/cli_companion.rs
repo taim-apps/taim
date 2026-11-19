@@ -191,6 +191,10 @@ pub(in crate::workspace) fn cli_companion_install() -> Result<(), String> {
     }
 }
 
+// App Store 构建从不创建或删除这个软链，两个辅助函数随之没有调用者。
+// 守卫条件与上面的调用点保持一致：非 macOS 上即使开启
+// app-store-distribution，仍然走原来的软链逻辑。
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn install_cli_at_path(
     bundle_path: &std::path::Path,
     target: &std::path::Path,
@@ -235,6 +239,7 @@ pub(in crate::workspace) fn cli_companion_uninstall() -> Result<(), String> {
     }
 }
 
+#[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
 fn remove_managed_cli(target: &std::path::Path) -> Result<(), String> {
     if !target.exists() && target.symlink_metadata().is_err() {
         return Ok(());

@@ -22,6 +22,12 @@ impl Render for SessionManagerDrag {
 }
 
 #[derive(Clone)]
+// App Store 构建不构造本地终端条目，但 match 分支保持完整，
+// 避免同一枚举在不同构建下有不同的分支集合。
+#[cfg_attr(
+    feature = "app-store-distribution",
+    allow(dead_code, unused_variables)
+)]
 pub(in crate::workspace) enum SessionManagerDisplayItem {
     Tunnel(TunnelDisplayItem),
     Plugin(oxideterm_connections::PluginConnectionProfile),
@@ -587,85 +593,91 @@ pub(in crate::workspace) fn saved_session_manager_items(
     tunnels: Vec<PersistedForward>,
 ) -> Vec<SessionManagerDisplayItem> {
     let tunnel_hosts = store.connection_infos();
-    store
-        .connection_infos()
-        .into_iter()
-        .map(SessionManagerDisplayItem::Connection)
-        .chain(tunnels.into_iter().filter_map(|forward| {
-            let profile = forward.tunnel.clone()?;
-            let host = tunnel_hosts
-                .iter()
-                .find(|host| Some(host.id.as_str()) == forward.owner_connection_id.as_deref());
-            Some(SessionManagerDisplayItem::Tunnel(TunnelDisplayItem {
-                forward,
-                profile,
-                host: host.cloned(),
-            }))
+    let mut items = Vec::new();
+    items.extend(
+        store
+            .connection_infos()
+            .into_iter()
+            .map(SessionManagerDisplayItem::Connection),
+    );
+    items.extend(tunnels.into_iter().filter_map(|forward| {
+        let profile = forward.tunnel.clone()?;
+        let host = tunnel_hosts
+            .iter()
+            .find(|host| Some(host.id.as_str()) == forward.owner_connection_id.as_deref());
+        Some(SessionManagerDisplayItem::Tunnel(TunnelDisplayItem {
+            forward,
+            profile,
+            host: host.cloned(),
         }))
-        .chain(
-            store
-                .plugin_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Plugin),
-        )
-        .chain(
-            store
-                .serial_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Serial),
-        )
-        .chain(
-            store
-                .ble_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Ble),
-        )
-        .chain(
-            store
-                .local_terminal_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::LocalTerminal),
-        )
-        .chain(
-            store
-                .telnet_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Telnet),
-        )
-        .chain(
-            store
-                .ftp_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Ftp),
-        )
-        .chain(
-            store
-                .mosh_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::Mosh),
-        )
-        .chain(
-            store
-                .standalone_sftp_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::StandaloneSftp),
-        )
-        .chain(
-            store
-                .remote_desktop_profiles()
-                .iter()
-                .cloned()
-                .map(SessionManagerDisplayItem::RemoteDesktop),
-        )
-        .collect()
+    }));
+    items.extend(
+        store
+            .plugin_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Plugin),
+    );
+    items.extend(
+        store
+            .serial_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Serial),
+    );
+    items.extend(
+        store
+            .ble_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Ble),
+    );
+    // App Store 构建没有本地终端，档案列表整体不展示，
+    // 避免用户点进去才发现无法启动。
+    #[cfg(not(feature = "app-store-distribution"))]
+    items.extend(
+        store
+            .local_terminal_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::LocalTerminal),
+    );
+    items.extend(
+        store
+            .telnet_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Telnet),
+    );
+    items.extend(
+        store
+            .ftp_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Ftp),
+    );
+    items.extend(
+        store
+            .mosh_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::Mosh),
+    );
+    items.extend(
+        store
+            .standalone_sftp_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::StandaloneSftp),
+    );
+    items.extend(
+        store
+            .remote_desktop_profiles()
+            .iter()
+            .cloned()
+            .map(SessionManagerDisplayItem::RemoteDesktop),
+    );
+    items
 }
 
 impl WorkspaceApp {

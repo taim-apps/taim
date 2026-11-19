@@ -896,21 +896,18 @@ impl WorkspaceApp {
                 }),
             )
             .on_action(cx.listener(|this, _: &NewTerminal, window, cx| {
-                // App Store builds cannot spawn local shells, so the action is a no-op there.
-                #[cfg(not(feature = "app-store-distribution"))]
+                // App Store 构建派生不了本地进程，入口会返回失败原因而不是静默无响应。
                 let _ = this.create_local_terminal_tab(window, cx);
-                #[cfg(feature = "app-store-distribution")]
-                let _ = &*this;
             }))
             .on_action(cx.listener(
                 |this, action: &oxideterm_gpui_editor::ManageLanguagePlugin, window, cx| {
                     this.open_language_plugin(&action.plugin_id, window, cx);
                 },
             ))
-            .on_action(cx.listener(|this, _: &ShellLauncher, _window, cx| {
+            .on_action(cx.listener(|this, _: &ShellLauncher, _window, _cx| {
                 // App Store builds cannot spawn local shells, so the action is a no-op there.
                 #[cfg(not(feature = "app-store-distribution"))]
-                this.open_local_shell_launcher(cx);
+                this.open_local_shell_launcher(_cx);
                 #[cfg(feature = "app-store-distribution")]
                 let _ = &*this;
             }))
