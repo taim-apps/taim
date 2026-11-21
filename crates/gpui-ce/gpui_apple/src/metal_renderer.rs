@@ -1,3 +1,5 @@
+// OxideTerm modification: resolve `hasUnifiedMemory` through the forwarding
+// target so Xcode's GPU capture proxy does not abort the process.
 use crate::metal_atlas::MetalAtlas;
 use anyhow::{Context as _, Result};
 use block2::RcBlock;
@@ -390,7 +392,8 @@ impl MetalRenderer {
         // https://developer.apple.com/documentation/metal/setting-resource-storage-modes
         // iOS does not support managed resources. Its simulator may report a
         // non-unified host GPU even though resources must still use shared storage.
-        let is_unified_memory = cfg!(target_os = "ios") || device.hasUnifiedMemory();
+        let is_unified_memory =
+            cfg!(target_os = "ios") || has_unified_memory(device.as_ref() as &objc2::runtime::AnyObject);
         // Apple GPU families support memoryless textures, which can significantly reduce
         // memory usage by keeping render targets in on-chip tile memory instead of
         // allocating backing store in system memory.
@@ -1969,6 +1972,47 @@ impl MetalRenderer {
     }
 }
 
+/// Reads `hasUnifiedMemory` from a Metal device, tolerating devices whose class
+/// does not implement the selector.
+///
+/// Xcode's GPU Frame Capture replaces the Metal device with a `CaptureMTLDevice`
+/// proxy that forwards unhandled selectors to the real device at runtime, but
+/// does not list `hasUnifiedMemory` in its own method table. `objc2` verifies
+/// message signatures against that method table in debug builds, so a direct
+/// call aborts the process. Resolving the forwarding target first keeps the
+/// real answer instead of assuming a storage mode.
+fn has_unified_memory(object: &objc2::runtime::AnyObject) -> bool {
+    let selector = objc2::sel!(hasUnifiedMemory);
+
+    // The class implements the selector itself, so the message send is both
+    // correct and checked by `objc2`.
+    if object.class().instance_method(selector).is_some() {
+        // SAFETY: The class implements the selector with a `BOOL` return
+        // type, so the message send is well typed.
+        return unsafe { objc2::msg_send![object, hasUnifiedMemory] };
+    }
+
+    // SAFETY: `forwardingTargetForSelector:` takes one selector and returns
+    // an autoreleased object or nil.
+    let target: Option<&objc2::runtime::AnyObject> =
+        unsafe { objc2::msg_send![object, forwardingTargetForSelector: selector] };
+
+    if let Some(target) = target {
+        if target.class().instance_method(selector).is_some() {
+            // SAFETY: The target implements the selector with a `BOOL` return
+            // type, so the message send is well typed.
+            return unsafe { objc2::msg_send![target, hasUnifiedMemory] };
+        }
+    }
+
+    log::warn!(
+        "Metal device class {} does not implement hasUnifiedMemory; \
+         assuming a discrete GPU with managed storage",
+        object.class().name().to_string_lossy()
+    );
+    false
+}
+
 fn new_command_encoder_for_texture(
     command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
     texture: &ProtocolObject<dyn MTLTexture>,
@@ -3070,5 +3114,87 @@ mod upstream_tests {
         command_buffer.waitUntilCompleted();
         assert_eq!(command_buffer.status(), MTLCommandBufferStatus::Completed);
         assert_eq!(read_texture_to_image(&target_texture).unwrap(), image);
+    }
+}
+
+/// Verifies that `hasUnifiedMemory` is read through the Objective-C forwarding
+/// target when the device class does not list the selector in its own method
+/// table.
+///
+/// Xcode's GPU Frame Capture installs a `CaptureMTLDevice` proxy that forwards
+/// unknown selectors to the real device at runtime, but omits
+/// `hasUnifiedMemory` from its method table. `objc2` verifies message
+/// signatures against that table in debug builds, so reading the property
+/// directly aborts the process. The proxy shape is reproduced here with a
+/// class that implements `forwardingTargetForSelector:` and deliberately
+/// leaves `hasUnifiedMemory` unimplemented.
+#[cfg(test)]
+mod unified_memory_tests {
+    use super::*;
+    use objc2::runtime::{AnyObject, Sel};
+    use objc2::{AnyThread, DefinedClass, define_class, rc::Retained};
+    use objc2_foundation::{NSObject, NSObjectProtocol};
+
+    /// A stand-in for the Xcode capture proxy: it owns the real device and
+    /// forwards selectors to it, but never implements `hasUnifiedMemory`.
+    struct ProxyDeviceIvars {
+        base: Retained<ProtocolObject<dyn MTLDevice>>,
+    }
+
+    define_class!(
+        #[unsafe(super(NSObject))]
+        #[ivars = ProxyDeviceIvars]
+        struct ProxyDevice;
+
+        unsafe impl NSObjectProtocol for ProxyDevice {}
+
+        impl ProxyDevice {
+            #[unsafe(method(forwardingTargetForSelector:))]
+            fn forwarding_target(&self, _selector: Sel) -> Option<&AnyObject> {
+                Some(self.ivars().base.as_ref() as &AnyObject)
+            }
+        }
+    );
+
+    impl ProxyDevice {
+        fn new(base: Retained<ProtocolObject<dyn MTLDevice>>) -> Retained<Self> {
+            let this = Self::alloc().set_ivars(ProxyDeviceIvars { base });
+            // SAFETY: `NSObject`'s `init` is its designated initializer.
+            unsafe { objc2::msg_send![super(this), init] }
+        }
+    }
+
+    #[test]
+    fn reads_unified_memory_through_the_forwarding_target() {
+        let device = MetalRenderer::create_device().unwrap();
+        let proxy = ProxyDevice::new(device.clone());
+
+        // The proxy must genuinely reproduce the condition: the selector is
+        // absent from the class method table, so a direct typed call would
+        // fail `objc2`'s debug-time signature check.
+        assert!(
+            proxy.class().instance_method(objc2::sel!(hasUnifiedMemory)).is_none(),
+            "the proxy must not implement hasUnifiedMemory directly"
+        );
+
+        let unified = has_unified_memory(proxy.as_ref() as &AnyObject);
+
+        // The forwarded value must match the real device's own answer.
+        assert_eq!(unified, device.hasUnifiedMemory());
+    }
+
+    #[test]
+    fn reads_unified_memory_directly_from_a_device_that_implements_it() {
+        let device = MetalRenderer::create_device().unwrap();
+        let object = device.as_ref() as &AnyObject;
+        assert!(
+            object.class().instance_method(objc2::sel!(hasUnifiedMemory)).is_some(),
+            "a real Metal device must implement hasUnifiedMemory"
+        );
+        assert_eq!(
+            has_unified_memory(object),
+            device.hasUnifiedMemory(),
+            "a device implementing the selector must be read directly"
+        );
     }
 }

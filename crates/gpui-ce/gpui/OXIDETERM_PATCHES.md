@@ -261,6 +261,26 @@ The behavior is an independent implementation informed by `zed-industries/zed#60
 reduce it to a window-local boolean because the safety invariant spans arena allocation, generic
 frame dispatch, presentation, IME updates, and multiple windows.
 
+### Metal device property reads through Objective-C forwarding
+
+`crates/gpui-ce/gpui_apple/src/metal_renderer.rs` reads `hasUnifiedMemory` through the helper
+`has_unified_memory` instead of calling `MTLDevice::hasUnifiedMemory` directly. Preserve this
+resolution order:
+
+- when the device's class implements `hasUnifiedMemory`, the message is sent directly;
+- otherwise the selector is resolved through `forwardingTargetForSelector:` and sent to the
+  forwarding target, which must itself implement the selector;
+- when neither applies, the device is treated as having no unified memory and a warning is logged.
+
+The reason is that Xcode's GPU Frame Capture replaces the Metal device with a `CaptureMTLDevice`
+proxy. That proxy forwards unhandled selectors to the real device at runtime, but does not list
+`hasUnifiedMemory` in its own method table. `objc2` verifies message signatures against the
+method table of the receiving class in debug builds, so a direct call aborts the process with
+`invalid message send to -[CaptureMTLDevice hasUnifiedMemory]: method not found`. Only debug
+builds are affected; release builds have no such check. A vendor refresh must not restore the
+direct call, and must not resolve the property by assuming a storage mode, because the forwarding
+target yields the real answer.
+
 ### Metal intermediate texture lifetime
 
 `crates/gpui-ce/gpui_apple/src/metal_renderer.rs` allocates its full-window intermediate
