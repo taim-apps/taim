@@ -116,6 +116,7 @@ fn download_dir_inner() -> Option<PathBuf> {
 }
 
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+#[allow(clippy::disallowed_methods)]
 fn desktop_dir_inner() -> Option<PathBuf> {
     // macOS sandboxes do not rewrite `/Users/<name>/Desktop`. We keep
     // the upstream resolution rather than synthesizing our own home
@@ -130,6 +131,7 @@ fn desktop_dir_inner() -> Option<PathBuf> {
 }
 
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+#[allow(clippy::disallowed_methods)]
 fn document_dir_inner() -> Option<PathBuf> {
     dirs::document_dir()
 }

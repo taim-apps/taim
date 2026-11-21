@@ -207,7 +207,23 @@ mod tests {
             default_private_key_status(&hardware, None),
             Some(DefaultPrivateKeyStatus::Loadable)
         );
-        assert_eq!(super::ssh_key_type_from_name("id_ed25519_sk"), "ED25519-SK");
         let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    #[test]
+    fn ssh_key_type_from_name_distinguishes_security_key_and_algorithm_families() {
+        // `ssh_key_type_from_name` only serves the key listing, which
+        // the sandboxed build disables, so the function itself is
+        // compiled out there. The assertion therefore has to follow
+        // the same gate instead of living in a test that runs in
+        // every build.
+        assert_eq!(super::ssh_key_type_from_name("id_ed25519_sk"), "ED25519-SK");
+        assert_eq!(super::ssh_key_type_from_name("id_ecdsa_sk"), "ECDSA-SK");
+        assert_eq!(super::ssh_key_type_from_name("id_ed25519"), "ED25519");
+        assert_eq!(super::ssh_key_type_from_name("id_ecdsa"), "ECDSA");
+        assert_eq!(super::ssh_key_type_from_name("id_rsa"), "RSA");
+        assert_eq!(super::ssh_key_type_from_name("id_dsa"), "DSA");
+        assert_eq!(super::ssh_key_type_from_name("unknown_key"), "Unknown");
     }
 }
