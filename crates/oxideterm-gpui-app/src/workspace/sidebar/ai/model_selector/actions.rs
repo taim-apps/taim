@@ -280,7 +280,7 @@ impl WorkspaceApp {
             ai.set_model_selector_open(scope, next_open);
         });
         if next_open {
-            // 托管目录是懒加载的：打开选择器时才拉，避免应用启动就发请求。
+            // 目录未到手时补拉：启动预热可能还没回来。
             self.refresh_ai_backend_catalog(cx);
             let providers = self.ai_model_selector_providers(cx);
             let mut active_acp_agent_id = None;

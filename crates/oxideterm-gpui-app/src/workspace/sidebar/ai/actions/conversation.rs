@@ -630,6 +630,16 @@ impl WorkspaceApp {
             }
         }
 
+        // 托管目录尚未到手：先拉目录，挂起这次发送，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::SendDraft,
+                cx,
+            )
+            .is_err()
+        {
+            return;
+        }
         let stream_config = match self.resolve_ai_stream_config(cx) {
             Ok(config) => config,
             Err(error) => {
@@ -1226,6 +1236,16 @@ impl WorkspaceApp {
             cx.notify();
             return;
         }
+        // 托管目录尚未到手：先拉目录，挂起这次重发，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::Regenerate,
+                cx,
+            )
+            .is_err()
+        {
+            return;
+        }
         let stream_config = match self.resolve_ai_stream_config(cx) {
             Ok(config) => config,
             Err(error) => {
@@ -1548,6 +1568,16 @@ impl WorkspaceApp {
             })
             .is_some_and(|message| message.role == AiChatRole::User);
         if !editable {
+            return;
+        }
+        // 托管目录尚未到手：先拉目录，挂起这次重发，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::EditAndResend,
+                cx,
+            )
+            .is_err()
+        {
             return;
         }
         let stream_config = match self.resolve_ai_stream_config(cx) {

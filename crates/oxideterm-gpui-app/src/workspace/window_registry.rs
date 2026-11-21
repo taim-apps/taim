@@ -231,6 +231,7 @@ where
 pub(in crate::workspace) enum AiWindowEffect {
     AcpAgentProbeDeliveryReady,
     AcpModelDiscoveryDeliveryReady,
+    BackendCatalogChanged,
     ChatStreamDeliveryReady,
     CompactionDeliveryReady,
     CompactionStateChanged,
@@ -254,6 +255,7 @@ impl From<&ai_state::AiWorkspaceEvent> for AiWindowEffect {
             ai_state::AiWorkspaceEvent::AcpModelDiscoveryDeliveryReady => {
                 Self::AcpModelDiscoveryDeliveryReady
             }
+            ai_state::AiWorkspaceEvent::BackendCatalogChanged => Self::BackendCatalogChanged,
             ai_state::AiWorkspaceEvent::ChatStreamDeliveryReady => Self::ChatStreamDeliveryReady,
             ai_state::AiWorkspaceEvent::CompactionDeliveryReady => Self::CompactionDeliveryReady,
             ai_state::AiWorkspaceEvent::CompactionStateChanged => Self::CompactionStateChanged,
@@ -287,6 +289,7 @@ impl AiWindowEffect {
             Self::AcpModelDiscoveryDeliveryReady => {
                 ai_state::AiWorkspaceEvent::AcpModelDiscoveryDeliveryReady
             }
+            Self::BackendCatalogChanged => ai_state::AiWorkspaceEvent::BackendCatalogChanged,
             Self::ChatStreamDeliveryReady => ai_state::AiWorkspaceEvent::ChatStreamDeliveryReady,
             Self::CompactionDeliveryReady => ai_state::AiWorkspaceEvent::CompactionDeliveryReady,
             Self::CompactionStateChanged => ai_state::AiWorkspaceEvent::CompactionStateChanged,
@@ -382,6 +385,7 @@ pub(in crate::workspace) enum WorkspaceWindowEffectKey {
 pub(in crate::workspace) enum AiWindowEffectKey {
     AcpAgentProbe,
     AcpModelDiscovery,
+    BackendCatalog,
     ChatStream,
     CompactionDelivery,
     CompactionState,
@@ -411,6 +415,7 @@ impl WorkspaceWindowEffect {
                 AiWindowEffect::AcpModelDiscoveryDeliveryReady => {
                     AiWindowEffectKey::AcpModelDiscovery
                 }
+                AiWindowEffect::BackendCatalogChanged => AiWindowEffectKey::BackendCatalog,
                 AiWindowEffect::ChatStreamDeliveryReady => AiWindowEffectKey::ChatStream,
                 AiWindowEffect::CompactionDeliveryReady => AiWindowEffectKey::CompactionDelivery,
                 AiWindowEffect::CompactionStateChanged => AiWindowEffectKey::CompactionState,

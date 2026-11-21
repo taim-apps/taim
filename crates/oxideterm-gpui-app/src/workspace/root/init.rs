@@ -1030,6 +1030,7 @@ impl WorkspaceApp {
         // 启动时若钥匙串里已有会话,交易监听立刻起来:否则「另一台设备
         // 购买」要等用户先登录一次才闭环。
         workspace.bootstrap_payment_listener(cx);
+        workspace.prewarm_ai_backend_catalog(cx);
         cx.on_release(|workspace, cx| {
             workspace.mosh_plugin_sessions.set_available(false);
             workspace.flush_main_window_state(cx);

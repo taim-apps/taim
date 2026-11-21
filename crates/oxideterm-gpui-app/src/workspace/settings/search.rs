@@ -1076,7 +1076,7 @@ impl WorkspaceApp {
             self.refresh_portable_settings_snapshot(true, cx);
         }
         if tab == SettingsTab::Ai {
-            // 托管目录是懒加载的：进入 AI 页签时才拉，避免应用启动就发请求。
+            // 目录未到手时补拉：启动预热可能还没回来，也可能这次刚切到托管后端。
             self.refresh_ai_backend_catalog(cx);
         }
         if tab == SettingsTab::Knowledge {

@@ -4,3 +4,4 @@ include!("actions/context.rs");
 include!("actions/tools.rs");
 include!("actions/stream.rs");
 include!("actions/lifecycle.rs");
+include!("actions/backend_catalog.rs");

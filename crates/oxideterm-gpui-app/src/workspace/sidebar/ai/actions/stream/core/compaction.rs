@@ -9,6 +9,20 @@ impl WorkspaceApp {
         else {
             return;
         };
+        // 托管目录尚未到手：先拉目录，挂起这次压缩，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::CompactConversation {
+                    conversation_id: conversation_id.clone(),
+                    silent: false,
+                    force: true,
+                },
+                cx,
+            )
+            .is_err()
+        {
+            return;
+        }
         let _ = self.start_ai_compact_conversation_for(conversation_id, false, true, None, cx);
     }
 
@@ -25,6 +39,20 @@ impl WorkspaceApp {
             .iter()
             .find(|conversation| conversation.id == conversation_id)
             .is_none_or(|conversation| conversation.message_count < 6)
+        {
+            return;
+        }
+        // 托管目录尚未到手：先拉目录，挂起这次自动压缩，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::CompactConversation {
+                    conversation_id: conversation_id.to_string(),
+                    silent: true,
+                    force: false,
+                },
+                cx,
+            )
+            .is_err()
         {
             return;
         }
@@ -290,7 +318,28 @@ impl WorkspaceApp {
         else {
             return;
         };
+        // 托管目录尚未到手：先拉目录，挂起这次总结，目录到达后自动重放。
+        if self
+            .gate_ai_backend_catalog(
+                crate::workspace::ai_state::AiPendingBackendAction::SummarizeConversation {
+                    conversation_id: id.clone(),
+                },
+                cx,
+            )
+            .is_err()
+        {
+            return;
+        }
         let _ = self.load_ai_compaction_history(id, true, false, true, None, cx);
+    }
+
+    /// 总结指定会话；挂起的总结在目录到达后按会话编号重放。
+    fn start_ai_summarize_conversation_for(
+        &mut self,
+        conversation_id: String,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = self.load_ai_compaction_history(conversation_id, true, false, true, None, cx);
     }
 
     fn start_ai_summarize_conversation_from_history(

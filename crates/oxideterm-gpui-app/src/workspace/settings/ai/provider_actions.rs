@@ -60,6 +60,11 @@ impl WorkspaceApp {
                 }
                 cx.notify();
             }
+            ai_state::AiWorkspaceEvent::BackendCatalogChanged => {
+                // 托管目录到手：恢复因目录缺失而挂起的发送。
+                self.resume_pending_ai_backend_sends(cx);
+                cx.notify();
+            }
             ai_state::AiWorkspaceEvent::ChatStreamDeliveryReady => {
                 // The window registry has already acquired a live window here. Drain only now so
                 // a failed nested window update cannot discard terminal tool or completion events.

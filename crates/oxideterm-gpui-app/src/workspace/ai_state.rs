@@ -67,9 +67,68 @@ pub(in crate::workspace) struct AiPendingChatStream {
     pub(in crate::workspace) rag_system_prompt: Option<String>,
 }
 
+/// 因托管目录尚未到手而挂起的动作。
+///
+/// 目录是发请求的前置条件：模型标识到后端模型编号的映射只在目录里。挂起时
+/// 不保留输入内容，只记住要重放哪个动作：这些路径在解析模型归属之前都
+/// 不改写用户输入，因此目录到手后重放该动作即可，等价于用户手动再按一次发送。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum AiPendingBackendAction {
+    /// 重放发送草稿。
+    SendDraft,
+    /// 重放重新生成上一条回复。
+    Regenerate,
+    /// 重放编辑并重发。
+    EditAndResend,
+    /// 重放压缩指定会话。
+    ///
+    /// 保留触发方式：用户手动压缩与自动压缩的静默与强制语义不同，
+    /// 重放时按原样恢复才会得到与触发时一致的结果。
+    CompactConversation {
+        conversation_id: String,
+        silent: bool,
+        force: bool,
+    },
+    /// 重放总结指定会话。
+    SummarizeConversation { conversation_id: String },
+}
+
+impl AiPendingBackendAction {
+    /// 同类动作只保留一条。
+    ///
+    /// 同一条输入挂起两次，目录到达后会被发两遍；不同类动作则各自成立，
+    /// 一起挂起不能让其中一条被顶掉。压缩与总结按会话区分：不同会话的压缩
+    /// 是两件独立的事，不能互相顶掉。
+    fn same_kind(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::SendDraft, Self::SendDraft)
+            | (Self::Regenerate, Self::Regenerate)
+            | (Self::EditAndResend, Self::EditAndResend) => true,
+            (
+                Self::CompactConversation {
+                    conversation_id: left, ..
+                },
+                Self::CompactConversation {
+                    conversation_id: right, ..
+                },
+            )
+            | (
+                Self::SummarizeConversation {
+                    conversation_id: left,
+                },
+                Self::SummarizeConversation {
+                    conversation_id: right,
+                },
+            ) => left == right,
+            _ => false,
+        }
+    }
+}
+
 pub(in crate::workspace) enum AiWorkspaceEvent {
     AcpAgentProbeDeliveryReady,
     AcpModelDiscoveryDeliveryReady,
+    BackendCatalogChanged,
     ChatStreamDeliveryReady,
     CompactionDeliveryReady,
     CompactionStateChanged,
@@ -390,6 +449,8 @@ pub(in crate::workspace) struct AiWorkspaceEntity {
     backend_catalog_tx:
         crate::workspace::delivery::ActiveDeliverySender<AiBackendCatalogDelivery>,
     backend_catalog_rx: std::sync::mpsc::Receiver<AiBackendCatalogDelivery>,
+    /// 因托管目录尚未到手而挂起的动作；目录到达后按动作重放。
+    pending_backend_sends: VecDeque<AiPendingBackendAction>,
     /// 托管向量目录缓存；与对话目录分开拉取、分开缓存。
     backend_embedding_catalog: Option<cloud_ai::BackendModelCatalog>,
     backend_embedding_catalog_generation: u64,
@@ -1256,6 +1317,7 @@ impl AiWorkspaceEntity {
             backend_catalog_failure: None,
             backend_catalog_tx,
             backend_catalog_rx,
+            pending_backend_sends: VecDeque::new(),
             backend_embedding_catalog: None,
             backend_embedding_catalog_generation: 0,
             backend_embedding_catalog_loading: false,
@@ -4625,6 +4687,24 @@ impl AiWorkspaceEntity {
         self.backend_embedding_catalog_failure.clone()
     }
 
+    /// 挂起一条等待托管目录的动作。
+    ///
+    /// 同类动作只保留最新的一条：目录到达后重放该动作，重复挂起会让同一条
+    /// 输入被发两次。不同类动作各自成立，一起挂起不能让其中一条被顶掉。
+    pub(in crate::workspace) fn push_pending_backend_send(
+        &mut self,
+        action: AiPendingBackendAction,
+    ) {        self.pending_backend_sends
+            .retain(|pending| !pending.same_kind(&action));
+        self.pending_backend_sends.push_back(action);
+    }
+
+    pub(in crate::workspace) fn take_pending_backend_sends(
+        &mut self,
+    ) -> Vec<AiPendingBackendAction> {
+        self.pending_backend_sends.drain(..).collect()
+    }
+
     fn schedule_backend_catalog_delivery(&self, cx: &mut Context<Self>) {
         let delivery_wake = self.backend_catalog_tx.wake();
         let release_wake = delivery_wake.clone();
@@ -4659,6 +4739,9 @@ impl AiWorkspaceEntity {
             crate::workspace::delivery::USER_ACTION_DELIVERY_BUDGET,
         );
         let delivered = drain.items.len();
+        // 对话目录拉取结束时都要通知工作区：托管路径发请求前靠目录定位模型，
+        // 冷启动时目录尚未在手，发起方靠这个事件恢复挂起的发送。
+        let mut chat_catalog_settled = false;
         for delivery in drain.items {
             match delivery.kind {
                 AiBackendCatalogKind::Chat => {
@@ -4676,6 +4759,7 @@ impl AiWorkspaceEntity {
                             self.backend_catalog_failure = Some(failure);
                         }
                     }
+                    chat_catalog_settled = true;
                 }
                 AiBackendCatalogKind::Embedding => {
                     if delivery.generation != self.backend_embedding_catalog_generation {
@@ -4697,6 +4781,9 @@ impl AiWorkspaceEntity {
         }
         if delivered > 0 {
             cx.notify();
+        }
+        if chat_catalog_settled {
+            cx.emit(AiWorkspaceEvent::BackendCatalogChanged);
         }
         drain.outcome.backlog_remaining
     }
@@ -7753,6 +7840,162 @@ pub(in crate::workspace) mod entity_tests {
         assert!(terminal_inline_wake.is_stopped());
         assert!(chat_stream_wake.is_stopped());
         assert!(compaction_wake.is_stopped());
+    }
+
+    #[gpui::test]
+    fn pending_backend_send_survives_until_the_catalog_arrives(cx: &mut TestAppContext) {
+        // 冷启动时目录尚未到手，发送会被挂起；目录到达后必须能取回同一个动作，
+        // 否则用户的输入会静默消失。
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        entity.update(cx, |entity, _cx| {
+            entity.push_pending_backend_send(AiPendingBackendAction::SendDraft);
+            assert_eq!(
+                entity.take_pending_backend_sends(),
+                vec![AiPendingBackendAction::SendDraft]
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_newer_backend_send_replaces_the_waiting_one(cx: &mut TestAppContext) {
+        // 挂起期间用户又按了一次发送：保留两条会让同一条输入被发两次。
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        entity.update(cx, |entity, _cx| {
+            entity.push_pending_backend_send(AiPendingBackendAction::SendDraft);
+            entity.push_pending_backend_send(AiPendingBackendAction::SendDraft);
+            assert_eq!(
+                entity.take_pending_backend_sends(),
+                vec![AiPendingBackendAction::SendDraft]
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn pending_backend_actions_of_different_kinds_all_survive(cx: &mut TestAppContext) {
+        // 挂起一条发送后又触发压缩：两者是不同的意图，
+        // 顶掉其中一条会让用户的操作凭空消失。
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        entity.update(cx, |entity, _cx| {
+            entity.push_pending_backend_send(AiPendingBackendAction::SendDraft);
+            entity.push_pending_backend_send(AiPendingBackendAction::CompactConversation {
+                conversation_id: "conversation-a".into(),
+                silent: false,
+                force: true,
+            });
+            entity.push_pending_backend_send(AiPendingBackendAction::SummarizeConversation {
+                conversation_id: "conversation-a".into(),
+            });
+            assert_eq!(
+                entity.take_pending_backend_sends(),
+                vec![
+                    AiPendingBackendAction::SendDraft,
+                    AiPendingBackendAction::CompactConversation {
+                        conversation_id: "conversation-a".into(),
+                        silent: false,
+                        force: true,
+                    },
+                    AiPendingBackendAction::SummarizeConversation {
+                        conversation_id: "conversation-a".into(),
+                    },
+                ]
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn pending_compactions_of_different_conversations_both_survive(cx: &mut TestAppContext) {
+        // 两个会话各自压缩：同一类动作按会话区分，
+        // 用一个会话的压缩顶掉另一个会让其中一个永远不执行。
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        entity.update(cx, |entity, _cx| {
+            entity.push_pending_backend_send(AiPendingBackendAction::CompactConversation {
+                conversation_id: "conversation-a".into(),
+                silent: false,
+                force: true,
+            });
+            entity.push_pending_backend_send(AiPendingBackendAction::CompactConversation {
+                conversation_id: "conversation-b".into(),
+                silent: true,
+                force: false,
+            });
+            entity.push_pending_backend_send(AiPendingBackendAction::CompactConversation {
+                conversation_id: "conversation-a".into(),
+                silent: false,
+                force: true,
+            });
+            // 同一会话的第二次挂起顶掉第一次，但两个会话都还在。
+            assert_eq!(
+                entity.take_pending_backend_sends(),
+                vec![
+                    AiPendingBackendAction::CompactConversation {
+                        conversation_id: "conversation-b".into(),
+                        silent: true,
+                        force: false,
+                    },
+                    AiPendingBackendAction::CompactConversation {
+                        conversation_id: "conversation-a".into(),
+                        silent: false,
+                        force: true,
+                    },
+                ]
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_settled_catalog_notifies_the_workspace(cx: &mut TestAppContext) {
+        // 目录到手（或拉取失败）必须发出事件：挂起的发送靠它恢复，
+        // 没有事件就会让用户的输入永远停在挂起状态。
+        let entity = cx.new(|cx| {
+            AiWorkspaceEntity::new(test_runtime(), oxideterm_ai::AiProviderKeyStore::new(), cx)
+        });
+        let settled = Arc::new(AtomicUsize::new(0));
+        let observed = settled.clone();
+        let _subscription = entity.update(cx, |_, cx| {
+            cx.subscribe(&entity, move |_, _, event: &AiWorkspaceEvent, _cx| {
+                if matches!(event, AiWorkspaceEvent::BackendCatalogChanged) {
+                    observed.fetch_add(1, Ordering::AcqRel);
+                }
+            })
+        });
+        let generation = entity.update(cx, |entity, _cx| {
+            entity.backend_catalog_generation = entity.backend_catalog_generation.saturating_add(1);
+            entity.backend_catalog_generation
+        });
+        entity.update(cx, |entity, cx| {
+            let sender = entity.backend_catalog_tx.clone();
+            let _ = sender.send(AiBackendCatalogDelivery {
+                generation,
+                kind: AiBackendCatalogKind::Chat,
+                result: Ok(cloud_ai::BackendModelCatalog::from_entries(vec![
+                    cloud_ai::BackendModelEntry {
+                        id: "model-a".into(),
+                        owned_by: None,
+                        taim_model_id: 7,
+                        taim_platform: "OpenAI".into(),
+                        taim_display_name: "Model A".into(),
+                        taim_protocol: cloud_ai::BackendProtocol::OpenaiCompatible,
+                    },
+                ])),
+            });
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        assert_eq!(settled.load(Ordering::Acquire), 1);
+        cx.read(|cx| {
+            let catalog = entity.read(cx).backend_catalog().cloned();
+            let catalog = catalog.expect("catalog delivered");
+            assert_eq!(catalog.backend_model_id("model-a"), Some(7));
+        });
     }
 }
 
