@@ -450,13 +450,12 @@ pub fn remove_host_key(
 }
 
 fn default_known_hosts_path() -> Result<PathBuf, SshTransportError> {
-    Ok(known_hosts_path_from_ssh_dir(default_ssh_dir()))
-}
-
-fn known_hosts_path_from_ssh_dir(ssh_dir: Option<PathBuf>) -> PathBuf {
-    ssh_dir
-        .map(|ssh_dir| ssh_dir.join("known_hosts"))
-        .unwrap_or_else(|| PathBuf::from("~/.ssh/known_hosts"))
+    let ssh_dir = default_ssh_dir().ok_or_else(|| {
+        SshTransportError::HostKeyCheckFailed(
+            "No writable directory is available for the host trust store".into(),
+        )
+    })?;
+    Ok(ssh_dir.join("known_hosts"))
 }
 
 struct PreflightHandler {
@@ -704,6 +703,44 @@ mod tests {
                 .unwrap_or_default()
                 .as_nanos()
         ))
+    }
+
+    #[test]
+    fn default_known_hosts_path_is_writable_and_absolute() {
+        // Reproduces the launch-context failure where the trust store
+        // path was the literal `~/.ssh/known_hosts`. That path is
+        // relative, so it resolved against the process working
+        // directory; an app bundle launched with `/` as its working
+        // directory then tried to create `/.ssh` on the sealed system
+        // volume and every host-key write failed with EROFS
+        // ("Read-only file system (os error 30)"). The trust store must
+        // be absolute and its parent directory creatable.
+        let path = default_known_hosts_path().unwrap();
+        assert!(
+            path.is_absolute(),
+            "trust store path must be absolute: {}",
+            path.display()
+        );
+        assert!(
+            !path
+                .to_string_lossy()
+                .contains("~/.ssh"),
+            "trust store path must not contain a literal ~ segment: {}",
+            path.display()
+        );
+
+        let parent = path.parent().expect("trust store path has a parent");
+        fs::create_dir_all(parent).unwrap_or_else(|error| {
+            panic!(
+                "trust store directory {} must be creatable: {error}",
+                parent.display()
+            )
+        });
+        assert!(
+            parent.is_dir(),
+            "trust store directory {} must exist",
+            parent.display()
+        );
     }
 
     #[test]

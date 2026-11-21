@@ -19,20 +19,31 @@ pub(crate) fn default_ssh_dir() -> Option<PathBuf> {
         return Some(authorized);
     }
 
-    // App Store build without an authorized `~/.ssh/`: refuse to
-    // touch the host `~/.ssh/` so the process never trips EPERM
-    // when the SSH crate tries to open `known_hosts` or default
-    // identity files. The connection still works as long as the
-    // saved connection supplies an explicit key path, password,
-    // or managed-key material; the SSH crate skips the default-
-    // key fallback when this returns `None`.
+    // App Store build without an authorized `~/.ssh/`: fall back to
+    // the app's own private SSH directory. The host `~/.ssh/` is
+    // unreadable under the sandbox, and a literal `~/.ssh` path would
+    // resolve against the process working directory, which may be a
+    // read-only volume and would surface as EROFS on every host-key
+    // write. The private directory lives beside the other app data,
+    // so it is always writable.
     #[cfg(feature = "app-store-distribution")]
     {
-        return None;
+        return private_ssh_dir();
     }
 
     #[cfg(not(feature = "app-store-distribution"))]
     dirs::home_dir().map(|home| home.join(".ssh"))
+}
+
+/// Returns the app-private SSH directory used when the host `~/.ssh/`
+/// is unavailable.
+///
+/// The path is anchored at the app's own data directory. Anchoring
+/// matters because the trust store is written during host-key learning:
+/// a relative path would resolve against the process working directory.
+#[cfg(feature = "app-store-distribution")]
+fn private_ssh_dir() -> Option<PathBuf> {
+    app_store_distribution::private_ssh_dir()
 }
 
 pub(crate) fn local_home_dir() -> Option<PathBuf> {
@@ -47,31 +58,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_ssh_dir_never_resolves_to_a_relative_path() {
+        // The host trust store is written while a host key is learned.
+        // A relative path would resolve against the process working
+        // directory, which is not writable in every launch context and
+        // surfaces as a spurious EROFS failure on read-only volumes.
+        // Every branch of `default_ssh_dir` must therefore return an
+        // absolute path.
+        let Some(path) = default_ssh_dir() else {
+            return;
+        };
+        assert!(
+            path.is_absolute(),
+            "default SSH dir must be absolute: {}",
+            path.display()
+        );
+    }
+
+    #[cfg(feature = "app-store-distribution")]
+    #[test]
     fn default_ssh_dir_does_not_fall_back_to_host_home_in_app_store_build() {
         // Reproduces the App Store sandbox failure where
         // `KnownHostsStore::load` opens the host `~/.ssh/known_hosts`
         // and trips EPERM. When the build is sandboxed and the user
-        // has not authorized `~/.ssh/`, `default_ssh_dir` must
-        // return `None` so the SSH crate skips the host-home
-        // fallback rather than attempt a sandbox-forbidden read.
+        // has not authorized `~/.ssh/`, `default_ssh_dir` must not
+        // point at the host home.
         //
-        // We do not gate this test on the `app-store-distribution`
-        // feature because `taim-ssh` re-exports the function
-        // in every build; the contract we are pinning is the
-        // `Some(...)` / `None` shape. The non-app-store branch is
-        // covered by the host-home join, which is asserted below
-        // by the negative case.
-        if !cfg!(feature = "app-store-distribution") {
-            // Without the feature the function keeps the legacy
-            // host-home join; nothing to assert here.
-            return;
-        }
         // `authorized_ssh_dir()` is read from the on-disk bookmark
         // blob. The CI sandbox does not write that file, so the
-        // function must return `None`.
-        assert!(
-            default_ssh_dir().is_none(),
-            "App Store build without an authorized ~/.ssh/ must not fall back to the host home"
-        );
+        // function falls back to the app-private directory.
+        let Some(path) = default_ssh_dir() else {
+            return;
+        };
+        let home = dirs::home_dir();
+        let host_ssh = home.as_ref().map(|home| home.join(".ssh"));
+        if let Some(host_ssh) = host_ssh {
+            assert_ne!(
+                path, host_ssh,
+                "App Store build without an authorized ~/.ssh/ must not use the host home"
+            );
+        }
     }
 }

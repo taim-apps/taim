@@ -19,6 +19,16 @@ pub(crate) fn default_ssh_dir() -> PathBuf {
         return authorized;
     }
 
+    // The host `~/.ssh/` is unreadable under the sandbox, and a
+    // literal `~/.ssh` fallback would resolve against the process
+    // working directory, which is not writable in every launch
+    // context. Use the app-private directory instead so imported
+    // keys and the trust store always land on a writable path.
+    #[cfg(feature = "app-store-distribution")]
+    if let Some(private) = app_store_distribution::private_ssh_dir() {
+        return private;
+    }
+
     user_ssh_dir()
 }
 

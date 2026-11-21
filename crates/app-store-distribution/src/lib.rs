@@ -38,7 +38,9 @@
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
 pub mod authorized_ssh_dir;
 pub mod dirs_compat;
+pub mod private_ssh_dir;
 
 #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
 pub use authorized_ssh_dir::authorized_ssh_dir;
 pub use dirs_compat::{desktop_dir, document_dir, download_dir, home_dir};
+pub use private_ssh_dir::private_ssh_dir;
