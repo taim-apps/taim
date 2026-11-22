@@ -93,6 +93,18 @@ impl OnboardingState {
         self.features_expanded = false;
         self.scroll_handle = ScrollHandle::new();
     }
+
+    /// 把引导流程的功能选择写入设置。AI 默认开启，关闭选择必须如实落盘，
+    /// 否则默认值会覆盖用户在引导流程里做出的决定。
+    pub(in crate::workspace) fn apply_ai_choices(&self, settings: &mut PersistedSettings) {
+        settings.ai.enabled = self.ai_opt_in;
+        if self.ai_opt_in {
+            settings.ai.enabled_confirmed = true;
+            if self.tool_use_opt_in {
+                settings.ai.tool_use.enabled = true;
+            }
+        }
+    }
 }
 
 fn disclaimer_accepted_from_settings(settings: &PersistedSettings) -> bool {
@@ -110,6 +122,7 @@ pub(in crate::workspace) enum OnboardingImportState {
 #[cfg(test)]
 mod tests {
     use super::disclaimer_accepted_from_settings;
+    use crate::workspace::onboarding::OnboardingState;
     use oxideterm_settings::PersistedSettings;
 
     #[test]
@@ -129,5 +142,39 @@ mod tests {
             settings.onboarding_completed = false;
             assert!(!disclaimer_accepted_from_settings(&settings));
         }
+    }
+
+    #[test]
+    fn onboarding_ai_choice_is_written_even_when_the_user_disables_it() {
+        let mut settings = PersistedSettings::default();
+        assert!(settings.ai.enabled, "AI 默认开启");
+
+        let mut onboarding = OnboardingState::from_settings(&settings);
+        onboarding.ai_opt_in = false;
+        onboarding.apply_ai_choices(&mut settings);
+
+        assert!(!settings.ai.enabled);
+    }
+
+    #[test]
+    fn onboarding_ai_choice_enables_the_tool_use_switch_only_when_asked() {
+        let mut settings = PersistedSettings::default();
+        let mut onboarding = OnboardingState::from_settings(&settings);
+        onboarding.ai_opt_in = true;
+        onboarding.tool_use_opt_in = true;
+        onboarding.apply_ai_choices(&mut settings);
+
+        assert!(settings.ai.enabled);
+        assert!(settings.ai.enabled_confirmed);
+        assert!(settings.ai.tool_use.enabled);
+
+        let mut settings = PersistedSettings::default();
+        let mut onboarding = OnboardingState::from_settings(&settings);
+        onboarding.ai_opt_in = true;
+        onboarding.tool_use_opt_in = false;
+        onboarding.apply_ai_choices(&mut settings);
+
+        assert!(settings.ai.enabled);
+        assert!(!settings.ai.tool_use.enabled);
     }
 }

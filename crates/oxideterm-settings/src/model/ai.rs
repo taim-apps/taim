@@ -399,7 +399,8 @@ pub struct AiSettings {
 impl Default for AiSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
+            // AI 默认开启；enabled_confirmed 仍为 false，用户重新启用时沿用既有确认流程。
+            enabled: true,
             enabled_confirmed: false,
             base_url: "https://api.openai.com/v1".to_string(),
             model: "gpt-4o-mini".to_string(),
@@ -456,6 +457,15 @@ mod ai_model_tests {
             expires_at_ms: None,
             revision: 1,
         }
+    }
+
+    #[test]
+    fn ai_is_enabled_by_default_for_new_installations() {
+        let settings = AiSettings::default();
+
+        assert!(settings.enabled);
+        // 未确认过时重新启用仍走确认弹窗，默认开启不能吞掉该交互。
+        assert!(!settings.enabled_confirmed);
     }
 
     #[test]

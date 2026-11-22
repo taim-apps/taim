@@ -123,13 +123,7 @@ impl WorkspaceApp {
         let mut next_settings = previous_settings.clone();
         next_settings.onboarding_completed = true;
         next_settings.onboarding_disclaimer_accepted = true;
-        if self.onboarding.ai_opt_in {
-            next_settings.ai.enabled = true;
-            next_settings.ai.enabled_confirmed = true;
-            if self.onboarding.tool_use_opt_in {
-                next_settings.ai.tool_use.enabled = true;
-            }
-        }
+        self.onboarding.apply_ai_choices(&mut next_settings);
         // Publish completion and runtime opt-ins only after the durable file swap succeeds.
         match self.settings_store.replace_and_save(next_settings) {
             Ok(saved) => {
