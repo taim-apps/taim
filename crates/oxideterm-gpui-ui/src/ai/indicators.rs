@@ -7,15 +7,34 @@ use oxideterm_theme::ThemeTokens;
 
 use super::tokens::*;
 
+/// 会话面板的状态标签，可选地带上右上角的状态指示点。
+///
+/// 指示点提示"当前状态需要用户处理"，因此用主题的警示色而不是普通强调色；
+/// 点位落在标签右上角，不占用行内横向空间。
 pub fn ai_status_indicator(
     tokens: &ThemeTokens,
     label: impl Into<String>,
     icon: impl IntoElement,
     active: bool,
+    attention: bool,
 ) -> Div {
     // Tool availability is fixed semantic data. Let the model selector absorb
     // row compression instead of clipping the tool count behind a width cap.
+    let dot = attention.then(|| {
+        // 用面板底色描边，让红点在浅色和深色主题下都能脱离标签背景。
+        div()
+            .absolute()
+            .top(px(-2.0))
+            .right(px(-2.0))
+            .size(px(AI_STATUS_ATTENTION_DOT_SIZE))
+            .rounded_full()
+            .border_1()
+            .border_color(rgb(tokens.ui.bg))
+            .bg(rgb(tokens.ui.error))
+    });
+
     div()
+        .relative()
         .flex()
         .flex_none()
         .items_center()
@@ -39,6 +58,7 @@ pub fn ai_status_indicator(
         })
         .child(div().flex_none().child(icon))
         .child(div().whitespace_nowrap().child(label.into()))
+        .when_some(dot, |indicator, dot| indicator.child(dot))
 }
 
 pub fn ai_safety_indicator(

@@ -50,6 +50,7 @@ pub(super) const AI_CONTEXT_RING_SIZE: f32 = 13.0; // Keep the context gauge sub
 pub(super) const AI_CONTEXT_RING_STROKE_WIDTH: f32 = 1.5; // Preserve a crisp ring without resembling a loading spinner.
 pub(super) const AI_CONTEXT_RING_TRACK_ALPHA: u32 = 0x70; // Leave enough contrast for the colored progress arc to remain distinct.
 pub(super) const AI_SAFETY_INDICATOR_MAX_WIDTH: f32 = 92.0; // Localized safety labels need a little more room than tool status.
+pub(super) const AI_STATUS_ATTENTION_DOT_SIZE: f32 = 6.0; // Keep the attention dot legible without competing with the label text.
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AiTone {

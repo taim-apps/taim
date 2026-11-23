@@ -1058,6 +1058,10 @@ impl WorkspaceApp {
         } else {
             self.i18n.t("ai.tool_status.disabled_short")
         };
+        // 工具调用关闭时模型无法读写文件或执行命令，标签右上角用红点提示，
+        // 点击直接落到 AI 设置的工具页而不是常规页。
+        let tooltip_tokens = self.tokens;
+        let tooltip_text = self.i18n.t("ai.tool_status.open_settings");
         ai_status_indicator(
             &self.tokens,
             label,
@@ -1080,11 +1084,16 @@ impl WorkspaceApp {
                     rgba((self.tokens.ui.text_muted << 8) | 0xb3),
                 )),
             enabled,
+            !enabled,
         )
+        .id("ai-tool-status-indicator")
+        .tooltip(move |_, cx| {
+            oxideterm_gpui_ui::tooltip::tooltip_view(tooltip_tokens, tooltip_text.clone(), None, cx)
+        })
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _event, window, cx| {
-                this.open_ai_settings(window, cx);
+                this.open_ai_tool_settings(window, cx);
                 cx.stop_propagation();
             }),
         )

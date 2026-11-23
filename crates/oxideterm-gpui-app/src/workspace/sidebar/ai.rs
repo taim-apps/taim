@@ -5,7 +5,7 @@ use crate::workspace::ai_state::AiPendingChatStream;
 use crate::workspace::ai_state::{AiChatPopover, AiWorkspaceEntity, AiWorkspaceVisibility};
 use crate::workspace::ime::WorkspaceImeTarget;
 use crate::workspace::*;
-use gpui::{Context, Div, MouseDownEvent, Rgba, Window};
+use gpui::{Context, Div, MouseDownEvent, Rgba, StatefulInteractiveElement, Window};
 use oxideterm_ai::stream_state::*;
 use oxideterm_ai::{
     AiAutocompleteCandidate, AiAutocompleteKind, AiChatMessage, AiChatMessageMetadata, AiChatRole,
@@ -64,7 +64,7 @@ use oxideterm_gpui_ui::{
     },
 };
 use oxideterm_settings::{AcpAgentConfig, AcpAgentRuntimeState, AiActiveBackend, AiThinkingStyle};
-use oxideterm_settings_model::set_ai_model_reasoning_override;
+use oxideterm_settings_model::{AiSettingsPage, set_ai_model_reasoning_override};
 
 const AI_ACP_SESSION_METADATA_KEY: &str = "acp";
 const AI_REASONING_EFFORT_SESSION_METADATA_KEY: &str = "reasoningEffort";

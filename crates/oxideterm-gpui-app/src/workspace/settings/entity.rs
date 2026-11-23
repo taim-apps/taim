@@ -2602,12 +2602,32 @@ mod tests {
 
     use gpui::{AppContext, TestAppContext};
     use oxideterm_settings::PersistedSettings;
-    use oxideterm_settings_model::{SettingsTab, ThemeTarget, theme_editor_from_settings};
+    use oxideterm_settings_model::{
+        AiSettingsPage, SettingsTab, ThemeTarget, theme_editor_from_settings,
+    };
 
     use super::{
         ExternalStoreWatch, KeybindingFileOperationResult, LaunchAtLoginError,
         SettingsWorkspaceEntity, ThemeEditorOperationResult,
     };
+
+    #[gpui::test]
+    fn ai_tool_settings_route_lands_on_the_tools_page_not_the_general_page(
+        cx: &mut TestAppContext,
+    ) {
+        let entity = cx.new(SettingsWorkspaceEntity::new);
+        entity.update(cx, |entity, cx| {
+            entity.set_active_tab(SettingsTab::Ai, cx);
+            entity.set_ai_page(AiSettingsPage::Tools, cx);
+        });
+        entity.read_with(cx, |entity, _cx| {
+            let route = entity.route_snapshot();
+            assert_eq!(route.active_tab, SettingsTab::Ai);
+            // The tool-use toggle lives on the Tools page, so a chat-panel jump
+            // must not leave the user on the General page.
+            assert_eq!(route.ai_page, AiSettingsPage::Tools);
+        });
+    }
 
     struct DropSignal(Arc<AtomicBool>);
 

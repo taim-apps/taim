@@ -333,4 +333,19 @@ impl WorkspaceApp {
         });
         self.open_settings(window, cx);
     }
+
+    /// 从会话面板直接跳到 AI 设置的工具页。
+    ///
+    /// 工具开关位于工具页的"工具调用"卡片里，落到常规页会让用户自己再找一次。
+    pub(in crate::workspace) fn open_ai_tool_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_workspace.update(cx, |settings, cx| {
+            settings.set_active_tab(SettingsTab::Ai, cx);
+            settings.set_ai_page(AiSettingsPage::Tools, cx);
+        });
+        self.open_settings(window, cx);
+    }
 }
