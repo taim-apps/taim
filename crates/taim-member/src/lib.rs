@@ -15,7 +15,6 @@ pub mod callbacks;
 pub mod config;
 pub mod error;
 mod os;
-pub mod vault;
 
 pub use apple::AppleIdCredential;
 pub use backend::account::{
@@ -24,12 +23,12 @@ pub use backend::account::{
 pub use backend::balance::{
     BalanceAccountPayload, BalanceGrantPayload, BalancePagePayload, BalanceTransactionPayload,
     fetch_balance, fetch_balance_grants, fetch_balance_transactions, spawn_balance_fetch,
+    spawn_balance_grants_fetch,
 };
 pub use backend::session::AccountSession;
 pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;
-pub use vault::{VaultClient, VaultStatus};
 
 use crate::apple::web::WebLoginHandle;
 use crate::backend::apple_oauth;

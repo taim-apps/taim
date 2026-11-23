@@ -972,6 +972,9 @@ impl WorkspaceApp {
             payment_listener_task: None,
             sign_in_prompt: sign_in_prompt::SignInPromptState::Closed,
             sign_in_prompt_closed_at: None,
+            vault_gate: vault_gate::VaultGateState::default(),
+            sign_out_confirm: sign_out_confirm::SignOutConfirmState::default(),
+            vault_gate_task: None,
         };
         // App Store sandbox: if the user has previously authorized
         // `~/.ssh/` (the persisted security-scoped bookmark is
@@ -1030,6 +1033,9 @@ impl WorkspaceApp {
         // 启动时若钥匙串里已有会话,交易监听立刻起来:否则「另一台设备
         // 购买」要等用户先登录一次才闭环。
         workspace.bootstrap_payment_listener(cx);
+        // 冷启动也要过加密口令门禁:钥匙串里已有会话的用户同样必须先
+        // 设过口令(或解锁),不能只在新登录这条路上把守。
+        workspace.bootstrap_vault_gate(cx);
         workspace.prewarm_ai_backend_catalog(cx);
         cx.on_release(|workspace, cx| {
             workspace.mosh_plugin_sessions.set_available(false);

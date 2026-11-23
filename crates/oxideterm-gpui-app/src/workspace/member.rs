@@ -276,15 +276,6 @@ fn map_error(err: &TaimMemberError) -> SignInOutcome {
         TaimMemberError::IdentityTokenRejected(_) => SignInOutcome::IdentityTokenRejected,
         TaimMemberError::SessionExpired(_) => SignInOutcome::BackendRejected,
         TaimMemberError::BackendRejected(_) => SignInOutcome::BackendRejected,
-        // 加密列的业务码不会出现在登录链路上(登录只调 oauth-callback),
-        // 但 `TaimMemberError` 是共享枚举,这里必须穷举。它们在 GUI 上与
-        // 其它后端拒绝没有区别,故落到同一个分支;加密列自己的交互流程
-        // 不在本模块的职责内。
-        TaimMemberError::VaultNotInitialized
-        | TaimMemberError::VaultAlreadyInitialized
-        | TaimMemberError::VaultVersionConflict(_)
-        | TaimMemberError::VaultOpUnsupported(_)
-        | TaimMemberError::VaultCredentialsInvalid(_) => SignInOutcome::BackendRejected,
         TaimMemberError::Misconfigured(_) => SignInOutcome::Misconfigured,
         TaimMemberError::Platform(_) => SignInOutcome::Platform,
         TaimMemberError::Other(err) => SignInOutcome::Other(format!("{err:#}")),
@@ -423,7 +414,12 @@ impl super::WorkspaceApp {
                 // 内层是请求结果。任一层失败都静默回落 `—`。
                 let fetched = result.ok().and_then(|inner| inner.ok());
                 if still_signed_in && let Some(payload) = fetched {
+                    let user_id = payload.id;
                     *member_handle.borrow_mut() = Some(payload);
+                    // 身份到手才能按 `user_id` 查钥匙串,门禁的判定依赖它。
+                    // 冷启动路径靠这次取数补齐 `user_id`。
+                    workspace.remember_vault_user_id(user_id);
+                    workspace.refresh_vault_gate(cx);
                 }
                 workspace.member_fetch_task = None;
                 cx.notify();

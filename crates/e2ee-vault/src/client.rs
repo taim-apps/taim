@@ -12,13 +12,13 @@ use handle_api_client::ApiClient;
 // 免得为一个头类型把完整的 reqwest 拉进本 crate。
 use http::header::{HeaderMap, HeaderValue, IF_MATCH};
 
-use crate::config::TaimMemberConfig;
-use crate::error::TaimMemberError;
-use crate::vault::crypto::{
+use crate::config::VaultConfig;
+use crate::error::VaultError;
+use crate::crypto::{
     ENCRYPTED_PRIVATE_KEY_LEN, NONCE_LEN, PUBLIC_KEY_LEN, USER_SALT_LEN,
 };
-use crate::vault::status::VaultOp;
-use crate::vault::types::{
+use crate::status::VaultOp;
+use crate::types::{
     VaultCredentials, VaultCredentialsReq, VaultRecord, VaultRecordReq, VaultStatusResp,
     VaultVersion,
 };
@@ -29,16 +29,16 @@ use crate::vault::types::{
 /// 配置,故克隆成本可以忽略。
 pub struct VaultClient {
     http: ApiClient,
-    config: TaimMemberConfig,
+    config: VaultConfig,
 }
 
 impl VaultClient {
-    pub fn new(http: ApiClient, config: TaimMemberConfig) -> Self {
+    pub fn new(http: ApiClient, config: VaultConfig) -> Self {
         Self { http, config }
     }
 
     /// `GET /app-api/member/auth/vault-status`
-    pub async fn get_vault_status(&self) -> Result<VaultStatusResp, TaimMemberError> {
+    pub async fn get_vault_status(&self) -> Result<VaultStatusResp, VaultError> {
         self.http
             .get_json_with_decode_without_body_logging::<VaultStatusResp>(
                 &self.config.vault_status_url(),
@@ -55,7 +55,7 @@ impl VaultClient {
     /// 能读到最新。
     ///
     /// 响应体含 `user_salt` / `encrypted_private_key`,故走不打印响应体的变体。
-    pub async fn get_credentials(&self) -> Result<VaultCredentials, TaimMemberError> {
+    pub async fn get_credentials(&self) -> Result<VaultCredentials, VaultError> {
         self.http
             .get_json_with_decode_without_body_logging::<VaultCredentials>(
                 &self.config.vault_credentials_url(),
@@ -79,7 +79,7 @@ impl VaultClient {
         public_key: Option<&[u8; PUBLIC_KEY_LEN]>,
         encrypted_private_key: &[u8; ENCRYPTED_PRIVATE_KEY_LEN],
         nonce: &[u8; NONCE_LEN],
-    ) -> Result<VaultVersion, TaimMemberError> {
+    ) -> Result<VaultVersion, VaultError> {
         let body = VaultCredentialsReq {
             op,
             user_salt: user_salt.to_vec(),
@@ -103,7 +103,7 @@ impl VaultClient {
     }
 
     /// `GET /app-api/member/vault/records`
-    pub async fn list_records(&self) -> Result<Vec<VaultRecord>, TaimMemberError> {
+    pub async fn list_records(&self) -> Result<Vec<VaultRecord>, VaultError> {
         self.http
             .get_json_with_decode_without_body_logging::<Vec<VaultRecord>>(
                 &self.config.vault_records_url(),
@@ -125,7 +125,7 @@ impl VaultClient {
         ciphertext: &[u8],
         nonce: &[u8; NONCE_LEN],
         version: u32,
-    ) -> Result<VaultRecord, TaimMemberError> {
+    ) -> Result<VaultRecord, VaultError> {
         let body = VaultRecordReq {
             ciphertext: ciphertext.to_vec(),
             nonce: nonce.to_vec(),
@@ -147,7 +147,7 @@ impl VaultClient {
         &self,
         record_id: &str,
         if_match: u32,
-    ) -> Result<VaultVersion, TaimMemberError> {
+    ) -> Result<VaultVersion, VaultError> {
         self.http
             .delete_with_decode_without_body_logging::<VaultVersion>(
                 &self.config.vault_record_url(record_id),
@@ -162,10 +162,10 @@ impl VaultClient {
 /// 构造 `If-Match` 头。
 ///
 /// 头值是裸整数,不加引号。
-fn if_match_headers(if_match: u32) -> Result<HeaderMap, TaimMemberError> {
+fn if_match_headers(if_match: u32) -> Result<HeaderMap, VaultError> {
     let mut headers = HeaderMap::new();
     let value = HeaderValue::from_str(&if_match.to_string()).map_err(|_| {
-        TaimMemberError::Other(anyhow::anyhow!("vault 版本号无法编码成 If-Match 头"))
+        VaultError::Transport(anyhow::anyhow!("vault 版本号无法编码成 If-Match 头"))
     })?;
     headers.insert(IF_MATCH, value);
     Ok(headers)

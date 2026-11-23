@@ -2815,6 +2815,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
+name = "e2ee-vault"
+version = "2.3.2"
+dependencies = [
+ "anyhow",
+ "base-config",
+ "base64 0.22.1",
+ "handle-api-client",
+ "hkdf 0.12.4",
+ "http",
+ "oxideterm-secret-store",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sodiumoxide",
+ "thiserror 2.0.20",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "ecdsa"
 version = "0.17.0-rc.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7490,6 +7511,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "cloud-ai",
+ "e2ee-vault",
  "embed-resource",
  "fs2",
  "futures",
@@ -11959,20 +11981,16 @@ dependencies = [
  "chrono",
  "futures",
  "handle-api-client",
- "hkdf 0.12.4",
- "http",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-authentication-services",
  "objc2-foundation 0.3.2",
- "oxideterm-secret-store",
  "percent-encoding",
  "process-runtime",
  "rand 0.8.6",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sodiumoxide",
  "thiserror 2.0.20",
  "token-store",
  "tokio",

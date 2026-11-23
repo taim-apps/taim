@@ -54,6 +54,11 @@ pub enum PaymentOperation {
 pub struct PaymentState {
     /// 后端下发的余额账户（按币种）。
     pub balances: Vec<BalanceAccountPayload>,
+    /// 后端下发的余额发放批次。
+    ///
+    /// 它是订阅资格的判定来源：vault 资格与 AI 余额共用同一批次，
+    /// 登出确认要靠它区分「云端有副本」与「云端没有副本」。
+    pub grants: Vec<taim_member::BalanceGrantPayload>,
     /// 商品目录（已按 Apple 渠道过滤）。
     pub catalog: Vec<CatalogEntry>,
     /// 订阅弹窗是否打开。
@@ -100,6 +105,7 @@ impl Default for PaymentState {
     fn default() -> Self {
         Self {
             balances: Vec::new(),
+            grants: Vec::new(),
             catalog: Vec::new(),
             subscription_dialog_open: false,
             operation: None,
@@ -438,8 +444,14 @@ impl WorkspaceApp {
         }
         self.payment.balance_fetch_in_flight = true;
         let task = cx.spawn(async move |weak, cx| {
-            let handle = taim_member::spawn_balance_fetch(process_runtime::api_client(), config);
-            let result = handle.await;
+            // 余额与发放批次一并取：批次是订阅资格的判定来源，
+            // 分成两次请求会让登出确认读到空批次而误判成免费用户。
+            let client = process_runtime::api_client();
+            let grants_config = config.clone();
+            let balance_handle = taim_member::spawn_balance_fetch(client, config);
+            let grants_handle = taim_member::spawn_balance_grants_fetch(client, grants_config);
+            let result = balance_handle.await;
+            let grants_result = grants_handle.await;
             let _ = weak.update(cx, |workspace, cx| {
                 // 会话失效走统一入口：清理无条件先行，保证余额不残留旧账号数据。
                 if matches!(
@@ -460,6 +472,13 @@ impl WorkspaceApp {
                     .is_some_and(|account| account.is_signed_in());
                 if still_signed_in && let Some(accounts) = fetched {
                     workspace.payment.balances = accounts;
+                }
+                // 批次取数失败时保留旧值：确认文案按"有云端副本"处理更安全，
+                // 而空批次会让订阅用户被告知数据永久丢失。
+                if still_signed_in {
+                    if let Ok(Ok(grants)) = grants_result {
+                        workspace.payment.grants = grants;
+                    }
                 }
                 workspace.payment.balance_fetch_in_flight = false;
                 // 合并等待的那次刷新在这里补跑。

@@ -10,5 +10,6 @@ pub use apple_oauth::IssuedSession;
 pub use balance::{
     BalanceAccountPayload, BalanceGrantPayload, BalancePagePayload, BalanceTransactionPayload,
     fetch_balance, fetch_balance_grants, fetch_balance_transactions, spawn_balance_fetch,
+    spawn_balance_grants_fetch,
 };
 pub use session::AccountSession;

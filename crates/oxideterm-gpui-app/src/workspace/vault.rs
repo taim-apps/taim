@@ -1,0 +1,432 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 加密列的工作区级编排。
+//!
+//! 这一层把三件事接在一起：`e2ee-vault` 的协议能力、平台钥匙串的缓存、
+//! 以及工作区的门禁状态。职责边界：
+//!
+//! - `e2ee-vault` 提供加密原语与云端 vault 协议，不认识业务领域类型；
+//! - 本模块决定**什么时候**查状态、什么时候要求口令、什么时候落盘；
+//! - 渲染在 [`super::vault_gate`] 描述的状态上做。
+//!
+//! 门禁的三条入口（登录后、冷启动恢复后、解锁后钥匙串缺失）都汇到
+//! [`WorkspaceApp::refresh_vault_gate`]，避免每条路径各写一遍判定。
+
+use super::*;
+use e2ee_vault::error::VaultError;
+use e2ee_vault::{VaultClient, VaultConfig, VaultKeychain, VaultStatus};
+use oxideterm_gpui_settings_view::SettingsInput;
+use zeroize::Zeroize;
+
+use super::vault_gate::VaultGateStage;
+
+/// 当前登录账号的用户编号。
+///
+/// 钥匙串的三项都以它为键，所以整个会话内必须持有：登出时拿不到它就
+/// 无法确定该删哪三项。
+pub(in crate::workspace) type VaultUserId = i64;
+
+/// 门禁查询的结果。
+enum VaultGateResolution {
+    /// vault 已初始化，钥匙串里有数据密钥：直接放行。
+    Ready,
+    /// vault 未初始化：必须设置加密口令。
+    NeedsSetup,
+    /// vault 已初始化，但钥匙串没有数据密钥：需要解锁。
+    NeedsUnlock,
+}
+
+/// 构造 vault 客户端。
+///
+/// 端点 URL 由 [`VaultConfig`] 自持：它只依赖部署档位，不依赖会员登录配置，
+/// 这样 `e2ee-vault` 不必依赖 `taim-member`。
+///
+/// HTTP 层复用进程期的那一个连接池：认证中间件每次请求都从 `token-store`
+/// 取令牌，所以令牌轮换不需要重建客户端，另建连接池只会浪费资源。
+fn vault_client() -> Option<VaultClient> {
+    let config = base_config::ApiProfile::for_env(base_config::TaimEnv::from_env().ok()?);
+    let http = process_runtime::api_client();
+    Some(VaultClient::new(http.clone(), VaultConfig::new(config)))
+}
+
+/// 判定门禁该走哪条路径。
+///
+/// 先看服务端状态，再看本地钥匙串：只有服务端已初始化且本地缓存齐全，
+/// 才算就绪。服务端未初始化时**不能**因为钥匙串里有残留就放行——那可能
+/// 是上一个账号遗留的缓存。
+fn resolve_gate(
+    status: VaultStatus,
+    keychain: &VaultKeychain,
+    user_id: VaultUserId,
+) -> VaultGateResolution {
+    if status != VaultStatus::Initialized {
+        return VaultGateResolution::NeedsSetup;
+    }
+    match keychain.load_encryption_key(user_id) {
+        Ok(Some(_)) => VaultGateResolution::Ready,
+        // 钥匙串读不出来与没有缓存都要求用户解锁：读失败时静默放行等于
+        // 把「读不到密钥」当成「不需要密钥」。
+        Ok(None) | Err(_) => VaultGateResolution::NeedsUnlock,
+    }
+}
+
+/// 把解锁结果写进钥匙串的三项。
+///
+/// 三项必须一起写：`encrypted_private_key` 缺了 nonce 就解不开，而只写
+/// 其一会让缓存处于半可用状态——比不写更难排查。
+fn store_unlocked_vault(
+    keychain: &VaultKeychain,
+    user_id: VaultUserId,
+    unlocked: &e2ee_vault::UnlockedVault,
+) -> Result<(), VaultError> {
+    keychain.store_encryption_key(user_id, &unlocked.encryption_key)?;
+    keychain.store_encrypted_private_key(
+        user_id,
+        &unlocked.encrypted_private_key,
+        &unlocked.nonce,
+    )?;
+    Ok(())
+}
+
+/// 把服务端错误翻译成门禁阶段。
+///
+/// 「未初始化」与「已初始化」是两个方向相反的事实，必须分开：前者要去设
+/// 口令，后者要去解锁。
+fn stage_for_error(error: &VaultError) -> VaultGateStage {
+    match error {
+        VaultError::NotInitialized => VaultGateStage::RequireSetup,
+        VaultError::AlreadyInitialized => VaultGateStage::RequireUnlock,
+        _ => VaultGateStage::Failed,
+    }
+}
+
+impl super::WorkspaceApp {
+    /// 取走加密口令输入框当前的值。
+    ///
+    /// 与应用锁同一处置：口令的副本只在焦点所在的那一处存在，聚焦时把
+    /// 值从门禁状态搬进工作区草稿，失焦时搬回去。
+    pub(in crate::workspace) fn take_vault_input_value(
+        &mut self,
+        input: SettingsInput,
+    ) -> Option<String> {
+        use SettingsInput;
+        let target = match input {
+            SettingsInput::VaultNewPassword => &mut self.vault_gate.new_password,
+            SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
+            SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
+            _ => return None,
+        };
+        Some(std::mem::take(target))
+    }
+
+    /// 把工作区草稿写回加密口令输入框。
+    fn replace_vault_input_value(
+        &mut self,
+        input: SettingsInput,
+        value: String,
+    ) -> bool {
+        use SettingsInput;
+        let target = match input {
+            SettingsInput::VaultNewPassword => &mut self.vault_gate.new_password,
+            SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
+            SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
+            _ => return false,
+        };
+        // 先擦掉旧副本再写入：否则同一份口令在内存里出现两次。
+        target.zeroize();
+        *target = value;
+        self.vault_gate.error = None;
+        true
+    }
+
+    /// 把聚焦中的加密口令输入提交回门禁状态。
+    pub(in crate::workspace) fn commit_focused_vault_input(&mut self) {
+        use SettingsInput;
+        let Some(input) = self.focused_settings_input.filter(|input| {
+            matches!(
+                input,
+                SettingsInput::VaultNewPassword
+                    | SettingsInput::VaultConfirmPassword
+                    | SettingsInput::VaultUnlockPassword
+            )
+        }) else {
+            return;
+        };
+        let draft = std::mem::take(&mut self.settings_input_draft);
+        let _ = self.replace_vault_input_value(input, draft);
+        self.focused_settings_input = None;
+        self.clear_ime_selection();
+    }
+
+    /// 处理门禁上的按键。
+    ///
+    /// 回车提交当前阶段的动作；其余按键走既有的输入处理，让 IME 合成、
+    /// 选区与删除都能用。
+    pub(in crate::workspace) fn handle_vault_gate_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.defer_active_ime_key(&event.keystroke, window, cx) {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        match self.vault_gate.stage {
+            VaultGateStage::RequireSetup if matches!(key, "enter" | "return") => {
+                self.commit_focused_vault_input();
+                self.submit_vault_setup(cx);
+            }
+            VaultGateStage::RequireUnlock if matches!(key, "enter" | "return") => {
+                self.commit_focused_vault_input();
+                self.submit_vault_unlock(cx);
+            }
+            VaultGateStage::Failed if matches!(key, "enter" | "return") => {
+                self.refresh_vault_gate(cx);
+            }
+            _ => {
+                let _ = self.handle_settings_input_key(event, cx);
+            }
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+
+    /// 门禁是否挡住进入应用。
+    ///
+    /// 只对登录用户生效：非登录用户不设口令，数据沿用现有散落机制。
+    ///
+    /// 登录用户只要还没走到 `Unlocked` 就挡住——包括「判定中」和「判定
+    /// 失败」。放行未判定的状态等于给「必须设口令才能进应用」留了绕过
+    /// 路径：网络一抖就能进。
+    pub(in crate::workspace) fn vault_gate_blocks_entry(&self) -> bool {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in());
+        if !signed_in {
+            return false;
+        }
+        !super::vault_gate::vault_gate_allows_entry(self.vault_gate.stage)
+    }
+
+    /// 冷启动时引导加密口令门禁。
+
+    ///
+    /// 钥匙串里已有会话时，用户就是登录态，必须同样过门禁——只在新登录
+    /// 这条路上把守会留下一条绕过路径。
+    ///
+    /// 这条路径比登录路径多一步：门禁的判定要按 `user_id` 查钥匙串，而
+    /// `user_id` 要等身份取回才知道。所以先取身份，再判定门禁。
+    pub(in crate::workspace) fn bootstrap_vault_gate(&mut self, cx: &mut gpui::Context<Self>) {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in());
+        if !signed_in {
+            return;
+        }
+        self.refresh_account_member(cx);
+        self.refresh_vault_gate(cx);
+    }
+
+    /// 当前账号的用户编号。
+    ///
+    /// 优先用工作区已持有的值；没有时从已取回的成员身份里读。
+    pub(in crate::workspace) fn vault_user_id(&self) -> Option<VaultUserId> {
+        if let Some(user_id) = self.vault_gate.user_id {
+            return Some(user_id);
+        }
+        self.account
+            .as_ref()
+            .and_then(|account| account.member_info())
+            .map(|member| member.id)
+    }
+
+    /// 记住当前账号的用户编号。
+    ///
+    /// 登出清理要用它确定删哪三项钥匙串项，所以必须在会话内一直保留，
+    /// 不能等用时才去取——那时身份可能已经取不到了。
+    pub(in crate::workspace) fn remember_vault_user_id(&mut self, user_id: VaultUserId) {
+        self.vault_gate.user_id = Some(user_id);
+    }
+
+    /// 重新判定门禁状态。
+    ///
+    /// 三条入口都调它：登录后、冷启动恢复会话后、账户状态变化后。
+    /// 重复调用安全：已有请求在途时直接返回，不叠发。
+    pub(in crate::workspace) fn refresh_vault_gate(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.pending {
+            return;
+        }
+        let Some(user_id) = self.vault_user_id() else {
+            // 拿不到用户编号就查不了钥匙串，也判定不了门禁。此时保持
+            // `Undetermined`——门禁不放行，应用停在门禁前而不是绕过去。
+            self.vault_gate.stage = VaultGateStage::Undetermined;
+            cx.notify();
+            return;
+        };
+        self.vault_gate.user_id = Some(user_id);
+        self.vault_gate.stage = VaultGateStage::Checking;
+        self.vault_gate.error = None;
+        self.vault_gate.pending = true;
+        let task = cx.spawn(async move |weak, cx| {
+            let Some(client) = vault_client() else {
+                let _ = weak.update(cx, |workspace, cx| {
+                    workspace.vault_gate.pending = false;
+                    workspace.vault_gate.stage = VaultGateStage::Failed;
+                    cx.notify();
+                });
+                return;
+            };
+            let result = client.get_vault_status().await;
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_gate.pending = false;
+                match result {
+                    Ok(response) => {
+                        let status = response.vault_status;
+                        workspace.vault_gate.status = Some(status);
+                        let keychain = VaultKeychain::new();
+                        workspace.vault_gate.stage = match resolve_gate(status, &keychain, user_id) {
+                            VaultGateResolution::Ready => VaultGateStage::Unlocked,
+                            VaultGateResolution::NeedsSetup => VaultGateStage::RequireSetup,
+                            VaultGateResolution::NeedsUnlock => VaultGateStage::RequireUnlock,
+                        };
+                    }
+                    Err(error) => {
+                        workspace.vault_gate.stage = stage_for_error(&error);
+                        workspace.vault_gate.note_operation_failure();
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_gate_task = Some(task);
+    }
+
+    /// 设置加密口令。
+    ///
+    /// 成功后立刻写钥匙串：下次启动不必再输口令。
+    pub(in crate::workspace) fn submit_vault_setup(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.pending {
+            return;
+        }
+        if self.vault_gate.validate_new_password().is_err() {
+            cx.notify();
+            return;
+        }
+        let Some(user_id) = self.vault_user_id() else {
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        let password = self.vault_gate.take_new_password();
+        self.vault_gate.pending = true;
+        self.vault_gate.error = None;
+        let task = cx.spawn(async move |weak, cx| {
+            let result = match vault_client() {
+                Some(client) => e2ee_vault::initialize_vault(&client, &password).await,
+                None => Err(VaultError::Transport(anyhow::anyhow!(
+                    "无法构造 vault 客户端"
+                ))),
+            };
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_gate.pending = false;
+                match result {
+                    Ok(unlocked) => {
+                        // 设完口令后立即写钥匙串：下次启动不必再输口令。
+                        let keychain = VaultKeychain::new();
+                        if let Err(error) = store_unlocked_vault(&keychain, user_id, &unlocked) {
+                            // 缓存写不进去不影响本次解锁：本次会话仍持有密钥。
+                            // 但下次启动要重输口令，所以要如实告知。
+                            workspace.vault_gate.note_operation_failure();
+                            cx.notify();
+                            let _ = error;
+                            return;
+                        }
+                        // 设完口令后直接进入：口令刚由用户输入，数据密钥已在手。
+                        workspace.vault_gate.stage = VaultGateStage::Unlocked;
+                        workspace.vault_gate.status = Some(VaultStatus::Initialized);
+                    }
+                    Err(error) => {
+                        workspace.vault_gate.stage = stage_for_error(&error);
+                        workspace.vault_gate.note_operation_failure();
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_gate_task = Some(task);
+    }
+
+    /// 用现有加密口令解锁。
+    ///
+    /// 口令错与服务端异常都给同一句提示：区分开等于给攻击者一个判断
+    /// 口令是否正确的侧信道。
+    pub(in crate::workspace) fn submit_vault_unlock(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.pending {
+            return;
+        }
+        let Some(user_id) = self.vault_user_id() else {
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        let password = self.vault_gate.take_unlock_password();
+        self.vault_gate.pending = true;
+        self.vault_gate.error = None;
+        let task = cx.spawn(async move |weak, cx| {
+            let result = match vault_client() {
+                Some(client) => e2ee_vault::unlock_vault(&client, &password).await,
+                None => Err(VaultError::Transport(anyhow::anyhow!(
+                    "无法构造 vault 客户端"
+                ))),
+            };
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_gate.pending = false;
+                match result {
+                    Ok(unlocked) => {
+                        // 解锁成功后立即写钥匙串，使下次启动免输口令。
+                        let keychain = VaultKeychain::new();
+                        if let Err(error) = store_unlocked_vault(&keychain, user_id, &unlocked) {
+                            // 缓存写不进去不影响本次解锁：本次会话仍持有密钥。
+                            // 但下次启动要重输口令，所以要如实告知。
+                            workspace.vault_gate.note_operation_failure();
+                            cx.notify();
+                            let _ = error;
+                            return;
+                        }
+                        workspace.vault_gate.stage = VaultGateStage::Unlocked;
+                    }
+                    Err(error) => {
+                        workspace.vault_gate.stage = match error {
+                            VaultError::NotInitialized => VaultGateStage::RequireSetup,
+                            _ => VaultGateStage::RequireUnlock,
+                        };
+                        workspace.vault_gate.note_unlock_failure();
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_gate_task = Some(task);
+    }
+
+    /// 清理当前账号在钥匙串里的加密列缓存。
+    ///
+    /// 显式登出要删三项：数据密钥、根密钥密文、密文 nonce。`clear` 按
+    /// 用户编号精确删除，不影响同机其它账号。
+    pub(in crate::workspace) fn clear_vault_keychain(&mut self) {
+        let Some(user_id) = self.vault_user_id() else {
+            // 拿不到用户编号时**不能**盲删：可能删掉另一个账号的密钥。
+            // 宁可留下缓存，也不动别人的。
+            return;
+        };
+        let keychain = VaultKeychain::new();
+        let _ = keychain.clear(user_id);
+        self.vault_gate.user_id = None;
+        self.vault_gate.status = None;
+        self.vault_gate.stage = VaultGateStage::Undetermined;
+    }
+}

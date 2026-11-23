@@ -1,0 +1,234 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 加密口令门禁的工作区级状态。
+//!
+//! 门禁的判定只有三条路径，且三条都要过：
+//!
+//! - 路径一：首次登录 → `run_sign_in` 成功后查 vault 状态；
+//! - 路径二：冷启动恢复会话 → `restore_persisted_session` 之后查 vault 状态；
+//! - 路径三：解锁后钥匙串缓存缺失 → 回到解锁页。
+//!
+//! 本模块只持有**状态**与**口令输入**，不发起网络请求，也不管钥匙串。
+//! 网络与钥匙串的编排在 [`super::member`] 侧完成，避免两处各写一遍。
+
+use e2ee_vault::VaultStatus;
+use zeroize::{Zeroize, Zeroizing};
+
+/// 门禁当前所处的阶段。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum VaultGateStage {
+    /// 尚未判定：还没有拿到用户编号，或还没发出状态查询。
+    ///
+    /// 这个阶段**不放行**应用——用户登录后必须先过门禁，未判定不等于已通过。
+    Undetermined,
+    /// 正在查询 vault 状态。
+    Checking,
+    /// vault 未初始化：必须设置加密口令，不可跳过。
+    RequireSetup,
+    /// vault 已初始化，但钥匙串没有数据密钥缓存：需要用户输入口令解锁。
+    RequireUnlock,
+    /// 已解锁：持有数据密钥，可以进入应用。
+    Unlocked,
+    /// 查询失败。此时不能放行——放行等于绕过了门禁。
+    ///
+    /// 失败要可见且可重试，用户不应被永久挡在门外。
+    Failed,
+}
+
+/// 加密口令的强度下限。
+///
+/// 与应用锁的 6 位不同：加密口令是数据密钥的唯一来源，失口令等于数据永久
+/// 不可恢复，因此下限更高。
+pub(in crate::workspace) const VAULT_PASSWORD_MINIMUM_LENGTH: usize = 8;
+
+/// 门禁状态与口令输入。
+pub(in crate::workspace) struct VaultGateState {
+    /// 当前阶段。
+    pub(in crate::workspace) stage: VaultGateStage,
+    /// 当前账号的用户编号。`None` 表示还没取到——此时不能查钥匙串，
+    /// 也不能确定登出时该清哪三项。
+    pub(in crate::workspace) user_id: Option<i64>,
+    /// 服务端报告的 vault 状态。
+    pub(in crate::workspace) status: Option<VaultStatus>,
+    /// 新设的加密口令。
+    ///
+    /// 派生完成后立即丢弃：`Zeroizing` 保证离开作用域时被覆盖。
+    pub(in crate::workspace) new_password: String,
+    /// 新设口令的确认输入。
+    pub(in crate::workspace) confirm_password: String,
+    /// 解锁用的现有口令。
+    pub(in crate::workspace) unlock_password: String,
+    /// 错误提示的 i18n 键（不含前缀）。
+    pub(in crate::workspace) error: Option<String>,
+    /// 请求在途。用于避免重复提交。
+    pub(in crate::workspace) pending: bool,
+}
+
+impl Default for VaultGateState {
+    fn default() -> Self {
+        Self {
+            stage: VaultGateStage::Undetermined,
+            user_id: None,
+            status: None,
+            new_password: String::new(),
+            confirm_password: String::new(),
+            unlock_password: String::new(),
+            error: None,
+            pending: false,
+        }
+    }
+}
+
+impl VaultGateState {
+    /// 清空三个口令输入并覆盖其内存。
+    ///
+    /// 口令不得以普通 `String` 长期驻留：派生完成后必须立即丢弃副本。
+    fn clear_passwords(&mut self) {
+        self.new_password.zeroize();
+        self.new_password.clear();
+        self.confirm_password.zeroize();
+        self.confirm_password.clear();
+        self.unlock_password.zeroize();
+        self.unlock_password.clear();
+    }
+
+    /// 记录一次失败尝试。
+    ///
+    /// 失败提示不区分「口令错」与「密文被篡改」——区分开会给攻击者一个
+    /// 区分口令正确性的侧信道。
+    pub(in crate::workspace) fn note_unlock_failure(&mut self) {
+        self.error = Some("settings_view.account.vault_unlock_failed".to_string());
+    }
+
+    /// 记录一次可重试的操作失败。
+    pub(in crate::workspace) fn note_operation_failure(&mut self) {
+        self.error = Some("settings_view.account.vault_operation_failed".to_string());
+    }
+
+    /// 校验新设口令的强度与一致性。
+    ///
+    /// 返回 `Err` 时错误键已写进 [`Self::error`]，调用方只需渲染。
+    pub(in crate::workspace) fn validate_new_password(&mut self) -> Result<(), ()> {
+        if self.new_password.chars().count() < VAULT_PASSWORD_MINIMUM_LENGTH {
+            self.error = Some("settings_view.account.vault_password_too_weak".to_string());
+            return Err(());
+        }
+        if self.new_password != self.confirm_password {
+            self.error = Some("settings_view.account.vault_password_mismatch".to_string());
+            return Err(());
+        }
+        self.error = None;
+        Ok(())
+    }
+
+    /// 取走新设口令，交给派生流程。
+    ///
+    /// 取走的是**唯一**一份副本：调用方负责在派生完成后让 `Zeroizing` 覆盖它。
+    pub(in crate::workspace) fn take_new_password(&mut self) -> Zeroizing<String> {
+        let password = Zeroizing::new(std::mem::take(&mut self.new_password));
+        self.confirm_password.zeroize();
+        self.confirm_password.clear();
+        password
+    }
+
+    /// 取走解锁口令，交给派生流程。
+    pub(in crate::workspace) fn take_unlock_password(&mut self) -> Zeroizing<String> {
+        Zeroizing::new(std::mem::take(&mut self.unlock_password))
+    }
+}
+
+impl Drop for VaultGateState {
+    fn drop(&mut self) {
+        self.clear_passwords();
+    }
+}
+
+/// 门禁阶段是否允许进入应用。
+///
+/// 只有 [`VaultGateStage::Unlocked`] 放行。其余阶段（含 `Undetermined` 与
+/// `Failed`）都要挡住——放行等于让「必须设口令才能进入应用」这条约束
+/// 存在绕过路径。
+pub(in crate::workspace) fn vault_gate_allows_entry(stage: VaultGateStage) -> bool {
+    stage == VaultGateStage::Unlocked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_unlocked_stage_allows_entry() {
+        // 其余阶段都必须挡住：放行等于让门禁存在绕过路径。
+        assert!(vault_gate_allows_entry(VaultGateStage::Unlocked));
+        for stage in [
+            VaultGateStage::Undetermined,
+            VaultGateStage::Checking,
+            VaultGateStage::RequireSetup,
+            VaultGateStage::RequireUnlock,
+            VaultGateStage::Failed,
+        ] {
+            assert!(
+                !vault_gate_allows_entry(stage),
+                "{stage:?} 必须挡住,不能放行进入应用"
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_password_is_rejected() {
+        let mut state = VaultGateState::default();
+        state.new_password = "short12".to_string();
+        state.confirm_password = "short12".to_string();
+        assert!(state.validate_new_password().is_err());
+        assert_eq!(
+            state.error.as_deref(),
+            Some("settings_view.account.vault_password_too_weak")
+        );
+    }
+
+    #[test]
+    fn mismatched_passwords_are_rejected() {
+        let mut state = VaultGateState::default();
+        state.new_password = "long-enough-password".to_string();
+        state.confirm_password = "long-enough-passwore".to_string();
+        assert!(state.validate_new_password().is_err());
+        assert_eq!(
+            state.error.as_deref(),
+            Some("settings_view.account.vault_password_mismatch")
+        );
+    }
+
+    #[test]
+    fn a_consistent_long_password_is_accepted() {
+        let mut state = VaultGateState::default();
+        state.new_password = "long-enough-password".to_string();
+        state.confirm_password = "long-enough-password".to_string();
+        assert!(state.validate_new_password().is_ok());
+        assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn taking_the_new_password_clears_the_confirmation() {
+        // 确认输入必须随口令一起失效:留着它等于在内存里多留一份口令副本。
+        let mut state = VaultGateState::default();
+        state.new_password = "long-enough-password".to_string();
+        state.confirm_password = "long-enough-password".to_string();
+        let taken = state.take_new_password();
+        assert_eq!(&*taken, "long-enough-password");
+        assert!(state.new_password.is_empty());
+        assert!(state.confirm_password.is_empty());
+    }
+
+    #[test]
+    fn the_unlock_failure_message_does_not_distinguish_the_cause() {
+        // 「口令错」与「密文被篡改」必须给同一句提示:区分开等于给攻击者
+        // 一个判断口令是否正确的侧信道。
+        let mut state = VaultGateState::default();
+        state.note_unlock_failure();
+        assert_eq!(
+            state.error.as_deref(),
+            Some("settings_view.account.vault_unlock_failed")
+        );
+    }
+}

@@ -1,0 +1,30 @@
+[lints]
+workspace = true
+
+[package]
+name = "e2ee-vault"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+# `If-Match` 头用的是 `http::HeaderMap`;`handle-api-client` 也用同一套
+# `http` 版本,直接复用类型,避免两边各带一份不同版本的 `HeaderMap`。
+http.workspace = true
+hkdf.workspace = true
+handle-api-client = { path = "../handle-api-client" }
+base-config = { path = "../base-config" }
+# 加密列的本地缓存走平台 Keychain。
+oxideterm-secret-store = { path = "../oxideterm-secret-store" }
+percent-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sodiumoxide.workspace = true
+thiserror.workspace = true
+zeroize = { workspace = true, features = ["zeroize_derive"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }

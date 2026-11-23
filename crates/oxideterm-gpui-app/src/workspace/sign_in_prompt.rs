@@ -129,6 +129,11 @@ impl WorkspaceApp {
         // 在途购买与目录拉取属于旧账号：旧目录不能继续展示。
         self.payment_task = None;
         self.stop_payment_listener();
+        // 加密列的三项钥匙串缓存属于旧账号:显式登出要删数据密钥、根密钥
+        // 密文与密文 nonce。必须按 `user_id` 精确删,同机其它账号不受影响。
+        self.clear_vault_keychain();
+        // 在途门禁请求属于旧账号:响应回来不能再改门禁状态。
+        self.vault_gate_task = None;
         // 在途登录不取消：会话失效时它可能是正在进行的恢复，取消等于掐掉恢复；
         // 登出路径另行取消。
     }

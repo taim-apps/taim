@@ -69,6 +69,8 @@ mod session_manager;
 mod settings;
 mod sftp;
 mod sign_in_prompt;
+mod sign_out_confirm;
+mod sign_out_confirm_flow;
 mod sidebar;
 mod ssh_tunnels;
 mod standalone_connections;
@@ -84,6 +86,9 @@ mod terminal_git;
 mod terminal_project;
 mod terminal_sync_groups;
 mod terminal_triggers_runtime;
+mod vault;
+mod vault_gate;
+mod vault_gate_screen;
 mod virtual_list;
 mod window_intent;
 mod window_registry;
@@ -1042,6 +1047,18 @@ pub(crate) struct WorkspaceApp {
     /// running so the account-page refresh and the transaction listener
     /// cannot stack duplicate balance requests.
     balance_fetch_task: Option<gpui::Task<()>>,
+    /// 加密口令门禁的状态。
+    ///
+    /// 登录用户必须先设过加密口令（或解锁）才能进入应用。这个状态是
+    /// 唯一的判定来源——渲染不得自行推断「是否已设口令」。
+    vault_gate: vault_gate::VaultGateState,
+    /// 在途的门禁请求。持有着它是为了让重复触发不叠发请求。
+    vault_gate_task: Option<gpui::Task<()>>,
+    /// 登出确认弹窗的状态。
+    ///
+    /// 登出要删本机加密数据，两类用户的代价不同（订阅用户可从云端重下，
+    /// 免费用户永久丢失），所以两类用户走同一段代码但不同文案。
+    sign_out_confirm: sign_out_confirm::SignOutConfirmState,
     /// In-flight payment operation (catalog / purchase / restore). One slot
     /// for all three: they share the StoreKit panel and the balance refresh.
     payment_task: Option<gpui::Task<()>>,

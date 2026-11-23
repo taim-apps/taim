@@ -1,0 +1,332 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 加密口令门禁的全屏遮罩。
+//!
+//! 门禁必须是**全屏遮罩**而不是可关闭的对话框：不可跳过意味着用户没有
+//! 绕过路径。可关闭的弹窗总有一个「关掉」的出口，那就是出口。
+//!
+//! 交互形态复用 `workspace/app_lock.rs` 的锁定屏：同一套卡片、同一套
+//! 口令输入、同一套焦点管理。两者不同的是数据来源——应用锁的密码存在
+//! 工作区设置里，vault 的加密口令从不落盘。
+
+use super::*;
+
+use oxideterm_gpui_settings_view::SettingsInput;
+use oxideterm_gpui_ui::button::ButtonVariant;
+
+use super::vault_gate::{VaultGateStage, VAULT_PASSWORD_MINIMUM_LENGTH};
+
+/// 门禁卡片宽度。
+const VAULT_GATE_CARD_WIDTH: f32 = 420.0;
+
+/// 门禁描述文案宽度。
+const VAULT_GATE_DESCRIPTION_WIDTH: f32 = 360.0;
+
+impl super::WorkspaceApp {
+    /// 渲染加密口令门禁的全屏遮罩。
+    ///
+    /// 只有需要用户操作时才有内容：`Checking` 与 `Undetermined` 渲染一个
+    /// 进度态，`Failed` 渲染重试入口。
+    pub(in crate::workspace) fn render_vault_gate_screen(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let stage = self.vault_gate.stage;
+        let card = oxideterm_gpui_ui::theme_card_surface_shadow(
+            div()
+                .w(px(VAULT_GATE_CARD_WIDTH))
+                .max_w(relative(0.9))
+                .rounded(px(self.tokens.radii.lg))
+                .border_1()
+                .border_color(rgb(self.tokens.ui.border))
+                .bg(rgb(self.tokens.ui.bg_panel))
+                .p(px(28.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(16.0))
+                .child(
+                    div()
+                        .size(px(54.0))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgba((self.tokens.ui.accent << 8) | 0x1f))
+                        .child(Self::render_lucide_icon(
+                            LucideIcon::Lock,
+                            25.0,
+                            rgb(self.tokens.ui.accent),
+                        )),
+                )
+                .child(
+                    div()
+                        .text_size(px(22.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(self.tokens.ui.text))
+                        .child(self.i18n.t(self.vault_gate_title_key(stage))),
+                )
+                .child(
+                    div()
+                        .max_w(px(VAULT_GATE_DESCRIPTION_WIDTH))
+                        .text_center()
+                        .text_size(px(self.tokens.metrics.ui_text_sm))
+                        .text_color(rgb(self.tokens.ui.text_muted))
+                        .child(self.i18n.t(self.vault_gate_description_key(stage))),
+                )
+                .when(
+                    matches!(stage, VaultGateStage::RequireSetup),
+                    |card| card.child(self.render_vault_setup_fields(cx)),
+                )
+                .when(
+                    matches!(stage, VaultGateStage::RequireUnlock),
+                    |card| card.child(self.render_vault_unlock_field(cx)),
+                )
+                .when_some(self.vault_gate.error.clone(), |card, error| {
+                    card.child(self.vault_gate_error_message(error))
+                })
+                .child(self.render_vault_gate_actions(stage, cx)),
+            &self.tokens,
+        );
+
+        div()
+            .id("vault-gate-root")
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            // 遮罩必须不透明：底下若是工作区内容，用户会以为还能点。
+            .bg(rgb(self.tokens.ui.bg))
+            .text_color(rgb(self.tokens.ui.text))
+            .font_family(settings_ui_font_family(
+                &self.settings_store.settings().appearance.ui_font_family,
+            ))
+            .track_focus(&self.focus_handle)
+            .key_context("Workspace")
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                this.handle_vault_gate_key(event, window, cx);
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(24.0))
+                    .child(card),
+            )
+            .child(WorkspaceImeElement::new(
+                cx.entity(),
+                self.focus_handle.clone(),
+                window.window_handle().window_id(),
+            ))
+            .into_any_element()
+    }
+
+    /// 设口令阶段的两个输入框。
+    fn render_vault_setup_fields(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(self.vault_gate_password_field(
+                "settings_view.account.vault_password_label",
+                SettingsInput::VaultNewPassword,
+                cx,
+            ))
+            .child(self.vault_gate_password_field(
+                "settings_view.account.vault_password_confirm_label",
+                SettingsInput::VaultConfirmPassword,
+                cx,
+            ))
+            .child(
+                div()
+                    .w_full()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(self.i18n.t(
+                        "settings_view.account.vault_set_password_loss_warning",
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// 解锁阶段的单个输入框。
+    fn render_vault_unlock_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.vault_gate_password_field(
+                "settings_view.account.vault_password_label",
+                SettingsInput::VaultUnlockPassword,
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    /// 一个带标签的口令输入框。
+    ///
+    /// 复用工作区既有的 `portable_password_input`：它已经把焦点、选区、
+    /// 输入法合成处理好了，另建一套会漏掉 IME 的细节。
+    fn vault_gate_password_field(
+        &mut self,
+        label_key: &str,
+        input: SettingsInput,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let value = self.vault_gate_input_value(input);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(self.i18n.t(label_key)),
+            )
+            .child(self.portable_password_input(input, &value, cx))
+            .into_any_element()
+    }
+
+    /// 取输入框当前的值。
+    ///
+    /// 聚焦中的输入读工作区的草稿（草稿由 IME 适配器持有），未聚焦的读
+    /// 门禁状态里的副本。
+    fn vault_gate_input_value(
+        &self,
+        input: SettingsInput,
+    ) -> String {
+        use SettingsInput;
+        if self.focused_settings_input == Some(input) {
+            return self.settings_input_draft.clone();
+        }
+        match input {
+            SettingsInput::VaultNewPassword => self.vault_gate.new_password.clone(),
+            SettingsInput::VaultConfirmPassword => self.vault_gate.confirm_password.clone(),
+            SettingsInput::VaultUnlockPassword => self.vault_gate.unlock_password.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// 底部的操作区。
+    fn render_vault_gate_actions(
+        &mut self,
+        stage: VaultGateStage,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pending = self.vault_gate.pending;
+        match stage {
+            VaultGateStage::RequireSetup => div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_center()
+                .gap(px(10.0))
+                .child(self.standard_footer_action_button(
+                    if pending {
+                        self.i18n.t("settings_view.account.vault_setting_password")
+                    } else {
+                        self.i18n.t("settings_view.account.vault_set_password")
+                    },
+                    ButtonVariant::Default,
+                    ConfirmDialogAction::Confirm,
+                    pending,
+                    |this, _event, _window, cx| this.submit_vault_setup(cx),
+                    cx,
+                ))
+                .into_any_element(),
+            VaultGateStage::RequireUnlock => div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_center()
+                .gap(px(10.0))
+                .child(self.standard_footer_action_button(
+                    if pending {
+                        self.i18n.t("settings_view.account.vault_unlocking")
+                    } else {
+                        self.i18n.t("settings_view.account.vault_unlock")
+                    },
+                    ButtonVariant::Default,
+                    ConfirmDialogAction::Confirm,
+                    pending,
+                    |this, _event, _window, cx| this.submit_vault_unlock(cx),
+                    cx,
+                ))
+                .into_any_element(),
+            VaultGateStage::Failed => div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_center()
+                .gap(px(10.0))
+                .child(self.standard_footer_action_button(
+                    self.i18n.t("settings_view.account.vault_retry"),
+                    ButtonVariant::Default,
+                    ConfirmDialogAction::Confirm,
+                    pending,
+                    |this, _event, _window, cx| this.refresh_vault_gate(cx),
+                    cx,
+                ))
+                .into_any_element(),
+            _ => div().into_any_element(),
+        }
+    }
+
+    /// 标题文案键。
+    fn vault_gate_title_key(&self, stage: VaultGateStage) -> &'static str {
+        match stage {
+            VaultGateStage::RequireSetup => "settings_view.account.vault_set_password_title",
+            VaultGateStage::RequireUnlock => "settings_view.account.vault_unlock_title",
+            _ => "settings_view.account.vault_section_title",
+        }
+    }
+
+    /// 描述文案键。
+    fn vault_gate_description_key(&self, stage: VaultGateStage) -> &'static str {
+        match stage {
+            VaultGateStage::RequireSetup => {
+                "settings_view.account.vault_set_password_description"
+            }
+            VaultGateStage::RequireUnlock => "settings_view.account.vault_unlock_description",
+            VaultGateStage::Failed => "settings_view.account.vault_operation_failed",
+            _ => "settings_view.account.vault_checking",
+        }
+    }
+
+    /// 错误提示。
+    fn vault_gate_error_message(&self, error: String) -> AnyElement {
+        let message = if error.starts_with("settings_view.") {
+            // 口令强度提示里的下限与校验用的常量同源，避免改了一处漏另一处。
+            self.i18n.t_with(
+                &error,
+                &[(
+                    "min",
+                    &VAULT_PASSWORD_MINIMUM_LENGTH.to_string(),
+                )],
+            )
+        } else {
+            error
+        };
+        div()
+            .w_full()
+            .rounded(px(self.tokens.radii.md))
+            .border_1()
+            .border_color(rgba((self.tokens.ui.error << 8) | 0x4d))
+            .bg(rgba((self.tokens.ui.error << 8) | 0x1a))
+            .px(px(10.0))
+            .py(px(8.0))
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .text_color(rgb(self.tokens.ui.error))
+            .child(message)
+            .into_any_element()
+    }
+}

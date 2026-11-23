@@ -14,11 +14,10 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use taim_member::config::TaimMemberConfig;
-use taim_member::vault::client::VaultClient;
-use taim_member::vault::crypto::{decrypt_record, encrypt_record};
-use taim_member::vault::types::VaultCredentials;
-use taim_member::vault::{initialize_vault, unlock_vault};
+use e2ee_vault::client::VaultClient;
+use e2ee_vault::crypto::{decrypt_record, encrypt_record};
+use e2ee_vault::types::VaultCredentials;
+use e2ee_vault::{initialize_vault, unlock_vault};
 
 /// mock 后端保存的加密列状态。
 #[derive(Default)]
@@ -162,10 +161,10 @@ fn envelope(data: Value) -> String {
 }
 
 fn vault_client_for(addr: SocketAddr) -> VaultClient {
-    let mut config = TaimMemberConfig::for_env(base_config::TaimEnv::Local).unwrap();
-    config.api.backend_base_url = format!("http://{addr}");
-    let http = ApiClient::new(&ClientConfig::from_profile(&config.api)).expect("build api client");
-    VaultClient::new(http, config)
+    let mut profile = base_config::ApiProfile::for_env(base_config::TaimEnv::Local);
+    profile.backend_base_url = format!("http://{addr}");
+    let http = ApiClient::new(&ClientConfig::from_profile(&profile)).expect("build api client");
+    VaultClient::new(http, e2ee_vault::config::VaultConfig::new(profile))
 }
 
 #[tokio::test]
@@ -174,10 +173,9 @@ async fn initialize_then_unlock_yields_a_working_encryption_key() {
     let client = vault_client_for(addr);
 
     // 初始化:mock 后端返回 not_initialized,故解锁前必须先初始化。
-    let version = initialize_vault(&client, "correct horse battery staple")
+    initialize_vault(&client, "correct horse battery staple")
         .await
         .expect("initialize_vault must succeed");
-    assert_eq!(version.vault_version, 1);
 
     // 上传的四个二进制字段长度必须是 16 / 32 / 48 / 24。
     //
@@ -204,9 +202,10 @@ async fn initialize_then_unlock_yields_a_working_encryption_key() {
     assert_eq!(engine.decode(put_body["nonce"].as_str().unwrap()).unwrap().len(), 24);
 
     // 解锁:用同一个密码换出 encryption_key。
-    let encryption_key = unlock_vault(&client, "correct horse battery staple")
+    let unlocked = unlock_vault(&client, "correct horse battery staple")
         .await
         .expect("unlock_vault must succeed");
+    let encryption_key = unlocked.encryption_key;
 
     // 服务端存的凭据必须能被客户端解回私钥并派生出同一个 encryption_key。
     let stored_payload = {
@@ -221,7 +220,7 @@ async fn initialize_then_unlock_yields_a_working_encryption_key() {
     let credentials: VaultCredentials =
         serde_json::from_value(stored_payload).expect("the stored credentials must decode");
 
-    use taim_member::vault::crypto::{
+    use e2ee_vault::crypto::{
         derive_encryption_key, derive_pwd_key, decrypt_private_key,
     };
     let salt: [u8; 16] = credentials.user_salt.try_into().expect("salt is 16 bytes");
@@ -234,6 +233,11 @@ async fn initialize_then_unlock_yields_a_working_encryption_key() {
     let private_key = decrypt_private_key(&epk, &nonce, &pwd_key).expect("decrypt private key");
     let rederived = derive_encryption_key(&private_key).expect("derive encryption key");
     assert_eq!(*rederived, *encryption_key);
+
+    // 解锁结果必须带回本机缓存要写的三项:数据密钥、根密钥密文、密文 nonce。
+    // 缺 nonce 的话,缓存的密文解不开。
+    assert_eq!(unlocked.encrypted_private_key, epk.to_vec());
+    assert_eq!(unlocked.nonce, nonce.to_vec());
 
     // record 加解密字节级 round-trip。
     let plaintext = b"host=example.com\nuser=root\nport=22\n";
@@ -274,7 +278,7 @@ async fn unlocking_an_uninitialized_vault_is_rejected_before_any_credential_read
     assert!(
         matches!(
             err,
-            taim_member::error::TaimMemberError::VaultNotInitialized
+            e2ee_vault::error::VaultError::NotInitialized
         ),
         "未初始化必须落到 VaultNotInitialized,实际: {err:?}"
     );

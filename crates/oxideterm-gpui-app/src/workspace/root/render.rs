@@ -201,6 +201,14 @@ impl WorkspaceApp {
             ));
             return self.render_app_lock_screen(window, cx);
         }
+        // 加密口令门禁:登录用户必须先设过口令(或解锁)才能进应用。
+        // 判定在 `vault_gate` 里,渲染不得自行推断。
+        if self.vault_gate_blocks_entry() {
+            window.set_window_title(&SharedString::from(
+                self.i18n.t("settings_view.account.vault_section_title"),
+            ));
+            return self.render_vault_gate_screen(window, cx);
+        }
         // Confirmation snapshots are immutable frame inputs. Sampling each
         // owner once avoids repeatedly cloning typed payloads during render.
         let ai_chat_confirm_snapshot = self.ai_entity.read(cx).chat_confirm_snapshot();
@@ -1584,6 +1592,12 @@ impl WorkspaceApp {
                 self.sign_in_prompt != sign_in_prompt::SignInPromptState::Closed,
                 |root| {
                     root.child(self.render_sign_in_prompt_dialog(cx))
+                },
+            )
+            .when(
+                self.sign_out_confirm != sign_out_confirm::SignOutConfirmState::Closed,
+                |root| {
+                    root.child(self.render_sign_out_confirm_dialog(cx))
                 },
             )
             .children(overlay_layers)

@@ -90,6 +90,7 @@ members = [
   "crates/oxideterm-x11-forwarding",
   "crates/alacritty-terminal",
   "crates/vte",
+  "crates/e2ee-vault",
   "crates/taim-member",
   "crates/taim-pay",
   "crates/gpui-ce/gpui",

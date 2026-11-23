@@ -839,6 +839,13 @@ impl WorkspaceApp {
                         | SettingsInput::AppLockConfirmPassword
                 ) {
                     self.commit_focused_app_lock_input();
+                } else if matches!(
+                    input,
+                    SettingsInput::VaultNewPassword
+                        | SettingsInput::VaultConfirmPassword
+                        | SettingsInput::VaultUnlockPassword
+                ) {
+                    self.commit_focused_vault_input();
                 } else if self.commit_focused_cloud_sync_input(input, cx) {
                     self.focused_settings_input = None;
                 } else {
@@ -878,6 +885,13 @@ impl WorkspaceApp {
                         | SettingsInput::AppLockConfirmPassword
                 ) {
                     self.commit_focused_app_lock_input();
+                } else if matches!(
+                    input,
+                    SettingsInput::VaultNewPassword
+                        | SettingsInput::VaultConfirmPassword
+                        | SettingsInput::VaultUnlockPassword
+                ) {
+                    self.commit_focused_vault_input();
                 } else if self.commit_focused_cloud_sync_input(input, cx) {
                     self.focused_settings_input = None;
                 } else {
@@ -937,6 +951,14 @@ impl WorkspaceApp {
             ) {
                 self.focused_settings_input = Some(input);
                 self.commit_focused_app_lock_input();
+            } else if matches!(
+                input,
+                SettingsInput::VaultNewPassword
+                    | SettingsInput::VaultConfirmPassword
+                    | SettingsInput::VaultUnlockPassword
+            ) {
+                self.focused_settings_input = Some(input);
+                self.commit_focused_vault_input();
             } else if self.commit_focused_cloud_sync_input(input, cx) {
                 // Cloud Sync fields move out of their Entity while focused, so
                 // every blur boundary must return the owned draft before release.
@@ -1319,11 +1341,19 @@ impl WorkspaceApp {
                 | SettingsInput::AppLockNewPassword
                 | SettingsInput::AppLockConfirmPassword
         );
+        let vault_input = matches!(
+            input,
+            SettingsInput::VaultNewPassword
+                | SettingsInput::VaultConfirmPassword
+                | SettingsInput::VaultUnlockPassword
+        );
         let cloud_sync_input = {
             let cloud_sync = self.cloud_sync.read(cx);
             cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).is_some()
         };
-        if (app_lock_input || cloud_sync_input) && self.focused_settings_input == Some(input) {
+        if (app_lock_input || vault_input || cloud_sync_input)
+            && self.focused_settings_input == Some(input)
+        {
             // Repositioning the caret in a manually owned input must preserve
             // the active draft instead of taking the now-empty backing field.
             self.clear_ime_selection();
@@ -1342,6 +1372,13 @@ impl WorkspaceApp {
                     | SettingsInput::AppLockConfirmPassword
             ) {
                 self.commit_focused_app_lock_input();
+            } else if matches!(
+                previous_input,
+                SettingsInput::VaultNewPassword
+                    | SettingsInput::VaultConfirmPassword
+                    | SettingsInput::VaultUnlockPassword
+            ) {
+                self.commit_focused_vault_input();
             } else if self.commit_focused_cloud_sync_input(previous_input, cx) {
                 self.focused_settings_input = None;
             } else {
@@ -1353,6 +1390,9 @@ impl WorkspaceApp {
         self.settings_input_draft = if app_lock_input {
             // Move the active secret into the editor so only one owner exists.
             self.take_app_lock_input_value(input).unwrap_or_default()
+        } else if vault_input {
+            // 同上：加密口令的副本只在焦点所在的那一处存在。
+            self.take_vault_input_value(input).unwrap_or_default()
         } else if cloud_sync_input {
             // Cloud Sync form values move into the root only while it acts as
             // the focused IME adapter. No second secret buffer is created.
@@ -1533,6 +1573,9 @@ impl WorkspaceApp {
             SettingsInput::AppLockCurrentPassword
             | SettingsInput::AppLockNewPassword
             | SettingsInput::AppLockConfirmPassword => String::new(),
+            SettingsInput::VaultNewPassword
+            | SettingsInput::VaultConfirmPassword
+            | SettingsInput::VaultUnlockPassword => String::new(),
             SettingsInput::ManagedKeyFilePath
             | SettingsInput::ManagedKeyFileName
             | SettingsInput::ManagedKeyFilePassphrase
@@ -1713,6 +1756,9 @@ impl WorkspaceApp {
             SettingsInput::AppLockCurrentPassword
             | SettingsInput::AppLockNewPassword
             | SettingsInput::AppLockConfirmPassword => {}
+            SettingsInput::VaultNewPassword
+            | SettingsInput::VaultConfirmPassword
+            | SettingsInput::VaultUnlockPassword => {}
             SettingsInput::ManagedKeyFilePath
             | SettingsInput::ManagedKeyFileName
             | SettingsInput::ManagedKeyFilePassphrase

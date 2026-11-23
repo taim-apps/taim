@@ -181,6 +181,17 @@ pub fn spawn_balance_fetch(
     process_runtime::spawn(async move { fetch_balance(client, &config).await })
 }
 
+/// 异步拉一次余额发放批次。
+///
+/// 发放批次是订阅资格的判定来源（vault 资格与 AI 余额共用同一批次），
+/// 所以它与余额一并取，避免再发一次请求。
+pub fn spawn_balance_grants_fetch(
+    client: &'static ApiClient,
+    config: TaimMemberConfig,
+) -> tokio::task::JoinHandle<Result<Vec<BalanceGrantPayload>, TaimMemberError>> {
+    process_runtime::spawn(async move { fetch_balance_grants(client, &config).await })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,7 +8,7 @@
 use base64::Engine;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::vault::status::{VaultOp, VaultStatus};
+use crate::status::{VaultOp, VaultStatus};
 
 /// Java 侧 Jackson 对 `byte[]` 的默认序列化是标准 Base64(带 `+` `/` `=`
 /// 填充),不是 base64url。Jackson 不产 base64url,两端都用 base64url 会直接

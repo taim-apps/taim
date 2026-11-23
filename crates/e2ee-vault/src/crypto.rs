@@ -12,7 +12,7 @@ use sha2::Sha256;
 use sodiumoxide::crypto::{kx, pwhash, secretbox};
 use zeroize::Zeroizing;
 
-use crate::error::TaimMemberError;
+use crate::error::VaultError;
 
 /// 派生 `pwd_key` 用的盐长度。与服务端 `member_user_vault.user_salt` 的
 /// `varbinary(16)` 一致。
@@ -53,7 +53,7 @@ pub const HKDF_INFO_VAULT_ENCRYPTION: &[u8] = b"vault-encryption-key-v1";
 ///
 /// 显式调用它是可选的:所有 `crypto_*` 函数内部都会先经过
 /// [`ensure_sodium_initialized`]。
-pub fn init_sodium() -> Result<(), TaimMemberError> {
+pub fn init_sodium() -> Result<(), VaultError> {
     ensure_sodium_initialized()
 }
 
@@ -62,11 +62,11 @@ pub fn init_sodium() -> Result<(), TaimMemberError> {
 /// 放在每个对外的 `crypto_*` 函数入口,而不是依赖调用方记得调用
 /// [`init_sodium`]:漏掉初始化会让 libsodium `abort()` 整个进程,这种失败
 /// 模式必须在库内部堵死。
-fn ensure_sodium_initialized() -> Result<(), TaimMemberError> {
+fn ensure_sodium_initialized() -> Result<(), VaultError> {
     static INIT: std::sync::OnceLock<Result<(), ()>> = std::sync::OnceLock::new();
     match INIT.get_or_init(sodiumoxide::init) {
         Ok(()) => Ok(()),
-        Err(()) => Err(TaimMemberError::Other(anyhow::anyhow!(
+        Err(()) => Err(VaultError::Transport(anyhow::anyhow!(
             "libsodium 初始化失败,加密列不可用"
         ))),
     }
@@ -80,7 +80,7 @@ fn ensure_sodium_initialized() -> Result<(), TaimMemberError> {
 pub fn derive_pwd_key(
     encryption_password: &str,
     user_salt: &[u8; USER_SALT_LEN],
-) -> Result<Zeroizing<[u8; 32]>, TaimMemberError> {
+) -> Result<Zeroizing<[u8; 32]>, VaultError> {
     ensure_sodium_initialized()?;
     let salt = pwhash::argon2id13::Salt(*user_salt);
     let mut key = Zeroizing::new([0u8; 32]);
@@ -92,7 +92,7 @@ pub fn derive_pwd_key(
         pwhash::argon2id13::MEMLIMIT_INTERACTIVE,
     )
     .map_err(|()| {
-        TaimMemberError::Other(anyhow::anyhow!("Argon2id 派生 pwd_key 失败"))
+        VaultError::Transport(anyhow::anyhow!("Argon2id 派生 pwd_key 失败"))
     })?;
     Ok(key)
 }
@@ -102,7 +102,7 @@ pub fn derive_pwd_key(
 /// 输出:(32B private_key, 32B public_key)。个人 vault 场景下 `public_key`
 /// 只入库不参与运算,为 team vault 预留;`private_key` 是 `encryption_key` 的
 /// 派生源。
-pub fn generate_x25519_keypair() -> Result<(Zeroizing<[u8; 32]>, [u8; PUBLIC_KEY_LEN]), TaimMemberError> {
+pub fn generate_x25519_keypair() -> Result<(Zeroizing<[u8; 32]>, [u8; PUBLIC_KEY_LEN]), VaultError> {
     ensure_sodium_initialized()?;
     let (public_key, secret_key) = kx::gen_keypair();
     let mut private_key = Zeroizing::new([0u8; PRIVATE_KEY_LEN]);
@@ -123,18 +123,18 @@ pub fn generate_x25519_keypair() -> Result<(Zeroizing<[u8; 32]>, [u8; PUBLIC_KEY
 pub fn encrypt_private_key(
     private_key: &[u8; PRIVATE_KEY_LEN],
     pwd_key: &[u8; 32],
-) -> Result<([u8; ENCRYPTED_PRIVATE_KEY_LEN], [u8; NONCE_LEN]), TaimMemberError> {
+) -> Result<([u8; ENCRYPTED_PRIVATE_KEY_LEN], [u8; NONCE_LEN]), VaultError> {
     let key = secretbox::Key::from_slice(pwd_key).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
     })?;
     let nonce_bytes = random_nonce()?;
     let nonce = secretbox::Nonce::from_slice(&nonce_bytes).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
     })?;
     let sealed = secretbox::seal(private_key.as_slice(), &nonce, &key);
     if sealed.len() != ENCRYPTED_PRIVATE_KEY_LEN {
         // 布局变了就是跨端硬约定被破坏,必须在上传前失败而不是发出去让服务端解不开。
-        return Err(TaimMemberError::Other(anyhow::anyhow!(
+        return Err(VaultError::Transport(anyhow::anyhow!(
             "encrypted_private_key 长度应为 {ENCRYPTED_PRIVATE_KEY_LEN} 字节,实际 {} 字节",
             sealed.len()
         )));
@@ -154,20 +154,20 @@ pub fn decrypt_private_key(
     encrypted_private_key: &[u8; ENCRYPTED_PRIVATE_KEY_LEN],
     nonce: &[u8; NONCE_LEN],
     pwd_key: &[u8; 32],
-) -> Result<Zeroizing<[u8; PRIVATE_KEY_LEN]>, TaimMemberError> {
+) -> Result<Zeroizing<[u8; PRIVATE_KEY_LEN]>, VaultError> {
     let key = secretbox::Key::from_slice(pwd_key).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
     })?;
     let nonce = secretbox::Nonce::from_slice(nonce).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
     })?;
     let opened = secretbox::open(encrypted_private_key.as_slice(), &nonce, &key).map_err(|()| {
-        TaimMemberError::Other(anyhow::anyhow!(
+        VaultError::Transport(anyhow::anyhow!(
             "解密 private_key 失败:加密密码不正确或密文已损坏"
         ))
     })?;
     if opened.len() != PRIVATE_KEY_LEN {
-        return Err(TaimMemberError::Other(anyhow::anyhow!(
+        return Err(VaultError::Transport(anyhow::anyhow!(
             "解密出的 private_key 长度应为 {PRIVATE_KEY_LEN} 字节,实际 {} 字节",
             opened.len()
         )));
@@ -183,11 +183,11 @@ pub fn decrypt_private_key(
 /// `encryption_key`,这正是"改密码不需要重加密 records"的前提。
 pub fn derive_encryption_key(
     private_key: &[u8; PRIVATE_KEY_LEN],
-) -> Result<Zeroizing<[u8; 32]>, TaimMemberError> {
+) -> Result<Zeroizing<[u8; 32]>, VaultError> {
     let hk = Hkdf::<Sha256>::new(Some(HKDF_SALT), private_key.as_slice());
     let mut key = Zeroizing::new([0u8; 32]);
     hk.expand(HKDF_INFO_VAULT_ENCRYPTION, key.as_mut())
-        .map_err(|_| TaimMemberError::Other(anyhow::anyhow!("HKDF 派生 encryption_key 失败")))?;
+        .map_err(|_| VaultError::Transport(anyhow::anyhow!("HKDF 派生 encryption_key 失败")))?;
     Ok(key)
 }
 
@@ -198,19 +198,19 @@ pub fn derive_encryption_key(
 pub fn encrypt_record(
     plaintext: &[u8],
     encryption_key: &[u8; 32],
-) -> Result<(Vec<u8>, [u8; NONCE_LEN]), TaimMemberError> {
+) -> Result<(Vec<u8>, [u8; NONCE_LEN]), VaultError> {
     if plaintext.len() > MAX_RECORD_PLAINTEXT_LEN {
-        return Err(TaimMemberError::Other(anyhow::anyhow!(
+        return Err(VaultError::Transport(anyhow::anyhow!(
             "record 明文超出上限 {MAX_RECORD_PLAINTEXT_LEN} 字节,实际 {} 字节",
             plaintext.len()
         )));
     }
     let key = secretbox::Key::from_slice(encryption_key).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
     })?;
     let nonce_bytes = random_nonce()?;
     let nonce = secretbox::Nonce::from_slice(&nonce_bytes).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
     })?;
     let sealed = secretbox::seal(plaintext, &nonce, &key);
     Ok((sealed, nonce_bytes))
@@ -223,22 +223,22 @@ pub fn decrypt_record(
     ciphertext: &[u8],
     nonce: &[u8; NONCE_LEN],
     encryption_key: &[u8; 32],
-) -> Result<Zeroizing<Vec<u8>>, TaimMemberError> {
+) -> Result<Zeroizing<Vec<u8>>, VaultError> {
     let key = secretbox::Key::from_slice(encryption_key).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
     })?;
     let nonce = secretbox::Nonce::from_slice(nonce).ok_or_else(|| {
-        TaimMemberError::Other(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
+        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
     })?;
     let opened = secretbox::open(ciphertext, &nonce, &key).map_err(|()| {
-        TaimMemberError::Other(anyhow::anyhow!("解密 record 失败:密钥不匹配或密文已损坏"))
+        VaultError::Transport(anyhow::anyhow!("解密 record 失败:密钥不匹配或密文已损坏"))
     })?;
     Ok(Zeroizing::new(opened))
 }
 
 /// 生成 24B nonce。用 libsodium 的 CSPRNG,不用 `rand`——
 /// nonce 重复会直接摧毁 XSalsa20-Poly1305 的安全性。
-fn random_nonce() -> Result<[u8; NONCE_LEN], TaimMemberError> {
+fn random_nonce() -> Result<[u8; NONCE_LEN], VaultError> {
     ensure_sodium_initialized()?;
     let mut nonce = [0u8; NONCE_LEN];
     sodiumoxide::randombytes::randombytes_into(&mut nonce);
@@ -249,7 +249,7 @@ fn random_nonce() -> Result<[u8; NONCE_LEN], TaimMemberError> {
 ///
 /// 用 libsodium 的 CSPRNG 而不是 `rand`:盐的可预测性会直接削弱
 /// Argon2id 的抗离线爆破能力,而 `rand` 的用途声明并不覆盖这种场景。
-pub fn random_user_salt() -> Result<[u8; USER_SALT_LEN], TaimMemberError> {
+pub fn random_user_salt() -> Result<[u8; USER_SALT_LEN], VaultError> {
     ensure_sodium_initialized()?;
     let mut salt = [0u8; USER_SALT_LEN];
     sodiumoxide::randombytes::randombytes_into(&mut salt);

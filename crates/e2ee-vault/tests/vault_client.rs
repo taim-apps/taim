@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use taim_member::config::TaimMemberConfig;
-use taim_member::vault::client::VaultClient;
-use taim_member::vault::status::VaultOp;
+use e2ee_vault::client::VaultClient;
+use e2ee_vault::status::VaultOp;
 
 /// mock 后端收到的一次请求。
 #[derive(Debug, Clone)]
@@ -130,10 +129,10 @@ fn find_double_crlf(buf: &[u8]) -> Option<usize> {
 
 /// 构造一个指向 mock 后端的客户端与配置。
 fn vault_client_for(addr: SocketAddr) -> VaultClient {
-    let mut config = TaimMemberConfig::for_env(base_config::TaimEnv::Local).unwrap();
-    config.api.backend_base_url = format!("http://{addr}");
-    let http = ApiClient::new(&ClientConfig::from_profile(&config.api)).expect("build api client");
-    VaultClient::new(http, config)
+    let mut profile = base_config::ApiProfile::for_env(base_config::TaimEnv::Local);
+    profile.backend_base_url = format!("http://{addr}");
+    let http = ApiClient::new(&ClientConfig::from_profile(&profile)).expect("build api client");
+    VaultClient::new(http, e2ee_vault::config::VaultConfig::new(profile))
 }
 
 fn envelope(data: Value) -> String {
@@ -367,7 +366,7 @@ async fn a_version_conflict_surfaces_as_the_vault_conflict_variant() {
         .await
         .expect_err("版本冲突必须报错");
     assert!(
-        matches!(err, taim_member::error::TaimMemberError::VaultVersionConflict(code) if code == 1_004_003_102),
+        matches!(err, e2ee_vault::error::VaultError::VersionConflict(code) if code == 1_004_003_102),
         "版本冲突必须落到 VaultVersionConflict,实际: {err:?}"
     );
 }
@@ -391,7 +390,7 @@ async fn an_uninitialized_vault_surfaces_as_the_not_initialized_variant() {
     assert!(
         matches!(
             err,
-            taim_member::error::TaimMemberError::VaultNotInitialized
+            e2ee_vault::error::VaultError::NotInitialized
         ),
         "未初始化必须落到 VaultNotInitialized,实际: {err:?}"
     );

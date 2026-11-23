@@ -290,7 +290,7 @@ impl WorkspaceApp {
             self.i18n.t("settings_view.account.logout").to_string(),
             LucideIcon::Power,
             false,
-            |this, _, _, cx| this.account_sign_out(cx),
+            |this, _, _, cx| this.request_sign_out(cx),
             cx,
         )
     }
@@ -442,18 +442,6 @@ impl WorkspaceApp {
         )
     }
 
-    /// 退出登录:清 session、清 token-store、关闭登录面板在途任务。MVP 不做
-    /// 确认 dialog(spec §3.3),点击即生效。
-    fn account_sign_out(&mut self, cx: &mut Context<Self>) {
-        // 登出与会话失效走同一条清理路径：内容漂移会漏掉某个状态。
-        self.clear_cross_account_state();
-        self.reset_sign_in_prompt();
-        // 在途登录也清掉:它已经完成流程的话,后续不会触发回归;
-        // 未完成的话,等 `begin_taim_member_sign_in` 的 `cx.spawn` 走完后,
-        // 仍会回到 `push_signin_outcome`,用户在通知中心看到失败即可。
-        self.signin_task = None;
-        cx.notify();
-    }
 }
 
 /// 左侧操作槽里的控件槽。

@@ -14,7 +14,7 @@ use base64::Engine;
 use oxideterm_secret_store::NativeSecretStore;
 use zeroize::Zeroizing;
 
-use crate::error::TaimMemberError;
+use crate::error::VaultError;
 
 /// Keychain 的 service 名。与 `token-store` 的 `bearer-token` 项分开。
 const VAULT_KEYCHAIN_SERVICE: &str = "com.taim.vault";
@@ -64,11 +64,11 @@ impl VaultKeychain {
         &self,
         user_id: i64,
         encryption_key: &[u8; 32],
-    ) -> Result<(), TaimMemberError> {
+    ) -> Result<(), VaultError> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(encryption_key);
         self.store_secret(&encryption_key_account(user_id), &encoded)
             .map_err(|err| {
-                TaimMemberError::Other(anyhow::anyhow!(
+                VaultError::Transport(anyhow::anyhow!(
                     "failed to cache the vault encryption key: {err:#}"
                 ))
             })
@@ -78,19 +78,19 @@ impl VaultKeychain {
     pub fn load_encryption_key(
         &self,
         user_id: i64,
-    ) -> Result<Option<Zeroizing<[u8; 32]>>, TaimMemberError> {
+    ) -> Result<Option<Zeroizing<[u8; 32]>>, VaultError> {
         let Some(encoded) = self.load_secret(&encryption_key_account(user_id))? else {
             return Ok(None);
         };
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(encoded.as_bytes())
             .map_err(|err| {
-                TaimMemberError::Other(anyhow::anyhow!(
+                VaultError::Transport(anyhow::anyhow!(
                     "the cached vault encryption key is not valid Base64: {err}"
                 ))
             })?;
         let key: [u8; 32] = decoded.try_into().map_err(|_| {
-            TaimMemberError::Other(anyhow::anyhow!(
+            VaultError::Transport(anyhow::anyhow!(
                 "the cached vault encryption key must be 32 bytes"
             ))
         })?;
@@ -105,7 +105,7 @@ impl VaultKeychain {
         user_id: i64,
         encrypted_private_key: &[u8],
         nonce: &[u8],
-    ) -> Result<(), TaimMemberError> {
+    ) -> Result<(), VaultError> {
         let encoded = base64::engine::general_purpose::STANDARD.encode(encrypted_private_key);
         let encoded_nonce = base64::engine::general_purpose::STANDARD.encode(nonce);
         self.store_secret(&encrypted_private_key_account(user_id), &encoded)?;
@@ -119,7 +119,7 @@ impl VaultKeychain {
     pub fn load_encrypted_private_key(
         &self,
         user_id: i64,
-    ) -> Result<Option<(Vec<u8>, Vec<u8>)>, TaimMemberError> {
+    ) -> Result<Option<(Vec<u8>, Vec<u8>)>, VaultError> {
         let Some(encoded) = self.load_secret(&encrypted_private_key_account(user_id))? else {
             return Ok(None);
         };
@@ -130,14 +130,14 @@ impl VaultKeychain {
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(encoded.as_bytes())
             .map_err(|err| {
-                TaimMemberError::Other(anyhow::anyhow!(
+                VaultError::Transport(anyhow::anyhow!(
                     "the cached encrypted private key is not valid Base64: {err}"
                 ))
             })?;
         let decoded_nonce = base64::engine::general_purpose::STANDARD
             .decode(encoded_nonce.as_bytes())
             .map_err(|err| {
-                TaimMemberError::Other(anyhow::anyhow!(
+                VaultError::Transport(anyhow::anyhow!(
                     "the cached encrypted private key nonce is not valid Base64: {err}"
                 ))
             })?;
@@ -147,7 +147,7 @@ impl VaultKeychain {
     /// 删除该账号的全部缓存项。
     ///
     /// 登出或卸载时调用:缓存项留在盘上就等于把已解锁的凭据留在盘上。
-    pub fn clear(&self, user_id: i64) -> Result<(), TaimMemberError> {
+    pub fn clear(&self, user_id: i64) -> Result<(), VaultError> {
         for account in [
             encryption_key_account(user_id),
             encrypted_private_key_account(user_id),
