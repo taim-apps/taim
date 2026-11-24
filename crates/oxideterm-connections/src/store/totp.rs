@@ -3,10 +3,16 @@ use crate::totp::{
     TotpCredential, TotpError, TotpGenerator, TotpParameters, validate_totp_pattern,
 };
 
+/// TOTP 解析器。
+///
+/// vault 模式下凭据数据在逐记录密文里，整文件里没有 TOTP 元数据。因此
+/// 解析器要同时认这两种落点：挂了 vault 后端就从记录里读，没挂就读整文件。
 #[derive(Clone)]
 pub struct TotpResolver {
     path: PathBuf,
     keychain: ConnectionKeychain,
+    /// vault 后端。非登录用户没有它。
+    vault: Option<std::sync::Arc<super::backend_vault::VaultBackend>>,
 }
 
 #[cfg(test)]
@@ -381,6 +387,23 @@ impl TotpBinding {
 
 impl TotpResolver {
     fn metadata(&self, id: &str) -> Result<TotpCredential, TotpError> {
+        // vault 模式：元数据在记录里。种子也在同一份记录里，因此整文件
+        // 不再是 TOTP 的权威来源。
+        if let Some(vault) = &self.vault {
+            let records = vault.list_records().map_err(|_| TotpError::Unavailable)?;
+            let entry = records
+                .of_kind(super::vault_record::VaultRecordKind::Totp)
+                .into_iter()
+                .find(|entry| entry.entity_id == id)
+                .ok_or(TotpError::Unavailable)?;
+            let credential = super::vault_codec::record_to_totp(entry)
+                .map_err(|_| TotpError::Unavailable)?
+                .0;
+            if !credential.enabled {
+                return Err(TotpError::Unavailable);
+            }
+            return Ok(credential);
+        }
         let bytes = fs::read(&self.path).map_err(|_| TotpError::Unavailable)?;
         let data = decode_connection_store_data(&bytes)
             .map_err(|_| TotpError::Unavailable)?
@@ -401,10 +424,15 @@ impl TotpResolver {
             // Read current metadata on demand so edits and revocation apply to reconnects,
             // without retaining a seed in the long-lived connection registry.
             let credential = self.metadata(id)?;
-            let secret = self
-                .keychain
-                .get(&credential.secret_reference)
-                .map_err(|_| TotpError::Unavailable)?;
+            // vault 模式：种子随记录走，明文字段带值。
+            // 本地模式：种子在受保护存储里，引用字段带 id。
+            let secret = match credential.plaintext_secret.clone() {
+                Some(secret) => secret,
+                None => self
+                    .keychain
+                    .get(&credential.secret_reference)
+                    .map_err(|_| TotpError::Unavailable)?,
+            };
             let generator = TotpGenerator::parse(secret.expose_secret(), credential.parameters)?;
             Ok((credential, generator))
         })();
@@ -441,6 +469,7 @@ impl ConnectionStore {
         TotpResolver {
             path: self.path.clone(),
             keychain: self.keychain.clone(),
+            vault: self.vault.clone(),
         }
     }
 
@@ -530,7 +559,11 @@ impl ConnectionStore {
             let generator = input
                 .map(|secret| TotpGenerator::parse(secret.expose_secret(), parameters))
                 .transpose()?;
-            let reference = if generator.is_some() {
+            // vault 模式：种子随记录走，引用字段恒空，不写钥匙串。
+            let vault_mode = self.is_vault_mode();
+            let reference = if vault_mode {
+                String::new()
+            } else if generator.is_some() {
                 format!("totp:{}", Uuid::new_v4())
             } else {
                 previous
@@ -544,24 +577,52 @@ impl ConnectionStore {
                 .filter(|_| input.is_none())
                 .map(|p| p.secret_revision.clone())
                 .unwrap_or_else(|| Uuid::new_v4().to_string());
-            let credential = TotpCredential {
-                id: id.clone(),
-                name: name.into(),
-                parameters: generator
+            // 没给新种子时沿用旧种子：vault 模式从明文字段取，本地模式从
+            // 钥匙串取。取不到就让保存失败——写成「没有种子」会把用户的
+            // 凭据悄悄清掉。
+            let retained_seed = if input.is_some() {
+                None
+            } else if vault_mode {
+                previous
                     .as_ref()
-                    .map_or(parameters, TotpGenerator::parameters),
-                prompt_pattern: prompt_pattern.into(),
-                enabled,
-                updated_at: Utc::now(),
-                secret_revision,
-                secret_reference: reference.clone(),
+                    .and_then(|credential| credential.plaintext_secret.clone())
+            } else {
+                previous
+                    .as_ref()
+                    .map(|credential| credential.secret_reference.clone())
+                    .filter(|reference| !reference.is_empty())
+                    .and_then(|reference| self.keychain.get_optional(&reference).ok().flatten())
             };
+            let plaintext_secret = match (&generator, retained_seed) {
+                (Some(generator), _) => Some(SecretString::from(generator.encoded_secret())),
+                (None, Some(seed)) => Some(seed),
+                (None, None) => return Err(TotpError::InvalidSecret),
+            };
+            let credential = self::vault_credentials::store_totp_secret(
+                self.credential_placement(),
+                &TotpCredential {
+                    id: id.clone(),
+                    name: name.into(),
+                    parameters: generator
+                        .as_ref()
+                        .map_or(parameters, TotpGenerator::parameters),
+                    prompt_pattern: prompt_pattern.into(),
+                    enabled,
+                    updated_at: Utc::now(),
+                    secret_revision,
+                    secret_reference: reference.clone(),
+                    plaintext_secret: None,
+                },
+                Some(plaintext_secret.as_ref().unwrap()),
+            );
             credential.validate()?;
-            if let Some(generator) = &generator {
-                let secret = SecretString::from(generator.encoded_secret());
-                self.keychain
-                    .store(&reference, &secret)
-                    .map_err(|_| TotpError::SaveFailed)?;
+            if !vault_mode {
+                if let Some(generator) = &generator {
+                    let secret = SecretString::from(generator.encoded_secret());
+                    self.keychain
+                        .store(&reference, &secret)
+                        .map_err(|_| TotpError::SaveFailed)?;
+                }
             }
             let mut candidate = self.clone();
             candidate
@@ -593,7 +654,8 @@ impl ConnectionStore {
                     .push(previous.secret_reference.clone());
             }
             if candidate.save().is_err() {
-                if input.is_some() {
+                // vault 模式没有钥匙串条目可删，删空引用即可。
+                if input.is_some() && !reference.is_empty() {
                     let _ = self.keychain.delete(&reference);
                 }
                 return Err(TotpError::SaveFailed);

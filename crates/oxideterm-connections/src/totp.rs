@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Builder, Secret, Totp};
 use zeroize::Zeroizing;
 
+use crate::SecretString;
+
 pub const DEFAULT_TOTP_PROMPT: &str = r"(?i)^\s*(?:\[\s*)?(?:mfa\s*code|(?:verification|authentication|authenticator|security)\s+code|one[- ]time\s*(?:code|password)|(?:otp|totp)(?:\s*(?:code|password))?|验证码)\s*\]?\s*[:：]?\s*$";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -41,12 +43,19 @@ pub struct TotpCredential {
     pub secret_revision: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) secret_reference: String,
+    /// vault 模式下的种子明文。
+    ///
+    /// 本地模式没有这个字段的用途——种子在钥匙串里。vault 模式下种子随
+    /// 记录走，因此要有一个随对象携带的位置。
+    #[serde(default, skip)]
+    pub(crate) plaintext_secret: Option<SecretString>,
 }
 
 impl TotpCredential {
     pub fn portable(&self) -> Self {
         Self {
             secret_reference: String::new(),
+            plaintext_secret: None,
             ..self.clone()
         }
     }

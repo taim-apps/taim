@@ -1,0 +1,180 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 登录时的本地数据迁移：散落格式 → vault 记录。
+//!
+//! 迁移的**唯一不变量**是「一条不丢」。因此流程固定为四步，顺序不可换：
+//!
+//! 1. 从整文件与四类钥匙串里读出旧数据；
+//! 2. 逐条加密落盘到 `vault-records/`；
+//! 3. **逐条回读并解密，验证等于原值**；
+//! 4. 全部验证通过后，才把整文件改写成只剩「其余数据」。
+//!
+//! 第 3 步是第 4 步的前提。少了它，迁移失败会变成静默丢数据——用户
+//! 看到的只是「主机列表空了」。
+//!
+//! 迁移是**单向**的：完成后整文件里不再有四类实体，权威来源换成 vault
+//! 记录。重试幂等——已存在的 `record_id` 会被同一条内容覆盖，不会重复处理。
+
+use anyhow::{Context, Result, bail};
+
+use super::backend_vault::VaultBackend;
+use super::vault_partition::{ConnectionSecrets, CredentialSources};
+use super::vault_record::VaultRecordSet;
+use super::{ConnectionStore, ConnectionStoreData};
+use crate::SecretString;
+/// 迁移的结果。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MigrationOutcome {
+    /// 没有可迁移的数据：四类实体都是空的。
+    NothingToMigrate,
+    /// 已迁移，值是写出的记录条数。
+    Migrated {
+        /// 写出的记录条数。
+        records: usize,
+    },
+}
+
+/// 把本地散落数据迁移到 vault 记录。
+///
+/// 步骤见模块文档。迁移失败时旧数据原样保留：整文件的改写是最后一步，
+/// 只有全部记录验证通过才会执行。
+pub fn migrate_to_vault(
+    store: &mut ConnectionStore,
+    vault: &VaultBackend,
+) -> Result<MigrationOutcome> {
+    let data = store.snapshot_data();
+    let sources = store.snapshot_credential_sources(&data);
+    migrate_data_to_vault(store, vault, &data, &sources)
+}
+
+/// 用已经读齐的源数据做迁移。
+///
+/// 与 [`migrate_to_vault`] 分开是为了让「读源」与「写目标」两段各自可测：
+/// 迁移失败最常见的原因是读源失败，把它挡在写之前更容易定位。
+pub fn migrate_data_to_vault(
+    store: &mut ConnectionStore,
+    vault: &VaultBackend,
+    data: &ConnectionStoreData,
+    sources: &CredentialSources,
+) -> Result<MigrationOutcome> {
+    if !has_vault_managed_data(data) {
+        return Ok(MigrationOutcome::NothingToMigrate);
+    }
+
+    let records = super::vault_partition::partition(data, sources)?;
+    if records.is_empty() {
+        return Ok(MigrationOutcome::NothingToMigrate);
+    }
+
+    // 写入前先拦超长明文：服务端密文列上限 4096 字节，超限的记录到了
+    // 云端才失败会让用户以为迁移成功。
+    for entry in records.iter() {
+        let plaintext = super::vault_persistence::plaintext_of(entry)?;
+        super::vault_persistence::ensure_plaintext_fits(&entry.record_id, &plaintext)?;
+    }
+
+    // 逐条落盘。写失败的记录让整次迁移失败——半套记录比没有记录更糟。
+    for entry in records.iter() {
+        let plaintext = super::vault_persistence::plaintext_of(entry)?;
+        vault
+            .write_record_stable(&entry.record_id, entry.kind, &plaintext)
+            .with_context(|| format!("failed to write migrated vault record {}", entry.record_id))?;
+    }
+
+    // 逐条回读验证。这一步是「迁完才删旧文件」的前提。
+    verify_records_round_trip(vault, &records)?;
+
+    // 全部验证通过后才切到 vault 模式并改写整文件。
+    //
+    // 内存里的数据换成「从记录集合并回来」的版本：合并把凭据值放回对象的
+    // `plaintext_*` 字段，下一次保存时分区才能把它们重新写进记录。用原来
+    // 那份仍带钥匙串引用的数据会写出没有凭据值的记录——数据从有变成无。
+    let merged = super::vault_persistence::merge_records(&records, &store.snapshot_data())?;
+    let backend = super::backend_vault::VaultBackend::new(store.data_dir()?, vault.encryption_key())?;
+    store.adopt_vault_data(merged, &std::sync::Arc::new(backend))?;
+    Ok(MigrationOutcome::Migrated {
+        records: records.len(),
+    })
+}
+
+/// 逐条回读并验证内容等于原值。
+fn verify_records_round_trip(vault: &VaultBackend, records: &VaultRecordSet) -> Result<()> {
+    for entry in records.iter() {
+        let read_back = vault
+            .read_record(&entry.record_id)
+            .with_context(|| format!("failed to read back vault record {}", entry.record_id))?
+            .ok_or_else(|| {
+                anyhow::anyhow!("迁移后的 vault 记录 {} 读不回来", entry.record_id)
+            })?;
+        if read_back.kind != entry.kind {
+            bail!(
+                "迁移后的 vault 记录 {} 的种类变成了 {:?}",
+                entry.record_id,
+                read_back.kind
+            );
+        }
+        // 比对整条记录的值而不是逐字段：字段级比对要额外维护一份字段
+        // 清单，漏一个字段就等于漏一种丢数据。
+        if read_back.value != entry.value {
+            bail!("迁移后的 vault 记录 {} 内容与原值不一致", entry.record_id);
+        }
+    }
+    Ok(())
+}
+
+/// 四类实体里有没有需要迁移的数据。
+fn has_vault_managed_data(data: &ConnectionStoreData) -> bool {
+    !data.connections.is_empty()
+        || !data.totp_credentials.is_empty()
+        || !data.managed_ssh_keys.is_empty()
+        || !data.local_privilege_credentials.is_empty()
+        || !data.ssh_common_privilege_credentials.is_empty()
+        || data
+            .connections
+            .iter()
+            .any(|connection| !connection.privilege_credentials.is_empty())
+}
+
+/// 收集一台主机的凭据值。
+///
+/// 凭据值可能来自两处：对象自带的 `plaintext_*` 字段，或钥匙串。两者
+/// 都取——对象上有值就用对象上的，没有才去钥匙串找。
+pub(crate) fn connection_secrets_of(
+    store: &ConnectionStore,
+    connection: &super::SavedConnection,
+) -> Result<ConnectionSecrets> {
+    let mut secrets = ConnectionSecrets::default();
+    secrets.auth = super::vault_codec::extract_inline_auth_secret(&connection.auth)
+        .or_else(|| read_secret(store.read_auth_secret(&connection.auth)));
+    let mut proxy_chain = Vec::with_capacity(connection.proxy_chain.len());
+    for hop in &connection.proxy_chain {
+        let secret = super::vault_codec::extract_inline_auth_secret(&hop.auth)
+            .or_else(|| read_secret(store.read_auth_secret(&hop.auth)));
+        proxy_chain.push(secret);
+    }
+    secrets.proxy_chain = proxy_chain;
+    if let super::SavedUpstreamProxyPolicy::Custom { proxy } = &connection.upstream_proxy {
+        secrets.upstream_proxy = super::vault_codec::extract_inline_proxy_secret(proxy)
+            .or_else(|| read_secret(store.read_upstream_proxy_secret(proxy)));
+    }
+    secrets.proxy_command = connection.proxy_command.as_ref().and_then(|command| {
+        command
+            .plaintext_command
+            .as_ref()
+            .map(|secret| secret.expose_secret().to_string())
+    });
+    Ok(secrets)
+}
+
+/// 把受保护存储里的凭据值取成普通字符串。
+///
+/// 值只在这一刻以明文形态存在，随后进 vault 记录的明文载荷。读失败时
+/// 返回 `None`——「读不出值」与「没有值」在迁移结果里表现相同，但不会
+/// 伪造出一个空凭据。
+fn read_secret(secret: Result<Option<SecretString>>) -> Option<String> {
+    secret
+        .ok()
+        .flatten()
+        .map(|secret| secret.expose_secret().to_string())
+}

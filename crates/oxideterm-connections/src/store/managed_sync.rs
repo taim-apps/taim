@@ -32,6 +32,7 @@ impl ManagedSshKeySyncRecord {
                 id,
                 name,
                 secret_id: String::new(),
+                plaintext_private_key: None,
                 fingerprint: fingerprint_public_key(key.public_key()),
                 public_key: public_key_line_from_private_key(&key),
                 requires_passphrase: key.is_encrypted(),
@@ -70,6 +71,11 @@ impl ConnectionStore {
         ))
     }
     pub fn export_managed_key_for_sync(&self, id: &str) -> Result<ManagedSshKeySyncRecord> {
+        // vault 模式下托管私钥由 vault 协议管，不进 cloud-sync 流量：同一份
+        // 记录两个协议都管会出现两个真相来源。
+        if self.is_vault_mode() {
+            bail!("Managed SSH keys are managed by the vault in vault mode");
+        }
         let mut metadata = self.managed_ssh_key_metadata(id)?;
         let private_key = self.resolve_managed_ssh_key_private_key(id)?;
         metadata.secret_id.clear();

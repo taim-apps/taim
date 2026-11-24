@@ -26,6 +26,9 @@ base64.workspace = true
 chacha20poly1305.workspace = true
 chrono.workspace = true
 dirs.workspace = true
+# vault 记录用 `e2ee-vault` 的加解密原语。该 crate 不依赖本 crate，
+# 依赖方向是单向的。
+e2ee-vault = { path = "../e2ee-vault" }
 encoding_rs.workspace = true
 quick-xml.workspace = true
 rand.workspace = true

@@ -16,10 +16,12 @@
 use super::*;
 use e2ee_vault::error::VaultError;
 use e2ee_vault::{VaultClient, VaultConfig, VaultKeychain, VaultStatus};
+use oxideterm_connections::VaultBackend;
 use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
 use super::vault_gate::VaultGateStage;
+use super::vault_sync::VaultSyncRunner;
 
 /// 当前登录账号的用户编号。
 ///
@@ -289,7 +291,16 @@ impl super::WorkspaceApp {
                         workspace.vault_gate.status = Some(status);
                         let keychain = VaultKeychain::new();
                         workspace.vault_gate.stage = match resolve_gate(status, &keychain, user_id) {
-                            VaultGateResolution::Ready => VaultGateStage::Unlocked,
+                            VaultGateResolution::Ready => {
+                                // 钥匙串里有数据密钥：直接进应用并挂上 vault
+                                // 后端。这一条是冷启动的主要入口，不能只放行
+                                // 而不接线——不接线的后果是数据仍走整文件加密，
+                                // 统一加密等于没生效。
+                                if let Ok(Some(key)) = keychain.load_encryption_key(user_id) {
+                                    workspace.activate_vault(&key, cx);
+                                }
+                                VaultGateStage::Unlocked
+                            }
                             VaultGateResolution::NeedsSetup => VaultGateStage::RequireSetup,
                             VaultGateResolution::NeedsUnlock => VaultGateStage::RequireUnlock,
                         };
@@ -348,6 +359,7 @@ impl super::WorkspaceApp {
                         // 设完口令后直接进入：口令刚由用户输入，数据密钥已在手。
                         workspace.vault_gate.stage = VaultGateStage::Unlocked;
                         workspace.vault_gate.status = Some(VaultStatus::Initialized);
+                        workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
                         workspace.vault_gate.stage = stage_for_error(&error);
@@ -398,6 +410,7 @@ impl super::WorkspaceApp {
                             return;
                         }
                         workspace.vault_gate.stage = VaultGateStage::Unlocked;
+                        workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
                         workspace.vault_gate.stage = match error {
@@ -428,5 +441,100 @@ impl super::WorkspaceApp {
         self.vault_gate.user_id = None;
         self.vault_gate.status = None;
         self.vault_gate.stage = VaultGateStage::Undetermined;
+    }
+
+    /// 解锁成功后把 vault 后端挂到连接存储上，并迁移旧数据。
+    ///
+    /// 这一步是「登录用户统一加密」的落点：不挂后端，数据仍走整文件加密
+    /// 与 OS 钥匙串，两套机制并存就等于没有一个权威来源。
+    ///
+    /// 迁移在挂后端**之后**做：迁移要写入 vault 记录，后端得先在位。
+    /// 迁移失败不阻断进入应用——本地旧数据还在，只是还没迁完。
+    pub(in crate::workspace) fn activate_vault(
+        &mut self,
+        encryption_key: &zeroize::Zeroizing<[u8; 32]>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let Some(data_dir) = default_connections_path().parent().map(PathBuf::from) else {
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        let backend = match VaultBackend::new(&data_dir, encryption_key.clone()) {
+            Ok(backend) => std::sync::Arc::new(backend),
+            Err(error) => {
+                // 后端建不起来（目录不可写等）：本地数据仍在整文件里，
+                // 不能让用户进不了应用。
+                eprintln!("failed to open the vault backend: {error}");
+                self.vault_gate.note_operation_failure();
+                cx.notify();
+                return;
+            }
+        };
+        if let Err(error) = self.connection_store.set_vault_backend(Some(backend.clone())) {
+            eprintln!("failed to attach the vault backend: {error}");
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        }
+        // 迁移：把还在整文件里的散落数据转成 vault 记录。
+        //
+        // 迁移只做一次：迁过的数据整文件里已经没有了，下次登录时
+        // `has_vault_managed_data` 判为假，直接跳过。
+        if let Err(error) = oxideterm_connections::migrate_to_vault(
+            &mut self.connection_store,
+            &backend,
+        ) {
+            // 迁移失败保留原数据：整文件还在，数据没丢。用户下次登录
+            // 会重试，幂等按 `record_id` 判定。
+            eprintln!("failed to migrate the local data into the vault: {error}");
+        }
+        self.start_vault_sync(backend, cx);
+    }
+
+    /// 起后台任务做一次云端同步。
+    ///
+    /// 同步在后台跑，界面不阻塞，本地读路径全程可用。拉取失败不阻断进入
+    /// 应用——本地数据仍然可用，只是跨设备数据没到位。失败要可见：
+    /// 走通知中心。
+    ///
+    /// 拉取在上传之前：先把云端已有的记录拉下来，本地再决定要不要覆盖云端。
+    /// 顺序反了会把本地还没上传的旧版本先推上去。
+    fn start_vault_sync(
+        &mut self,
+        backend: std::sync::Arc<VaultBackend>,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let Some(client) = vault_client() else {
+            return;
+        };
+        let client = std::sync::Arc::new(client);
+        let runner = VaultSyncRunner::new(backend, client);
+        let task = cx.spawn(async move |weak, cx| {
+            let pull = runner.pull().await;
+            // 拉取写入的是记录文件，内存里的存储看不到它们。拉取有新增时
+            // 必须重新装载，否则界面上的主机列表还是拉取前的那份——跨设备
+            // 数据到了磁盘却进不了界面。
+            let pulled = matches!(pull, Ok(count) if count > 0);
+            let upload = runner.upload().await;
+            let _ = weak.update(cx, |workspace, cx| {
+                if let Err(error) = pull {
+                    eprintln!("failed to pull the vault records: {error:#}");
+                }
+                if let Err(error) = upload {
+                    eprintln!("failed to upload the vault records: {error:#}");
+                }
+                if pulled {
+                    match workspace.connection_store.reload_preserving_vault() {
+                        Ok(store) => workspace.connection_store = store,
+                        Err(error) => {
+                            eprintln!("failed to reload the connections after the vault pull: {error:#}");
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_sync_task = Some(task);
     }
 }

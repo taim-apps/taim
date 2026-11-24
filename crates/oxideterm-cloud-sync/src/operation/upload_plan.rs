@@ -46,7 +46,7 @@ impl CloudSyncOperationService {
         };
 
         if local_snapshot.scope.sync_connections {
-            let mut snapshot = connection_store.export_saved_connections_snapshot()?;
+            let mut snapshot = connection_store.export_cloud_sync_connections_snapshot()?;
             filter_saved_connection_snapshot(&mut snapshot, item_filter.connection_ids.as_ref());
             let bytes = serde_json::to_vec(&snapshot)?;
             let connections_revision = local_snapshot

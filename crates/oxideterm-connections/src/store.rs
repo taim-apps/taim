@@ -41,3 +41,28 @@ pub use credential_sync::{
     ProfileCredentialRestoreSummary, is_profile_credential,
 };
 pub use totp::{TotpBinding, TotpResolver};
+
+mod backend_local;
+mod backend_vault;
+mod migration;
+mod vault_codec;
+mod vault_credentials;
+mod vault_partition;
+#[cfg(test)]
+mod vault_partition_tests;
+mod vault_payload;
+mod vault_persistence;
+mod vault_record;
+pub mod vault_sync;
+
+pub use backend_local::LocalBackend;
+pub use backend_vault::{RawVaultRecord, VaultBackend};
+pub use migration::{MigrationOutcome, migrate_to_vault};
+pub use vault_credentials::CredentialPlacement;
+pub use vault_record::{
+    VAULT_RECORD_ID_MAX_LEN, VaultRecordEntry, VaultRecordFile, VaultRecordKind,
+    VaultRecordPayload, VaultRecordSet, VaultTombstone, vault_record_id,
+};
+pub use vault_sync::{
+    RemoteVaultRecord, VaultSyncPlan, VaultUpload, kind_of, plan_pull, plan_upload,
+};

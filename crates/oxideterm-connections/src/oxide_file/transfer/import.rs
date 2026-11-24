@@ -1238,6 +1238,7 @@ fn prepare_managed_key_restore(
         certificate: metadata.certificate,
         id: key_id.clone(),
         secret_id,
+        plaintext_private_key: None,
         name: metadata
             .name
             .trim()

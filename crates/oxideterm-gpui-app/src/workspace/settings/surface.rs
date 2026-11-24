@@ -1264,10 +1264,9 @@ impl WorkspaceApp {
     ) -> Result<(), String> {
         let previous_settings = self.settings_store.settings().clone();
         let settings_path = self.settings_store.path().to_path_buf();
-        let connection_path = self.connection_store.path().to_path_buf();
         let next_settings = SettingsStore::load_from_path(settings_path)
             .map_err(|error| format!("Failed to reload settings after external sync: {error}"))?;
-        let next_connections = ConnectionStore::load(connection_path).map_err(|error| {
+        let next_connections = self.connection_store.reload_preserving_vault().map_err(|error| {
             format!("Failed to reload connections after external sync: {error}")
         })?;
         let settings = next_settings.settings().clone();

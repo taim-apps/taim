@@ -74,6 +74,12 @@ pub(crate) fn collect(
         {
             continue;
         }
+        // vault 模式下托管私钥由 vault 协议管，不进 cloud-sync 流量：同一份
+        // 记录两个协议都管会出现两个真相来源。这里跳过而不是报错——报错会让
+        // 整个上传失败，连不需要同步私钥的部分也一起发不出去。
+        if connections.is_vault_mode() {
+            continue;
+        }
         view.insert_secret(
             ResourceKind::ManagedKey,
             &resource.id,

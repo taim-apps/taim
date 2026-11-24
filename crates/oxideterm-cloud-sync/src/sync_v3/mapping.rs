@@ -189,7 +189,7 @@ impl ConfigurationView {
             values: BTreeMap::new(),
             originals: BTreeMap::new(),
         };
-        let saved = connections.export_saved_connections_snapshot()?;
+        let saved = connections.export_cloud_sync_connections_snapshot()?;
         for record in saved.records {
             if let Some(payload) = record.payload.filter(|_| !record.deleted) {
                 let mut value = PrivateJson(serde_json::to_value(payload)?);

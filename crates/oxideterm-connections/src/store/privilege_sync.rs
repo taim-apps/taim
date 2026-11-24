@@ -8,10 +8,17 @@ pub struct PrivilegeCredentialSyncRecord {
 }
 
 impl ConnectionStore {
+    /// cloud-sync 的提权凭据记录。
+    ///
+    /// vault 模式下提权凭据由 vault 协议管，不进 cloud-sync 流量：同一份
+    /// 记录两个协议都管会出现两个真相来源。
     pub fn export_privilege_sync_records(
         &self,
         connection_ids: &std::collections::BTreeSet<String>,
     ) -> Result<Vec<PrivilegeCredentialSyncRecord>> {
+        if self.is_vault_mode() {
+            return Ok(Vec::new());
+        }
         self.data
             .connections
             .iter()

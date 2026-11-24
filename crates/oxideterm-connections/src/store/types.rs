@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::{SecretString, keychain::ConnectionKeychain};
 
 pub const CONFIG_VERSION: u32 = 1;
@@ -141,6 +143,57 @@ impl SavedAuth {
         match self {
             Self::KerberosPreferred { fallback, .. } => fallback.conventional_fallback(),
             _ => self,
+        }
+    }
+
+    /// 钥匙串引用标识。
+    ///
+    /// vault 模式恒为 `None`：凭据随记录走，不再引用钥匙串。
+    pub fn keychain_id(&self) -> Option<&str> {
+        match self.conventional_fallback() {
+            Self::Password { keychain_id, .. } => keychain_id.as_deref(),
+            Self::Key {
+                passphrase_keychain_id,
+                ..
+            }
+            | Self::Certificate {
+                passphrase_keychain_id,
+                ..
+            }
+            | Self::ManagedKey {
+                passphrase_keychain_id,
+                ..
+            } => passphrase_keychain_id.as_deref(),
+            Self::KeyboardInteractive
+            | Self::Agent
+            | Self::KerberosPreferred { .. } => None,
+        }
+    }
+
+    /// 对象自带的明文凭据。
+    ///
+    /// 本地模式恒为 `None`：值在钥匙串里。vault 模式值随对象走。
+    pub fn plaintext_password(&self) -> Option<&SecretString> {
+        match self.conventional_fallback() {
+            Self::Password {
+                plaintext_password,
+                ..
+            } => plaintext_password.as_ref(),
+            Self::Key {
+                plaintext_passphrase,
+                ..
+            }
+            | Self::Certificate {
+                plaintext_passphrase,
+                ..
+            }
+            | Self::ManagedKey {
+                plaintext_passphrase,
+                ..
+            } => plaintext_passphrase.as_ref(),
+            Self::KeyboardInteractive
+            | Self::Agent
+            | Self::KerberosPreferred { .. } => None,
         }
     }
 
@@ -487,6 +540,31 @@ pub enum SavedUpstreamProxyPolicy {
 impl SavedUpstreamProxyPolicy {
     pub fn is_use_global(&self) -> bool {
         matches!(self, Self::UseGlobal)
+    }
+
+    /// 自定义代理配置。
+    ///
+    /// vault 分区需要它判断上游凭据是否随记录走。
+    pub fn custom_proxy(&self) -> Option<&SavedUpstreamProxyConfig> {
+        match self {
+            Self::Custom { proxy } => Some(proxy),
+            _ => None,
+        }
+    }
+}
+
+impl SavedUpstreamProxyAuth {
+    /// 对象自带的明文凭据。
+    ///
+    /// 本地模式恒为 `None`：值在钥匙串里。vault 模式值随对象走。
+    pub fn plaintext_password(&self) -> Option<&SecretString> {
+        match self {
+            Self::Password {
+                plaintext_password,
+                ..
+            } => plaintext_password.as_ref(),
+            Self::None => None,
+        }
     }
 }
 
@@ -2476,6 +2554,12 @@ pub struct ManagedSshKey {
     pub id: String,
     /// Managed secret ID containing the private key material.
     pub secret_id: String,
+    /// vault 模式下的私钥明文。
+    ///
+    /// 本地模式私钥在受保护存储里，对象只留 `secret_id`。vault 模式下私钥
+    /// 随记录走，因此要有一个随对象携带的位置。
+    #[serde(default, skip)]
+    pub plaintext_private_key: Option<SecretString>,
     pub name: String,
     pub fingerprint: String,
     pub public_key: String,
@@ -2601,6 +2685,13 @@ pub struct ConnectionStore {
     keychain: ConnectionKeychain,
     managed_keychain: ConnectionKeychain,
     privilege_keychain: ConnectionKeychain,
+    /// vault 后端。
+    ///
+    /// `None` 表示本地模式：数据进整文件加密，凭据进 OS 钥匙串。
+    /// `Some` 表示 vault 模式：四类业务数据进逐记录密文，凭据随记录走。
+    ///
+    /// 后端不实现 `Clone`——它持有密钥副本。存储时按引用借用。
+    vault: Option<Arc<VaultBackend>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

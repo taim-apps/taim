@@ -2990,6 +2990,7 @@ mod tests {
             origin: ManagedSshKeyOrigin::OxideImport,
             created_at: now,
             updated_at: now,
+            plaintext_private_key: None,
         });
         store
             .data
@@ -4830,4 +4831,148 @@ mod tests {
         assert_eq!(store.local_terminal_profiles()[0].id, "project");
     }
 
+    /// vault 模式下，主机与凭据走逐记录密文，落盘后重新装载仍能读出凭据值。
+    ///
+    /// 这条用例覆盖「分区 → 落盘 → 合并回来」的整条链路：凭据值必须随
+    /// 记录走完一圈，且引用字段必须恒空——留着引用会让读路径去钥匙串找
+    /// 一条根本不存在的东西。
+    #[test]
+    fn vault_mode_round_trips_a_connection_credential_through_a_record() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path.clone(), vault.clone()).unwrap();
+        assert!(store.is_vault_mode());
+
+        store
+            .upsert(request(
+                "vault-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("vault-secret")),
+                },
+            ))
+            .unwrap();
+
+        // 凭据值在记录里，不在整文件里：整文件被剥掉了主机这一类。
+        let raw = fs::read_to_string(&path).unwrap();
+        assert!(
+            !raw.contains("vault-secret"),
+            "凭据值不得留在整文件里"
+        );
+        let records = vault.list_records().unwrap();
+        assert_eq!(records.of_kind(VaultRecordKind::Connection).len(), 1);
+
+        // 重新装载：值随记录合回来，引用字段恒空。
+        let reloaded = ConnectionStore::load_with_vault(path, vault).unwrap();
+        let connection = reloaded.get("vault-conn").expect("主机仍在");
+        assert_eq!(
+            connection
+                .auth
+                .plaintext_password()
+                .map(|secret| secret.expose_secret().to_string()),
+            Some("vault-secret".to_string())
+        );
+        assert!(
+            connection.auth.keychain_id().is_none(),
+            "vault 模式不得留钥匙串引用"
+        );
+    }
+
+    /// vault 模式下修改凭据后，旧密文必须被新密文取代。
+    ///
+    /// 只验「有值」不够——凭据改了却读回旧值，等于修改没生效。
+    #[test]
+    fn vault_mode_replaces_the_stored_credential_when_it_changes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path, vault.clone()).unwrap();
+        store
+            .upsert(request(
+                "vault-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("first-secret")),
+                },
+            ))
+            .unwrap();
+
+        assert!(
+            store
+                .store_connection_credential(
+                    "vault-conn",
+                    ConnectionCredentialSlot::Primary,
+                    &SecretString::from("second-secret"),
+                )
+                .unwrap()
+        );
+
+        let reloaded = ConnectionStore::load_with_vault(store.path().to_path_buf(), vault).unwrap();
+        let connection = reloaded.get("vault-conn").expect("主机仍在");
+        assert_eq!(
+            connection
+                .auth
+                .plaintext_password()
+                .map(|secret| secret.expose_secret().to_string()),
+            Some("second-secret".to_string())
+        );
+    }
+
+    /// 重新装载存储不能把 vault 模式降级成整文件模式。
+    ///
+    /// 外部同步（CLI、其它设备）改动了整文件后要重新装载。降级后四类业务
+    /// 数据回到整文件与 OS 钥匙串，用户以为还在用 E2EE，实际已经失效——
+    /// 而且下一次保存会把整文件里的旧数据当成权威来源写回去。
+    #[test]
+    fn reloading_the_store_keeps_the_vault_mode() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path, vault).unwrap();
+        store
+            .upsert(request(
+                "vault-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("vault-secret")),
+                },
+            ))
+            .unwrap();
+
+        let reloaded = store.reload_preserving_vault().unwrap();
+        assert!(
+            reloaded.is_vault_mode(),
+            "重新装载不得丢掉 vault 模式"
+        );
+        assert_eq!(
+            reloaded
+                .get("vault-conn")
+                .expect("主机仍在")
+                .auth
+                .plaintext_password()
+                .map(|secret| secret.expose_secret().to_string()),
+            Some("vault-secret".to_string())
+        );
+    }
+
+    /// 本地模式下重新装载不得挂上 vault 后端。
+    ///
+    /// 与上一条互为对照：条件搞反会把本地用户的数据写进不存在的记录目录。
+    #[test]
+    fn reloading_a_local_store_does_not_attach_a_vault_backend() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::load(directory.path().join("connections.json")).unwrap();
+        let reloaded = store.reload_preserving_vault().unwrap();
+        assert!(!reloaded.is_vault_mode());
+    }
 }

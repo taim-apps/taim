@@ -73,7 +73,7 @@ pub(super) fn merge_structured_preview_fields(
             preview.base_connections_snapshot.as_ref(),
         )
     {
-        let local = connection_store.export_saved_connections_snapshot()?;
+        let local = connection_store.export_cloud_sync_connections_snapshot()?;
         changed |= merge_connection_records(remote, base, &local, conflict_strategy, &now_rfc3339)?;
     }
     if selection.forwards

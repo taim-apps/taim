@@ -163,6 +163,23 @@ impl ConnectionStore {
         audit_configuration_snapshot("saved_connections", || build_saved_connections_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }
 
+    /// cloud-sync v3 的连接快照。
+    ///
+    /// vault 模式下主机与 TOTP 由 vault 协议管，不能再进 cloud-sync：同一份
+    /// 记录两个协议都管会出现两个真相来源（见 E2EE 执行文档 §5.1）。因此
+    /// 这里把这两类从快照里去掉，其余不受 vault 托管的记录照常同步。
+    pub fn export_cloud_sync_connections_snapshot(&self) -> Result<SavedConnectionsSyncSnapshot> {
+        if !self.is_vault_mode() {
+            return self.export_saved_connections_snapshot();
+        }
+        audit_configuration_snapshot("saved_connections", || {
+            let mut snapshot = build_saved_connections_sync_snapshot(&self.data)?;
+            snapshot.records.clear();
+            snapshot.totp_credentials.clear();
+            Ok(snapshot)
+        }, |snapshot| snapshot.records.len())
+    }
+
     pub fn export_serial_profiles_snapshot(&self) -> Result<SerialProfilesSyncSnapshot> {
         audit_configuration_snapshot("serial_profiles", || build_serial_profiles_sync_snapshot(&self.data), |snapshot| snapshot.records.len())
     }

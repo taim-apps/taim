@@ -89,6 +89,7 @@ mod terminal_triggers_runtime;
 mod vault;
 mod vault_gate;
 mod vault_gate_screen;
+mod vault_sync;
 mod virtual_list;
 mod window_intent;
 mod window_registry;
@@ -1054,6 +1055,11 @@ pub(crate) struct WorkspaceApp {
     vault_gate: vault_gate::VaultGateState,
     /// 在途的门禁请求。持有着它是为了让重复触发不叠发请求。
     vault_gate_task: Option<gpui::Task<()>>,
+    /// 在途的 vault 云端同步任务。
+    ///
+    /// 同步在后台跑，界面不阻塞。持有着它是为了登出与账号切换时能取消：
+    /// 旧账号的同步任务回来后不能往新账号的存储里写。
+    vault_sync_task: Option<gpui::Task<()>>,
     /// 登出确认弹窗的状态。
     ///
     /// 登出要删本机加密数据，两类用户的代价不同（订阅用户可从云端重下，

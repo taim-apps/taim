@@ -49,9 +49,53 @@ impl ConnectionStore {
             keychain: ConnectionKeychain::default(),
             managed_keychain: ConnectionKeychain::with_service(MANAGED_SSH_KEYCHAIN_SERVICE),
             privilege_keychain,
+            vault: None,
         })
     }
+    /// vault 模式装载：整文件作基底，vault 记录合并覆盖四类实体。
+    ///
+    /// 合并后凭据值落在对象的 `plaintext_*` 字段，引用字段恒空。
+    pub fn load_with_vault(path: impl Into<PathBuf>, vault: Arc<VaultBackend>) -> Result<Self> {
+        let path = path.into();
+        let mut store = Self::load_without_side_effects(path)?;
+        let records = vault.list_records()?;
+        store.data = self::vault_persistence::merge_records(&records, &store.data)?;
+        store.vault = Some(vault);
+        store.normalize();
+        Ok(store)
+    }
 
+    /// 解锁后挂上 vault 后端；锁定传 `None` 切回本地模式。
+    pub fn set_vault_backend(&mut self, vault: Option<Arc<VaultBackend>>) -> Result<()> {
+        if let Some(vault) = &vault {
+            let records = vault.list_records()?;
+            self.data = self::vault_persistence::merge_records(&records, &self.data)?;
+        }
+        self.vault = vault;
+        Ok(())
+    }
+
+    /// 当前挂着的 vault 后端。
+    ///
+    /// 重新装载存储时需要把它带过去：`ConnectionStore::load` 装出来的新实例
+    /// 一律是本地模式，vault 模式下丢掉它等于让四类业务数据退回整文件与
+    /// OS 钥匙串——用户以为还在用 E2EE，实际已经降级。
+    pub fn vault_backend(&self) -> Option<Arc<VaultBackend>> {
+        self.vault.clone()
+    }
+
+    /// 重新装载存储，保留当前的 vault 模式。
+    ///
+    /// 外部同步（CLI、其它设备）改动了整文件后必须重新装载，但重新装载
+    /// 不能把 vault 模式降级成整文件模式。vault 模式下四类业务数据的权威
+    /// 来源是逐记录密文，重新装载后要从记录集合并回来。
+    pub fn reload_preserving_vault(&self) -> Result<Self> {
+        let path = self.path.clone();
+        match &self.vault {
+            Some(vault) => Self::load_with_vault(path, vault.clone()),
+            None => Self::load(path),
+        }
+    }
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -123,15 +167,185 @@ impl ConnectionStore {
             fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create {}", parent.display()))?;
         }
-        let data = encode_connection_store_data(&self.data, self.storage_format)?;
-        atomic_write_file(&self.path, &data)
+        if let Some(vault) = &self.vault {
+            // vault 模式：四类业务数据进逐记录密文，其余数据留在整文件。
+            return self.save_vault(vault);
+        }
+        let backend = LocalBackend::new(self.path.clone(), self.storage_format);
+        backend
+            .save(&self.data)
             .with_context(|| format!("failed to replace {}", self.path.display()))
+    }
+
+    /// 当前是否处于 vault 模式。
+    pub fn is_vault_mode(&self) -> bool {
+        self.vault.is_some()
+    }
+
+    /// 凭据值的落点。
+    ///
+    /// vault 模式下值随业务对象走，本地模式下值进 OS 钥匙串。
+    fn credential_placement(&self) -> CredentialPlacement {
+        match &self.vault {
+            Some(_) => CredentialPlacement::Inline,
+            None => CredentialPlacement::Keychain,
+        }
+    }
+
+    /// vault 模式的保存。
+    ///
+    /// 四类业务数据逐条写进 `vault-records/`，其余数据留在整文件。顺序是
+    /// **先写记录，再写整文件**：反过来会在记录写入失败时把整文件里的旧
+    /// 数据剥掉却没留下新数据，造成数据丢失。
+    fn save_vault(&self, vault: &Arc<VaultBackend>) -> Result<()> {
+        let records = self::vault_persistence::partition_with_inline_secrets(&self.data)?;
+        for entry in records.iter() {
+            let payload = self::vault_codec::entry_to_payload(entry);
+            let plaintext = payload.to_plaintext()?;
+            self::vault_persistence::ensure_plaintext_fits(&entry.record_id, &plaintext)?;
+            vault.write_record_stable(&entry.record_id, entry.kind, &plaintext)?;
+        }
+        let remainder = self::vault_persistence::strip_vault_kinds(&self.data);
+        let bytes = encode_connection_store_data(&remainder, self.storage_format)?;
+        atomic_write_file(&self.path, &bytes)
+            .with_context(|| format!("failed to replace {}", self.path.display()))?;
+        // 记录写完、整文件写完，才删掉不再属于记录集的旧记录。
+        vault.remove_stale_with_tombstones(&records)
     }
 
     fn data_dir(&self) -> Result<&Path> {
         self.path
             .parent()
             .ok_or_else(|| anyhow::anyhow!("invalid connections store path"))
+    }
+
+    /// 迁移用的数据快照。
+    ///
+    /// 迁移要在「读源」与「写目标」之间保持一致，因此先把整份数据取出来
+    /// 独立于 `self.data` 使用。
+    pub(crate) fn snapshot_data(&self) -> ConnectionStoreData {
+        self.data.clone()
+    }
+
+    /// 迁移用的凭据值快照。
+    ///
+    /// 四类凭据值分别从各自的落点取：主机与提权凭据在连接钥匙串，TOTP
+    /// 在连接钥匙串，托管私钥在托管密钥钥匙串。取不到的值记为空——迁移
+    /// 会把「有引用但读不出值」的情况原样保留为无值，而不是假装有值。
+    pub(crate) fn snapshot_credential_sources(
+        &self,
+        data: &ConnectionStoreData,
+    ) -> self::vault_partition::CredentialSources {
+        let mut sources = self::vault_partition::CredentialSources::default();
+        for connection in &data.connections {
+            if let Ok(secrets) = self::migration::connection_secrets_of(self, connection) {
+                sources.connection_secrets.insert(connection.id.clone(), secrets);
+            }
+        }
+        for credential in &data.totp_credentials {
+            let secret = if credential.plaintext_secret.is_some() {
+                None
+            } else if credential.secret_reference.is_empty() {
+                None
+            } else {
+                self.keychain
+                    .get_optional(&credential.secret_reference)
+                    .ok()
+                    .flatten()
+                    .map(|secret| secret.expose_secret().to_string())
+            };
+            sources
+                .totp_secrets
+                .insert(credential.id.clone(), secret);
+        }
+        for key in &data.managed_ssh_keys {
+            let secret = if key.plaintext_private_key.is_some() {
+                None
+            } else if key.secret_id.is_empty() {
+                None
+            } else {
+                self.get_managed_ssh_key_secret(&key.secret_id)
+                    .ok()
+                    .map(|secret| secret.expose_secret().to_string())
+            };
+            sources
+                .managed_key_secrets
+                .insert(key.id.clone(), secret);
+        }
+        for credential in self::vault_persistence::privilege_credentials(data) {
+            let entity_id =
+                self::vault_partition::privilege_entity_id(&credential.connection_id, &credential.id);
+            let secret = if credential.plaintext_secret.is_some() {
+                None
+            } else {
+                credential
+                    .keychain_id
+                    .as_deref()
+                    .and_then(|keychain_id| self.privilege_keychain.get_optional(keychain_id).ok().flatten())
+                    .map(|secret| secret.expose_secret().to_string())
+            };
+            sources.privilege_secrets.insert(entity_id, secret);
+        }
+        sources
+    }
+
+    /// 迁移成功后切到 vault 模式并保存。
+    ///
+    /// 内存里**保留完整的四类数据**：vault 模式下 `self.data` 是完整视图，
+    /// 保存时由它分区出记录。若在这里就把四类剥掉，下一次保存会把空的
+    /// 记录集写回去并删掉刚迁移的记录——数据从有变成无。
+    ///
+    /// 整文件只留其余数据：四类的权威来源已经换成 vault 记录，整文件里
+    /// 再留一份等于有两个权威来源，下次保存会互相覆盖。
+    pub(crate) fn adopt_vault_data(
+        &mut self,
+        data: ConnectionStoreData,
+        vault: &std::sync::Arc<self::backend_vault::VaultBackend>,
+    ) -> Result<()> {
+        self.data = data;
+        self.vault = Some(vault.clone());
+        self.save()
+    }
+
+    /// 读一份 `SavedAuth` 的凭据值。
+    ///
+    /// 只处理带钥匙串引用的形态：引用为空说明值就在对象上或压根没有值。
+    pub(crate) fn read_auth_secret(&self, auth: &SavedAuth) -> Result<Option<SecretString>> {
+        let auth = auth.conventional_fallback();
+        let keychain_id = match auth {
+            SavedAuth::Password { keychain_id, .. } => keychain_id.as_deref(),
+            SavedAuth::Key {
+                passphrase_keychain_id,
+                ..
+            }
+            | SavedAuth::Certificate {
+                passphrase_keychain_id,
+                ..
+            }
+            | SavedAuth::ManagedKey {
+                passphrase_keychain_id,
+                ..
+            } => passphrase_keychain_id.as_deref(),
+            _ => None,
+        };
+        match keychain_id {
+            Some(keychain_id) => self.keychain.get_optional(keychain_id),
+            None => Ok(None),
+        }
+    }
+
+    /// 读一份上游代理配置的凭据值。
+    pub(crate) fn read_upstream_proxy_secret(
+        &self,
+        proxy: &SavedUpstreamProxyConfig,
+    ) -> Result<Option<SecretString>> {
+        let SavedUpstreamProxyAuth::Password { keychain_id, .. } = &proxy.auth else {
+            return Ok(None);
+        };
+        match keychain_id.as_deref() {
+            Some(keychain_id) => self.keychain.get_optional(keychain_id),
+            None => Ok(None),
+        }
     }
 
     fn store_managed_ssh_key_secret(
@@ -479,6 +693,33 @@ impl ConnectionStore {
                         .clone()
                         .unwrap_or_else(new_upstream_proxy_password_keychain_id);
                     let username = username.clone();
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        let next_auth = self::vault_credentials::store_upstream_proxy_secret(
+                            self.credential_placement(),
+                            SavedUpstreamProxyAuth::Password {
+                                username,
+                                keychain_id: None,
+                                plaintext_password: None,
+                            },
+                            Some(secret),
+                        );
+                        let connection = self
+                            .data
+                            .connections
+                            .iter_mut()
+                            .find(|connection| connection.id == id)
+                            .expect("saved connection checked above");
+                        let SavedUpstreamProxyPolicy::Custom { proxy } =
+                            &mut connection.upstream_proxy
+                        else {
+                            unreachable!("upstream proxy shape changed during one store update");
+                        };
+                        proxy.auth = next_auth;
+                        connection.updated_at = Some(Utc::now());
+                        self.save()?;
+                        return Ok(true);
+                    }
                     self.keychain.store(&reference, secret)?;
                     let connection = self
                         .data
@@ -501,6 +742,30 @@ impl ConnectionStore {
                 }
             };
             let (next_auth, reference) = auth_with_protected_credential(current_auth)?;
+            // vault 模式值随对象走：引用恒空，不写钥匙串。
+            if self.is_vault_mode() {
+                let next_auth = self::vault_credentials::store_auth_secret(
+                    self.credential_placement(),
+                    next_auth,
+                    Some(secret),
+                );
+                let connection = self
+                    .data
+                    .connections
+                    .iter_mut()
+                    .find(|connection| connection.id == id)
+                    .expect("saved connection checked above");
+                match slot {
+                    ConnectionCredentialSlot::Primary => connection.auth = next_auth,
+                    ConnectionCredentialSlot::ProxyHop { index } => {
+                        connection.proxy_chain[index].auth = next_auth;
+                    }
+                    ConnectionCredentialSlot::UpstreamProxy => unreachable!("handled above"),
+                }
+                connection.updated_at = Some(Utc::now());
+                self.save()?;
+                return Ok(true);
+            }
             self.keychain.store(&reference, secret)?;
             let connection = self
                 .data
@@ -563,6 +828,31 @@ impl ConnectionStore {
                     else {
                         bail!("The custom upstream proxy is not configured for password auth");
                     };
+                    // vault 模式没有钥匙串引用：值就在对象的明文字段上。
+                    // 忘记凭据就是把那个值清掉。
+                    if self.is_vault_mode() {
+                        let username = username.clone();
+                        let connection = self
+                            .data
+                            .connections
+                            .iter_mut()
+                            .find(|connection| connection.id == id)
+                            .expect("saved connection checked above");
+                        let SavedUpstreamProxyPolicy::Custom { proxy } =
+                            &mut connection.upstream_proxy
+                        else {
+                            unreachable!("upstream proxy shape changed during one forget update");
+                        };
+                        proxy.auth = SavedUpstreamProxyAuth::Password {
+                            username,
+                            keychain_id: None,
+                            plaintext_password: None,
+                        };
+                        connection.updated_at = Some(Utc::now());
+                        self.record_cleared_credentials(previous_credentials);
+                        self.save()?;
+                        return Ok(true);
+                    }
                     let Some(reference) = keychain_id.clone() else {
                         return Ok(false);
                     };
@@ -592,6 +882,26 @@ impl ConnectionStore {
             let Some(reference) = reference else {
                 return Ok(false);
             };
+            // vault 模式值随对象走：引用恒空，清掉明文字段即可。
+            if self.is_vault_mode() {
+                let connection = self
+                    .data
+                    .connections
+                    .iter_mut()
+                    .find(|connection| connection.id == id)
+                    .expect("saved connection checked above");
+                match slot {
+                    ConnectionCredentialSlot::Primary => connection.auth = next_auth,
+                    ConnectionCredentialSlot::ProxyHop { index } => {
+                        connection.proxy_chain[index].auth = next_auth;
+                    }
+                    ConnectionCredentialSlot::UpstreamProxy => unreachable!("handled above"),
+                }
+                connection.updated_at = Some(Utc::now());
+                self.record_cleared_credentials(previous_credentials);
+                self.save()?;
+                return Ok(true);
+            }
             let connection = self
                 .data
                 .connections
@@ -3032,6 +3342,12 @@ impl ConnectionStore {
                 .secret
                 .as_ref()
                 .map(|_| format!("privilege-{}", Uuid::new_v4()));
+            // vault 模式值随对象走：引用恒空，不写钥匙串。
+            let new_reference = if self.is_vault_mode() {
+                None
+            } else {
+                new_reference
+            };
             if let (Some(secret), Some(reference)) = (&request.secret, &new_reference) {
                 // Stage a new slot so failed metadata writes leave the old password usable.
                 self.privilege_keychain.store(reference, secret)?;
@@ -3057,15 +3373,31 @@ impl ConnectionStore {
                 second_factor_patterns,
                 second_factor_user_hint,
                 totp_credential_id,
-                keychain_id: new_reference
-                    .clone()
-                    .or_else(|| existing.as_ref().and_then(|old| old.keychain_id.clone())),
-                plaintext_secret: None,
+                // vault 模式值随对象走：明文字段带值，引用恒空。
+                // 旧记录的引用也必须清掉——留着会让读取路径去钥匙串找一条
+                // 根本不存在的东西。
+                keychain_id: if self.is_vault_mode() {
+                    None
+                } else {
+                    new_reference
+                        .clone()
+                        .or_else(|| existing.as_ref().and_then(|old| old.keychain_id.clone()))
+                },
+                plaintext_secret: if self.is_vault_mode() {
+                    request.secret.clone()
+                } else {
+                    None
+                },
                 enabled: request.enabled,
                 require_click_to_send: request.require_click_to_send,
                 created_at: existing.as_ref().map(|old| old.created_at).unwrap_or(now),
                 updated_at: now,
             };
+            let credential = self::vault_credentials::store_privilege_secret(
+                self.credential_placement(),
+                credential,
+                request.secret.as_ref(),
+            );
             let mut candidate = self.clone();
             let credentials =
                 candidate.privilege_credentials_for_scope_mut(&credential.connection_id)?;
@@ -3162,6 +3494,12 @@ impl ConnectionStore {
             .ok_or_else(|| anyhow::anyhow!("Privilege credential not found"))?;
         if !credential.enabled {
             bail!("Privilege credential is disabled");
+        }
+        // vault 模式值随对象走：先看明文字段，没有才去受保护存储。
+        if let Some(secret) = credential.plaintext_secret.clone() {
+            // This read method is only for the UI-confirmed fill path. Callers must
+            // immediately write to PTY and drop the returned SecretString.
+            return Ok(secret);
         }
         let keychain_id = credential
             .keychain_id
@@ -3433,6 +3771,10 @@ impl ConnectionStore {
     }
 
     pub fn get_saved_proxy_command(&self, command: &SavedProxyCommand) -> Result<SecretString> {
+        // vault 模式值随对象走：先看明文字段，没有才去受保护存储。
+        if let Some(plaintext_command) = command.plaintext_command.clone() {
+            return Ok(plaintext_command);
+        }
         let keychain_id = command
             .keychain_id
             .as_deref()
@@ -3640,7 +3982,11 @@ impl ConnectionStore {
             .iter()
             .find(|key| key.id == id)
             .ok_or_else(|| anyhow::anyhow!("Managed SSH key not found"))?;
-        let private_key = self.get_managed_ssh_key_secret(&managed_key.secret_id)?;
+        // vault 模式值随对象走：先看明文字段，没有才去受保护存储。
+        let private_key = match managed_key.plaintext_private_key.clone() {
+            Some(private_key) => private_key,
+            None => self.get_managed_ssh_key_secret(&managed_key.secret_id)?,
+        };
         let Some(recovery) = recover_legacy_hex_managed_private_key(
             &private_key,
             &managed_key.fingerprint,
@@ -3654,6 +4000,10 @@ impl ConnectionStore {
         if recovery.safe_to_persist {
             // Older macOS builds could rewrite a multiline Keychain value as hexadecimal text.
             // Persist only fingerprint-validated recovery so later reads use the original bytes.
+            if managed_key.secret_id.is_empty() {
+                // vault 模式没有受保护存储条目可修复：私钥随记录走。
+                return Ok(recovery.private_key);
+            }
             self.store_managed_ssh_key_secret(&managed_key.secret_id, &recovery.private_key)
                 .context("failed to repair a legacy managed SSH key")?;
         }
@@ -3681,29 +4031,49 @@ impl ConnectionStore {
         }
 
         let id = Uuid::new_v4().to_string();
-        let secret_id = format!("managed-key-{id}");
-        // Private key material crosses into the managed secret backend here;
-        // ConnectionStoreData keeps only metadata and the secret id.
-        let secret_write = self.store_managed_ssh_key_secret(&secret_id, &private_key)?;
-
         let now = Utc::now();
-        let key = ManagedSshKey {
-            certificate: None,
-            id,
-            secret_id,
-            name: managed_key_display_name(name, fallback_name),
-            fingerprint,
-            public_key,
-            requires_passphrase: managed_key_requires_passphrase(&private_key, passphrase.as_ref()),
-            origin,
-            created_at: now,
-            updated_at: now,
+        // vault 模式值随对象走：私钥进密文记录，不写受保护存储。
+        let (secret_id, plaintext_private_key, secret_write) = if self.is_vault_mode() {
+            (
+                String::new(),
+                Some(private_key.clone()),
+                ManagedSshKeySecretWrite {
+                    created_config_key: false,
+                },
+            )
+        } else {
+            let secret_id = format!("managed-key-{id}");
+            // Private key material crosses into the managed secret backend here;
+            // ConnectionStoreData keeps only metadata and the secret id.
+            let secret_write = self.store_managed_ssh_key_secret(&secret_id, &private_key)?;
+            (secret_id, None, secret_write)
         };
+
+        let key = self::vault_credentials::store_managed_key_secret(
+            self.credential_placement(),
+            &ManagedSshKey {
+                certificate: None,
+                id,
+                secret_id,
+                plaintext_private_key: None,
+                name: managed_key_display_name(name, fallback_name),
+                fingerprint,
+                public_key,
+                requires_passphrase: managed_key_requires_passphrase(&private_key, passphrase.as_ref()),
+                origin,
+                created_at: now,
+                updated_at: now,
+            },
+            plaintext_private_key.as_ref(),
+        );
         let info = ManagedSshKeyInfo::from(&key);
         self.data.managed_ssh_keys.push(key);
         if let Err(error) = self.save() {
             if let Some(removed) = self.data.managed_ssh_keys.pop() {
-                let _ = self.delete_managed_ssh_key_secret(&removed.secret_id);
+                // vault 模式私钥没有独立的受保护存储条目，删空引用即可。
+                if !removed.secret_id.is_empty() {
+                    let _ = self.delete_managed_ssh_key_secret(&removed.secret_id);
+                }
                 if secret_write.created_config_key {
                     rollback_created_config_key();
                 }
@@ -3750,6 +4120,17 @@ impl ConnectionStore {
                 ..
             } => {
                 if let Some(password) = plaintext_password {
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        return Ok((
+                            SavedAuth::Password {
+                                empty_password: false,
+                                keychain_id: None,
+                                plaintext_password: Some(password.clone()),
+                            },
+                            Some(password),
+                        ));
+                    }
                     let keychain_id = existing_password_keychain_id(existing_auth)
                         .or(keychain_id)
                         .unwrap_or_else(new_password_keychain_id);
@@ -3783,6 +4164,18 @@ impl ConnectionStore {
             } => {
                 let retained_id = matching_key_passphrase_id(existing_auth, &key_path);
                 if let Some(passphrase) = plaintext_passphrase {
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        return Ok((
+                            SavedAuth::Key {
+                                key_path,
+                                has_passphrase: true,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(passphrase.clone()),
+                            },
+                            Some(passphrase),
+                        ));
+                    }
                     let keychain_id = retained_id
                         .or(passphrase_keychain_id)
                         .unwrap_or_else(new_key_passphrase_keychain_id);
@@ -3831,6 +4224,19 @@ impl ConnectionStore {
                 let retained_id =
                     matching_certificate_passphrase_id(existing_auth, &key_path, &cert_path);
                 if let Some(passphrase) = plaintext_passphrase {
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        return Ok((
+                            SavedAuth::Certificate {
+                                key_path,
+                                cert_path,
+                                has_passphrase: true,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(passphrase.clone()),
+                            },
+                            Some(passphrase),
+                        ));
+                    }
                     let keychain_id = retained_id
                         .or(passphrase_keychain_id)
                         .unwrap_or_else(new_key_passphrase_keychain_id);
@@ -3879,6 +4285,17 @@ impl ConnectionStore {
             } => {
                 let retained_id = matching_managed_key_passphrase_id(existing_auth, &key_id);
                 if let Some(passphrase) = plaintext_passphrase {
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        return Ok((
+                            SavedAuth::ManagedKey {
+                                key_id,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(passphrase.clone()),
+                            },
+                            Some(passphrase),
+                        ));
+                    }
                     let keychain_id = retained_id
                         .or(passphrase_keychain_id)
                         .unwrap_or_else(new_key_passphrase_keychain_id);
@@ -4005,6 +4422,17 @@ impl ConnectionStore {
             } => {
                 let username = non_empty(username.trim(), "Upstream proxy username")?.to_string();
                 if let Some(password) = plaintext_password {
+                    // vault 模式值随对象走：引用恒空，不写钥匙串。
+                    if self.is_vault_mode() {
+                        return Ok((
+                            SavedUpstreamProxyAuth::Password {
+                                username,
+                                keychain_id: None,
+                                plaintext_password: Some(password.clone()),
+                            },
+                            Some(password),
+                        ));
+                    }
                     let keychain_id = existing_upstream_proxy_password_keychain_id(existing_policy)
                         .or(keychain_id)
                         .unwrap_or_else(new_upstream_proxy_password_keychain_id);
@@ -4040,6 +4468,18 @@ impl ConnectionStore {
             return Ok((None, None));
         };
         if let Some(plaintext_command) = command.plaintext_command {
+            // vault 模式值随对象走：引用恒空，不写钥匙串。
+            if self.is_vault_mode() {
+                let next = self::vault_credentials::store_proxy_command_secret(
+                    self.credential_placement(),
+                    Some(SavedProxyCommand {
+                        keychain_id: None,
+                        plaintext_command: None,
+                    }),
+                    Some(&plaintext_command),
+                );
+                return Ok((next, Some(plaintext_command)));
+            }
             let keychain_id = existing_proxy_command_keychain_id(existing_command)
                 .or(command.keychain_id)
                 .unwrap_or_else(new_proxy_command_keychain_id);
@@ -4414,6 +4854,12 @@ impl ConnectionStore {
                 credential.connection_id = connection_id.to_string();
             }
             if let Some(secret) = credential.plaintext_secret.take() {
+                // vault 模式值随对象走：引用恒空，不写钥匙串。
+                if self.is_vault_mode() {
+                    credential.plaintext_secret = Some(secret);
+                    materialized.push(credential);
+                    continue;
+                }
                 let keychain_id = privilege_keychain_id(&credential.connection_id, &credential.id);
                 self.privilege_keychain.store(&keychain_id, &secret)?;
                 credential.keychain_id = Some(keychain_id.clone());

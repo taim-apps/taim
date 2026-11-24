@@ -27,7 +27,7 @@ thread_local! {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-enum ConnectionStoreStorageFormat {
+pub enum ConnectionStoreStorageFormat {
     Missing,
     Plaintext,
     Encrypted,

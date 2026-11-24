@@ -76,7 +76,15 @@ pub use store::{
     SerialParity, SerialProfile, SerialProfilesSyncSnapshot, SerialSendMode,
     SshAlgorithmPreferences, SshChannelStrategy, StandaloneSftpEndpoint, StandaloneSftpProfile,
     StandaloneSftpProfilesSyncSnapshot, StandaloneSftpTransferMode, TelnetProfile,
-    TelnetProfilesSyncSnapshot, default_telnet_upstream_proxy, is_profile_credential,
-    privilege_host_pattern_matches, privilege_host_scope_matches, validate_group_name,
+    TelnetProfilesSyncSnapshot, VAULT_RECORD_ID_MAX_LEN, VaultRecordEntry, VaultRecordFile,
+    VaultRecordKind, VaultRecordPayload, VaultRecordSet, default_telnet_upstream_proxy,
+    is_profile_credential, privilege_host_pattern_matches, privilege_host_scope_matches,
+    validate_group_name, vault_record_id,
 };
-pub use store::{SSH_COMMON_PRIVILEGE_SCOPE_ID, TotpBinding, TotpResolver};
+pub use store::{
+    SSH_COMMON_PRIVILEGE_SCOPE_ID, TotpBinding, TotpResolver, VaultBackend, VaultTombstone,
+};
+pub use store::{
+    MigrationOutcome, RawVaultRecord, RemoteVaultRecord, VaultSyncPlan, VaultUpload, kind_of,
+    migrate_to_vault, plan_pull, plan_upload,
+};

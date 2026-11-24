@@ -73,7 +73,7 @@ pub fn build_local_snapshot(
         .collect::<Vec<_>>();
     let scope = normalize_sync_scope(raw_scope, &available_plugin_ids);
 
-    let connections_snapshot = connection_store.export_saved_connections_snapshot()?;
+    let connections_snapshot = connection_store.export_cloud_sync_connections_snapshot()?;
     let forwards_snapshot = forwarding_registry.export_saved_forwards_snapshot()?;
     let quick_commands_json = oxideterm_quick_commands::export_snapshot_json(settings_store.path())
         .map_err(anyhow::Error::msg)?;

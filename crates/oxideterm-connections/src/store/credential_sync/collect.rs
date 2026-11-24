@@ -90,40 +90,47 @@ impl ConnectionStore {
                 });
             }
         }
-        for credential in &self.data.totp_credentials {
-            bindings.push(CredentialBinding {
-                target: CredentialTarget {
-                    owner: CredentialOwner::Totp(credential.id.clone()),
-                    slot: CredentialSlot::Primary,
-                    identity: credential.secret_revision.clone(),
-                },
-                reference: (!credential.secret_reference.is_empty())
-                    .then_some(credential.secret_reference.as_str()),
-                plaintext: None,
-            });
+        // vault 模式：TOTP 种子随 vault 记录走，不进 cloud-sync 流量。
+        // 同一份记录两个协议都管会出现两个真相来源。
+        if !self.is_vault_mode() {
+            for credential in &self.data.totp_credentials {
+                bindings.push(CredentialBinding {
+                    target: CredentialTarget {
+                        owner: CredentialOwner::Totp(credential.id.clone()),
+                        slot: CredentialSlot::Primary,
+                        identity: credential.secret_revision.clone(),
+                    },
+                    reference: (!credential.secret_reference.is_empty())
+                        .then_some(credential.secret_reference.as_str()),
+                    plaintext: None,
+                });
+            }
         }
-        for profile in &self.data.connections {
-            let owner = CredentialOwner::Connection(profile.id.clone());
-            bindings.extend(auth_binding(
-                owner.clone(),
-                CredentialSlot::Primary,
-                &profile.host,
-                profile.port,
-                &profile.username,
-                &profile.auth,
-            ));
-            for (index, hop) in profile.proxy_chain.iter().enumerate() {
+        // vault 模式：主机凭据随 vault 记录走，不进 cloud-sync 流量。
+        if !self.is_vault_mode() {
+            for profile in &self.data.connections {
+                let owner = CredentialOwner::Connection(profile.id.clone());
                 bindings.extend(auth_binding(
                     owner.clone(),
-                    CredentialSlot::Hop(index),
-                    &hop.host,
-                    hop.port,
-                    &hop.username,
-                    &hop.auth,
+                    CredentialSlot::Primary,
+                    &profile.host,
+                    profile.port,
+                    &profile.username,
+                    &profile.auth,
                 ));
-            }
-            if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
-                bindings.extend(proxy_binding(owner, CredentialSlot::UpstreamProxy, proxy));
+                for (index, hop) in profile.proxy_chain.iter().enumerate() {
+                    bindings.extend(auth_binding(
+                        owner.clone(),
+                        CredentialSlot::Hop(index),
+                        &hop.host,
+                        hop.port,
+                        &hop.username,
+                        &hop.auth,
+                    ));
+                }
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
+                    bindings.extend(proxy_binding(owner, CredentialSlot::UpstreamProxy, proxy));
+                }
             }
         }
         for profile in &self.data.mosh_profiles {

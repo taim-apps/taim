@@ -1,0 +1,176 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! vault 记录的云端同步编排（B6/B7）。
+//!
+//! 规划逻辑在 `oxideterm-connections::store::vault_sync`（纯函数，可单测）；
+//! 这一层负责网络执行：把规划结果变成一串串行请求。
+//!
+//! 三条不变量与规划层一致：
+//!
+//! - **密文原样**：上传的是本地那份密文，不解密重加密。
+//! - **版本跟内容走**：记录版本是客户端自管的合并依据。
+//! - **串行上传**：服务端每次写都推进 `vault_version`，第 N 条的 `If-Match`
+//!   必须用第 N-1 条返回的版本号，并行必然大面积版本冲突。
+//!
+//! 同步在后台任务里跑，界面不阻塞，本地读路径不受影响。拉取失败不阻塞
+//! 进入应用：本地数据仍然可用，只是跨设备数据没到位。
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use e2ee_vault::error::VaultError;
+use e2ee_vault::VaultClient;
+use oxideterm_connections::{
+    RemoteVaultRecord, VaultBackend, VaultUpload, kind_of, plan_pull, plan_upload,
+};
+
+/// 单条记录的同步重试上限。
+///
+/// 重试只针对版本冲突：那是并发写的正常结果，重拉版本后多半能成功。
+/// 其它错误（网络、拒绝）重试没有意义，直接上报。
+const VAULT_SYNC_MAX_ATTEMPTS: u32 = 3;
+
+/// 云端同步器。
+///
+/// 持有 vault 后端（读本地密文与墓碑）与客户端（发请求）。
+pub(in crate::workspace) struct VaultSyncRunner {
+    /// 本地 vault 后端。
+    vault: Arc<VaultBackend>,
+    /// vault 协议客户端。
+    client: Arc<VaultClient>,
+}
+
+impl VaultSyncRunner {
+    /// 构造同步器。
+    pub(in crate::workspace) fn new(vault: Arc<VaultBackend>, client: Arc<VaultClient>) -> Self {
+        Self { vault, client }
+    }
+
+    /// 拉取远端记录并落到本地。
+    ///
+    /// 合并是**单向**的：拉取只补齐与覆盖本地，不把本地推回云端。
+    /// 拉到的密文原样落盘——重新加密会换掉 nonce，让本地与云端的密文
+    /// 不再逐字节一致。
+    ///
+    /// 返回落盘的条数。失败返回 `Err`：调用方要把它显示出来，不阻塞进入应用。
+    pub(in crate::workspace) async fn pull(&self) -> Result<u32> {
+        let remote = self
+            .client
+            .list_records()
+            .await?
+            .into_iter()
+            .map(remote_of)
+            .collect::<Result<Vec<_>>>()?;
+        let local = self.vault.list_raw_records()?;
+        let tombstones = self.vault.list_tombstones()?;
+        let installs = plan_pull(&local, &remote, &tombstones);
+        let mut installed = 0;
+        for record in &installs {
+            let kind = kind_of(&record.record_id)?;
+            self.vault.write_raw_record(
+                &record.record_id,
+                kind,
+                &record.ciphertext,
+                &record.nonce,
+                record.version,
+            )?;
+            installed += 1;
+        }
+        Ok(installed)
+    }
+
+    /// 把本地记录推到云端，并物理删除云端仍有的本地已删记录。
+    ///
+    /// 上传**串行**：每条用上一条返回的 `vault_version` 构造 `If-Match`。
+    /// 遇版本冲突重拉版本后重试该条，不整批放弃。
+    ///
+    /// 墓碑对应的物理删除也在这一步做：删除走物理删除，云端不留行。
+    pub(in crate::workspace) async fn upload(&self) -> Result<u32> {
+        let local = self.vault.list_raw_records()?;
+        let tombstones = self.vault.list_tombstones()?;
+        let remote = self
+            .client
+            .list_records()
+            .await?
+            .into_iter()
+            .map(remote_of)
+            .collect::<Result<Vec<_>>>()?;
+        let plan = plan_upload(&local, &remote, &tombstones);
+        if plan.uploads.is_empty() && plan.deletes.is_empty() {
+            return Ok(0);
+        }
+        let mut version = self.client.get_vault_status().await?.vault_version;
+        let mut uploaded = 0;
+        for upload in &plan.uploads {
+            version = self.put_with_retry(upload, version).await?;
+            uploaded += 1;
+        }
+        for record_id in &plan.deletes {
+            version = self.delete_with_retry(record_id, version).await?;
+        }
+        // 删除已生效：墓碑不再需要留着挡下一次拉取。
+        self.vault.clear_tombstones(&plan.deletes)?;
+        Ok(uploaded)
+    }
+
+    /// 写一条记录，遇版本冲突重拉版本后重试。
+    async fn put_with_retry(&self, upload: &VaultUpload, mut version: u32) -> Result<u32> {
+        for attempt in 0..VAULT_SYNC_MAX_ATTEMPTS {
+            match self
+                .client
+                .put_record(
+                    &upload.record_id,
+                    version,
+                    &upload.ciphertext,
+                    &upload.nonce,
+                    upload.version,
+                )
+                .await
+            {
+                Ok(record) => return Ok(record.vault_version),
+                Err(VaultError::VersionConflict(_)) if attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
+                    // 冲突说明别的设备刚改过云端：重拉版本后重试这一条，
+                    // 不整批放弃。
+                    version = self.client.get_vault_status().await?.vault_version;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        anyhow::bail!("vault 记录 {} 上传重试次数耗尽", upload.record_id)
+    }
+
+    /// 删一条记录，遇版本冲突重拉版本后重试。
+    async fn delete_with_retry(&self, record_id: &str, mut version: u32) -> Result<u32> {
+        for attempt in 0..VAULT_SYNC_MAX_ATTEMPTS {
+            match self.client.delete_record(record_id, version).await {
+                Ok(result) => return Ok(result.vault_version),
+                Err(VaultError::VersionConflict(_)) if attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
+                    version = self.client.get_vault_status().await?.vault_version;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        anyhow::bail!("vault 记录 {record_id} 删除重试次数耗尽")
+    }
+}
+
+/// 把服务端返回的 nonce 字节转成定长数组。
+///
+/// 服务端只回字节，长度不对说明协议被破坏——必须报错，不能截断后当成
+/// 另一条记录的 nonce。
+fn nonce_of(nonce: Vec<u8>) -> Result<[u8; e2ee_vault::crypto::NONCE_LEN]> {
+    nonce.try_into().map_err(|_| {
+        anyhow::anyhow!("vault 记录返回的随机数长度非法,协议与客户端不一致")
+    })
+}
+
+/// 把云端的一条记录转成规划层的形态。
+fn remote_of(record: e2ee_vault::VaultRecord) -> Result<RemoteVaultRecord> {
+    Ok(RemoteVaultRecord {
+        record_id: record.record_id,
+        ciphertext: record.ciphertext,
+        nonce: nonce_of(record.nonce)?,
+        version: record.version,
+    })
+}

@@ -134,6 +134,9 @@ impl WorkspaceApp {
         self.clear_vault_keychain();
         // 在途门禁请求属于旧账号:响应回来不能再改门禁状态。
         self.vault_gate_task = None;
+        // 在途 vault 同步属于旧账号:它回来后会往本机 vault 写旧账号的记录,
+        // 登出后这些记录本该已被清除。取消它,不能让它落地。
+        self.vault_sync_task = None;
         // 在途登录不取消：会话失效时它可能是正在进行的恢复，取消等于掐掉恢复；
         // 登出路径另行取消。
     }
