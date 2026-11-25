@@ -171,6 +171,13 @@ impl super::WorkspaceApp {
     ///
     /// 回车提交当前阶段的动作；其余按键走既有的输入处理，让 IME 合成、
     /// 选区与删除都能用。
+    ///
+    /// 方向键与编辑快捷键必须走共享的文本输入处理：`handle_settings_input_key`
+    /// 只认 escape/enter/退格，方向键落到它那里就被吞掉，光标因此不动。
+    /// 应用锁走的是同一套顺序，见 `app_lock.rs` 的 `handle_app_lock_key`。
+    ///
+    /// 登出确认弹窗可能盖在门禁之上：它必须先拿到按键，否则 Escape 与回车
+    /// 会被门禁当成「提交口令」或「取消输入」，弹窗就关不掉。
     pub(in crate::workspace) fn handle_vault_gate_key(
         &mut self,
         event: &KeyDownEvent,
@@ -178,6 +185,11 @@ impl super::WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         if self.defer_active_ime_key(&event.keystroke, window, cx) {
+            return;
+        }
+        if self.handle_sign_out_confirm_key(event, cx) {
+            window.prevent_default();
+            cx.stop_propagation();
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -194,7 +206,13 @@ impl super::WorkspaceApp {
                 self.refresh_vault_gate(cx);
             }
             _ => {
-                let _ = self.handle_settings_input_key(event, cx);
+                if self.handle_active_text_input_edit_shortcut(&event.keystroke, cx)
+                    || self.handle_active_text_input_delete_selection(&event.keystroke, cx)
+                    || self.handle_active_text_input_navigation(&event.keystroke, cx)
+                {
+                } else {
+                    let _ = self.handle_settings_input_key(event, cx);
+                }
             }
         }
         window.prevent_default();
@@ -363,6 +381,9 @@ impl super::WorkspaceApp {
         if self.vault_gate.pending {
             return;
         }
+        // 校验前必须把聚焦中的草稿交回门禁状态：口令的副本只在焦点所在的
+        // 那一处存在，不交回就等于拿空串去比对另一个框的内容。
+        self.commit_focused_vault_input();
         if self.vault_gate.validate_new_password().is_err() {
             cx.notify();
             return;
@@ -423,6 +444,8 @@ impl super::WorkspaceApp {
         if self.vault_gate.pending {
             return;
         }
+        // 同设口令路径：解锁口令的副本也在焦点所在处，校验前先交回。
+        self.commit_focused_vault_input();
         let Some(user_id) = self.vault_user_id() else {
             self.vault_gate.note_operation_failure();
             cx.notify();
@@ -609,5 +632,207 @@ impl super::WorkspaceApp {
                 eprintln!("failed to sync the vault records: {error:#}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 门禁的口令输入框在聚焦期间把值搬进工作区草稿，提交前必须搬回来。
+    ///
+    /// 这条用例直接模拟「两次输入同样口令、确认框仍然聚焦就点提交」的
+    /// 用户操作：不搬回草稿的话，校验拿到的是空串与新口令相比，必然报
+    /// 「口令不同」。
+    #[gpui::test]
+    fn submitting_with_a_consistent_pair_does_not_report_a_password_mismatch(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            // 新口令已经落在门禁状态里，确认口令还留在聚焦中的草稿里。
+            workspace.vault_gate.new_password = "long-enough-password".to_string();
+            workspace.focused_settings_input = Some(SettingsInput::VaultConfirmPassword);
+            workspace.settings_input_draft = "long-enough-password".to_string();
+
+            workspace.submit_vault_setup(cx);
+
+            // 夹具没有登录用户的编号，提交会在派生前停下并报「操作失败」；
+            // 关键是它不能报「口令不同」——两个框的内容本来就一样。
+            assert_ne!(
+                workspace.vault_gate.error.as_deref(),
+                Some("settings_view.account.vault_password_mismatch"),
+                "两个框内容一致时不得报口令不同"
+            );
+            assert_eq!(
+                workspace.vault_gate.error.as_deref(),
+                Some("settings_view.account.vault_operation_failed"),
+                "口令一致时只能因为缺少账号编号而停下: {:?}",
+                workspace.vault_gate.error
+            );
+        });
+    }
+
+    /// 方向键必须能移动门禁输入框里的光标。
+    ///
+    /// 门禁的按键路由原先只把非回车键交给 `handle_settings_input_key`，
+    /// 而它只认 escape/enter/退格，方向键落到那里就被吞掉，光标因此
+    /// 不动。这条用例直接走 `handle_vault_gate_key`，验证方向键确实把
+    /// 选区往前挪。
+    ///
+    /// 用例必须先造出登录态：门禁的输入框只有在门禁真的挡住进入时才会
+    /// 拿到 IME 目标，没有登录态时方向键找不到归属，落不到光标上。
+    #[gpui::test]
+    fn arrow_keys_move_the_caret_inside_the_gate_input(cx: &mut gpui::TestAppContext) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        let target = WorkspaceImeTarget::Settings(SettingsInput::VaultNewPassword);
+        workspace.update(cx, |workspace, _cx| {
+            workspace.account = Some(signed_in_account_state());
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            workspace.focused_settings_input = Some(SettingsInput::VaultNewPassword);
+            workspace.settings_input_draft = "abcdef".to_string();
+            // 光标先落在末尾，再用左方向键退一格。
+            workspace.set_ime_selection_from_anchor(target, 6, 6);
+        });
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.handle_vault_gate_key(
+                &KeyDownEvent {
+                    keystroke: gpui::Keystroke::parse("left").unwrap(),
+                    is_held: false,
+                    prefer_character_input: false,
+                },
+                window,
+                cx,
+            );
+        });
+        workspace.read_with(cx, |workspace, cx| {
+            assert_eq!(
+                workspace.ime_selection_range_for_target(target, cx),
+                Some(5..5),
+                "方向键必须把光标往前挪一格"
+            );
+        });
+    }
+
+    /// 鼠标点击必须能把光标放到点击的位置。
+    ///
+    /// 门禁的输入框复用了共享的 `portable_password_input`，鼠标命中走
+    /// `text_input_with_workspace_ime` 的既有通路：掩码输入按可见的圆点
+    /// 数量换算回原文偏移。这条用例点击输入框左半边，验证光标落在前半段
+    /// 而不是永远停在末尾。
+    #[gpui::test]
+    fn clicking_inside_the_gate_input_moves_the_caret(cx: &mut gpui::TestAppContext) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        let target = WorkspaceImeTarget::Settings(SettingsInput::VaultNewPassword);
+        workspace.update(cx, |workspace, _cx| {
+            workspace.account = Some(signed_in_account_state());
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            workspace.focused_settings_input = Some(SettingsInput::VaultNewPassword);
+            workspace.settings_input_draft = "abcdef".to_string();
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = workspace.read_with(cx, |workspace, _| {
+            workspace
+                .text_input_anchors
+                .get(target.anchor_id())
+                .expect("门禁输入框必须已布局")
+                .bounds
+        });
+        // 点在输入框靠左处：光标应落到靠前的位置，而不是留在末尾。
+        let click = gpui::point(bounds.left() + px(4.0), bounds.center().y);
+        cx.simulate_click(click, gpui::Modifiers::default());
+        workspace.read_with(cx, |workspace, cx| {
+            let range = workspace
+                .ime_selection_range_for_target(target, cx)
+                .expect("点击必须给出光标位置");
+            assert!(
+                range.start < 3,
+                "点击输入框左侧后光标必须靠前,实际在 {:?}: {:?}",
+                range,
+                workspace.settings_input_draft
+            );
+        });
+    }
+
+    /// 把用例放进便携子进程，避免工作区存储污染用户设置。
+    ///
+    /// 返回 `None` 表示当前进程是父进程：用例此时已经由子进程验证过了。
+    fn vault_gate_fixture_dir(cx: &mut gpui::TestAppContext) -> Option<std::path::PathBuf> {
+        let executable = std::env::current_exe().unwrap();
+        let fixture_key = "TAIM_VAULT_GATE_TEST_DIR";
+        if let Some(fixture_dir) = std::env::var_os(fixture_key) {
+            let fixture_dir = std::path::PathBuf::from(fixture_dir);
+            assert!(default_settings_path().starts_with(&fixture_dir));
+            return Some(fixture_dir);
+        }
+        let directory = tempfile::tempdir_in(executable.parent().unwrap()).unwrap();
+        let child = directory.path().join(executable.file_name().unwrap());
+        std::fs::hard_link(&executable, &child).unwrap();
+        std::fs::write(directory.path().join("portable"), []).unwrap();
+        let output = std::process::Command::new(child)
+            .arg(cx.test_function_name().unwrap())
+            .arg("--nocapture")
+            .env(fixture_key, directory.path())
+            .env_remove("APPIMAGE")
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        None
+    }
+
+    /// 造一个已登录的账号状态。
+    ///
+    /// 门禁的输入框只有在门禁真的挡住进入时才会拿到 IME 目标，而门禁只对
+    /// 登录用户生效：没有登录态时方向键找不到归属，光标也动不了。
+    ///
+    /// 会话直接写进内存句柄，不碰钥匙串：测试不能污染用户自己的登录态。
+    fn signed_in_account_state() -> super::super::member::AccountState {
+        let state = super::super::member::AccountState::try_load()
+            .expect("账号配置必须能从环境解析");
+        let now = chrono::Utc::now();
+        *state.session_handle().borrow_mut() = Some(taim_member::AccountSession {
+            token: zeroize::Zeroizing::new("test-token".to_string()),
+            expires_at: now + chrono::Duration::hours(1),
+            issued_at: now,
+            tenant_id: 1,
+        });
+        state
+    }
+
+    /// 建一个隔离的工作区实体。
+    fn vault_gate_workspace(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::Entity<super::super::WorkspaceApp>,
+        &mut gpui::VisualTestContext,
+    ) {
+        let settings_path = default_settings_path();
+        let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
+        settings.settings_mut().ssh_config.auto_load_hosts = false;
+        settings.settings_mut().onboarding_completed = true;
+        settings.save().unwrap();
+        cx.executor().allow_parking();
+        let (shell, cx) = cx.add_window_view(|window, cx| {
+            let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
+            crate::workspace::window_shell::WorkspaceWindowShell::new(workspace, window, cx)
+        });
+        let workspace = shell.read_with(cx, |shell, _| shell.session_entity());
+        (workspace, cx)
     }
 }

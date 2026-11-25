@@ -239,13 +239,29 @@ impl super::WorkspaceApp {
     }
 
     /// 底部的操作区。
+    ///
+    /// 门禁不可跳过，但用户可以**退出这次会话**：退出登录回到未登录态，
+    /// 数据沿用现有的本地加密机制。强制设口令只针对登录用户，不强制用户
+    /// 保持登录——没有出口的门禁等于把用户锁死在别人的账号里。
     fn render_vault_gate_actions(
         &mut self,
         stage: VaultGateStage,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pending = self.vault_gate.pending;
-        match stage {
+        // 登出按钮在设口令与解锁阶段都给出：两个阶段都在等登录用户的口令，
+        // 用户想不用 E2EE 时唯一的出路就是退出这次会话。
+        let exit_button = |this: &mut Self, cx: &mut Context<Self>| {
+            this.standard_footer_action_button(
+                this.i18n.t("settings_view.account.logout"),
+                ButtonVariant::Outline,
+                ConfirmDialogAction::Cancel,
+                pending,
+                |this, _event, _window, cx| this.request_sign_out(cx),
+                cx,
+            )
+        };
+        let action = match stage {
             VaultGateStage::RequireSetup => div()
                 .flex()
                 .flex_wrap()
@@ -263,8 +279,7 @@ impl super::WorkspaceApp {
                     pending,
                     |this, _event, _window, cx| this.submit_vault_setup(cx),
                     cx,
-                ))
-                .into_any_element(),
+                )),
             VaultGateStage::RequireUnlock => div()
                 .flex()
                 .flex_wrap()
@@ -282,8 +297,7 @@ impl super::WorkspaceApp {
                     pending,
                     |this, _event, _window, cx| this.submit_vault_unlock(cx),
                     cx,
-                ))
-                .into_any_element(),
+                )),
             VaultGateStage::Failed => div()
                 .flex()
                 .flex_wrap()
@@ -297,10 +311,21 @@ impl super::WorkspaceApp {
                     pending,
                     |this, _event, _window, cx| this.refresh_vault_gate(cx),
                     cx,
-                ))
-                .into_any_element(),
-            _ => div().into_any_element(),
+                )),
+            _ => div(),
+        };
+        let mut actions = vec![action];
+        if matches!(stage, VaultGateStage::RequireSetup | VaultGateStage::RequireUnlock) {
+            actions.push(exit_button(self, cx));
         }
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .children(actions)
+            .into_any_element()
     }
 
     /// 标题文案键。
