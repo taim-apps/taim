@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Abmelden und lokale Daten löschen?",
       "vault_signout_confirm_erase_local": "Beim Abmelden werden alle auf diesem Rechner gespeicherten Informationen gelöscht.",
       "vault_signout_confirm_cloud_available": "Nach der erneuten Anmeldung können Sie wieder auf Ihren Tresor in der Cloud zugreifen.",
-      "vault_signout_confirm_local_only": "Ihre Daten existieren nur auf diesem Rechner, ohne Kopie in der Cloud. Nach dem Löschen sind sie nicht wiederherstellbar."
+      "vault_signout_confirm_local_only": "Ihre Daten existieren nur auf diesem Rechner, ohne Kopie in der Cloud. Nach dem Löschen sind sie nicht wiederherstellbar.",
+      "vault_sync_subscription_required": "Für die Synchronisierung in die Cloud ist ein aktives Abonnement erforderlich"
     }
   },
   "terminal": {

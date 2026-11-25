@@ -32,6 +32,13 @@ pub enum VaultError {
     #[error("Vault credentials are incomplete (code {0})")]
     CredentialsInvalid(i32),
 
+    /// 该账号没有云端写入资格。
+    ///
+    /// 调用方的处置是引导订阅,不是重新同步:重新同步不会让资格出现。
+    /// 读端点不受影响——订阅失效后用户仍要能取回自己的云端数据。
+    #[error("Vault write requires an active subscription (code {0})")]
+    SubscriptionRequired(i32),
+
     /// 后端以全局 401 回了会话失效。调用方不得降级成普通拒绝,应交由
     /// 工作区的统一认证入口处理。
     #[error("Session expired or missing (code {0})")]
@@ -83,7 +90,7 @@ impl From<handle_api_client::ApiError> for VaultError {
 fn map_vault_code(code: i32) -> VaultError {
     use handle_api_client::error::{
         VAULT_ALREADY_INITIALIZED, VAULT_CREDENTIALS_INVALID, VAULT_NOT_INITIALIZED,
-        VAULT_OP_UNSUPPORTED, VAULT_VERSION_CONFLICT,
+        VAULT_OP_UNSUPPORTED, VAULT_SUBSCRIPTION_REQUIRED, VAULT_VERSION_CONFLICT,
     };
     match code {
         VAULT_NOT_INITIALIZED => VaultError::NotInitialized,
@@ -91,6 +98,7 @@ fn map_vault_code(code: i32) -> VaultError {
         VAULT_VERSION_CONFLICT => VaultError::VersionConflict(code),
         VAULT_OP_UNSUPPORTED => VaultError::OpUnsupported(code),
         VAULT_CREDENTIALS_INVALID => VaultError::CredentialsInvalid(code),
+        VAULT_SUBSCRIPTION_REQUIRED => VaultError::SubscriptionRequired(code),
         // 401 走会话失效分支:调用方要重新登录,不是重试加密列操作。
         handle_api_client::error::UNAUTHORIZED => VaultError::SessionExpired(code),
         _ => VaultError::BackendRejected(code),
@@ -105,7 +113,7 @@ mod tests {
     fn vault_codes_map_to_their_own_variants() {
         use handle_api_client::error::{
             VAULT_ALREADY_INITIALIZED, VAULT_CREDENTIALS_INVALID, VAULT_NOT_INITIALIZED,
-            VAULT_OP_UNSUPPORTED, VAULT_VERSION_CONFLICT,
+            VAULT_OP_UNSUPPORTED, VAULT_SUBSCRIPTION_REQUIRED, VAULT_VERSION_CONFLICT,
         };
         assert!(matches!(
             map_vault_code(VAULT_NOT_INITIALIZED),
@@ -126,6 +134,11 @@ mod tests {
         assert!(matches!(
             map_vault_code(VAULT_CREDENTIALS_INVALID),
             VaultError::CredentialsInvalid(_)
+        ));
+        // 无资格要单独成变体：处置是引导订阅,与"重新同步"不是同一件事
+        assert!(matches!(
+            map_vault_code(VAULT_SUBSCRIPTION_REQUIRED),
+            VaultError::SubscriptionRequired(_)
         ));
     }
 

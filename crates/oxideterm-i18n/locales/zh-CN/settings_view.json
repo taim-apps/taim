@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "登出并擦除本机数据？",
       "vault_signout_confirm_erase_local": "登出会擦除本机保存的全部信息。",
       "vault_signout_confirm_cloud_available": "重新登录后可从云端访问你的保险箱。",
-      "vault_signout_confirm_local_only": "你的数据只存在于本机，云端没有副本，删除后无法恢复。"
+      "vault_signout_confirm_local_only": "你的数据只存在于本机，云端没有副本，删除后无法恢复。",
+      "vault_sync_subscription_required": "需要订阅才能同步云端数据"
     }
   },
   "terminal": {

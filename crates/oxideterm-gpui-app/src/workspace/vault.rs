@@ -21,7 +21,7 @@ use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
 use super::vault_gate::VaultGateStage;
-use super::vault_sync::VaultSyncRunner;
+use super::vault_sync::{VaultSyncFailure, VaultSyncRunner};
 
 /// 当前登录账号的用户编号。
 ///
@@ -519,10 +519,10 @@ impl super::WorkspaceApp {
             let upload = runner.upload().await;
             let _ = weak.update(cx, |workspace, cx| {
                 if let Err(error) = pull {
-                    eprintln!("failed to pull the vault records: {error:#}");
+                    workspace.report_vault_sync_failure(&error);
                 }
                 if let Err(error) = upload {
-                    eprintln!("failed to upload the vault records: {error:#}");
+                    workspace.report_vault_sync_failure(&error);
                 }
                 if pulled {
                     match workspace.connection_store.reload_preserving_vault() {
@@ -536,5 +536,27 @@ impl super::WorkspaceApp {
             });
         });
         self.vault_sync_task = Some(task);
+    }
+
+    /// 上报一次云端同步失败。
+    ///
+    /// 无订阅资格与其它故障分开处置：前者要引导用户去订阅，
+    /// 后者只是同步没成功，重试或稍后再试即可。
+    ///
+    /// 无资格时**不弹付费墙**：同步是后台行为，用户可能根本没在等它，
+    /// 弹窗打断的是他正在做的事。只提示，把入口留在账号页。
+    fn report_vault_sync_failure(&mut self, error: &anyhow::Error) {
+        match VaultSyncFailure::classify(error) {
+            VaultSyncFailure::SubscriptionRequired => {
+                eprintln!("the vault sync was rejected: no active subscription");
+                self.push_payment_notification(
+                    "settings_view.account.vault_sync_subscription_required",
+                    oxideterm_notification_center::NotificationSeverity::Warning,
+                );
+            }
+            VaultSyncFailure::Other => {
+                eprintln!("failed to sync the vault records: {error:#}");
+            }
+        }
     }
 }

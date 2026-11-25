@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "로그아웃하고 로컬 데이터를 삭제할까요?",
       "vault_signout_confirm_erase_local": "로그아웃하면 이 컴퓨터에 저장된 모든 정보가 삭제됩니다.",
       "vault_signout_confirm_cloud_available": "다시 로그인하면 클라우드의 금고에 다시 접근할 수 있습니다.",
-      "vault_signout_confirm_local_only": "데이터는 이 컴퓨터에만 있으며 클라우드 복사본이 없습니다. 삭제하면 복구할 수 없습니다."
+      "vault_signout_confirm_local_only": "데이터는 이 컴퓨터에만 있으며 클라우드 복사본이 없습니다. 삭제하면 복구할 수 없습니다.",
+      "vault_sync_subscription_required": "클라우드로 동기화하려면 활성 구독이 필요합니다"
     }
   },
   "terminal": {

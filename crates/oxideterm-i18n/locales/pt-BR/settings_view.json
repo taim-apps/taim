@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Sair e apagar os dados locais?",
       "vault_signout_confirm_erase_local": "Sair apaga todas as informações guardadas nesta máquina.",
       "vault_signout_confirm_cloud_available": "Depois de entrar novamente, você poderá acessar seu cofre na nuvem.",
-      "vault_signout_confirm_local_only": "Seus dados existem apenas nesta máquina, sem cópia na nuvem. Depois de apagados, não podem ser recuperados."
+      "vault_signout_confirm_local_only": "Seus dados existem apenas nesta máquina, sem cópia na nuvem. Depois de apagados, não podem ser recuperados.",
+      "vault_sync_subscription_required": "É necessária uma assinatura ativa para sincronizar os dados na nuvem"
     }
   },
   "terminal": {

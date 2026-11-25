@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Uscire e cancellare i dati locali?",
       "vault_signout_confirm_erase_local": "Uscire cancella tutte le informazioni memorizzate su questa macchina.",
       "vault_signout_confirm_cloud_available": "Dopo aver effettuato di nuovo l'accesso potrai accedere al tuo vault nel cloud.",
-      "vault_signout_confirm_local_only": "I tuoi dati esistono solo su questa macchina senza copie nel cloud. Una volta cancellati non sono recuperabili."
+      "vault_signout_confirm_local_only": "I tuoi dati esistono solo su questa macchina senza copie nel cloud. Una volta cancellati non sono recuperabili.",
+      "vault_sync_subscription_required": "È necessario un abbonamento attivo per sincronizzare i dati nel cloud"
     }
   },
   "terminal": {

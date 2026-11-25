@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "ログアウトしてローカルデータを消去しますか？",
       "vault_signout_confirm_erase_local": "ログアウトすると、このマシンに保存されたすべての情報が消去されます。",
       "vault_signout_confirm_cloud_available": "再度サインインすると、クラウドのボールトに再びアクセスできます。",
-      "vault_signout_confirm_local_only": "あなたのデータはこのマシンにのみ存在し、クラウドにコピーはありません。消去すると復元できません。"
+      "vault_signout_confirm_local_only": "あなたのデータはこのマシンにのみ存在し、クラウドにコピーはありません。消去すると復元できません。",
+      "vault_sync_subscription_required": "クラウドへの同期には有効なサブスクリプションが必要です"
     }
   },
   "terminal": {

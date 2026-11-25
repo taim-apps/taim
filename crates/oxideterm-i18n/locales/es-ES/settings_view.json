@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "¿Cerrar sesión y borrar los datos locales?",
       "vault_signout_confirm_erase_local": "Cerrar sesión borra toda la información almacenada en este equipo.",
       "vault_signout_confirm_cloud_available": "Tras volver a iniciar sesión podrás acceder de nuevo a tu bóveda en la nube.",
-      "vault_signout_confirm_local_only": "Tus datos solo existen en este equipo y no hay copia en la nube. Una vez borrados no se pueden recuperar."
+      "vault_signout_confirm_local_only": "Tus datos solo existen en este equipo y no hay copia en la nube. Una vez borrados no se pueden recuperar.",
+      "vault_sync_subscription_required": "Se necesita una suscripción activa para sincronizar los datos en la nube"
     }
   },
   "terminal": {

@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Log out and erase local data?",
       "vault_signout_confirm_erase_local": "Logging out erases all information stored on this machine.",
       "vault_signout_confirm_cloud_available": "You can access your vault from the cloud again after signing in.",
-      "vault_signout_confirm_local_only": "Your data exists only on this machine with no cloud copy. Once deleted, it cannot be recovered."
+      "vault_signout_confirm_local_only": "Your data exists only on this machine with no cloud copy. Once deleted, it cannot be recovered.",
+      "vault_sync_subscription_required": "An active subscription is required to sync data to the cloud"
     }
   },
   "terminal": {

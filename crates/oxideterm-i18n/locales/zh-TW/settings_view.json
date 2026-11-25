@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "登出並清除本機資料？",
       "vault_signout_confirm_erase_local": "登出會清除本機儲存的所有資訊。",
       "vault_signout_confirm_cloud_available": "重新登入後可從雲端存取你的保險箱。",
-      "vault_signout_confirm_local_only": "你的資料只存在於本機，雲端沒有副本，刪除後無法復原。"
+      "vault_signout_confirm_local_only": "你的資料只存在於本機，雲端沒有副本，刪除後無法復原。",
+      "vault_sync_subscription_required": "需要訂閱才能同步雲端資料"
     }
   },
   "terminal": {

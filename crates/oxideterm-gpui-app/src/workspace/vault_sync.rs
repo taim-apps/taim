@@ -41,6 +41,34 @@ pub(in crate::workspace) struct VaultSyncRunner {
     client: Arc<VaultClient>,
 }
 
+/// 同步失败的原因分类。
+///
+/// 调用方要按这个分类决定给用户看什么：没有订阅资格与网络故障不是一回事，
+/// 前者要引导付费，后者要重试。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::workspace) enum VaultSyncFailure {
+    /// 该账号没有云端写入资格。
+    SubscriptionRequired,
+    /// 其它故障（网络、版本冲突耗尽、服务端拒绝等）。
+    Other,
+}
+
+impl VaultSyncFailure {
+    /// 从同步错误里判定失败分类。
+    pub(in crate::workspace) fn classify(error: &anyhow::Error) -> Self {
+        // 错误链上任意一层是无资格都算：同步器把下层错误包进 anyhow 时，
+        // 分类不能只看最外层。
+        if error
+            .chain()
+            .any(|cause| matches!(cause.downcast_ref::<VaultError>(), Some(VaultError::SubscriptionRequired(_))))
+        {
+            Self::SubscriptionRequired
+        } else {
+            Self::Other
+        }
+    }
+}
+
 impl VaultSyncRunner {
     /// 构造同步器。
     pub(in crate::workspace) fn new(vault: Arc<VaultBackend>, client: Arc<VaultClient>) -> Self {
@@ -173,4 +201,46 @@ fn remote_of(record: e2ee_vault::VaultRecord) -> Result<RemoteVaultRecord> {
         nonce: nonce_of(record.nonce)?,
         version: record.version,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subscription_rejection_is_not_classified_as_a_transient_failure() {
+        // 无资格与网络故障的处置不同：前者要引导订阅，重试没有意义。
+        let error = anyhow::Error::new(VaultError::SubscriptionRequired(1_004_003_105));
+        assert_eq!(
+            VaultSyncFailure::classify(&error),
+            VaultSyncFailure::SubscriptionRequired
+        );
+    }
+
+    #[test]
+    fn a_wrapped_subscription_rejection_is_still_recognized() {
+        // 同步器把下层错误包进 anyhow 时，分类不能只看最外层：
+        // 包一层就认不出来，无资格会被当成普通故障静默重试。
+        let error = anyhow::Error::new(VaultError::SubscriptionRequired(1_004_003_105))
+            .context("上传 vault 记录失败");
+        assert_eq!(
+            VaultSyncFailure::classify(&error),
+            VaultSyncFailure::SubscriptionRequired
+        );
+    }
+
+    #[test]
+    fn a_version_conflict_is_a_transient_failure() {
+        // 版本冲突重拉版本后多半能成功：归入普通故障，重试路径照旧。
+        let error = anyhow::Error::new(VaultError::VersionConflict(1_004_003_102));
+        assert_eq!(VaultSyncFailure::classify(&error), VaultSyncFailure::Other);
+    }
+
+    #[test]
+    fn a_transport_failure_is_a_transient_failure() {
+        let error = anyhow::Error::new(VaultError::Transport(anyhow::anyhow!(
+            "connection reset"
+        )));
+        assert_eq!(VaultSyncFailure::classify(&error), VaultSyncFailure::Other);
+    }
 }

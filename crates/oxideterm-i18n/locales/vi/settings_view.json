@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Đăng xuất và xóa dữ liệu cục bộ?",
       "vault_signout_confirm_erase_local": "Đăng xuất sẽ xóa toàn bộ thông tin được lưu trên máy này.",
       "vault_signout_confirm_cloud_available": "Sau khi đăng nhập lại, bạn có thể truy cập kho của mình trên đám mây.",
-      "vault_signout_confirm_local_only": "Dữ liệu của bạn chỉ tồn tại trên máy này, không có bản sao trên đám mây. Sau khi xóa sẽ không thể khôi phục."
+      "vault_signout_confirm_local_only": "Dữ liệu của bạn chỉ tồn tại trên máy này, không có bản sao trên đám mây. Sau khi xóa sẽ không thể khôi phục.",
+      "vault_sync_subscription_required": "Cần có gói đăng ký còn hiệu lực để đồng bộ dữ liệu lên đám mây"
     }
   },
   "terminal": {

@@ -2384,7 +2384,8 @@
       "vault_signout_confirm_title": "Se déconnecter et effacer les données locales ?",
       "vault_signout_confirm_erase_local": "La déconnexion efface toutes les informations enregistrées sur cette machine.",
       "vault_signout_confirm_cloud_available": "Après une nouvelle connexion, vous pourrez accéder de nouveau à votre coffre dans le cloud.",
-      "vault_signout_confirm_local_only": "Vos données existent uniquement sur cette machine, sans copie dans le cloud. Une fois effacées, elles sont irrécupérables."
+      "vault_signout_confirm_local_only": "Vos données existent uniquement sur cette machine, sans copie dans le cloud. Une fois effacées, elles sont irrécupérables.",
+      "vault_sync_subscription_required": "Un abonnement actif est nécessaire pour synchroniser les données dans le cloud"
     }
   },
   "terminal": {
