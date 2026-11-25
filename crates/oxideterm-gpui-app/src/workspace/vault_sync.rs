@@ -38,7 +38,10 @@ pub(in crate::workspace) struct VaultSyncRunner {
     /// 本地 vault 后端。
     vault: Arc<VaultBackend>,
     /// vault 协议客户端。
-    client: Arc<VaultClient>,
+    ///
+    /// 进程期唯一那份：同步要发 HTTP，必须在 Tokio 上驱动，而 Tokio 任务
+    /// 要求 future 为 `Send + 'static`。
+    client: &'static VaultClient,
 }
 
 /// 同步失败的原因分类。
@@ -71,7 +74,10 @@ impl VaultSyncFailure {
 
 impl VaultSyncRunner {
     /// 构造同步器。
-    pub(in crate::workspace) fn new(vault: Arc<VaultBackend>, client: Arc<VaultClient>) -> Self {
+    pub(in crate::workspace) fn new(
+        vault: Arc<VaultBackend>,
+        client: &'static VaultClient,
+    ) -> Self {
         Self { vault, client }
     }
 
@@ -181,6 +187,52 @@ impl VaultSyncRunner {
         }
         anyhow::bail!("vault 记录 {record_id} 删除重试次数耗尽")
     }
+}
+
+/// 同步一次的结果。
+///
+/// 拉取与上传各自独立成败：拉取失败不影响上传（上传照样能把本地记录推上去），
+/// 反之亦然。调用方据此分别上报，不因为一边失败就丢掉另一边的结果。
+pub(in crate::workspace) struct VaultSyncOutcome {
+    /// 拉取落盘的条数。失败时是 `Err`。
+    pub pull: Result<u32>,
+    /// 上传成功的条数。失败时是 `Err`。
+    pub upload: Result<u32>,
+}
+
+impl VaultSyncOutcome {
+    /// Tokio 任务自身没跑完时的结果：两步都算失败。
+    ///
+    /// 任务被取消或 panic 时同步状态不完整，报「拉取失败」比假装同步成功
+    /// 要诚实。
+    pub(in crate::workspace) fn task_failed(error: tokio::task::JoinError) -> Self {
+        // 两步共用一条失败原因，但 `JoinError` 不是 `Clone`，所以按文本重建
+        // 两条错误——失败原因本身才是要传递的信息。
+        let reason = error.to_string();
+        let pull = anyhow::anyhow!("vault 同步任务未能完成: {reason}");
+        let upload = anyhow::anyhow!("vault 同步任务未能完成: {reason}");
+        Self {
+            pull: Err(pull),
+            upload: Err(upload),
+        }
+    }
+}
+
+/// 在进程期 Tokio 上跑一次完整的云端同步。
+///
+/// 拉取与上传都要发 HTTP，必须由 Tokio 驱动：`reqwest` 用 `tokio::time::sleep`
+/// 算超时，在 GPUI 的 executor 上 await 会因没有 Tokio 上下文而 panic。
+///
+/// 拉取在上传之前：先把云端已有的记录拉下来，本地再决定要不要覆盖云端。
+/// 顺序反了会把本地还没上传的旧版本先推上去。
+pub(in crate::workspace) fn spawn_vault_sync(
+    runner: VaultSyncRunner,
+) -> tokio::task::JoinHandle<VaultSyncOutcome> {
+    process_runtime::spawn(async move {
+        let pull = runner.pull().await;
+        let upload = runner.upload().await;
+        VaultSyncOutcome { pull, upload }
+    })
 }
 
 /// 把服务端返回的 nonce 字节转成定长数组。

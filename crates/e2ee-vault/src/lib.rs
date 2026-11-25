@@ -12,6 +12,7 @@ pub mod config;
 pub mod crypto;
 pub mod error;
 pub mod keychain;
+pub mod runtime;
 pub mod status;
 pub mod types;
 

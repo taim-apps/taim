@@ -16,6 +16,9 @@ http.workspace = true
 hkdf.workspace = true
 handle-api-client = { path = "../handle-api-client" }
 base-config = { path = "../base-config" }
+# 把 vault 的 HTTP 入口固定在进程期 Tokio 上驱动：GUI 侧不能直接 await
+# `reqwest` 请求，否则会在没有 Tokio 上下文的 executor 上 panic。
+process-runtime = { path = "../process-runtime" }
 # 加密列的本地缓存走平台 Keychain。
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 percent-encoding.workspace = true
@@ -24,6 +27,8 @@ serde_json.workspace = true
 sha2.workspace = true
 sodiumoxide.workspace = true
 thiserror.workspace = true
+# `runtime` 模块的公开签名里出现 `tokio::task::JoinHandle`。
+tokio.workspace = true
 zeroize = { workspace = true, features = ["zeroize_derive"] }
 
 [dev-dependencies]

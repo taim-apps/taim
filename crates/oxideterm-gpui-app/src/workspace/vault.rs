@@ -21,7 +21,7 @@ use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
 use super::vault_gate::VaultGateStage;
-use super::vault_sync::{VaultSyncFailure, VaultSyncRunner};
+use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
 
 /// 当前登录账号的用户编号。
 ///
@@ -46,10 +46,16 @@ enum VaultGateResolution {
 ///
 /// HTTP 层复用进程期的那一个连接池：认证中间件每次请求都从 `token-store`
 /// 取令牌，所以令牌轮换不需要重建客户端，另建连接池只会浪费资源。
-fn vault_client() -> Option<VaultClient> {
+///
+/// 客户端是进程期唯一的一份：vault 的请求都要在 Tokio 上驱动，而 Tokio 任务
+/// 要求 future 为 `Send + 'static`，持有自有数据的客户端无法满足这个约束。
+fn vault_client() -> Option<&'static VaultClient> {
     let config = base_config::ApiProfile::for_env(base_config::TaimEnv::from_env().ok()?);
     let http = process_runtime::api_client();
-    Some(VaultClient::new(http.clone(), VaultConfig::new(config)))
+    Some(e2ee_vault::runtime::install_vault_client(VaultClient::new(
+        http.clone(),
+        VaultConfig::new(config),
+    )))
 }
 
 /// 判定门禁该走哪条路径。
@@ -282,7 +288,10 @@ impl super::WorkspaceApp {
                 });
                 return;
             };
-            let result = client.get_vault_status().await;
+            // 请求必须在 Tokio 上驱动：`reqwest` 用 `tokio::time::sleep` 算超时，
+            // 在 GPUI 的 executor 上 await 会因没有 Tokio 上下文而 panic。
+            let handle = e2ee_vault::runtime::spawn_vault_status(client);
+            let result = e2ee_vault::runtime::flatten_join(handle.await);
             let _ = weak.update(cx, |workspace, cx| {
                 workspace.vault_gate.pending = false;
                 match result {
@@ -337,7 +346,10 @@ impl super::WorkspaceApp {
         self.vault_gate.error = None;
         let task = cx.spawn(async move |weak, cx| {
             let result = match vault_client() {
-                Some(client) => e2ee_vault::initialize_vault(&client, &password).await,
+                Some(client) => {
+                    let handle = e2ee_vault::runtime::spawn_initialize_vault(client, password);
+                    e2ee_vault::runtime::flatten_join(handle.await)
+                }
                 None => Err(VaultError::Transport(anyhow::anyhow!(
                     "无法构造 vault 客户端"
                 ))),
@@ -390,7 +402,10 @@ impl super::WorkspaceApp {
         self.vault_gate.error = None;
         let task = cx.spawn(async move |weak, cx| {
             let result = match vault_client() {
-                Some(client) => e2ee_vault::unlock_vault(&client, &password).await,
+                Some(client) => {
+                    let handle = e2ee_vault::runtime::spawn_unlock_vault(client, password);
+                    e2ee_vault::runtime::flatten_join(handle.await)
+                }
                 None => Err(VaultError::Transport(anyhow::anyhow!(
                     "无法构造 vault 客户端"
                 ))),
@@ -508,23 +523,28 @@ impl super::WorkspaceApp {
         let Some(client) = vault_client() else {
             return;
         };
-        let client = std::sync::Arc::new(client);
         let runner = VaultSyncRunner::new(backend, client);
         let task = cx.spawn(async move |weak, cx| {
-            let pull = runner.pull().await;
-            // 拉取写入的是记录文件，内存里的存储看不到它们。拉取有新增时
-            // 必须重新装载，否则界面上的主机列表还是拉取前的那份——跨设备
-            // 数据到了磁盘却进不了界面。
-            let pulled = matches!(pull, Ok(count) if count > 0);
-            let upload = runner.upload().await;
+            // 同步要发 HTTP，必须在 Tokio 上驱动：`reqwest` 用
+            // `tokio::time::sleep` 算超时，在 GPUI 的 executor 上 await 会因
+            // 没有 Tokio 上下文而 panic。
+            let outcome = match vault_sync::spawn_vault_sync(runner).await {
+                Ok(outcome) => outcome,
+                // 任务本身没跑完（取消或 panic）：同步状态不完整，如实报失败，
+                // 不能当成「什么都没发生」而静默。
+                Err(error) => VaultSyncOutcome::task_failed(error),
+            };
             let _ = weak.update(cx, |workspace, cx| {
-                if let Err(error) = pull {
-                    workspace.report_vault_sync_failure(&error);
+                // 拉取写入的是记录文件，内存里的存储看不到它们。拉取有新增时
+                // 必须重新装载，否则界面上的主机列表还是拉取前的那份——跨设备
+                // 数据到了磁盘却进不了界面。
+                if let Err(error) = &outcome.pull {
+                    workspace.report_vault_sync_failure(error);
                 }
-                if let Err(error) = upload {
-                    workspace.report_vault_sync_failure(&error);
+                if let Err(error) = &outcome.upload {
+                    workspace.report_vault_sync_failure(error);
                 }
-                if pulled {
+                if matches!(outcome.pull, Ok(count) if count > 0) {
                     match workspace.connection_store.reload_preserving_vault() {
                         Ok(store) => workspace.connection_store = store,
                         Err(error) => {
