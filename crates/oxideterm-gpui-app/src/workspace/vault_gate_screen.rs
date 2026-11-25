@@ -1,10 +1,10 @@
 // Copyright (C) 2026 AnalyseDeCircuit
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! 加密口令门禁的全屏遮罩。
+//! 加密口令门禁的遮罩层。
 //!
-//! 门禁必须是**全屏遮罩**而不是可关闭的对话框：不可跳过意味着用户没有
-//! 绕过路径。可关闭的弹窗总有一个「关掉」的出口，那就是出口。
+//! 门禁盖在主窗口上，挡住交互但让工作区照常渲染：不可跳过意味着用户
+//! 没有绕过路径，可关闭的弹窗总有一个「关掉」的出口，那就是出口。
 //!
 //! 交互形态复用 `workspace/app_lock.rs` 的锁定屏：同一套卡片、同一套
 //! 口令输入、同一套焦点管理。两者不同的是数据来源——应用锁的密码存在
@@ -13,8 +13,11 @@
 use super::*;
 
 use oxideterm_gpui_settings_view::SettingsInput;
-use oxideterm_gpui_ui::button::ButtonVariant;
+use oxideterm_gpui_ui::button::{ButtonRadius, ButtonVariant, IconButtonOptions};
 
+use super::new_connection::{
+    SECRET_VISIBILITY_BUTTON_OFFSET, SECRET_VISIBILITY_BUTTON_SIZE, SECRET_VISIBILITY_ICON_SIZE,
+};
 use super::vault_gate::{VaultGateStage, VAULT_PASSWORD_MINIMUM_LENGTH};
 
 /// 门禁卡片宽度。
@@ -24,13 +27,16 @@ const VAULT_GATE_CARD_WIDTH: f32 = 420.0;
 const VAULT_GATE_DESCRIPTION_WIDTH: f32 = 360.0;
 
 impl super::WorkspaceApp {
-    /// 渲染加密口令门禁的全屏遮罩。
+    /// 渲染加密口令门禁的遮罩层。
+    ///
+    /// 门禁盖在主窗口上而不是替换掉主窗口：用户能看见自己的工作区仍然
+    /// 在那里，但遮罩挡住了交互——不可跳过意味着没有绕过路径，可关闭的
+    /// 弹窗总有一个「关掉」的出口，那就是出口。
     ///
     /// 只有需要用户操作时才有内容：`Checking` 与 `Undetermined` 渲染一个
     /// 进度态，`Failed` 渲染重试入口。
     pub(in crate::workspace) fn render_vault_gate_screen(
         &mut self,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let stage = self.vault_gate.stage;
@@ -91,38 +97,15 @@ impl super::WorkspaceApp {
             &self.tokens,
         );
 
-        div()
+        oxideterm_gpui_ui::modal::modal_backdrop(rgba((self.tokens.ui.bg << 8) | 0xcc))
             .id("vault-gate-root")
-            .size_full()
-            .relative()
-            .flex()
-            .flex_col()
-            // 遮罩必须不透明：底下若是工作区内容，用户会以为还能点。
-            .bg(rgb(self.tokens.ui.bg))
             .text_color(rgb(self.tokens.ui.text))
             .font_family(settings_ui_font_family(
                 &self.settings_store.settings().appearance.ui_font_family,
             ))
-            .track_focus(&self.focus_handle)
             .key_context("Workspace")
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                this.handle_vault_gate_key(event, window, cx);
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p(px(24.0))
-                    .child(card),
-            )
-            .child(WorkspaceImeElement::new(
-                cx.entity(),
-                self.focus_handle.clone(),
-                window.window_handle().window_id(),
-            ))
+            .p(px(24.0))
+            .child(card)
             .into_any_element()
     }
 
@@ -174,6 +157,9 @@ impl super::WorkspaceApp {
     ///
     /// 复用工作区既有的 `portable_password_input`：它已经把焦点、选区、
     /// 输入法合成处理好了，另建一套会漏掉 IME 的细节。
+    ///
+    /// 右侧的眼睛按钮用来核对刚输入的内容：加密口令没有任何地方留存，
+    /// 输错就再也找不回来。
     fn vault_gate_password_field(
         &mut self,
         label_key: &str,
@@ -181,6 +167,13 @@ impl super::WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let value = self.vault_gate_input_value(input);
+        let visible = self.vault_gate.input_visible(input);
+        let control = self.portable_password_input(input, &value, visible, cx);
+        let icon = if visible {
+            LucideIcon::EyeOff
+        } else {
+            LucideIcon::Eye
+        };
         div()
             .flex()
             .flex_col()
@@ -192,7 +185,36 @@ impl super::WorkspaceApp {
                     .text_color(rgb(self.tokens.ui.text))
                     .child(self.i18n.t(label_key)),
             )
-            .child(self.portable_password_input(input, &value, cx))
+            .child(
+                div()
+                    .relative()
+                    .child(control)
+                    .child(
+                        self.workspace_icon_action_button(
+                            icon,
+                            SECRET_VISIBILITY_ICON_SIZE,
+                            rgb(self.tokens.ui.text_muted),
+                            IconButtonOptions {
+                                hover_background: Some(rgba(
+                                    (self.tokens.ui.bg_hover << 8) | 0x99,
+                                )),
+                                ..IconButtonOptions::opaque_toolbar(
+                                    SECRET_VISIBILITY_BUTTON_SIZE,
+                                    ButtonRadius::Sm,
+                                )
+                            },
+                            move |this, _event, _window, cx| {
+                                this.vault_gate.toggle_input_visibility(input);
+                                cx.notify();
+                                cx.stop_propagation();
+                            },
+                            cx,
+                        )
+                        .absolute()
+                        .right(px(SECRET_VISIBILITY_BUTTON_OFFSET))
+                        .top(px(SECRET_VISIBILITY_BUTTON_OFFSET)),
+                    ),
+            )
             .into_any_element()
     }
 

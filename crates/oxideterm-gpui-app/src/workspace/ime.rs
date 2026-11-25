@@ -1146,6 +1146,11 @@ impl WorkspaceApp {
         {
             return Some(WorkspaceImeTarget::Settings(input));
         }
+        // 加密口令门禁遮罩盖在主窗口上，它的输入框必须先拿到 IME 目标：
+        // 否则按键会落到底层的输入框，门禁的输入框收不到字。
+        if let Some(input) = self.vault_gate_focused_input() {
+            return Some(WorkspaceImeTarget::Settings(input));
+        }
         if self.knowledge_workspace.read(cx).rename.is_some() {
             return Some(WorkspaceImeTarget::KnowledgeRename);
         }

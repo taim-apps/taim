@@ -178,3 +178,115 @@ fn read_secret(secret: Result<Option<SecretString>>) -> Option<String> {
         .flatten()
         .map(|secret| secret.expose_secret().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::store::backend_vault::VaultBackend;
+
+    /// 一个只属于本用例的临时目录。
+    ///
+    /// vault 记录目录按 `data_dir` 分组，目录复用会让用例之间串数据。
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "taim-vault-migration-{name}-{}",
+            Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 造一条只有主机名与口令的连接。
+    fn sample_connection(id: &str) -> super::super::SavedConnection {
+        super::super::SavedConnection {
+            id: id.to_string(),
+            version: super::super::CONFIG_VERSION,
+            name: format!("Host {id}"),
+            group: None,
+            notes: None,
+            host: "192.168.1.2".to_string(),
+            port: 22,
+            username: "me".to_string(),
+            auth: super::super::SavedAuth::Password {
+                empty_password: false,
+                keychain_id: None,
+                plaintext_password: Some(SecretString::from("primary-secret")),
+            },
+            proxy_chain: Vec::new(),
+            upstream_proxy: super::super::SavedUpstreamProxyPolicy::UseGlobal,
+            proxy_command: None,
+            options: super::super::ConnectionOptions::default(),
+            created_at: chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+                .unwrap()
+                .with_timezone(&chrono::Utc),
+            last_used_at: None,
+            updated_at: None,
+            color: None,
+            icon_background_color: None,
+            icon: None,
+            tags: Vec::new(),
+            post_connect_command: None,
+            privilege_credentials: Vec::new(),
+        }
+    }
+
+    /// 把一份数据写进整文件，装载成 `ConnectionStore`。
+    ///
+    /// 走整文件而不是 `upsert` 是为了绕开 OS 钥匙串：本用例要验的是合并
+    /// 与迁移的先后顺序，不是凭据落到哪里。
+    fn store_with_connections(
+        path: &PathBuf,
+        connections: Vec<super::super::SavedConnection>,
+    ) -> ConnectionStore {
+        let mut data = ConnectionStoreData::default();
+        data.connections = connections;
+        std::fs::write(path, serde_json::to_vec(&data).unwrap()).unwrap();
+        ConnectionStore::load(path).unwrap()
+    }
+
+    #[test]
+    fn attaching_the_vault_backend_keeps_the_local_connections() {
+        // 门禁未通过时用户可能已经在本地建好连接。解锁挂上 vault 后端
+        // 不能让这些连接消失——合并的结果必须是「vault 记录 + 本地数据」，
+        // 而不是「vault 记录」把本地数据顶掉。
+        let dir = temp_dir("attach-keeps-local");
+        let path = dir.join("connections.json");
+        let mut store = store_with_connections(&path, vec![sample_connection("conn-1")]);
+        let backend = VaultBackend::new(&dir, zeroize::Zeroizing::new([7u8; 32])).unwrap();
+
+        store.set_vault_backend(Some(std::sync::Arc::new(backend))).unwrap();
+
+        assert_eq!(
+            store.connections().len(),
+            1,
+            "挂上 vault 后端不能丢掉本地已有的连接"
+        );
+        assert_eq!(store.connections()[0].id, "conn-1");
+    }
+
+    #[test]
+    fn migrating_after_attaching_the_backend_keeps_the_local_connections() {
+        // 解锁的完整流程是「挂后端 → 迁移」。迁移读的是挂载之后的内存
+        // 数据，所以挂载时丢掉的东西迁移也救不回来。
+        let dir = temp_dir("migrate-keeps-local");
+        let path = dir.join("connections.json");
+        let mut store = store_with_connections(&path, vec![sample_connection("conn-1")]);
+        let backend = std::sync::Arc::new(
+            VaultBackend::new(&dir, zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+
+        store.set_vault_backend(Some(backend.clone())).unwrap();
+        migrate_to_vault(&mut store, &backend).unwrap();
+
+        assert_eq!(
+            store.connections().len(),
+            1,
+            "迁移后本地已有的连接必须还在"
+        );
+        assert_eq!(store.connections()[0].id, "conn-1");
+    }
+}

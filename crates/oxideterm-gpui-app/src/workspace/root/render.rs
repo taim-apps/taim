@@ -201,14 +201,9 @@ impl WorkspaceApp {
             ));
             return self.render_app_lock_screen(window, cx);
         }
-        // 加密口令门禁:登录用户必须先设过口令(或解锁)才能进应用。
-        // 判定在 `vault_gate` 里,渲染不得自行推断。
-        if self.vault_gate_blocks_entry() {
-            window.set_window_title(&SharedString::from(
-                self.i18n.t("settings_view.account.vault_section_title"),
-            ));
-            return self.render_vault_gate_screen(window, cx);
-        }
+        // 加密口令门禁:登录用户必须先设过口令(或解锁)才能用 E2EE。
+        // 它是盖在主窗口上的遮罩而不是替代品——工作区照常渲染,遮罩挡住
+        // 交互。判定在 `vault_gate` 里,渲染不得自行推断。
         // Confirmation snapshots are immutable frame inputs. Sampling each
         // owner once avoids repeatedly cloning typed payloads during render.
         let ai_chat_confirm_snapshot = self.ai_entity.read(cx).chat_confirm_snapshot();
@@ -228,7 +223,11 @@ impl WorkspaceApp {
         // Modal/command-palette backdrop blur follows the active render profile
         // just like Tauri's linuxBackdropBlurClass compatibility gate.
         set_tauri_backdrop_blur_allowed(self.render_policy.allow_background_blur);
+        // 加密口令门禁挡住交互：底层窗格不能拿焦点，否则键盘输入会落到
+        // 终端里，用户在门禁上打的字跑到了别处。
+        let vault_gate_active = self.vault_gate_blocks_entry();
         if self.needs_active_pane_focus
+            && !vault_gate_active
             && !window.has_active_prompt()
             && active_tab_projection.as_ref().is_some_and(|(_, kind, _)| {
                 !matches!(
@@ -471,6 +470,12 @@ impl WorkspaceApp {
                 }
             }))
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                // 加密口令门禁不可跳过：它先于所有背景路由拿到按键，
+                // 否则快捷键和终端输入会在门禁还没通过时就把字打出去。
+                if this.vault_gate_blocks_entry() {
+                    this.handle_vault_gate_key(event, window, cx);
+                    return;
+                }
                 if event.keystroke.key == "escape"
                     && this.cancel_file_manager_bookmarks_resize(
                         window.window_handle().window_id(),
@@ -1601,6 +1606,11 @@ impl WorkspaceApp {
                 },
             )
             .children(overlay_layers)
+            // 加密口令门禁盖在所有遮罩之上：它是不可跳过的，用户必须先
+            // 设过口令（或解锁）才能继续用应用。
+            .when(vault_gate_active, |root| {
+                root.child(self.render_vault_gate_screen(cx))
+            })
             .child(WorkspaceImeElement::new(
                 cx.entity(),
                 self.focus_handle.clone(),

@@ -13,6 +13,7 @@
 //! 网络与钥匙串的编排在 [`super::member`] 侧完成，避免两处各写一遍。
 
 use e2ee_vault::VaultStatus;
+use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::{Zeroize, Zeroizing};
 
 /// 门禁当前所处的阶段。
@@ -63,6 +64,11 @@ pub(in crate::workspace) struct VaultGateState {
     pub(in crate::workspace) error: Option<String>,
     /// 请求在途。用于避免重复提交。
     pub(in crate::workspace) pending: bool,
+    /// 正在以明文显示的口令输入框。
+    ///
+    /// 加密口令没有任何地方留存，输错就再也找不回来，用户要能核对刚输入
+    /// 的内容。默认掩码显示，按下眼睛才明文。
+    pub(in crate::workspace) visible_inputs: std::collections::HashSet<SettingsInput>,
 }
 
 impl Default for VaultGateState {
@@ -76,6 +82,7 @@ impl Default for VaultGateState {
             unlock_password: String::new(),
             error: None,
             pending: false,
+            visible_inputs: std::collections::HashSet::new(),
         }
     }
 }
@@ -91,6 +98,8 @@ impl VaultGateState {
         self.confirm_password.clear();
         self.unlock_password.zeroize();
         self.unlock_password.clear();
+        // 口令已经作废，明文显示没有意义：切回掩码。
+        self.visible_inputs.clear();
     }
 
     /// 记录一次失败尝试。
@@ -100,10 +109,21 @@ impl VaultGateState {
     pub(in crate::workspace) fn note_unlock_failure(&mut self) {
         self.error = Some("settings_view.account.vault_unlock_failed".to_string());
     }
-
     /// 记录一次可重试的操作失败。
     pub(in crate::workspace) fn note_operation_failure(&mut self) {
         self.error = Some("settings_view.account.vault_operation_failed".to_string());
+    }
+
+    /// 某个口令输入框当前是否以明文显示。
+    pub(in crate::workspace) fn input_visible(&self, input: SettingsInput) -> bool {
+        self.visible_inputs.contains(&input)
+    }
+
+    /// 切换某个口令输入框的明文显示。
+    pub(in crate::workspace) fn toggle_input_visibility(&mut self, input: SettingsInput) {
+        if !self.visible_inputs.remove(&input) {
+            self.visible_inputs.insert(input);
+        }
     }
 
     /// 校验新设口令的强度与一致性。
@@ -129,12 +149,17 @@ impl VaultGateState {
         let password = Zeroizing::new(std::mem::take(&mut self.new_password));
         self.confirm_password.zeroize();
         self.confirm_password.clear();
+        // 口令已经交出去，明文显示没有意义：切回掩码。
+        self.visible_inputs.clear();
         password
     }
 
     /// 取走解锁口令，交给派生流程。
     pub(in crate::workspace) fn take_unlock_password(&mut self) -> Zeroizing<String> {
-        Zeroizing::new(std::mem::take(&mut self.unlock_password))
+        let password = Zeroizing::new(std::mem::take(&mut self.unlock_password));
+        // 口令已经交出去，明文显示没有意义：切回掩码。
+        self.visible_inputs.clear();
+        password
     }
 }
 

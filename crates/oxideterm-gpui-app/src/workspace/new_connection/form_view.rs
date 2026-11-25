@@ -87,9 +87,13 @@ const TAURI_EDIT_COLOR_FALLBACK: u32 = 0x22d3ee;
 const TAURI_EDIT_COLOR_FALLBACK_TEXT: &str = "#22d3ee";
 const TAURI_PROMPT_FEEDBACK_ALPHA: u32 = 0x1a;
 const TAURI_PROMPT_FEEDBACK_BORDER_ALPHA: u32 = 0x80;
-const SECRET_VISIBILITY_BUTTON_SIZE: f32 = 28.0;
-const SECRET_VISIBILITY_BUTTON_OFFSET: f32 = 4.0;
-const SECRET_VISIBILITY_ICON_SIZE: f32 = 16.0;
+/// 明文显示按钮的尺寸、偏移与图标大小。
+///
+/// 加密口令门禁与连接表单共用这一套口令明文切换按钮，两处必须看起来
+/// 一样，所以尺寸放在这里而不是各写一份。
+pub(in crate::workspace) const SECRET_VISIBILITY_BUTTON_SIZE: f32 = 28.0;
+pub(in crate::workspace) const SECRET_VISIBILITY_BUTTON_OFFSET: f32 = 4.0;
+pub(in crate::workspace) const SECRET_VISIBILITY_ICON_SIZE: f32 = 16.0;
 const TAURI_JUMP_MODAL_WIDTH: f32 = 425.0; // Tauri sm:max-w-[425px]
 const TAURI_DRILL_DOWN_MODAL_WIDTH: f32 = 480.0; // Tauri DrillDownDialog sm:max-w-[480px]
 const TAURI_PROXY_CHAIN_MAX_HEIGHT: f32 = 250.0; // Tauri max-h-[250px]

@@ -1001,6 +1001,7 @@ impl WorkspaceApp {
                         .child(self.portable_password_input(
                             SettingsInput::AppLockCurrentPassword,
                             &self.app_lock.current_password,
+                            false,
                             cx,
                         )),
                 )

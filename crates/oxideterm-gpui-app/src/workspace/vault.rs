@@ -219,6 +219,37 @@ impl super::WorkspaceApp {
         !super::vault_gate::vault_gate_allows_entry(self.vault_gate.stage)
     }
 
+    /// 门禁当前占用的输入框。
+    ///
+    /// 门禁遮罩要独占文本输入：它盖在主窗口上，底层的输入框或终端如果
+    /// 同时持有 IME 目标，用户的按键会落到底层去，门禁的输入框就收不到
+    /// 字。
+    ///
+    /// 门禁还没被点击时也要给出目标：否则底层的终端会拿到 IME 目标，
+    /// 用户在门禁上打的字跑进了终端。
+    pub(in crate::workspace) fn vault_gate_focused_input(&self) -> Option<SettingsInput> {
+        if !self.vault_gate_blocks_entry() {
+            return None;
+        }
+        if let Some(input) = self.focused_settings_input.filter(|input| {
+            matches!(
+                input,
+                SettingsInput::VaultNewPassword
+                    | SettingsInput::VaultConfirmPassword
+                    | SettingsInput::VaultUnlockPassword
+            )
+        }) {
+            return Some(input);
+        }
+        // 没有聚焦的输入框时按阶段给一个默认目标：设置阶段落在第一个
+        // 输入框，解锁阶段落在解锁输入框。
+        match self.vault_gate.stage {
+            VaultGateStage::RequireSetup => Some(SettingsInput::VaultNewPassword),
+            VaultGateStage::RequireUnlock => Some(SettingsInput::VaultUnlockPassword),
+            _ => None,
+        }
+    }
+
     /// 冷启动时引导加密口令门禁。
 
     ///

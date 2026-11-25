@@ -4,6 +4,11 @@ mod form_entity;
 mod form_state;
 mod form_view;
 pub(super) use form_view::NEW_CONNECTION_TYPE_SIDEBAR_WIDTH;
+// 口令明文切换按钮的尺寸。加密口令门禁也要用同一套按钮，两处看起来
+// 必须一样，所以从这里转发出去而不是各写一份。
+pub(super) use form_view::{
+    SECRET_VISIBILITY_BUTTON_OFFSET, SECRET_VISIBILITY_BUTTON_SIZE, SECRET_VISIBILITY_ICON_SIZE,
+};
 mod ftp;
 mod host_key_dialog;
 mod kbi_dialog;

@@ -179,6 +179,13 @@ fn privilege_credentials(data: &ConnectionStoreData) -> Vec<SavedPrivilegeCreden
 /// 返回的是「领域数据 + 每条记录的凭据值」。凭据值单独返回是因为它们
 /// 最终要么回到对象的 `plaintext_*` 字段，要么回到受保护存储——由调用方
 /// 决定走哪条路。
+///
+/// 合并规则是「记录集为准，本地独有的实体追加」：
+///
+/// - 同名实体以记录为准。记录是云端同步来的权威版本，本地同名的那份是
+///   迁移未完成的残留。
+/// - 本地独有的实体保留。门禁未通过时用户可能已经在本地建好连接，
+///   直接丢弃等于让用户白建一次。
 pub fn merge(
     records: &VaultRecordSet,
     base: &ConnectionStoreData,
@@ -186,40 +193,117 @@ pub fn merge(
     let mut data = base.clone();
     let mut sources = CredentialSources::default();
 
-    // 合并的结果是「记录集合的全部」，不是「记录集合叠在旧数据上」，
-    // 因此这四类实体的旧数据要先清空。
+    // 这四类实体的权威来源是记录集，合并的结果要从零重建：
+    // 记录里的实体按记录恢复，本地独有的追加。直接以 base 为底会留下
+    // 重复——base 的实体既在底里，又会被追加一次。
     data.connections.clear();
     data.totp_credentials.clear();
     data.managed_ssh_keys.clear();
     data.local_privilege_credentials.clear();
     data.ssh_common_privilege_credentials.clear();
 
-    for entry in records.iter() {
-        match entry.kind {
-            VaultRecordKind::Connection => {
-                let connection = record_to_connection(entry)?;
-                sources
-                    .connection_secrets
-                    .insert(connection.id.clone(), connection_secrets_of(entry)?);
-                data.connections.push(connection);
-            }
-            VaultRecordKind::Totp => {
-                let (credential, secret) = record_to_totp(entry)?;
-                sources.totp_secrets.insert(credential.id.clone(), secret);
-                data.totp_credentials.push(credential);
-            }
-            VaultRecordKind::ManagedKey => {
-                let (key, secret) = record_to_managed_key(entry)?;
-                sources.managed_key_secrets.insert(key.id.clone(), secret);
-                data.managed_ssh_keys.push(key);
-            }
-            VaultRecordKind::PrivilegeCredential => {
-                let (credential, secret) = record_to_privilege_credential(entry)?;
-                let entity_id = privilege_entity_id(&credential.connection_id, &credential.id);
-                sources.privilege_secrets.insert(entity_id, secret);
-                attach_privilege_credential(&mut data, credential);
-            }
+    // 记录按种类分开归集。凭据记录要挂到它所属的连接上，而记录集合的
+    // 遍历顺序不保证连接先到——先归集再挂载，顺序才不会影响结果。
+    let mut record_connections = Vec::new();
+    let mut record_totps = Vec::new();
+    let mut record_managed_keys = Vec::new();
+    let mut record_privilege_credentials = Vec::new();
+    for entry in records.of_kind(VaultRecordKind::Connection) {
+        record_connections.push(entry);
+    }
+    for entry in records.of_kind(VaultRecordKind::Totp) {
+        record_totps.push(entry);
+    }
+    for entry in records.of_kind(VaultRecordKind::ManagedKey) {
+        record_managed_keys.push(entry);
+    }
+    for entry in records.of_kind(VaultRecordKind::PrivilegeCredential) {
+        record_privilege_credentials.push(entry);
+    }
+
+    // 记录里出现过的业务标识：同名以记录为准，本地独有的才追加。
+    let mut merged_connection_ids = std::collections::HashSet::new();
+    for entry in record_connections {
+        let connection = record_to_connection(entry)?;
+        merged_connection_ids.insert(connection.id.clone());
+        sources
+            .connection_secrets
+            .insert(connection.id.clone(), connection_secrets_of(entry)?);
+        data.connections.push(connection);
+    }
+    for entry in record_totps {
+        let (credential, secret) = record_to_totp(entry)?;
+        sources.totp_secrets.insert(credential.id.clone(), secret);
+        data.totp_credentials.push(credential);
+    }
+    for entry in record_managed_keys {
+        let (key, secret) = record_to_managed_key(entry)?;
+        sources.managed_key_secrets.insert(key.id.clone(), secret);
+        data.managed_ssh_keys.push(key);
+    }
+
+    // 记录集里没有的本地实体追加回去。它们要么是门禁期间新建的，要么是
+    // 迁移未完成留下的残留——两种都不该丢。
+    for connection in base.connections.iter() {
+        if merged_connection_ids.contains(&connection.id) {
+            continue;
         }
+        data.connections.push(connection.clone());
+    }
+    for credential in &base.totp_credentials {
+        if data
+            .totp_credentials
+            .iter()
+            .any(|merged| merged.id == credential.id)
+        {
+            continue;
+        }
+        data.totp_credentials.push(credential.clone());
+    }
+    for key in &base.managed_ssh_keys {
+        if data
+            .managed_ssh_keys
+            .iter()
+            .any(|merged| merged.id == key.id)
+        {
+            continue;
+        }
+        data.managed_ssh_keys.push(key.clone());
+    }
+
+    // 提权凭据统一在这里挂。连接的权威来源已经定了（同名取记录、独有取
+    // 本地），凭据要挂到定下来的那条连接上——沿用本地连接自带的那份可能
+    // 挂在一条已被记录顶掉的连接上。
+    //
+    // 同名的以记录为准：记录是云端同步来的权威版本，本地同名的那份不
+    // 重复挂。
+    //
+    // 挂不上去的（作用域连接两边都没有）直接丢掉：凭据无处可放。
+    //
+    // 本地来源的凭据必须先收走再挂记录：挂载会写回 data，届时再收就会把
+    // 刚挂上的记录来源那份一起收走，随后又因同名被跳过，凭据就丢了。
+    let mut local_privilege_credentials = Vec::new();
+    for connection in data.connections.iter_mut() {
+        local_privilege_credentials.extend(std::mem::take(&mut connection.privilege_credentials));
+    }
+    local_privilege_credentials.extend(std::mem::take(&mut data.local_privilege_credentials));
+    local_privilege_credentials.extend(std::mem::take(&mut data.ssh_common_privilege_credentials));
+
+    let mut merged_privilege_ids = std::collections::HashSet::new();
+    for entry in record_privilege_credentials {
+        let (credential, secret) = record_to_privilege_credential(entry)?;
+        let entity_id = privilege_entity_id(&credential.connection_id, &credential.id);
+        merged_privilege_ids.insert(entity_id.clone());
+        sources.privilege_secrets.insert(entity_id, secret);
+        attach_privilege_credential(&mut data, credential);
+    }
+    // 本地来源的凭据：记录里已有的同名跳过，本地独有的挂上去。
+    for credential in local_privilege_credentials {
+        let entity_id = privilege_entity_id(&credential.connection_id, &credential.id);
+        if merged_privilege_ids.contains(&entity_id) {
+            continue;
+        }
+        attach_privilege_credential(&mut data, credential);
     }
 
     Ok((data, sources))

@@ -210,14 +210,20 @@ impl WorkspaceApp {
                     .text_color(rgb(self.tokens.ui.text))
                     .child(self.i18n.t(label_key)),
             )
-            .child(self.portable_password_input(input, value, cx))
+            .child(self.portable_password_input(input, value, false, cx))
             .into_any_element()
     }
 
+    /// 渲染一个口令输入框。
+    ///
+    /// `visible` 为真时按明文显示：加密口令没有任何地方留存，输错就再也
+    /// 找不回来，用户需要能核对自己刚输入的内容。平台 IME 拿到的仍是
+    /// 长度保持的掩码投影，明文不会离开工作区。
     pub(in crate::workspace) fn portable_password_input(
         &self,
         input: SettingsInput,
         value: &str,
+        visible: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let focused = self.focused_settings_input == Some(input);
@@ -236,7 +242,7 @@ impl WorkspaceApp {
                     placeholder: String::new(),
                     focused,
                     caret_visible: self.input_caret.visible(),
-                    secret: true,
+                    secret: !visible,
                     selected_all: false,
                     selected_range: self.ime_selected_range_for_target(target, cx),
                     marked_text: self.marked_text_for_target(target, cx),

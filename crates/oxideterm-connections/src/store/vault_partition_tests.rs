@@ -301,11 +301,64 @@ fn an_empty_store_partitions_into_no_records() {
 
 #[test]
 fn merging_records_replaces_rather_than_appends() {
-    // 合并的结果是「记录集合的全部」，不是叠在旧数据上。
+    // 同名的实体以记录为准：合并的结果不是叠在旧数据上。
     let data = sample_data();
     let records = vault_partition::partition_data(&data).unwrap();
     let (merged, _) = vault_partition::merge(&records, &data).unwrap();
     assert_eq!(merged.connections.len(), 1);
     assert_eq!(merged.totp_credentials.len(), 1);
     assert_eq!(merged.managed_ssh_keys.len(), 1);
+}
+
+#[test]
+fn merging_records_keeps_the_local_entities_the_records_do_not_have() {
+    // 本地独有的实体要留下：门禁未通过时用户可能已经在本地建好连接，
+    // 直接丢弃等于让用户白建一次。
+    let mut data = sample_data();
+    data.connections.push(sample_connection("conn-local-only", "local-secret"));
+    data.totp_credentials.push(TotpCredential {
+        id: "totp-local-only".to_string(),
+        name: "Local MFA".to_string(),
+        parameters: crate::totp::TotpParameters::default(),
+        prompt_pattern: "password".to_string(),
+        enabled: true,
+        updated_at: chrono::Utc::now(),
+        secret_revision: "rev-local".to_string(),
+        secret_reference: String::new(),
+        plaintext_secret: None,
+    });
+
+    // 记录集只含第一条连接与那条 TOTP，第二条只在本地。
+    let records = vault_partition::partition_data(&sample_data()).unwrap();
+    let (merged, _) = vault_partition::merge(&records, &data).unwrap();
+
+    assert_eq!(merged.connections.len(), 2);
+    assert!(
+        merged.connections.iter().any(|c| c.id == "conn-local-only"),
+        "记录里没有的本地连接必须保留"
+    );
+    assert_eq!(merged.totp_credentials.len(), 2);
+    assert!(
+        merged
+            .totp_credentials
+            .iter()
+            .any(|c| c.id == "totp-local-only"),
+        "记录里没有的本地 TOTP 必须保留"
+    );
+}
+
+#[test]
+fn merging_records_prefers_the_record_over_the_local_entity_of_the_same_name() {
+    // 同名以记录为准：记录是云端同步来的权威版本。
+    let mut local = sample_data();
+    local.connections[0].name = "Local stale name".to_string();
+
+    let records = vault_partition::partition_data(&sample_data()).unwrap();
+    let (merged, _) = vault_partition::merge(&records, &local).unwrap();
+
+    assert_eq!(merged.connections.len(), 1);
+    assert_eq!(
+        merged.connections[0].name, "Host conn-1",
+        "同名实体必须取记录里的那份"
+    );
 }
