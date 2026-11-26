@@ -14,7 +14,7 @@
 //! 资格判定读 AI 余额的发放批次——vault 资格与 AI 余额共用同一批次
 //! （见 E2EE 执行文档 §阶段 C），不另建独立的资格来源。
 
-use gpui::{AnyElement, Context, IntoElement, KeyDownEvent, ParentElement, div};
+use gpui::{AnyElement, Context, IntoElement, ParentElement, div};
 use oxideterm_gpui_ui::confirm::{
     ConfirmDialogAction, ConfirmDialogVariant, ConfirmDialogView, confirm_dialog_with_focus_motion,
 };
@@ -32,37 +32,6 @@ impl WorkspaceApp {
         let has_cloud_copy = has_active_subscription_grant(&self.payment.grants);
         self.sign_out_confirm = SignOutConfirmState::open(has_cloud_copy);
         cx.notify();
-    }
-
-    /// 处理登出确认弹窗的按键。
-    ///
-    /// 门禁激活时按键路由会先于背景路由拿到全部按键（见
-    /// `root/render.rs` 的 `capture_key_down`），弹窗在门禁之上却拿不到
-    /// 按键：Escape 会被门禁当成「取消输入」，回车会被当成「提交口令」，
-    /// 弹窗就既关不掉也确认不了。弹窗自己接管这两个键才能用。
-    ///
-    /// 门禁未激活时按键走背景路由，本方法不被调用：那时弹窗沿用既有的
-    /// 鼠标点击路径。
-    pub(in crate::workspace) fn handle_sign_out_confirm_key(
-        &mut self,
-        event: &KeyDownEvent,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.sign_out_confirm == SignOutConfirmState::Closed {
-            return false;
-        }
-        match self.handle_standard_confirm_key(event, cx) {
-            Some(super::ConfirmKeyboardAction::Cancel) => {
-                self.cancel_sign_out(cx);
-                true
-            }
-            Some(super::ConfirmKeyboardAction::Confirm) => {
-                self.confirm_sign_out(cx);
-                true
-            }
-            Some(super::ConfirmKeyboardAction::Handled) => true,
-            None => false,
-        }
     }
 
     /// 关闭登出确认弹窗，不执行登出。

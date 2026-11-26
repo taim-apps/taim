@@ -240,32 +240,20 @@ impl super::WorkspaceApp {
 
     /// 底部的操作区。
     ///
-    /// 设口令阶段给出三个出口：设置口令、取消（跳过本次）、退出登录。
+    /// 设口令阶段给出两个出口：设置口令、跳过。
     ///
-    /// 「取消」与「下次不再弹」是**两个独立的东西**：取消只管这一次，关掉
-    /// 当前提示就走；勾选框是持久设置，勾上并取消之后才记住不再主动弹。
-    /// 用户没勾就取消，说明他下次还愿意被问。
+    /// 「跳过」与「下次不再弹」是**两个独立的东西**：跳过只管这一次，关掉
+    /// 当前提示就走；勾选框是持久设置，勾上并跳过之后才记住不再主动弹。
+    /// 用户没勾就跳过，说明他下次还愿意被问。
     ///
-    /// 「退出登录」给的是另一条路：不启用 E2EE 但仍想用这个应用时用它；
-    /// 用户只是想这次不设口令时用「取消」。
+    /// 解锁阶段也给「跳过」：两个阶段都在等登录用户的口令，没有出口的
+    /// 遮罩会把用户卡死在里面。
     fn render_vault_gate_actions(
         &mut self,
         stage: VaultGateStage,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pending = self.vault_gate.pending;
-        // 登出按钮在设口令与解锁阶段都给出：两个阶段都在等登录用户的口令，
-        // 用户想不用 E2EE 时唯一的出路就是退出这次会话。
-        let exit_button = |this: &mut Self, cx: &mut Context<Self>| {
-            this.standard_footer_action_button(
-                this.i18n.t("settings_view.account.logout"),
-                ButtonVariant::Outline,
-                ConfirmDialogAction::Cancel,
-                pending,
-                |this, _event, _window, cx| this.request_sign_out(cx),
-                cx,
-            )
-        };
         let action = match stage {
             VaultGateStage::RequireSetup => div()
                 .flex()
@@ -310,6 +298,14 @@ impl super::WorkspaceApp {
                     pending,
                     |this, _event, _window, cx| this.submit_vault_unlock(cx),
                     cx,
+                ))
+                .child(self.standard_footer_action_button(
+                    self.i18n.t("settings_view.account.vault_unlock_skip"),
+                    ButtonVariant::Outline,
+                    ConfirmDialogAction::Cancel,
+                    pending,
+                    |this, _event, _window, cx| this.dismiss_vault_unlock_prompt(cx),
+                    cx,
                 )),
             VaultGateStage::Failed => div()
                 .flex()
@@ -327,18 +323,14 @@ impl super::WorkspaceApp {
                 )),
             _ => div(),
         };
-        let mut actions = vec![action];
-        if matches!(stage, VaultGateStage::RequireSetup | VaultGateStage::RequireUnlock) {
-            actions.push(exit_button(self, cx));
-        }
         div()
             .w_full()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(12.0))
-            .children(actions)
-            // 勾选框在最底部：它修饰的是「取消」这个出口，得挨着它放。
+            .child(action)
+            // 勾选框在最底部：它修饰的是「跳过」这个出口，得挨着它放。
             .when(
                 matches!(stage, VaultGateStage::RequireSetup),
                 |actions| actions.child(self.render_vault_setup_prompt_dismissal(cx)),

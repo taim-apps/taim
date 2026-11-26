@@ -2378,6 +2378,7 @@
       "vault_checking": "Checking your encryption status…",
       "vault_retry": "Retry",
       "vault_setup_skip": "Skip",
+      "vault_unlock_skip": "Skip",
       "vault_setup_dismiss_hint": "Don't ask again",
       "vault_set_password": "Set passphrase",
       "vault_setting_password": "Setting passphrase…",

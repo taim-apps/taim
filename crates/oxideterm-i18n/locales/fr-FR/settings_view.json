@@ -2378,6 +2378,7 @@
       "vault_checking": "Vérification de l'état du chiffrement…",
       "vault_retry": "Réessayer",
       "vault_setup_skip": "Ignorer",
+      "vault_unlock_skip": "Ignorer",
       "vault_setup_dismiss_hint": "Ne plus demander",
       "vault_set_password": "Définir la phrase secrète",
       "vault_setting_password": "Définition de la phrase secrète…",

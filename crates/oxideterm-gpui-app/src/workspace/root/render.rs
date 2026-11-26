@@ -1600,19 +1600,19 @@ impl WorkspaceApp {
                 },
             )
             .children(overlay_layers)
-            // 加密口令门禁盖在所有遮罩之上：它是不可跳过的，用户必须先
-            // 设过口令（或解锁）才能继续用应用。
-            .when(vault_gate_active, |root| {
-                root.child(self.render_vault_gate_screen(cx))
-            })
-            // 登出确认盖在门禁之上：门禁的「退出登录」要弹出它，而弹窗必须
-            // 在门禁遮罩之上才点得到。
+            // 登出确认在遮罩层里：门禁不再提供「退出登录」入口，登出只能
+            // 从设置页发起，那条路径上门禁本来就没激活。
             .when(
                 self.sign_out_confirm != sign_out_confirm::SignOutConfirmState::Closed,
                 |root| {
                     root.child(self.render_sign_out_confirm_dialog(cx))
                 },
             )
+            // 加密口令门禁盖在所有遮罩之上：用户必须先设过口令（或解锁）
+            // 才能继续用应用。
+            .when(vault_gate_active, |root| {
+                root.child(self.render_vault_gate_screen(cx))
+            })
             .child(WorkspaceImeElement::new(
                 cx.entity(),
                 self.focus_handle.clone(),

@@ -2378,6 +2378,7 @@
       "vault_checking": "Đang kiểm tra trạng thái mã hóa…",
       "vault_retry": "Thử lại",
       "vault_setup_skip": "Bỏ qua",
+      "vault_unlock_skip": "Bỏ qua",
       "vault_setup_dismiss_hint": "Không hỏi lại",
       "vault_set_password": "Đặt cụm từ khóa",
       "vault_setting_password": "Đang đặt cụm từ khóa…",

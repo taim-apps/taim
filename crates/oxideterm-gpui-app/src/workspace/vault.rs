@@ -175,9 +175,6 @@ impl super::WorkspaceApp {
     /// 方向键与编辑快捷键必须走共享的文本输入处理：`handle_settings_input_key`
     /// 只认 escape/enter/退格，方向键落到它那里就被吞掉，光标因此不动。
     /// 应用锁走的是同一套顺序，见 `app_lock.rs` 的 `handle_app_lock_key`。
-    ///
-    /// 登出确认弹窗可能盖在门禁之上：它必须先拿到按键，否则 Escape 与回车
-    /// 会被门禁当成「提交口令」或「取消输入」，弹窗就关不掉。
     pub(in crate::workspace) fn handle_vault_gate_key(
         &mut self,
         event: &KeyDownEvent,
@@ -185,11 +182,6 @@ impl super::WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         if self.defer_active_ime_key(&event.keystroke, window, cx) {
-            return;
-        }
-        if self.handle_sign_out_confirm_key(event, cx) {
-            window.prevent_default();
-            cx.stop_propagation();
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -408,6 +400,19 @@ impl super::WorkspaceApp {
         self.vault_gate.new_password.clear();
         self.vault_gate.confirm_password.zeroize();
         self.vault_gate.confirm_password.clear();
+        cx.notify();
+    }
+
+    /// 跳过解锁提示：用户暂时不解锁，本次会话不持有数据密钥。
+    ///
+    /// 与跳过设置提示不同：解锁提示**没有**「下次不再弹」——钥匙串缓存
+    /// 确实缺失、数据确实读不了，这个提示每次冷启动都成立，写个标记说
+    /// 「不再问」只会让用户以为自己的数据还能读。
+    pub(in crate::workspace) fn dismiss_vault_unlock_prompt(&mut self, cx: &mut gpui::Context<Self>) {
+        self.vault_gate.stage = VaultGateStage::Skipped;
+        // 口令输入框里的内容不留存：用户没打算解锁，内存里不该有它。
+        self.vault_gate.unlock_password.zeroize();
+        self.vault_gate.unlock_password.clear();
         cx.notify();
     }
 
@@ -918,6 +923,91 @@ mod tests {
         });
     }
 
+    /// 跳过解锁提示：放行，并清掉内存里的解锁口令。
+    ///
+    /// 用户没打算解锁，内存里不该留着口令副本。
+    #[gpui::test]
+    fn dismissing_the_unlock_prompt_clears_the_password_input(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            workspace.vault_gate.stage = VaultGateStage::RequireUnlock;
+            workspace.vault_gate.unlock_password = "long-enough-password".to_string();
+
+            workspace.dismiss_vault_unlock_prompt(cx);
+
+            assert_eq!(
+                workspace.vault_gate.stage,
+                VaultGateStage::Skipped,
+                "跳过后必须放行,否则用户被卡在遮罩后面"
+            );
+            assert!(
+                workspace.vault_gate.unlock_password.is_empty(),
+                "跳过后不得留下解锁口令的副本"
+            );
+        });
+    }
+
+    /// 跳过解锁提示不写「下次不再弹」标记。
+    ///
+    /// 那个设置只管设置提示：钥匙串缓存确实缺失、数据确实读不了，解锁
+    /// 提示每次冷启动都成立。写个标记说「不再问」会让用户以为数据还能读。
+    #[gpui::test]
+    fn dismissing_the_unlock_prompt_writes_no_marker(cx: &mut gpui::TestAppContext) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            let user_id = 4242i64;
+            workspace.vault_gate.stage = VaultGateStage::RequireUnlock;
+            workspace.vault_gate.user_id = Some(user_id);
+            workspace.vault_gate.dismiss_setup_prompt_checked = true;
+
+            workspace.dismiss_vault_unlock_prompt(cx);
+
+            assert!(
+                !workspace
+                    .settings_store
+                    .settings()
+                    .vault
+                    .setup_prompt_dismissed(user_id),
+                "跳过解锁不得写「下次不再弹」标记"
+            );
+        });
+    }
+
+    /// 装上进程期运行时与 HTTP 客户端。
+    ///
+    /// 工作区启动时若钥匙串里有会话，会预取商品目录；那个任务要进程期的
+    /// Tokio 运行时与 HTTP 客户端。测试进程里没人装过它们，任务一旦被
+    /// 调度就 panic，整个用例跟着失败——而且失败与否取决于机器的钥匙串
+    /// 里有没有会话，测试结果因此不可复现。
+    ///
+    /// 装一份与 `main.rs` 同源的即可：请求不会真的发出去（用例不碰网络），
+    /// 但运行时与客户端存在，任务能跑到「拿不到结果」那一步。
+    fn install_test_runtime() {
+        static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+        INSTALLED.get_or_init(|| {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .expect("测试用的 Tokio 运行时必须能建起来");
+            // 运行时本身要活着：`install_handle` 只存句柄，句柄指向的运行时
+            // 被释放后任务无处可跑。
+            let handle = runtime.handle().clone();
+            std::mem::forget(runtime);
+            process_runtime::install_handle(handle);
+            let env = base_config::TaimEnv::from_env().unwrap_or(base_config::TaimEnv::Prod);
+            let _ = process_runtime::install_api_client(&base_config::ApiProfile::for_env(env));
+        });
+    }
+
     /// 把用例放进便携子进程，避免工作区存储污染用户设置。
     ///
     /// 返回 `None` 表示当前进程是父进程：用例此时已经由子进程验证过了。
@@ -976,6 +1066,7 @@ mod tests {
         gpui::Entity<super::super::WorkspaceApp>,
         &mut gpui::VisualTestContext,
     ) {
+        install_test_runtime();
         let settings_path = default_settings_path();
         let mut settings = SettingsStore::load_from_path(settings_path).unwrap();
         settings.settings_mut().ssh_config.auto_load_hosts = false;

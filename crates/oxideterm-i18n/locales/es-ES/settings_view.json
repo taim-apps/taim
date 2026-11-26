@@ -2378,6 +2378,7 @@
       "vault_checking": "Comprobando el estado del cifrado…",
       "vault_retry": "Reintentar",
       "vault_setup_skip": "Omitir",
+      "vault_unlock_skip": "Omitir",
       "vault_setup_dismiss_hint": "No volver a preguntar",
       "vault_set_password": "Definir frase de cifrado",
       "vault_setting_password": "Definiendo la frase de cifrado…",

@@ -2378,6 +2378,7 @@
       "vault_checking": "Verschlüsselungsstatus wird geprüft…",
       "vault_retry": "Erneut versuchen",
       "vault_setup_skip": "Überspringen",
+      "vault_unlock_skip": "Überspringen",
       "vault_setup_dismiss_hint": "Nicht mehr fragen",
       "vault_set_password": "Passphrase festlegen",
       "vault_setting_password": "Passphrase wird festgelegt…",

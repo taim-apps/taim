@@ -2378,6 +2378,7 @@
       "vault_checking": "暗号化状態を確認しています…",
       "vault_retry": "再試行",
       "vault_setup_skip": "スキップ",
+      "vault_unlock_skip": "スキップ",
       "vault_setup_dismiss_hint": "次回から表示しない",
       "vault_set_password": "パスフレーズを設定",
       "vault_setting_password": "パスフレーズを設定しています…",
