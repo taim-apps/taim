@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "Não foi possível contatar o servidor. Verifique a conexão e tente novamente.",
       "vault_checking": "Verificando o estado da criptografia…",
       "vault_retry": "Tentar novamente",
+      "vault_setup_skip": "Pular",
+      "vault_setup_dismiss_hint": "Não perguntar novamente",
       "vault_set_password": "Definir frase",
       "vault_setting_password": "Definindo a frase…",
       "vault_unlock": "Desbloquear",

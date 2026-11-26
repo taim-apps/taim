@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "서버에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
       "vault_checking": "암호화 상태를 확인하는 중…",
       "vault_retry": "다시 시도",
+      "vault_setup_skip": "건너뛰기",
+      "vault_setup_dismiss_hint": "다시 묻지 않기",
       "vault_set_password": "암호문구 설정",
       "vault_setting_password": "암호문구를 설정하는 중…",
       "vault_unlock": "잠금 해제",

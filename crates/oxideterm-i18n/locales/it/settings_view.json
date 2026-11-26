@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
       "vault_checking": "Verifica dello stato della cifratura…",
       "vault_retry": "Riprova",
+      "vault_setup_skip": "Salta",
+      "vault_setup_dismiss_hint": "Non chiedere più",
       "vault_set_password": "Imposta passphrase",
       "vault_setting_password": "Impostazione della passphrase…",
       "vault_unlock": "Sblocca",

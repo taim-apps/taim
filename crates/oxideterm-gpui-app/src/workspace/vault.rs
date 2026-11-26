@@ -359,7 +359,15 @@ impl super::WorkspaceApp {
                                 }
                                 VaultGateStage::Unlocked
                             }
-                            VaultGateResolution::NeedsSetup => VaultGateStage::RequireSetup,
+                            VaultGateResolution::NeedsSetup => {
+                                // 该账号已经明确表示过不要再被问：直接放行，
+                                // 不弹设置提示。用户在设置页仍可主动启用。
+                                if workspace.vault_setup_prompt_dismissed(user_id) {
+                                    VaultGateStage::Skipped
+                                } else {
+                                    VaultGateStage::RequireSetup
+                                }
+                            }
                             VaultGateResolution::NeedsUnlock => VaultGateStage::RequireUnlock,
                         };
                     }
@@ -372,6 +380,58 @@ impl super::WorkspaceApp {
             });
         });
         self.vault_gate_task = Some(task);
+    }
+
+    /// 跳过加密口令门禁：用户选择不启用 E2EE。
+    ///
+    /// 「取消」是本次行为：关掉当前这次提示，不写任何持久标记。下次启动
+    /// 照旧弹（除非用户勾了「下次不再弹」）。
+    ///
+    /// 勾了「下次不再弹」才写标记：那是独立的持久设置，与取消本身无关。
+    pub(in crate::workspace) fn dismiss_vault_setup_prompt(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.dismiss_setup_prompt_checked
+            && let Some(user_id) = self.vault_user_id()
+        {
+            // 标记按账号维度存：账号 A 勾过不该替账号 B 吞掉提醒。
+            self.settings_store
+                .settings_mut()
+                .vault
+                .dismiss_setup_prompt(user_id);
+            if let Err(error) = self.settings_store.save() {
+                // 写不下去只影响「下次还弹」：本次仍然跳过。
+                eprintln!("failed to persist the vault setup prompt preference: {error}");
+            }
+        }
+        self.vault_gate.stage = VaultGateStage::Skipped;
+        // 口令输入框里的内容不留存：用户没打算设，内存里不该有它。
+        self.vault_gate.new_password.zeroize();
+        self.vault_gate.new_password.clear();
+        self.vault_gate.confirm_password.zeroize();
+        self.vault_gate.confirm_password.clear();
+        cx.notify();
+    }
+
+    /// 切换「下次不再弹」勾选框。
+    ///
+    /// 勾选状态只存在于门禁状态里，直到用户点取消时才写进设置——否则
+    /// 用户只是看了一眼勾选框就被记成「不再打扰」。
+    pub(in crate::workspace) fn toggle_vault_setup_prompt_dismissal(&mut self, cx: &mut gpui::Context<Self>) {
+        self.vault_gate.dismiss_setup_prompt_checked = !self.vault_gate.dismiss_setup_prompt_checked;
+        cx.notify();
+    }
+
+    /// 该账号是否已经被明确要求不要再弹设置提示。
+    ///
+    /// 已勾选过的账号不再主动弹设置提示——但用户在设置页仍能主动启用
+    /// E2EE，入口始终在。
+    ///
+    /// 账号编号由调用方传入：判定发生在异步回调里，那里的 `user_id` 是
+    /// 发起请求时捕获的，重新读当前状态可能拿到另一个账号的值。
+    pub(in crate::workspace) fn vault_setup_prompt_dismissed(&self, user_id: VaultUserId) -> bool {
+        self.settings_store
+            .settings()
+            .vault
+            .setup_prompt_dismissed(user_id)
     }
 
     /// 设置加密口令。
@@ -760,6 +820,100 @@ mod tests {
                 "点击输入框左侧后光标必须靠前,实际在 {:?}: {:?}",
                 range,
                 workspace.settings_input_draft
+            );
+        });
+    }
+
+    /// 取消设置提示只是本次行为：不写任何持久标记。
+    ///
+    /// 用户没勾「下次不再弹」就取消，说明他下次还愿意被问——下次照旧弹。
+    /// 写死了标记就等于替用户做了他没做的决定。
+    #[gpui::test]
+    fn cancelling_the_setup_prompt_without_checking_writes_no_marker(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            let user_id = 4242i64;
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            // 必须有账号编号：没有它就写不了标记，用例会因「写不进去」而
+            // 假通过，拦不住「取消就写标记」这个错误实现。
+            workspace.vault_gate.user_id = Some(user_id);
+            workspace.vault_gate.dismiss_setup_prompt_checked = false;
+
+            workspace.dismiss_vault_setup_prompt(cx);
+
+            assert_eq!(
+                workspace.vault_gate.stage,
+                VaultGateStage::Skipped,
+                "取消后必须放行,否则用户被卡在遮罩后面"
+            );
+            assert!(
+                !workspace
+                    .settings_store
+                    .settings()
+                    .vault
+                    .setup_prompt_dismissed(user_id),
+                "没勾「下次不再弹」就取消时不得写标记"
+            );
+        });
+    }
+
+    /// 勾了「下次不再弹」并取消：要记住，且只记这一个账号。
+    ///
+    /// 标记按账号维度存：账号 A 勾过不该替账号 B 吞掉提醒。
+    #[gpui::test]
+    fn checking_the_dismiss_box_records_the_account(cx: &mut gpui::TestAppContext) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            let user_id = 4242i64;
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            workspace.vault_gate.user_id = Some(user_id);
+            workspace.vault_gate.dismiss_setup_prompt_checked = true;
+
+            workspace.dismiss_vault_setup_prompt(cx);
+
+            let vault = &workspace.settings_store.settings().vault;
+            assert!(
+                vault.setup_prompt_dismissed(user_id),
+                "勾选后取消必须记住该账号"
+            );
+            assert!(
+                !vault.setup_prompt_dismissed(user_id + 1),
+                "标记不得波及其它账号"
+            );
+        });
+    }
+
+    /// 取消时要把口令输入里的内容清掉：用户没打算设，内存里不该留它。
+    #[gpui::test]
+    fn cancelling_the_setup_prompt_clears_the_password_inputs(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+            workspace.vault_gate.new_password = "long-enough-password".to_string();
+            workspace.vault_gate.confirm_password = "long-enough-password".to_string();
+
+            workspace.dismiss_vault_setup_prompt(cx);
+
+            assert!(
+                workspace.vault_gate.new_password.is_empty(),
+                "取消后不得留下新口令的副本"
+            );
+            assert!(
+                workspace.vault_gate.confirm_password.is_empty(),
+                "取消后不得留下确认口令的副本"
             );
         });
     }

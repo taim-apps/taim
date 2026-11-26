@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "无法连接服务端，请检查网络后重试。",
       "vault_checking": "正在检查加密状态…",
       "vault_retry": "重试",
+      "vault_setup_skip": "跳过",
+      "vault_setup_dismiss_hint": "不再提示",
       "vault_set_password": "设置口令",
       "vault_setting_password": "正在设置口令…",
       "vault_unlock": "解锁",

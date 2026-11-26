@@ -240,9 +240,14 @@ impl super::WorkspaceApp {
 
     /// 底部的操作区。
     ///
-    /// 门禁不可跳过，但用户可以**退出这次会话**：退出登录回到未登录态，
-    /// 数据沿用现有的本地加密机制。强制设口令只针对登录用户，不强制用户
-    /// 保持登录——没有出口的门禁等于把用户锁死在别人的账号里。
+    /// 设口令阶段给出三个出口：设置口令、取消（跳过本次）、退出登录。
+    ///
+    /// 「取消」与「下次不再弹」是**两个独立的东西**：取消只管这一次，关掉
+    /// 当前提示就走；勾选框是持久设置，勾上并取消之后才记住不再主动弹。
+    /// 用户没勾就取消，说明他下次还愿意被问。
+    ///
+    /// 「退出登录」给的是另一条路：不启用 E2EE 但仍想用这个应用时用它；
+    /// 用户只是想这次不设口令时用「取消」。
     fn render_vault_gate_actions(
         &mut self,
         stage: VaultGateStage,
@@ -278,6 +283,14 @@ impl super::WorkspaceApp {
                     ConfirmDialogAction::Confirm,
                     pending,
                     |this, _event, _window, cx| this.submit_vault_setup(cx),
+                    cx,
+                ))
+                .child(self.standard_footer_action_button(
+                    self.i18n.t("settings_view.account.vault_setup_skip"),
+                    ButtonVariant::Outline,
+                    ConfirmDialogAction::Cancel,
+                    pending,
+                    |this, _event, _window, cx| this.dismiss_vault_setup_prompt(cx),
                     cx,
                 )),
             VaultGateStage::RequireUnlock => div()
@@ -325,6 +338,55 @@ impl super::WorkspaceApp {
             .items_center()
             .gap(px(12.0))
             .children(actions)
+            // 勾选框在最底部：它修饰的是「取消」这个出口，得挨着它放。
+            .when(
+                matches!(stage, VaultGateStage::RequireSetup),
+                |actions| actions.child(self.render_vault_setup_prompt_dismissal(cx)),
+            )
+            .into_any_element()
+    }
+
+    /// 「下次不再弹」勾选框。
+    ///
+    /// 它是**独立的持久设置**，与「取消」按钮分开：取消只管这一次，勾选
+    /// 才决定下次还弹不弹。勾选状态此刻只存在门禁状态里，直到用户点取消
+    /// 时才写进设置——只是看了一眼勾选框不该被记成「不再打扰」。
+    fn render_vault_setup_prompt_dismissal(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let checked = self.vault_gate.dismiss_setup_prompt_checked;
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                oxideterm_gpui_ui::checkbox(
+                    &self.tokens,
+                    "vault-gate-dismiss-setup-prompt",
+                    String::new(),
+                    checked,
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _event, _window, cx| {
+                        this.toggle_vault_setup_prompt_dismissal(cx);
+                        cx.stop_propagation();
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .cursor_pointer()
+                    .child(self.i18n.t("settings_view.account.vault_setup_dismiss_hint"))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _event, _window, cx| {
+                            this.toggle_vault_setup_prompt_dismissal(cx);
+                            cx.stop_propagation();
+                        }),
+                    ),
+            )
             .into_any_element()
     }
 

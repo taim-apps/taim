@@ -31,6 +31,11 @@ pub(in crate::workspace) enum VaultGateStage {
     RequireUnlock,
     /// 已解锁：持有数据密钥，可以进入应用。
     Unlocked,
+    /// 用户明确选择不启用 E2EE：跳过门禁，数据沿用既有的本地加密机制。
+    ///
+    /// 这个阶段与 [`Self::Unlocked`] 的区别在于**没有数据密钥**：本地数据
+    /// 由设备密钥保护，不是 `encryption_key`。
+    Skipped,
     /// 查询失败。此时不能放行——放行等于绕过了门禁。
     ///
     /// 失败要可见且可重试，用户不应被永久挡在门外。
@@ -69,6 +74,12 @@ pub(in crate::workspace) struct VaultGateState {
     /// 加密口令没有任何地方留存，输错就再也找不回来，用户要能核对刚输入
     /// 的内容。默认掩码显示，按下眼睛才明文。
     pub(in crate::workspace) visible_inputs: std::collections::HashSet<SettingsInput>,
+    /// 「下次不再弹」勾选框当前是否勾上。
+    ///
+    /// 勾选状态是**独立的持久设置**，不是「取消」的副产物：用户没勾就取消
+    /// 只表示这一次不设，下次照旧弹。持久化落在工作区设置里，按账号维度
+    /// 隔离——账号 A 勾过不该替账号 B 吞掉提醒。
+    pub(in crate::workspace) dismiss_setup_prompt_checked: bool,
 }
 
 impl Default for VaultGateState {
@@ -83,6 +94,7 @@ impl Default for VaultGateState {
             error: None,
             pending: false,
             visible_inputs: std::collections::HashSet::new(),
+            dismiss_setup_prompt_checked: false,
         }
     }
 }
@@ -171,11 +183,13 @@ impl Drop for VaultGateState {
 
 /// 门禁阶段是否允许进入应用。
 ///
-/// 只有 [`VaultGateStage::Unlocked`] 放行。其余阶段（含 `Undetermined` 与
-/// `Failed`）都要挡住——放行等于让「必须设口令才能进入应用」这条约束
-/// 存在绕过路径。
+/// [`VaultGateStage::Unlocked`] 与 [`VaultGateStage::Skipped`] 放行——后者
+/// 是用户自己选的「不启用 E2EE」，不是绕过。
+///
+/// 其余阶段（含 `Undetermined` 与 `Failed`）都要挡住：放行等于让「必须设
+/// 口令才能进入应用」这条约束存在绕过路径。
 pub(in crate::workspace) fn vault_gate_allows_entry(stage: VaultGateStage) -> bool {
-    stage == VaultGateStage::Unlocked
+    matches!(stage, VaultGateStage::Unlocked | VaultGateStage::Skipped)
 }
 
 #[cfg(test)]
@@ -183,9 +197,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_unlocked_stage_allows_entry() {
+    fn only_the_unlocked_and_skipped_stages_allow_entry() {
         // 其余阶段都必须挡住：放行等于让门禁存在绕过路径。
         assert!(vault_gate_allows_entry(VaultGateStage::Unlocked));
+        // 用户自己选择不启用 E2EE，这是他做的决定，不是绕过。
+        assert!(vault_gate_allows_entry(VaultGateStage::Skipped));
         for stage in [
             VaultGateStage::Undetermined,
             VaultGateStage::Checking,

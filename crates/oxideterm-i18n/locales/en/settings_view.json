@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "Could not reach the server. Check your connection and try again.",
       "vault_checking": "Checking your encryption status…",
       "vault_retry": "Retry",
+      "vault_setup_skip": "Skip",
+      "vault_setup_dismiss_hint": "Don't ask again",
       "vault_set_password": "Set passphrase",
       "vault_setting_password": "Setting passphrase…",
       "vault_unlock": "Unlock",

@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "Impossible de joindre le serveur. Vérifiez votre connexion et réessayez.",
       "vault_checking": "Vérification de l'état du chiffrement…",
       "vault_retry": "Réessayer",
+      "vault_setup_skip": "Ignorer",
+      "vault_setup_dismiss_hint": "Ne plus demander",
       "vault_set_password": "Définir la phrase secrète",
       "vault_setting_password": "Définition de la phrase secrète…",
       "vault_unlock": "Déverrouiller",

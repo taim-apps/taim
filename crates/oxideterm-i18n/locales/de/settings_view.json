@@ -2377,6 +2377,8 @@
       "vault_operation_failed": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "vault_checking": "Verschlüsselungsstatus wird geprüft…",
       "vault_retry": "Erneut versuchen",
+      "vault_setup_skip": "Überspringen",
+      "vault_setup_dismiss_hint": "Nicht mehr fragen",
       "vault_set_password": "Passphrase festlegen",
       "vault_setting_password": "Passphrase wird festgelegt…",
       "vault_unlock": "Entsperren",

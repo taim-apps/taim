@@ -290,6 +290,35 @@ fn default_proxy_remote_dns() -> bool {
     true
 }
 
+/// 加密口令门禁的用户偏好。
+///
+/// 记录哪些账号已经明确表示过「不要再主动弹设置提示」。
+///
+/// 按账号编号存，而不是单个布尔值：同一台机器上的多个账号必须互不影响——
+/// 账号 A 勾过之后，账号 B 登录时仍该被提示，B 从没表达过这个意愿。
+/// 这与加密密钥的隔离口径一致（见 `e2ee-vault` 的 `VaultKeychain`）。
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultSettings {
+    /// 已勾选「下次不再弹」的账号编号。
+    #[serde(default)]
+    pub setup_prompt_dismissed_users: Vec<i64>,
+}
+
+impl VaultSettings {
+    /// 该账号是否已被明确要求不要再弹设置提示。
+    pub fn setup_prompt_dismissed(&self, user_id: i64) -> bool {
+        self.setup_prompt_dismissed_users.contains(&user_id)
+    }
+
+    /// 记下该账号不要再弹设置提示。
+    pub fn dismiss_setup_prompt(&mut self, user_id: i64) {
+        if !self.setup_prompt_dismissed_users.contains(&user_id) {
+            self.setup_prompt_dismissed_users.push(user_id);
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExperimentalSettings {
@@ -501,6 +530,8 @@ pub struct PersistedSettings {
     pub diagnostics: DiagnosticsSettings,
     #[serde(default)]
     pub host_tools: HostToolsSettings,
+    #[serde(default)]
+    pub vault: VaultSettings,
     #[serde(flatten)]
     pub extra: ExtraFields,
 }
@@ -537,6 +568,7 @@ impl Default for PersistedSettings {
             ssh_config: SshConfigSettings::default(),
             diagnostics: DiagnosticsSettings::default(),
             host_tools: HostToolsSettings::default(),
+            vault: VaultSettings::default(),
             extra: ExtraFields::new(),
         }
     }
@@ -583,6 +615,54 @@ mod misc_tests {
         settings.record_command_palette_use("new-command");
         assert_eq!(settings.command_palette_mru[0], "new-command");
         assert_eq!(settings.command_palette_mru.len(), 20);
+    }
+
+    #[test]
+    fn the_vault_setup_prompt_dismissal_is_scoped_by_account() {
+        // 同一台机器上的多个账号必须互不影响:账号 A 勾过之后,账号 B 登录时
+        // 仍该被提示——B 从没表达过这个意愿。
+        let mut settings = PersistedSettings::default();
+
+        settings.vault.dismiss_setup_prompt(1);
+
+        assert!(settings.vault.setup_prompt_dismissed(1));
+        assert!(
+            !settings.vault.setup_prompt_dismissed(2),
+            "标记不得波及其它账号"
+        );
+    }
+
+    #[test]
+    fn dismissing_the_setup_prompt_twice_records_the_account_once() {
+        let mut settings = PersistedSettings::default();
+
+        settings.vault.dismiss_setup_prompt(7);
+        settings.vault.dismiss_setup_prompt(7);
+
+        assert_eq!(
+            settings.vault.setup_prompt_dismissed_users,
+            vec![7],
+            "重复勾选不得让列表里出现重复项"
+        );
+    }
+
+    #[test]
+    fn the_vault_setup_prompt_dismissal_round_trips_through_the_settings_file() {
+        let mut settings = PersistedSettings::default();
+        settings.vault.dismiss_setup_prompt(42);
+
+        let serialized = settings.to_value();
+        let restored: PersistedSettings =
+            serde_json::from_value(serialized).expect("settings should deserialize");
+
+        assert!(
+            restored.vault.setup_prompt_dismissed(42),
+            "标记必须能跨会话保留,否则下次启动又弹一遍"
+        );
+        assert!(
+            !restored.vault.setup_prompt_dismissed(43),
+            "读回后不得凭空调出别的账号的标记"
+        );
     }
 
     #[test]
