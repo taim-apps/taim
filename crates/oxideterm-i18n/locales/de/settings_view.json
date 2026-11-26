@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "Beim Abmelden werden alle auf diesem Rechner gespeicherten Informationen gelöscht.",
       "vault_signout_confirm_cloud_available": "Nach der erneuten Anmeldung können Sie wieder auf Ihren Tresor in der Cloud zugreifen.",
       "vault_signout_confirm_local_only": "Ihre Daten existieren nur auf diesem Rechner, ohne Kopie in der Cloud. Nach dem Löschen sind sie nicht wiederherstellbar.",
-      "vault_sync_subscription_required": "Für die Synchronisierung in die Cloud ist ein aktives Abonnement erforderlich"
+      "vault_sync_subscription_required": "Für die Synchronisierung in die Cloud ist ein aktives Abonnement erforderlich",
+      "vault_enabled_label": "Ende-zu-Ende-Verschlüsselung",
+      "vault_not_enabled_label": "Ende-zu-Ende-Verschlüsselung ist deaktiviert",
+      "vault_status_badge": "Aktiviert",
+      "vault_change_password": "Verschlüsselungs-Passphrase ändern",
+      "vault_change_password_title": "Verschlüsselungs-Passphrase ändern",
+      "vault_change_password_description": "Geben Sie Ihre aktuelle und eine neue Passphrase ein. Ihr privater Schlüssel bleibt unverändert, Ihre gespeicherten Daten müssen daher nicht neu verschlüsselt werden.",
+      "vault_current_password_label": "Aktuelle Verschlüsselungs-Passphrase",
+      "vault_current_password_required": "Geben Sie Ihre aktuelle Verschlüsselungs-Passphrase ein.",
+      "vault_password_changed": "Ihre Verschlüsselungs-Passphrase wurde geändert.",
+      "vault_cloud_sync_label": "In die Cloud synchronisieren",
+      "vault_cloud_sync_hint": "Laden Sie Ihre Daten in die Taim-Cloud hoch und entsperren Sie sie auf anderen Geräten mit derselben Passphrase. In der Cloud wird nur Chiffretext gespeichert.",
+      "vault_pending": "Wird verarbeitet…"
     }
   },
   "terminal": {

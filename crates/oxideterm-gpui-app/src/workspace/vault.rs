@@ -20,7 +20,7 @@ use oxideterm_connections::VaultBackend;
 use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
-use super::vault_gate::VaultGateStage;
+use super::vault_gate::{VaultDialog, VaultGateStage};
 use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
 
 /// 当前登录账号的用户编号。
@@ -123,6 +123,7 @@ impl super::WorkspaceApp {
             SettingsInput::VaultNewPassword => &mut self.vault_gate.new_password,
             SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
             SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
+            SettingsInput::VaultCurrentPassword => &mut self.vault_gate.current_password,
             _ => return None,
         };
         Some(std::mem::take(target))
@@ -139,6 +140,7 @@ impl super::WorkspaceApp {
             SettingsInput::VaultNewPassword => &mut self.vault_gate.new_password,
             SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
             SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
+            SettingsInput::VaultCurrentPassword => &mut self.vault_gate.current_password,
             _ => return false,
         };
         // 先擦掉旧副本再写入：否则同一份口令在内存里出现两次。
@@ -157,6 +159,7 @@ impl super::WorkspaceApp {
                 SettingsInput::VaultNewPassword
                     | SettingsInput::VaultConfirmPassword
                     | SettingsInput::VaultUnlockPassword
+                    | SettingsInput::VaultCurrentPassword
             )
         }) else {
             return;
@@ -301,6 +304,14 @@ impl super::WorkspaceApp {
         self.vault_gate.user_id = Some(user_id);
     }
 
+    /// 服务端是否已经报告过 vault 状态。
+    ///
+    /// 写端点要带 `If-Match` 版本号，版本号只在状态查询里带回来。没查过
+    /// 状态就没有版本号，此时构造不出合法的写请求——不能凭本地猜测填一个。
+    pub(in crate::workspace) fn vault_status_ready(&self) -> bool {
+        self.vault_gate.status.is_some()
+    }
+
     /// 重新判定门禁状态。
     ///
     /// 三条入口都调它：登录后、冷启动恢复会话后、账户状态变化后。
@@ -339,6 +350,7 @@ impl super::WorkspaceApp {
                     Ok(response) => {
                         let status = response.vault_status;
                         workspace.vault_gate.status = Some(status);
+                        workspace.vault_gate.vault_version = response.vault_version;
                         let keychain = VaultKeychain::new();
                         workspace.vault_gate.stage = match resolve_gate(status, &keychain, user_id) {
                             VaultGateResolution::Ready => {
@@ -439,6 +451,115 @@ impl super::WorkspaceApp {
             .setup_prompt_dismissed(user_id)
     }
 
+    /// 打开设置页的加密口令对话框。
+    ///
+    /// 打开时先清掉上一个对话框留下的口令：对话框之间不该共享用户输入
+    /// 的密文。
+    pub(in crate::workspace) fn open_vault_dialog(
+        &mut self,
+        dialog: VaultDialog,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        self.vault_gate.new_password.zeroize();
+        self.vault_gate.new_password.clear();
+        self.vault_gate.confirm_password.zeroize();
+        self.vault_gate.confirm_password.clear();
+        self.vault_gate.unlock_password.zeroize();
+        self.vault_gate.unlock_password.clear();
+        self.vault_gate.current_password.zeroize();
+        self.vault_gate.current_password.clear();
+        self.vault_gate.error = None;
+        self.vault_gate.dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// 关闭设置页的加密口令对话框。
+    ///
+    /// 关闭时把输入框里的口令一并清掉：用户没提交的密文不该留在内存里。
+    pub(in crate::workspace) fn close_vault_dialog(&mut self, cx: &mut gpui::Context<Self>) {
+        self.vault_gate.dialog = None;
+        self.vault_gate.new_password.zeroize();
+        self.vault_gate.new_password.clear();
+        self.vault_gate.confirm_password.zeroize();
+        self.vault_gate.confirm_password.clear();
+        self.vault_gate.unlock_password.zeroize();
+        self.vault_gate.unlock_password.clear();
+        self.vault_gate.current_password.zeroize();
+        self.vault_gate.current_password.clear();
+        self.vault_gate.error = None;
+        cx.notify();
+    }
+
+    /// 该账号是否已开启云端同步。
+    ///
+    /// 未登录时取不到账号编号，一律按「未开启」处置：没有账号就没有
+    /// 保险箱，也就没有可同步的东西。
+    pub(in crate::workspace) fn vault_cloud_sync_enabled(&self) -> bool {
+        let Some(user_id) = self.vault_user_id() else {
+            return false;
+        };
+        self.settings_store
+            .settings()
+            .vault
+            .cloud_sync_enabled(user_id)
+    }
+
+    /// 开关该账号的云端同步。
+    ///
+    /// 开关是持久设置：关掉之后下次启动不再上传也不能重新上云——用户的
+    /// 这个决定必须跨会话生效。
+    ///
+    /// 打开时立刻同步一次：用户刚表达「我要上云」，不该等他重启应用。
+    pub(in crate::workspace) fn toggle_vault_cloud_sync(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(user_id) = self.vault_user_id() else {
+            return;
+        };
+        let enabled = !self.vault_cloud_sync_enabled();
+        self.settings_store
+            .settings_mut()
+            .vault
+            .set_cloud_sync_enabled(user_id, enabled);
+        if let Err(error) = self.settings_store.save() {
+            // 写不下去时本次仍按新值生效，但下次启动会回到旧值——如实告知，
+            // 不能让用户以为开关已经记住了。
+            eprintln!("failed to persist the vault cloud sync preference: {error}");
+        }
+        if enabled {
+            self.start_vault_sync_now(cx);
+        }
+        cx.notify();
+    }
+
+    /// 立刻做一次云端同步。
+    ///
+    /// 只在已经挂着 vault 后端时才做：没有后端就没有可同步的记录。
+    pub(in crate::workspace) fn start_vault_sync_now(&mut self, cx: &mut gpui::Context<Self>) {
+        let Some(backend) = self.connection_store.vault_backend() else {
+            return;
+        };
+        self.start_vault_sync(backend, cx);
+    }
+
+    /// 推一条加密口令相关的通知。
+    ///
+    /// 账号页的既有约定是失败走通知中心，不在卡内弹模态——这里沿用同一套。
+    pub(in crate::workspace) fn push_vault_notification(
+        &mut self,
+        body_key: &str,
+        severity: oxideterm_notification_center::NotificationSeverity,
+    ) {
+        let title = self.i18n.t("settings_view.account.vault_section_title").to_string();
+        let body = self.i18n.t(body_key).to_string();
+        self.notification_center.notifications.push(
+            oxideterm_notification_center::NotificationKind::Transfer,
+            severity,
+            title,
+            Some(body),
+            oxideterm_notification_center::NotificationScope::Global,
+            Some(format!("taim-vault:{body_key}")),
+        );
+    }
+
     /// 设置加密口令。
     ///
     /// 成功后立刻写钥匙串：下次启动不必再输口令。
@@ -488,6 +609,9 @@ impl super::WorkspaceApp {
                         // 设完口令后直接进入：口令刚由用户输入，数据密钥已在手。
                         workspace.vault_gate.stage = VaultGateStage::Unlocked;
                         workspace.vault_gate.status = Some(VaultStatus::Initialized);
+                        // 对话框与门禁遮罩共用同一批口令输入框，成功后必须
+                        // 关掉它，否则用户还停在一个已经完成的表单上。
+                        workspace.close_vault_dialog(cx);
                         workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
@@ -544,6 +668,8 @@ impl super::WorkspaceApp {
                             return;
                         }
                         workspace.vault_gate.stage = VaultGateStage::Unlocked;
+                        // 同设口令路径：成功后对话框要关掉。
+                        workspace.close_vault_dialog(cx);
                         workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
@@ -554,6 +680,122 @@ impl super::WorkspaceApp {
                         workspace.vault_gate.note_unlock_failure();
                     }
                 }
+                cx.notify();
+            });
+        });
+        self.vault_gate_task = Some(task);
+    }
+
+    /// 修改加密口令。
+    ///
+    /// 旧口令解开私钥，新口令重新封装；私钥不变故数据密钥不变，记录不需要
+    /// 重加密。改密**不吊销**登录态，本机继续可用。
+    ///
+    /// `if_match` 用服务端当前的 `vault_version`：服务端用它做 CAS，版本落后
+    /// 时按冲突拒绝——别的设备先改了密，这台机器就不能拿旧版本盖上去。
+    pub(in crate::workspace) fn submit_vault_change_password(
+        &mut self,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.vault_gate.pending {
+            return;
+        }
+        // 校验前必须把聚焦中的草稿交回门禁状态：口令的副本只在焦点所在的
+        // 那一处存在，不交回就等于拿空串去比对另一个框的内容。
+        self.commit_focused_vault_input();
+        if self.vault_gate.validate_current_password().is_err() {
+            cx.notify();
+            return;
+        }
+        if self.vault_gate.validate_new_password().is_err() {
+            cx.notify();
+            return;
+        }
+        let Some(version) = self.vault_status_ready().then_some(self.vault_gate.vault_version)
+        else {
+            // 没有服务端版本号就构造不出合法的 CAS 请求：不能凭猜测写版本。
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        let current_password = self.vault_gate.take_current_password();
+        let new_password = self.vault_gate.take_new_password();
+        let Some(user_id) = self.vault_user_id() else {
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        self.vault_gate.pending = true;
+        self.vault_gate.error = None;
+        let task = cx.spawn(async move |weak, cx| {
+            let result = match vault_client() {
+                Some(client) => {
+                    let handle = e2ee_vault::runtime::spawn_change_password(
+                        client,
+                        current_password,
+                        new_password,
+                        version,
+                    );
+                    e2ee_vault::runtime::flatten_join(handle.await)
+                }
+                None => Err(VaultError::Transport(anyhow::anyhow!(
+                    "无法构造 vault 客户端"
+                ))),
+            };
+            // 改密成功后要重新取一次凭据：服务端换掉了盐与私钥密文，本机
+            // 缓存里那份用新口令解不开。取回新的立刻写回钥匙串，本机不留
+            // 过期材料。
+            let refreshed = match result {
+                Ok(updated) => match vault_client() {
+                    Some(client) => {
+                        let handle = e2ee_vault::runtime::spawn_get_credentials(client);
+                        let credentials =
+                            e2ee_vault::runtime::flatten_join(handle.await).ok();
+                        Some((updated, credentials))
+                    }
+                    None => Some((updated, None)),
+                },
+                Err(error) => {
+                    let _ = error;
+                    None
+                }
+            };
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_gate.pending = false;
+                let Some((updated, credentials)) = refreshed else {
+                    workspace.vault_gate.note_operation_failure();
+                    cx.notify();
+                    return;
+                };
+                // 版本号必须跟上去：下一次写入要用新的版本号做 CAS，
+                // 拿旧版本号写会被判为冲突。
+                workspace.vault_gate.status = Some(VaultStatus::Initialized);
+                workspace.vault_gate.vault_version = updated.vault_version;
+                // 私钥密文与 nonce 已过期，先清掉再写新的：先写后清会把
+                // 新值一起清掉。
+                //
+                // 拉取失败也要清：过期的私钥密文留着就是错的材料，而它
+                // 什么时候需要由用它的路径自己再取一次。
+                let keychain = VaultKeychain::new();
+                if let Err(error) = keychain.clear_encrypted_private_key(user_id) {
+                    eprintln!("failed to clear the stale vault private key: {error}");
+                }
+                if let Some(credentials) = credentials {
+                    if let Err(error) = keychain.store_encrypted_private_key(
+                        user_id,
+                        &credentials.encrypted_private_key,
+                        &credentials.nonce,
+                    ) {
+                        // 写不进去不影响本次会话：数据密钥还在，本机仍可用。
+                        // 这一项只是缓存，下次需要时重新取即可。
+                        eprintln!("failed to cache the refreshed vault private key: {error}");
+                    }
+                }
+                workspace.close_vault_dialog(cx);
+                workspace.push_vault_notification(
+                    "settings_view.account.vault_password_changed",
+                    oxideterm_notification_center::NotificationSeverity::Info,
+                );
                 cx.notify();
             });
         });
@@ -623,7 +865,11 @@ impl super::WorkspaceApp {
             // 会重试，幂等按 `record_id` 判定。
             eprintln!("failed to migrate the local data into the vault: {error}");
         }
-        self.start_vault_sync(backend, cx);
+        // 云同步是独立于「启用 E2EE」的一个开关：用户没主动开就不上云
+        // （见 `taim-doc/鉴权和用户数据加密/端到端加密/design.md` §4.13）。
+        if self.vault_cloud_sync_enabled() {
+            self.start_vault_sync(backend, cx);
+        }
     }
 
     /// 起后台任务做一次云端同步。

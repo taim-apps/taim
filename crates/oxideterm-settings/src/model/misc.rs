@@ -303,6 +303,16 @@ pub struct VaultSettings {
     /// 已勾选「下次不再弹」的账号编号。
     #[serde(default)]
     pub setup_prompt_dismissed_users: Vec<i64>,
+    /// 已开启云端同步的账号编号。
+    ///
+    /// 按账号编号存，与「下次不再弹」同一口径：同步开关绑的是某一个账号的
+    /// 保险箱，账号 A 开了不该让账号 B 的数据上云。
+    ///
+    /// 默认关闭——启用 E2EE 与把数据上云是两个正交的选择（见
+    /// `taim-doc/鉴权和用户数据加密/端到端加密/design.md` §4.13），
+    /// 用户不主动开就不上云。
+    #[serde(default)]
+    pub cloud_sync_enabled_users: Vec<i64>,
 }
 
 impl VaultSettings {
@@ -315,6 +325,21 @@ impl VaultSettings {
     pub fn dismiss_setup_prompt(&mut self, user_id: i64) {
         if !self.setup_prompt_dismissed_users.contains(&user_id) {
             self.setup_prompt_dismissed_users.push(user_id);
+        }
+    }
+
+    /// 该账号是否已开启云端同步。
+    pub fn cloud_sync_enabled(&self, user_id: i64) -> bool {
+        self.cloud_sync_enabled_users.contains(&user_id)
+    }
+
+    /// 开关该账号的云端同步。
+    pub fn set_cloud_sync_enabled(&mut self, user_id: i64, enabled: bool) {
+        let already_enabled = self.cloud_sync_enabled_users.contains(&user_id);
+        if enabled && !already_enabled {
+            self.cloud_sync_enabled_users.push(user_id);
+        } else if !enabled && already_enabled {
+            self.cloud_sync_enabled_users.retain(|id| *id != user_id);
         }
     }
 }
@@ -663,6 +688,57 @@ mod misc_tests {
             !restored.vault.setup_prompt_dismissed(43),
             "读回后不得凭空调出别的账号的标记"
         );
+    }
+
+    #[test]
+    fn the_vault_cloud_sync_toggle_is_scoped_by_account() {
+        // 同步开关绑的是某一个账号的保险箱:账号 A 开了不该让账号 B 上云。
+        let mut settings = PersistedSettings::default();
+
+        settings.vault.set_cloud_sync_enabled(1, true);
+
+        assert!(settings.vault.cloud_sync_enabled(1));
+        assert!(
+            !settings.vault.cloud_sync_enabled(2),
+            "云同步开关不得波及其它账号"
+        );
+    }
+
+    #[test]
+    fn the_vault_cloud_sync_toggle_defaults_to_off() {
+        // 启用 E2EE 与数据上云是两个正交的选择:用户没主动开就不上云。
+        let settings = PersistedSettings::default();
+        assert!(!settings.vault.cloud_sync_enabled(1));
+    }
+
+    #[test]
+    fn turning_the_vault_cloud_sync_toggle_off_removes_the_account() {
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_cloud_sync_enabled(7, true);
+
+        settings.vault.set_cloud_sync_enabled(7, false);
+
+        assert!(!settings.vault.cloud_sync_enabled(7));
+        assert!(
+            settings.vault.cloud_sync_enabled_users.is_empty(),
+            "关闭后不得把账号留在开启列表里"
+        );
+    }
+
+    #[test]
+    fn the_vault_cloud_sync_toggle_round_trips_through_the_settings_file() {
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_cloud_sync_enabled(42, true);
+
+        let serialized = settings.to_value();
+        let restored: PersistedSettings =
+            serde_json::from_value(serialized).expect("settings should deserialize");
+
+        assert!(
+            restored.vault.cloud_sync_enabled(42),
+            "开关必须能跨会话保留,否则每次启动都要重开"
+        );
+        assert!(!restored.vault.cloud_sync_enabled(43));
     }
 
     #[test]

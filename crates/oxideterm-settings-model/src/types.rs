@@ -332,6 +332,7 @@ pub enum SettingsInput {
     VaultNewPassword,
     VaultConfirmPassword,
     VaultUnlockPassword,
+    VaultCurrentPassword,
     NativePluginInstallUrl,
     NativePluginInstallChecksum,
     NativePluginRegistryUrl,
@@ -785,6 +786,7 @@ impl SettingsInput {
             Self::VaultNewPassword => 28_200,
             Self::VaultConfirmPassword => 28_201,
             Self::VaultUnlockPassword => 28_202,
+            Self::VaultCurrentPassword => 28_203,
             Self::NativePluginInstallUrl => PLUGIN_MANAGER_INPUT_ANCHOR_BASE,
             Self::NativePluginInstallChecksum => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 1,
             Self::NativePluginRegistryUrl => PLUGIN_MANAGER_INPUT_ANCHOR_BASE + 2,
@@ -826,6 +828,7 @@ impl SettingsInput {
                 | Self::VaultNewPassword
                 | Self::VaultConfirmPassword
                 | Self::VaultUnlockPassword
+                | Self::VaultCurrentPassword
                 | Self::LocalPrivilegeSecret
                 | Self::TotpSecret
                 | Self::ManagedKeyFilePassphrase

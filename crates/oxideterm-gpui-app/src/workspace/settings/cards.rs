@@ -1346,6 +1346,7 @@ impl WorkspaceApp {
             SettingsInput::VaultNewPassword
                 | SettingsInput::VaultConfirmPassword
                 | SettingsInput::VaultUnlockPassword
+                | SettingsInput::VaultCurrentPassword
         );
         let cloud_sync_input = {
             let cloud_sync = self.cloud_sync.read(cx);
@@ -1377,6 +1378,7 @@ impl WorkspaceApp {
                 SettingsInput::VaultNewPassword
                     | SettingsInput::VaultConfirmPassword
                     | SettingsInput::VaultUnlockPassword
+                    | SettingsInput::VaultCurrentPassword
             ) {
                 self.commit_focused_vault_input();
             } else if self.commit_focused_cloud_sync_input(previous_input, cx) {

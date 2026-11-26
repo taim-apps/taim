@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "Uscire cancella tutte le informazioni memorizzate su questa macchina.",
       "vault_signout_confirm_cloud_available": "Dopo aver effettuato di nuovo l'accesso potrai accedere al tuo vault nel cloud.",
       "vault_signout_confirm_local_only": "I tuoi dati esistono solo su questa macchina senza copie nel cloud. Una volta cancellati non sono recuperabili.",
-      "vault_sync_subscription_required": "È necessario un abbonamento attivo per sincronizzare i dati nel cloud"
+      "vault_sync_subscription_required": "È necessario un abbonamento attivo per sincronizzare i dati nel cloud",
+      "vault_enabled_label": "Cifratura end-to-end",
+      "vault_not_enabled_label": "La cifratura end-to-end è disattivata",
+      "vault_status_badge": "Attivata",
+      "vault_change_password": "Cambia la passphrase di cifratura",
+      "vault_change_password_title": "Cambia la passphrase di cifratura",
+      "vault_change_password_description": "Inserisci la passphrase attuale e una nuova. La chiave privata resta invariata, quindi i dati salvati non devono essere ricifrati.",
+      "vault_current_password_label": "Passphrase di cifratura attuale",
+      "vault_current_password_required": "Inserisci la passphrase di cifratura attuale.",
+      "vault_password_changed": "La passphrase di cifratura è stata cambiata.",
+      "vault_cloud_sync_label": "Sincronizza con il cloud",
+      "vault_cloud_sync_hint": "Carica i tuoi dati nel cloud Taim e sbloccali su altri dispositivi con la stessa passphrase. Il cloud conserva solo testo cifrato.",
+      "vault_pending": "Elaborazione…"
     }
   },
   "terminal": {

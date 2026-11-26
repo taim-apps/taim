@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "ログアウトすると、このマシンに保存されたすべての情報が消去されます。",
       "vault_signout_confirm_cloud_available": "再度サインインすると、クラウドのボールトに再びアクセスできます。",
       "vault_signout_confirm_local_only": "あなたのデータはこのマシンにのみ存在し、クラウドにコピーはありません。消去すると復元できません。",
-      "vault_sync_subscription_required": "クラウドへの同期には有効なサブスクリプションが必要です"
+      "vault_sync_subscription_required": "クラウドへの同期には有効なサブスクリプションが必要です",
+      "vault_enabled_label": "エンドツーエンド暗号化",
+      "vault_not_enabled_label": "エンドツーエンド暗号化は無効です",
+      "vault_status_badge": "有効",
+      "vault_change_password": "暗号化パスフレーズを変更",
+      "vault_change_password_title": "暗号化パスフレーズの変更",
+      "vault_change_password_description": "現在のパスフレーズと新しいパスフレーズを入力します。秘密鍵は変わらないため、保存済みのデータを再暗号化する必要はありません。",
+      "vault_current_password_label": "現在の暗号化パスフレーズ",
+      "vault_current_password_required": "現在の暗号化パスフレーズを入力してください。",
+      "vault_password_changed": "暗号化パスフレーズを変更しました。",
+      "vault_cloud_sync_label": "クラウドに同期",
+      "vault_cloud_sync_hint": "データを Taim クラウドにアップロードし、同じパスフレーズで他の端末でロック解除します。クラウドに保存されるのは暗号文だけです。",
+      "vault_pending": "処理中…"
     }
   },
   "terminal": {

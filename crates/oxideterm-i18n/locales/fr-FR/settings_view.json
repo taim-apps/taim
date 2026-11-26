@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "La déconnexion efface toutes les informations enregistrées sur cette machine.",
       "vault_signout_confirm_cloud_available": "Après une nouvelle connexion, vous pourrez accéder de nouveau à votre coffre dans le cloud.",
       "vault_signout_confirm_local_only": "Vos données existent uniquement sur cette machine, sans copie dans le cloud. Une fois effacées, elles sont irrécupérables.",
-      "vault_sync_subscription_required": "Un abonnement actif est nécessaire pour synchroniser les données dans le cloud"
+      "vault_sync_subscription_required": "Un abonnement actif est nécessaire pour synchroniser les données dans le cloud",
+      "vault_enabled_label": "Chiffrement de bout en bout",
+      "vault_not_enabled_label": "Le chiffrement de bout en bout est désactivé",
+      "vault_status_badge": "Activé",
+      "vault_change_password": "Modifier la phrase secrète de chiffrement",
+      "vault_change_password_title": "Modifier votre phrase secrète de chiffrement",
+      "vault_change_password_description": "Saisissez votre phrase secrète actuelle et une nouvelle. Votre clé privée reste inchangée, vos données enregistrées n'ont donc pas besoin d'être rechiffrées.",
+      "vault_current_password_label": "Phrase secrète de chiffrement actuelle",
+      "vault_current_password_required": "Saisissez votre phrase secrète de chiffrement actuelle.",
+      "vault_password_changed": "Votre phrase secrète de chiffrement a été modifiée.",
+      "vault_cloud_sync_label": "Synchroniser avec le cloud",
+      "vault_cloud_sync_hint": "Envoyez vos données dans le cloud Taim et déverrouillez-les sur vos autres appareils avec la même phrase secrète. Le cloud ne stocke que du texte chiffré.",
+      "vault_pending": "Traitement…"
     }
   },
   "terminal": {

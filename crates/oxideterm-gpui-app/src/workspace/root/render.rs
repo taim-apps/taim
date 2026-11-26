@@ -1587,6 +1587,9 @@ impl WorkspaceApp {
             .when_some(self.render_app_lock_dialog(cx), |root, dialog| {
                 root.child(dialog)
             })
+            .when_some(self.render_vault_dialog(cx), |root, dialog| {
+                root.child(dialog)
+            })
             .when(self.mermaid_zoom.is_some(), |root| {
                 root.child(self.render_mermaid_zoom_modal(window, cx))
             })

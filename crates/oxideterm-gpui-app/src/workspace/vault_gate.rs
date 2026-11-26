@@ -16,7 +16,10 @@ use e2ee_vault::VaultStatus;
 use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::{Zeroize, Zeroizing};
 
-/// 门禁当前所处的阶段。
+/// 加密口令门禁的阶段。
+///
+/// 门禁遮罩与设置页共用这一组阶段：两边看到的是同一个事实的两面，
+/// 分开两套判定会让遮罩说「已启用」而设置页说「未启用」。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::workspace) enum VaultGateStage {
     /// 尚未判定：还没有拿到用户编号，或还没发出状态查询。
@@ -57,6 +60,12 @@ pub(in crate::workspace) struct VaultGateState {
     pub(in crate::workspace) user_id: Option<i64>,
     /// 服务端报告的 vault 状态。
     pub(in crate::workspace) status: Option<VaultStatus>,
+    /// 服务端当前的 vault 版本号。
+    ///
+    /// 写端点要带它做 CAS（`If-Match`），版本落后时服务端按冲突拒绝。
+    /// 它随每次写成功递增——改密后必须更新，否则下一次写入会被自己的旧
+    /// 版本号挡住。
+    pub(in crate::workspace) vault_version: u32,
     /// 新设的加密口令。
     ///
     /// 派生完成后立即丢弃：`Zeroizing` 保证离开作用域时被覆盖。
@@ -65,6 +74,10 @@ pub(in crate::workspace) struct VaultGateState {
     pub(in crate::workspace) confirm_password: String,
     /// 解锁用的现有口令。
     pub(in crate::workspace) unlock_password: String,
+    /// 改密用的现有口令。
+    ///
+    /// 改密要旧口令解开私钥，新口令只用于重新封装——两者不能互替。
+    pub(in crate::workspace) current_password: String,
     /// 错误提示的 i18n 键（不含前缀）。
     pub(in crate::workspace) error: Option<String>,
     /// 请求在途。用于避免重复提交。
@@ -80,6 +93,25 @@ pub(in crate::workspace) struct VaultGateState {
     /// 只表示这一次不设，下次照旧弹。持久化落在工作区设置里，按账号维度
     /// 隔离——账号 A 勾过不该替账号 B 吞掉提醒。
     pub(in crate::workspace) dismiss_setup_prompt_checked: bool,
+    /// 设置页里打开着的加密口令对话框。
+    ///
+    /// 遮罩门禁与设置页共用同一批口令输入框，但两者的可见性由不同的
+    /// 东西决定：遮罩由阶段驱动，设置页由这个对话框驱动。
+    pub(in crate::workspace) dialog: Option<VaultDialog>,
+}
+
+/// 设置页里的加密口令对话框。
+///
+/// 三种形态对应三个入口：启用、修改、重新解锁。它们共用口令输入框，
+/// 区别只在要几个框、提交时走哪条协议。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum VaultDialog {
+    /// 首次启用：设置加密口令并初始化 vault。
+    Setup,
+    /// 修改加密口令：旧口令 + 新口令 + 确认。
+    ChangePassword,
+    /// 重新解锁：用现有口令换出数据密钥。
+    Unlock,
 }
 
 impl Default for VaultGateState {
@@ -88,13 +120,16 @@ impl Default for VaultGateState {
             stage: VaultGateStage::Undetermined,
             user_id: None,
             status: None,
+            vault_version: 0,
             new_password: String::new(),
             confirm_password: String::new(),
             unlock_password: String::new(),
+            current_password: String::new(),
             error: None,
             pending: false,
             visible_inputs: std::collections::HashSet::new(),
             dismiss_setup_prompt_checked: false,
+            dialog: None,
         }
     }
 }
@@ -110,6 +145,8 @@ impl VaultGateState {
         self.confirm_password.clear();
         self.unlock_password.zeroize();
         self.unlock_password.clear();
+        self.current_password.zeroize();
+        self.current_password.clear();
         // 口令已经作废，明文显示没有意义：切回掩码。
         self.visible_inputs.clear();
     }
@@ -172,6 +209,27 @@ impl VaultGateState {
         // 口令已经交出去，明文显示没有意义：切回掩码。
         self.visible_inputs.clear();
         password
+    }
+
+    /// 取走改密用的旧口令。
+    ///
+    /// 与新口令分开取走：改密要旧口令解开私钥、新口令重新封装，两者同时
+    /// 交出去会让人以为可以用新口令解旧私钥。
+    pub(in crate::workspace) fn take_current_password(&mut self) -> Zeroizing<String> {
+        Zeroizing::new(std::mem::take(&mut self.current_password))
+    }
+
+    /// 改密前的额外校验：旧口令不能为空。
+    ///
+    /// 旧口令为空时服务端会报「口令错误」，但那是密码学失败而不是输入缺失，
+    /// 两者的处置不同：后者要用户补输入，前者要用户重输。
+    pub(in crate::workspace) fn validate_current_password(&mut self) -> Result<(), ()> {
+        if self.current_password.is_empty() {
+            self.error = Some("settings_view.account.vault_current_password_required".to_string());
+            return Err(());
+        }
+        self.error = None;
+        Ok(())
     }
 }
 

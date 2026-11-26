@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "Logging out erases all information stored on this machine.",
       "vault_signout_confirm_cloud_available": "You can access your vault from the cloud again after signing in.",
       "vault_signout_confirm_local_only": "Your data exists only on this machine with no cloud copy. Once deleted, it cannot be recovered.",
-      "vault_sync_subscription_required": "An active subscription is required to sync data to the cloud"
+      "vault_sync_subscription_required": "An active subscription is required to sync data to the cloud",
+      "vault_enabled_label": "End-to-end encryption",
+      "vault_not_enabled_label": "End-to-end encryption is off",
+      "vault_status_badge": "Enabled",
+      "vault_change_password": "Change encryption passphrase",
+      "vault_change_password_title": "Change your encryption passphrase",
+      "vault_change_password_description": "Enter your current passphrase and a new one. Your private key stays the same, so your saved data does not need to be re-encrypted.",
+      "vault_current_password_label": "Current encryption passphrase",
+      "vault_current_password_required": "Enter your current encryption passphrase.",
+      "vault_password_changed": "Your encryption passphrase has been changed.",
+      "vault_cloud_sync_label": "Sync to the cloud",
+      "vault_cloud_sync_hint": "Upload your data to the Taim cloud and unlock it on other devices with the same passphrase. The cloud stores ciphertext only.",
+      "vault_pending": "Working…"
     }
   },
   "terminal": {

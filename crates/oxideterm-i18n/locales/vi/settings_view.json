@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "Đăng xuất sẽ xóa toàn bộ thông tin được lưu trên máy này.",
       "vault_signout_confirm_cloud_available": "Sau khi đăng nhập lại, bạn có thể truy cập kho của mình trên đám mây.",
       "vault_signout_confirm_local_only": "Dữ liệu của bạn chỉ tồn tại trên máy này, không có bản sao trên đám mây. Sau khi xóa sẽ không thể khôi phục.",
-      "vault_sync_subscription_required": "Cần có gói đăng ký còn hiệu lực để đồng bộ dữ liệu lên đám mây"
+      "vault_sync_subscription_required": "Cần có gói đăng ký còn hiệu lực để đồng bộ dữ liệu lên đám mây",
+      "vault_enabled_label": "Mã hóa đầu cuối",
+      "vault_not_enabled_label": "Mã hóa đầu cuối đang tắt",
+      "vault_status_badge": "Đã bật",
+      "vault_change_password": "Đổi cụm từ khóa mã hóa",
+      "vault_change_password_title": "Đổi cụm từ khóa mã hóa",
+      "vault_change_password_description": "Nhập cụm từ khóa hiện tại và cụm từ khóa mới. Khóa riêng không thay đổi, nên dữ liệu đã lưu không cần mã hóa lại.",
+      "vault_current_password_label": "Cụm từ khóa mã hóa hiện tại",
+      "vault_current_password_required": "Nhập cụm từ khóa mã hóa hiện tại.",
+      "vault_password_changed": "Đã đổi cụm từ khóa mã hóa.",
+      "vault_cloud_sync_label": "Đồng bộ lên đám mây",
+      "vault_cloud_sync_hint": "Tải dữ liệu của bạn lên đám mây Taim và mở khóa trên thiết bị khác bằng cùng cụm từ khóa. Đám mây chỉ lưu văn bản mã hóa.",
+      "vault_pending": "Đang xử lý…"
     }
   },
   "terminal": {

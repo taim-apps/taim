@@ -15,6 +15,7 @@ use super::*;
 use crate::workspace::member::AccountState;
 use crate::workspace::payment::{PaymentState, trim_decimal_for_display};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
+use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
 use taim_member::BalanceAccountPayload;
 
 /// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
@@ -38,6 +39,7 @@ impl WorkspaceApp {
         match section_index {
             0 => self.account_card(cx),
             1 => self.balance_card(cx),
+            2 => self.vault_card(cx),
             _ => div().into_any_element(),
         }
     }
@@ -126,6 +128,194 @@ impl WorkspaceApp {
         rows.push(self.balance_actions_row(signed_in, cx));
 
         self.settings_card("settings_view.account.balance_title", "", rows)
+    }
+
+    /// 端到端加密卡片。
+    ///
+    /// 三个入口对应三个不同的服务端状态，形态由服务端状态决定而不是由用户
+    /// 记忆决定（见 `taim-doc/鉴权和用户数据加密/端到端加密/design.md` §4.13）：
+    ///
+    /// - 未启用（服务端没有凭据行）：给「设置加密口令」入口；
+    /// - 已启用但本机未解锁（钥匙串没有数据密钥）：给「解锁」入口；
+    /// - 已启用且已解锁：给「修改加密口令」入口与云同步开关。
+    ///
+    /// 未登录时整段不渲染：没有账号就没有保险箱，「启用 E2EE」这个概念
+    /// 也不成立。
+    fn vault_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(AccountState::is_signed_in);
+        if !signed_in {
+            // 未登录不渲染整段，而不是渲染成灰的：灰着的入口会让人以为
+            // 登录后就能用，而实际上登录只是前提之一。
+            return div().into_any_element();
+        }
+        // 服务端状态还没查到时不做任何判断：此刻显示「未启用」会让用户
+        // 以为自己的保险箱不存在。
+        let Some(status) = self.vault_gate.status else {
+            return self.settings_card(
+                "settings_view.account.vault_section_title",
+                "",
+                vec![self.vault_status_row(
+                    "settings_view.account.vault_checking",
+                    None,
+                )],
+            );
+        };
+
+        let enabled = matches!(status, e2ee_vault::VaultStatus::Initialized);
+        let unlocked = self.vault_gate.stage == VaultGateStage::Unlocked;
+
+        // 徽标只在「已启用」时给：未启用时左侧标签已经写着「端到端加密未启用」，
+        // 再挂一个「已启用」徽标是自相矛盾的两句话。
+        let mut rows = vec![self.vault_status_row(
+            if enabled {
+                "settings_view.account.vault_enabled_label"
+            } else {
+                "settings_view.account.vault_not_enabled_label"
+            },
+            enabled.then(|| {
+                if unlocked {
+                    self.tokens.ui.success
+                } else {
+                    self.tokens.ui.text_muted
+                }
+            }),
+        )];
+        rows.push(self.vault_description_row());
+
+        if !enabled {
+            rows.push(self.vault_action_row(
+                "settings_view.account.vault_set_password",
+                VaultDialog::Setup,
+                cx,
+            ));
+        } else if unlocked {
+            rows.push(self.vault_action_row(
+                "settings_view.account.vault_change_password",
+                VaultDialog::ChangePassword,
+                cx,
+            ));
+            // 云同步开关只在已启用时可用：没启用 E2EE 就没有可同步的记录，
+            // 这个开关也没有意义。
+            rows.push(self.vault_cloud_sync_row(cx));
+        } else {
+            rows.push(self.vault_action_row(
+                "settings_view.account.vault_unlock",
+                VaultDialog::Unlock,
+                cx,
+            ));
+        }
+
+        self.settings_card("settings_view.account.vault_section_title", "", rows)
+    }
+
+    /// 端到端加密的状态行：左侧标签，右侧状态徽标。
+    ///
+    /// 与账号卡的状态徽标同一形态：徽标是状态指示，不与操作入口同行。
+    ///
+    /// `color` 为 `None` 时不挂徽标：徽标文字恒为「已启用」，没有徽标可挂
+    /// 的状态（未启用、未查到）不能借用这句话。
+    fn vault_status_row(&self, label_key: &str, color: Option<u32>) -> AnyElement {
+        let label = div()
+            .flex_none()
+            .max_w_full()
+            .truncate()
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(self.tokens.ui.text))
+            .child(self.i18n.t(label_key).to_string())
+            .into_any_element();
+        let trailing = color.map(|color| {
+            div()
+                .flex_none()
+                .child(self.text_badge(
+                    self.i18n.t("settings_view.account.vault_status_badge").to_string(),
+                    color,
+                ))
+                .into_any_element()
+        });
+        account_action_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            label,
+            trailing.into_iter().collect(),
+        )
+    }
+
+    /// 端到端加密的说明行。
+    ///
+    /// 说明文字单独一行而不是塞进标题：标题是「端到端加密」，说明要讲的是
+    /// 「口令无法找回」这类用户必须先知道的事。
+    fn vault_description_row(&self) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .text_size(px(self.tokens.metrics.ui_text_xs))
+            .text_color(rgb(self.tokens.ui.text_muted))
+            .child(
+                self.i18n
+                    .t("settings_view.account.vault_set_password_description")
+                    .to_string(),
+            )
+            .into_any_element()
+    }
+
+    /// 端到端加密的操作按钮行。
+    ///
+    /// 破坏性/成组入口靠左、内容宽，与余额卡的「充值」同一形态。
+    fn vault_action_row(
+        &self,
+        label_key: &str,
+        dialog: VaultDialog,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let button = self.help_outline_button_with_disabled(
+            self.i18n.t(label_key).to_string(),
+            LucideIcon::Lock,
+            self.vault_gate.pending,
+            move |this, _event, _window, cx| {
+                this.open_vault_dialog(dialog, cx);
+                cx.stop_propagation();
+            },
+            cx,
+        );
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(div().flex_none().child(button))
+            .into_any_element()
+    }
+
+    /// 云同步开关行。
+    ///
+    /// 开关与「启用 E2EE」是两个正交的选择：启用 E2EE 只保护本地数据，
+    /// 勾上这个开关才把数据上云。见 `design.md` §4.13。
+    fn vault_cloud_sync_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.setting_row(
+            "settings_view.account.vault_cloud_sync_label",
+            "settings_view.account.vault_cloud_sync_hint",
+            checkbox(
+                &self.tokens,
+                "settings_view.account.vault_cloud_sync_label".to_owned(),
+                String::new(),
+                self.vault_cloud_sync_enabled(),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    this.toggle_vault_cloud_sync(cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element(),
+            cx,
+        )
     }
 
     /// 无余额记录时的一行提示。

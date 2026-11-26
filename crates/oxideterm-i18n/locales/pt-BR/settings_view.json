@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "Sair apaga todas as informações guardadas nesta máquina.",
       "vault_signout_confirm_cloud_available": "Depois de entrar novamente, você poderá acessar seu cofre na nuvem.",
       "vault_signout_confirm_local_only": "Seus dados existem apenas nesta máquina, sem cópia na nuvem. Depois de apagados, não podem ser recuperados.",
-      "vault_sync_subscription_required": "É necessária uma assinatura ativa para sincronizar os dados na nuvem"
+      "vault_sync_subscription_required": "É necessária uma assinatura ativa para sincronizar os dados na nuvem",
+      "vault_enabled_label": "Criptografia ponta a ponta",
+      "vault_not_enabled_label": "A criptografia ponta a ponta está desativada",
+      "vault_status_badge": "Ativada",
+      "vault_change_password": "Alterar a frase de criptografia",
+      "vault_change_password_title": "Altere sua frase de criptografia",
+      "vault_change_password_description": "Informe sua frase atual e uma nova. Sua chave privada permanece a mesma, portanto os dados salvos não precisam ser criptografados novamente.",
+      "vault_current_password_label": "Frase de criptografia atual",
+      "vault_current_password_required": "Informe sua frase de criptografia atual.",
+      "vault_password_changed": "Sua frase de criptografia foi alterada.",
+      "vault_cloud_sync_label": "Sincronizar com a nuvem",
+      "vault_cloud_sync_hint": "Envie seus dados para a nuvem Taim e desbloqueie-os em outros dispositivos com a mesma frase. A nuvem guarda apenas texto cifrado.",
+      "vault_pending": "Processando…"
     }
   },
   "terminal": {

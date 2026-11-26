@@ -404,7 +404,10 @@ impl super::WorkspaceApp {
     }
 
     /// 错误提示。
-    fn vault_gate_error_message(&self, error: String) -> AnyElement {
+    ///
+    /// 可见性放到工作区内：设置页的对话框与门禁遮罩共用这一处渲染，
+    /// 两边各写一份会出现「同一句提示两种样式」。
+    pub(in crate::workspace) fn vault_gate_error_message(&self, error: String) -> AnyElement {
         let message = if error.starts_with("settings_view.") {
             // 口令强度提示里的下限与校验用的常量同源，避免改了一处漏另一处。
             self.i18n.t_with(

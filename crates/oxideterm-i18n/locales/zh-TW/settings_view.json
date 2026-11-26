@@ -2388,7 +2388,19 @@
       "vault_signout_confirm_erase_local": "登出會清除本機儲存的所有資訊。",
       "vault_signout_confirm_cloud_available": "重新登入後可從雲端存取你的保險箱。",
       "vault_signout_confirm_local_only": "你的資料只存在於本機，雲端沒有副本，刪除後無法復原。",
-      "vault_sync_subscription_required": "需要訂閱才能同步雲端資料"
+      "vault_sync_subscription_required": "需要訂閱才能同步雲端資料",
+      "vault_enabled_label": "端對端加密",
+      "vault_not_enabled_label": "端對端加密未啟用",
+      "vault_status_badge": "已啟用",
+      "vault_change_password": "修改加密密語",
+      "vault_change_password_title": "修改加密密語",
+      "vault_change_password_description": "輸入目前的加密密語與新的密語。私鑰不變，因此已儲存的資料不需要重新加密。",
+      "vault_current_password_label": "目前的加密密語",
+      "vault_current_password_required": "請輸入目前的加密密語。",
+      "vault_password_changed": "加密密語已修改。",
+      "vault_cloud_sync_label": "同步到雲端",
+      "vault_cloud_sync_hint": "把你的資料上傳到 Taim 雲端，在其它裝置上用同一個加密密語解鎖。雲端儲存的同樣是密文。",
+      "vault_pending": "處理中…"
     }
   },
   "terminal": {

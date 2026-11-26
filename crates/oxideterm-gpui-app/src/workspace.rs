@@ -87,6 +87,7 @@ mod terminal_project;
 mod terminal_sync_groups;
 mod terminal_triggers_runtime;
 mod vault;
+mod vault_dialog;
 mod vault_gate;
 mod vault_gate_screen;
 mod vault_sync;

@@ -158,6 +158,21 @@ impl VaultKeychain {
         Ok(())
     }
 
+    /// 删除缓存的 `encrypted_private_key` 与它的 nonce，保留 `encryption_key`。
+    ///
+    /// 改密换掉了盐与口令密钥，服务端存的私钥密文与 nonce 随之换新，本机
+    /// 缓存里那份用新口令解不开——留着是错的。但数据密钥没变，删掉它会让
+    /// 用户被迫重新解锁，而重新解锁不是改密的后果。
+    pub fn clear_encrypted_private_key(&self, user_id: i64) -> Result<(), VaultError> {
+        for account in [
+            encrypted_private_key_account(user_id),
+            encrypted_private_key_nonce_account(user_id),
+        ] {
+            self.delete_secret(&account)?;
+        }
+        Ok(())
+    }
+
     /// 写入一项缓存。
     ///
     /// 错误在调用点各自翻译成业务语义,因此这里只透传 `anyhow::Error`。
@@ -331,6 +346,31 @@ mod tests {
         assert!(
             keychain.load_encryption_key(other).unwrap().is_some(),
             "清理不得影响其它账号的缓存"
+        );
+    }
+
+    #[test]
+    fn clearing_the_encrypted_private_key_keeps_the_encryption_key() {
+        // 改密后私钥密文过期但数据密钥没变：只删前者，删掉后者会让用户
+        // 被迫重新解锁，而重新解锁不是改密的后果。
+        let keychain = VaultKeychain::new();
+        let user_id = 42;
+        let key = [0x33u8; 32];
+
+        keychain.store_encryption_key(user_id, &key).unwrap();
+        keychain
+            .store_encrypted_private_key(user_id, &[1u8], &[2u8])
+            .unwrap();
+
+        keychain.clear_encrypted_private_key(user_id).unwrap();
+
+        assert!(
+            keychain.load_encrypted_private_key(user_id).unwrap().is_none(),
+            "过期的私钥密文与 nonce 必须一起清掉"
+        );
+        assert!(
+            keychain.load_encryption_key(user_id).unwrap().is_some(),
+            "数据密钥没变，不该被改密清掉"
         );
     }
 

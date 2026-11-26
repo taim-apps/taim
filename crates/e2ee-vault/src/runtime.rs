@@ -29,7 +29,7 @@ use zeroize::Zeroizing;
 
 use crate::client::VaultClient;
 use crate::error::VaultError;
-use crate::types::VaultStatusResp;
+use crate::types::{VaultCredentials, VaultStatusResp, VaultVersion};
 use crate::UnlockedVault;
 
 /// 进程期唯一的 vault 客户端。
@@ -106,6 +106,31 @@ pub fn spawn_unlock_vault(
     spawn(async move { crate::unlock_vault(client, &encryption_password).await })
 }
 
+/// 在 Tokio 上修改加密口令。
+///
+/// 两个口令分开传：旧口令解开私钥，新口令只用于重新封装。合成一个参数
+/// 就没有办法在类型上区分「解旧私钥的」与「封装新的」。
+pub fn spawn_change_password(
+    client: &'static VaultClient,
+    current_password: Zeroizing<String>,
+    new_password: Zeroizing<String>,
+    if_match: u32,
+) -> tokio::task::JoinHandle<Result<VaultVersion, VaultError>> {
+    spawn(async move {
+        crate::change_password(client, &current_password, &new_password, if_match).await
+    })
+}
+
+/// 在 Tokio 上取回服务端的凭据。
+///
+/// 改密后要重新取一次：服务端换掉了盐与私钥密文，本机缓存里那份已经
+/// 过期。这是一次纯读请求，但它返回的是新的密文，仍要走在 Tokio 上。
+pub fn spawn_get_credentials(
+    client: &'static VaultClient,
+) -> tokio::task::JoinHandle<Result<VaultCredentials, VaultError>> {
+    spawn(async move { client.get_credentials().await })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +151,13 @@ mod tests {
             spawn_initialize_vault;
         let _: fn(&'static VaultClient, Zeroizing<String>) -> tokio::task::JoinHandle<_> =
             spawn_unlock_vault;
+        let _: fn(
+            &'static VaultClient,
+            Zeroizing<String>,
+            Zeroizing<String>,
+            u32,
+        ) -> tokio::task::JoinHandle<_> = spawn_change_password;
+        let _: fn(&'static VaultClient) -> tokio::task::JoinHandle<_> = spawn_get_credentials;
     }
 
     #[test]
