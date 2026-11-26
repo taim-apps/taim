@@ -157,6 +157,44 @@ impl TaimMemberConfig {
         )
     }
 
+    /// `POST /app-api/member/auth/refresh-token`.
+    ///
+    /// 刷新令牌通过查询参数 `refreshToken` 传递，请求**不带**访问令牌。
+    /// 同一个 `/app-api` 前缀理由。
+    pub fn refresh_token_url(&self) -> String {
+        format!(
+            "{}/app-api/member/auth/refresh-token",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `GET /app-api/member/auth/vault-status`：读回当前 `vault_version`。
+    ///
+    /// 探测兜底与写端点的 CAS 都要用这个版本号，通知通道收到变更时也是拿它
+    /// 与本地基线比对。
+    pub fn vault_status_url(&self) -> String {
+        format!(
+            "{}/app-api/member/auth/vault-status",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
+
+    /// `wss://.../infra/ws`：云端变更通知通道。
+    ///
+    /// 地址与 HTTP 地址同源，协议部分按 scheme 替换（`https` → `wss`，
+    /// `http` → `ws`）。路径与服务端的 `yudao.websocket.path` 一致。
+    pub fn notification_websocket_url(&self) -> String {
+        let base = self.backend_base_url.trim_end_matches('/');
+        let websocket_base = if let Some(rest) = base.strip_prefix("https://") {
+            format!("wss://{rest}")
+        } else if let Some(rest) = base.strip_prefix("http://") {
+            format!("ws://{rest}")
+        } else {
+            base.to_string()
+        };
+        format!("{websocket_base}/infra/ws")
+    }
+
     /// `GET /app-api/member/user/get`. Used by the v1.1 Account page to read the
     /// signed-in member's email and platform id.
     ///
@@ -253,8 +291,36 @@ mod tests {
     }
 
     #[test]
-    fn balance_urls_use_app_api_prefix() {
+    fn the_refresh_token_url_uses_the_app_api_prefix() {
         let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        assert_eq!(
+            cfg.refresh_token_url(),
+            "https://app-api.betop.vip/app-api/member/auth/refresh-token",
+            "刷新端点必须命中 app-api 前缀,否则会被路由进 admin-api 并拒绝"
+        );
+    }
+
+    #[test]
+    fn the_notification_url_swaps_the_scheme_and_keeps_the_ws_path() {
+        // 通知地址与 HTTP 地址同源:协议按 scheme 替换,路径固定为服务端的
+        // `yudao.websocket.path`。
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        assert_eq!(
+            cfg.notification_websocket_url(),
+            "wss://app-api.betop.vip/infra/ws"
+        );
+    }
+
+    #[test]
+    fn the_notification_url_downgrades_a_plaintext_backend_to_ws() {
+        // 本地档位若走明文后端,协议也要跟着降级,否则 TLS 握手会失败。
+        let mut cfg = TaimMemberConfig::for_env(TaimEnv::Local).unwrap();
+        cfg.api.backend_base_url = "http://127.0.0.1:8080/".to_string();
+        assert_eq!(cfg.notification_websocket_url(), "ws://127.0.0.1:8080/infra/ws");
+    }
+
+    #[test]
+    fn balance_urls_use_app_api_prefix() {        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
         assert_eq!(
             cfg.balance_url(),
             "https://app-api.betop.vip/app-api/ai/balance",

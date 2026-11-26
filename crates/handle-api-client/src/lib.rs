@@ -14,6 +14,6 @@ pub mod client;
 pub mod envelope;
 pub mod error;
 
-pub use client::{ApiClient, ClientConfig};
+pub use client::{ApiClient, ClientConfig, OmitAuthorization};
 pub use envelope::{Envelope, EnvelopeError};
 pub use error::{ApiError, ApiResult, decode, map_envelope, map_http_status};

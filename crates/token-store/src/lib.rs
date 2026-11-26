@@ -19,9 +19,14 @@ pub(crate) const KEYCHAIN_ACCOUNT: &str = "bearer-token";
 
 /// `token` 使用 `Zeroizing<String>`，缓冲区在 `Drop` 时被擦除。`Clone` 会分配
 /// 一份同样会被擦除的新缓冲区，因此不会在分配器残留中留下原始 token。
+///
+/// `refresh_token` 与访问令牌同等对待：它是能换取访问令牌的凭据，同样存
+/// 零化容器、同样不进日志。`None` 表示这份会话没有续期凭据（旧会话或服务端
+/// 未下发），调用方据此走「需要重新授权」路径。
 #[derive(Clone)]
 pub struct SessionBlob {
     pub token: Zeroizing<String>,
+    pub refresh_token: Option<Zeroizing<String>>,
     pub expires_at: DateTime<Utc>,
     pub issued_at: DateTime<Utc>,
     pub tenant_id: u64,
@@ -32,6 +37,10 @@ impl std::fmt::Debug for SessionBlob {
         // 日志里泄露 token 是我们要从机制上杜绝的那类缺陷。
         f.debug_struct("SessionBlob")
             .field("token", &"<redacted>")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<redacted>"),
+            )
             .field("expires_at", &self.expires_at)
             .field("issued_at", &self.issued_at)
             .field("tenant_id", &self.tenant_id)
@@ -43,17 +52,39 @@ impl Drop for SessionBlob {
     fn drop(&mut self) {
         // 防御未来重构替换内部类型的情况。
         self.token.zeroize();
+        if let Some(refresh_token) = self.refresh_token.as_mut() {
+            refresh_token.zeroize();
+        }
     }
 }
 
-/// 与 [`SessionBlob`] 分开存放，使磁盘上的结构可以演进（例如将来加入
-/// refresh-token 字段）而不必改动内存结构。
-#[derive(Debug, Serialize, Deserialize)]
+/// 与 [`SessionBlob`] 分开存放，使磁盘上的结构可以演进而不必改动内存结构。
+#[derive(Serialize, Deserialize)]
 struct PersistedSession {
     token: String,
+    /// 刷新令牌。既有钥匙串条目没有这个字段，按缺省处理即可——没有续期
+    /// 凭据的旧会话直接走「需要重新授权」路径，不做迁移兜底。
+    #[serde(default)]
+    refresh_token: Option<String>,
     expires_at: DateTime<Utc>,
     issued_at: DateTime<Utc>,
     tenant_id: u64,
+}
+
+impl std::fmt::Debug for PersistedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 磁盘结构同样会被打印到日志，凭据字段一律脱敏。
+        f.debug_struct("PersistedSession")
+            .field("token", &"<redacted>")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("expires_at", &self.expires_at)
+            .field("issued_at", &self.issued_at)
+            .field("tenant_id", &self.tenant_id)
+            .finish()
+    }
 }
 
 /// `None` 表示尚未登录 / 已登出 / 恢复的会话已过期并被丢弃。
@@ -65,6 +96,7 @@ static CURRENT: LazyLock<ArcSwap<Option<Arc<SessionBlob>>>> =
 pub fn install_session(session: &SessionBlob) -> Result<(), anyhow::Error> {
     let payload = serde_json::to_string(&PersistedSession {
         token: (*session.token).clone(),
+        refresh_token: session.refresh_token.as_ref().map(|token| (**token).clone()),
         expires_at: session.expires_at,
         issued_at: session.issued_at,
         tenant_id: session.tenant_id,
@@ -75,6 +107,7 @@ pub fn install_session(session: &SessionBlob) -> Result<(), anyhow::Error> {
         .map_err(|err| anyhow::anyhow!("keychain store: {err}"))?;
     CURRENT.store(Arc::new(Some(Arc::new(SessionBlob {
         token: session.token.clone(),
+        refresh_token: session.refresh_token.clone(),
         expires_at: session.expires_at,
         issued_at: session.issued_at,
         tenant_id: session.tenant_id,
@@ -115,6 +148,7 @@ fn load_from(
     {
         Ok(persisted) => SessionBlob {
             token: Zeroizing::new(persisted.token),
+            refresh_token: persisted.refresh_token.map(Zeroizing::new),
             expires_at: persisted.expires_at,
             issued_at: persisted.issued_at,
             tenant_id: persisted.tenant_id,
@@ -131,6 +165,7 @@ fn load_from(
 
     let arc = Arc::new(SessionBlob {
         token: blob.token.clone(),
+        refresh_token: blob.refresh_token.clone(),
         expires_at: blob.expires_at,
         issued_at: blob.issued_at,
         tenant_id: blob.tenant_id,
@@ -191,6 +226,7 @@ mod tests {
         let past = Utc::now() - chrono::Duration::seconds(1);
         let payload = serde_json::to_string(&PersistedSession {
             token: "expired-token".into(),
+            refresh_token: None,
             expires_at: past,
             issued_at: past - chrono::Duration::seconds(120),
             tenant_id: 7,
@@ -233,6 +269,7 @@ mod tests {
         let future = Utc::now() + chrono::Duration::seconds(120);
         let payload = serde_json::to_string(&PersistedSession {
             token: "live-token".into(),
+            refresh_token: Some("live-refresh".into()),
             expires_at: future,
             issued_at: Utc::now(),
             tenant_id: 3,
@@ -250,6 +287,11 @@ mod tests {
 
         assert_eq!(blob.tenant_id, 3);
         assert_eq!(&*blob.token, "live-token");
+        assert_eq!(
+            blob.refresh_token.as_deref().map(|token| token.as_str()),
+            Some("live-refresh"),
+            "刷新令牌必须随会话一起从钥匙串恢复"
+        );
         assert_eq!(
             current_token().as_deref(),
             Some("live-token".to_string()).as_ref()
@@ -273,6 +315,7 @@ mod tests {
         let future = Utc::now() + chrono::Duration::seconds(120);
         let arc = Arc::new(SessionBlob {
             token: Zeroizing::new("live-token".into()),
+            refresh_token: Some(Zeroizing::new("live-refresh".into())),
             expires_at: future,
             issued_at: Utc::now(),
             tenant_id: 1,
@@ -294,6 +337,7 @@ mod tests {
         let future = Utc::now() + chrono::Duration::seconds(120);
         let blob = SessionBlob {
             token: Zeroizing::new("live-token".into()),
+            refresh_token: Some(Zeroizing::new("live-refresh".into())),
             expires_at: future,
             issued_at: Utc::now(),
             tenant_id: 1,
@@ -304,8 +348,46 @@ mod tests {
             "Debug 输出不得泄露 token：{rendered}"
         );
         assert!(
+            !rendered.contains("live-refresh"),
+            "Debug 输出不得泄露刷新令牌：{rendered}"
+        );
+        assert!(
             rendered.contains("redacted"),
             "Debug 输出必须标记 token 已脱敏：{rendered}"
         );
+    }
+
+    #[test]
+    fn persisted_session_without_refresh_token_loads_without_migration() {
+        let _g = KEYCHAIN_LOCK.lock().unwrap();
+        let store = test_keychain();
+        let account = "bearer-token.test.legacy";
+
+        let _ = store.delete(account);
+
+        let future = Utc::now() + chrono::Duration::seconds(120);
+        // 模拟既有钥匙串条目：只有 access token，没有 refresh token 字段。
+        let payload = format!(
+            r#"{{"token":"legacy-token","expires_at":"{}","issued_at":"{}","tenant_id":5}}"#,
+            future.to_rfc3339(),
+            Utc::now().to_rfc3339()
+        );
+        store
+            .store(account, &payload)
+            .expect("写入种子会话必须成功");
+
+        CURRENT.store(Arc::new(None));
+
+        let blob = load_from(&store, account)
+            .expect("可解析的会话不得产生 I/O 错误")
+            .expect("未过期的会话必须被返回");
+
+        assert_eq!(&*blob.token, "legacy-token");
+        assert!(
+            blob.refresh_token.is_none(),
+            "缺少刷新令牌的旧会话必须表现为没有续期凭据，而不是伪造一个"
+        );
+
+        let _ = store.delete(account);
     }
 }

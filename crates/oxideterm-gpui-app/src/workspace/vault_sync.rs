@@ -198,6 +198,13 @@ pub(in crate::workspace) struct VaultSyncOutcome {
     pub pull: Result<u32>,
     /// 上传成功的条数。失败时是 `Err`。
     pub upload: Result<u32>,
+    /// 同步结束时云端的 `vault_version`。
+    ///
+    /// 同步成功后用它更新本地基线：基线必须记「同步完成后的版本」，记更早的
+    /// 版本会让下一次探测以为云端仍有未同步的变更。
+    ///
+    /// `None` 表示同步没成功（版本未知，不猜）。
+    pub vault_version: Option<u32>,
 }
 
 impl VaultSyncOutcome {
@@ -214,6 +221,7 @@ impl VaultSyncOutcome {
         Self {
             pull: Err(pull),
             upload: Err(upload),
+            vault_version: None,
         }
     }
 }
@@ -231,7 +239,18 @@ pub(in crate::workspace) fn spawn_vault_sync(
     process_runtime::spawn(async move {
         let pull = runner.pull().await;
         let upload = runner.upload().await;
-        VaultSyncOutcome { pull, upload }
+        // 基线只在同步成功后记：版本号要在同步**之后**读，读的是同步结束时
+        // 云端的版本，读同步前的会漏掉本次同步推进的那几个版本。
+        let vault_version = if pull.is_ok() && upload.is_ok() {
+            runner.client.get_vault_status().await.ok().map(|status| status.vault_version)
+        } else {
+            None
+        };
+        VaultSyncOutcome {
+            pull,
+            upload,
+            vault_version,
+        }
     })
 }
 

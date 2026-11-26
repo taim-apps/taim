@@ -486,6 +486,7 @@ mod tests {
         let now = chrono::Utc::now();
         let live = AccountSession {
             token: Zeroizing::new("live".into()),
+            refresh_token: None,
             expires_at: now + chrono::Duration::seconds(120),
             issued_at: now,
             tenant_id: 1,
@@ -493,6 +494,7 @@ mod tests {
         assert!(!live.is_expired_at(now));
         let expired = AccountSession {
             token: Zeroizing::new("dead".into()),
+            refresh_token: None,
             expires_at: now - chrono::Duration::seconds(1),
             issued_at: now - chrono::Duration::seconds(120),
             tenant_id: 1,
@@ -510,6 +512,7 @@ mod tests {
         let now = chrono::Utc::now();
         let session = AccountSession {
             token: Zeroizing::new("super-secret-bearer".into()),
+            refresh_token: None,
             expires_at: now + chrono::Duration::seconds(60),
             issued_at: now,
             tenant_id: 7,

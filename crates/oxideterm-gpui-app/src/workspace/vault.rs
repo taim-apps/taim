@@ -21,6 +21,7 @@ use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
 use super::vault_gate::{VaultDialog, VaultGateStage};
+use super::vault_notify::NotificationAction;
 use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
 
 /// 当前登录账号的用户编号。
@@ -526,6 +527,11 @@ impl super::WorkspaceApp {
         }
         if enabled {
             self.start_vault_sync_now(cx);
+            self.start_vault_notify(cx);
+        } else {
+            // 关掉开关的语义是「不与云端有任何交互」：通知连接与探测都必须
+            // 停掉，否则关掉之后连接会被重连重新拉起来。
+            self.stop_vault_notify();
         }
         cx.notify();
     }
@@ -538,6 +544,220 @@ impl super::WorkspaceApp {
             return;
         };
         self.start_vault_sync(backend, cx);
+    }
+
+    /// 启动云端变更通知通道与周期探测。
+    ///
+    /// 两者都只在**云同步开关打开**且**vault 后端已挂载**时建立：开关关闭时
+    /// 不得与云端有任何交互，后端未挂载时没有可同步的内容。
+    ///
+    /// 通道跑在进程期 Tokio 上：WebSocket 的读写要用 Tokio 定时器，在 GPUI
+    /// 的 executor 上 await 会因没有 Tokio 上下文而 panic。
+    pub(in crate::workspace) fn start_vault_notify(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_notify.task.is_some() {
+            return;
+        }
+        if !self.vault_cloud_sync_enabled() {
+            return;
+        }
+        if self.connection_store.vault_backend().is_none() {
+            return;
+        }
+        let Some(config) = self.account.as_ref().map(|account| account.config()) else {
+            return;
+        };
+        let cancellation = taim_member::backend::notification::NotificationCancellation::new();
+        let channel = taim_member::backend::notification::NotificationChannel::new(
+            config.notification_websocket_url(),
+            config,
+            cancellation.clone(),
+        )
+        .with_reconnect_policy(
+            self.reconnect_base_delay(),
+            self.reconnect_max_delay(),
+            self.reconnect_max_attempts(),
+        );
+        let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
+        self.vault_notify.cancellation = Some(cancellation);
+        // 通道任务挂在 Tokio 上：它要 await WebSocket 的读写与心跳定时器。
+        let channel_task = process_runtime::spawn(async move { channel.run(event_tx).await });
+        // 事件接收这一侧留在 GPUI 的 executor 上：它只读一个 channel，不碰
+        // Tokio 定时器，因此从 GPUI 侧 await 是安全的。
+        let task = cx.spawn(async move |weak, cx| {
+            let mut receiver = event_rx;
+            while let Some(event) = receiver.recv().await {
+                let expired = weak
+                    .update(cx, |workspace, cx| workspace.handle_vault_notify_event(event, cx))
+                    .unwrap_or(true);
+                if expired {
+                    break;
+                }
+            }
+        });
+        self.vault_notify.task = Some(task);
+        // 通道任务本身在 Tokio 上跑：它的句柄由 `channel_task` 持有，工作区
+        // 释放时靠终止标志把它停下来。
+        self.vault_notify.channel_task = Some(channel_task);
+        self.start_vault_probe(cx);
+    }
+
+    /// 停掉通知通道与周期探测。
+    ///
+    /// 置位终止标志与取消任务是同一步：只取消任务不置位的话，重连循环会
+    /// 在下一次握手前检查不到标志，把连接重新建起来。
+    pub(in crate::workspace) fn stop_vault_notify(&mut self) {
+        self.vault_notify.stop();
+    }
+
+    /// 处理一条通知事件。
+    ///
+    /// 返回 `true` 表示登录已不可恢复，接收循环应当退出。
+    fn handle_vault_notify_event(
+        &mut self,
+        event: taim_member::backend::notification::NotificationEvent,
+        cx: &mut gpui::Context<Self>,
+    ) -> bool {
+        let baseline = self.vault_version_baseline();
+        match super::vault_notify::action_for_event(event, baseline) {
+            NotificationAction::TriggerSync => {
+                self.schedule_vault_sync_debounced(cx);
+                false
+            }
+            NotificationAction::Ignore => false,
+            NotificationAction::Probe => {
+                // 重连后立即探测一次：连接断开期间服务端发生的变更，客户端
+                // 一律没收到通知。
+                self.probe_vault_version(cx);
+                false
+            }
+            NotificationAction::SessionExpired => {
+                self.stop_vault_notify();
+                self.handle_session_expired(
+                    crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                    cx,
+                );
+                true
+            }
+        }
+    }
+
+    /// 去抖后触发一次同步。
+    ///
+    /// 通知帧可能连着来：逐条触发会让同一批变更反复拉取。去抖窗口从第一次
+    /// 触发起算，不因后续触发重置——这样窗口长度是触发频率的上界。
+    fn schedule_vault_sync_debounced(&mut self, cx: &mut gpui::Context<Self>) {
+        // 保留新句柄会取消上一次未到期的去抖：连续通知只触发一次同步。
+        let timer = cx.background_executor().timer(super::vault_notify::VAULT_NOTIFY_DEBOUNCE);
+        self.vault_notify.debounce_task = Some(cx.spawn(async move |weak, cx| {
+            timer.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_notify.debounce_task = None;
+                workspace.start_vault_sync_now(cx);
+            });
+        }));
+    }
+
+    /// 周期探测：读回云端版本号，与基线比对。
+    ///
+    /// 探测是通知的兜底，不依赖长连接：连接断开、客户端进程被杀时通知一律
+    /// 丢失，探测是独立于连接状态的补漏路径。
+    pub(in crate::workspace) fn probe_vault_version(&mut self, cx: &mut gpui::Context<Self>) {
+        if !self.vault_cloud_sync_enabled() {
+            return;
+        }
+        if self.connection_store.vault_backend().is_none() {
+            return;
+        }
+        let Some(client) = vault_client() else {
+            return;
+        };
+        let baseline = self.vault_version_baseline();
+        let task = cx.spawn(async move |weak, cx| {
+            let handle = e2ee_vault::runtime::spawn_vault_status(client);
+            let result = e2ee_vault::runtime::flatten_join(handle.await);
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_notify.probe_request_task = None;
+                if let Ok(response) = result {
+                    let remote = response.vault_version as u64;
+                    if super::vault_notify::VersionComparison::compare(remote, baseline)
+                        == super::vault_notify::VersionComparison::Different
+                    {
+                        workspace.schedule_vault_sync_debounced(cx);
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_notify.probe_request_task = Some(task);
+    }
+
+    /// 起周期探测的定时任务。
+    fn start_vault_probe(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_notify.probe_task.is_some() {
+            return;
+        }
+        let timer = cx
+            .background_executor()
+            .timer(super::vault_notify::VAULT_PROBE_INTERVAL);
+        let task = cx.spawn(async move |weak, cx| {
+            timer.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_notify.probe_task = None;
+                workspace.probe_vault_version(cx);
+                // 探测完再排下一次：一次探测失败不该把整条兜底路径掐掉。
+                if workspace.vault_cloud_sync_enabled() {
+                    workspace.start_vault_probe(cx);
+                }
+            });
+        });
+        self.vault_notify.probe_task = Some(task);
+    }
+
+    /// 该账号的版本基线。
+    fn vault_version_baseline(&self) -> Option<u64> {
+        let user_id = self.vault_user_id()?;
+        self.settings_store
+            .settings()
+            .vault
+            .vault_version_baseline(user_id)
+    }
+
+    /// 记下该账号的版本基线。
+    ///
+    /// 只在一次同步成功后调用：同步失败时云端状态未知，不猜。
+    fn remember_vault_version_baseline(&mut self, version: u64) {
+        let Some(user_id) = self.vault_user_id() else {
+            return;
+        };
+        self.settings_store
+            .settings_mut()
+            .vault
+            .set_vault_version_baseline(user_id, version);
+        if let Err(error) = self.settings_store.save() {
+            // 写不下去时本次仍按新值生效，但下次启动会回到旧值——如实告知，
+            // 不能让用户以为基线已经记住了。
+            eprintln!("failed to persist the vault version baseline: {error}");
+        }
+    }
+
+    /// 重连退避的基线延迟。
+    ///
+    /// 复用终端重连设置（`ReconnectSettings`），不为通知连接另设一套参数。
+    fn reconnect_base_delay(&self) -> std::time::Duration {
+        let reconnect = &self.settings_store.settings().reconnect;
+        std::time::Duration::from_millis(reconnect.base_delay_ms.max(1) as u64)
+    }
+
+    /// 重连退避的上限延迟。
+    fn reconnect_max_delay(&self) -> std::time::Duration {
+        let reconnect = &self.settings_store.settings().reconnect;
+        std::time::Duration::from_millis(reconnect.max_delay_ms.max(1) as u64)
+    }
+
+    /// 重连的最大尝试次数。
+    fn reconnect_max_attempts(&self) -> u32 {
+        let reconnect = &self.settings_store.settings().reconnect;
+        reconnect.max_attempts.max(1) as u32
     }
 
     /// 推一条加密口令相关的通知。
@@ -869,6 +1089,7 @@ impl super::WorkspaceApp {
         // （见 `taim-doc/鉴权和用户数据加密/端到端加密/design.md` §4.13）。
         if self.vault_cloud_sync_enabled() {
             self.start_vault_sync(backend, cx);
+            self.start_vault_notify(cx);
         }
     }
 
@@ -916,6 +1137,11 @@ impl super::WorkspaceApp {
                             eprintln!("failed to reload the connections after the vault pull: {error:#}");
                         }
                     }
+                }
+                // 同步成功才更新基线：失败时云端状态未知，记一个猜出来的版本
+                // 会让下一次探测漏掉真实变更。
+                if let Some(version) = outcome.vault_version {
+                    workspace.remember_vault_version_baseline(version as u64);
                 }
                 cx.notify();
             });
@@ -1298,6 +1524,7 @@ mod tests {
         let now = chrono::Utc::now();
         *state.session_handle().borrow_mut() = Some(taim_member::AccountSession {
             token: zeroize::Zeroizing::new("test-token".to_string()),
+            refresh_token: None,
             expires_at: now + chrono::Duration::hours(1),
             issued_at: now,
             tenant_id: 1,

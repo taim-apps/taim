@@ -37,6 +37,9 @@ impl<'a> OAuthCallbackRequest<'a> {
 #[derive(Debug, Deserialize)]
 struct OAuthCallbackPayload {
     internal_session_token: String,
+    /// 本系统签发的刷新令牌。服务端刷新时沿用同一个值，客户端只需保存一次。
+    #[serde(default)]
+    refresh_token: Option<String>,
     expires_in: i64,
     issued_at: i64,
 }
@@ -54,6 +57,9 @@ pub struct LoginStatusResponse {
     pub status: String,
     #[serde(default)]
     pub internal_session_token: Option<String>,
+    /// 本系统签发的刷新令牌。服务端刷新时沿用同一个值，客户端只需保存一次。
+    #[serde(default)]
+    pub refresh_token: Option<String>,
     #[serde(default)]
     pub expires_in: Option<i64>,
     #[serde(default)]
@@ -82,11 +88,31 @@ impl LoginStatusResponse {
     }
 }
 
-#[derive(Debug)]
 pub struct IssuedSession {
     pub token: String,
+    /// 本系统签发的刷新令牌。`None` 表示后端没有下发，此时会话只能靠重新登录续期。
+    pub refresh_token: Option<String>,
     pub expires_at: DateTime<Utc>,
     pub issued_at: DateTime<Utc>,
+}
+
+/// 手写 `Debug`：访问令牌与刷新令牌都是凭据，任何 `{:?}` 输出都会把它们带进日志。
+impl std::fmt::Debug for IssuedSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IssuedSession")
+            .field("token", &"<redacted>")
+            .field(
+                "refresh_token",
+                &if self.refresh_token.is_some() {
+                    "<redacted>"
+                } else {
+                    "none"
+                },
+            )
+            .field("expires_at", &self.expires_at)
+            .field("issued_at", &self.issued_at)
+            .finish()
+    }
 }
 
 /// Exchange a native `identityToken` for a session, adapting the decoded body
@@ -125,6 +151,7 @@ fn issued_session_from_payload(
         })?;
     Ok(IssuedSession {
         token: payload.internal_session_token,
+        refresh_token: payload.refresh_token,
         expires_at,
         issued_at,
     })

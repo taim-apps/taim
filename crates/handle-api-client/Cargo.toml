@@ -22,4 +22,6 @@ token-store = { path = "../token-store" }
 tracing.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true }
+chrono.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "io-util"] }
+zeroize.workspace = true

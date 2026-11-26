@@ -3,6 +3,8 @@
 pub mod account;
 pub mod apple_oauth;
 pub mod balance;
+pub mod notification;
+pub mod refresh;
 pub mod session;
 
 pub use account::{AccountInfoPayload, fetch_account_info};
@@ -12,4 +14,9 @@ pub use balance::{
     fetch_balance, fetch_balance_grants, fetch_balance_transactions, spawn_balance_fetch,
     spawn_balance_grants_fetch,
 };
+pub use notification::{
+    HandshakeOutcome, HeartbeatMonitor, NotificationCancellation, NotificationChannel,
+    NotificationEvent, VaultChanged, classify_handshake, parse_vault_version,
+};
+pub use refresh::{RefreshFailure, RefreshedSession, refresh_access_token, renew_current_session};
 pub use session::AccountSession;

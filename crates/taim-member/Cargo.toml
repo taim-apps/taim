@@ -31,6 +31,11 @@ sha2.workspace = true
 thiserror.workspace = true
 token-store = { path = "../token-store" }
 tokio = { workspace = true, features = ["time"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = [
+    "connect",
+    "handshake",
+    "rustls-tls-native-roots",
+] }
 url.workspace = true
 webbrowser.workspace = true
 zeroize = { workspace = true, features = ["zeroize_derive"] }

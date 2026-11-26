@@ -1,0 +1,227 @@
+// Copyright (C) 2026 AnalyseDeCircuit
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! 云端变更通知的接入层：把通知通道的事件转成同步触发。
+//!
+//! 两级结构：
+//!
+//! - `taim_member::backend::notification` 负责连接、心跳、重连与终止标志；
+//! - 本模块负责**何时触发同步**、**基线比对**与**去抖**。
+//!
+//! 判据只有一条：云端读回的 `vault_version` 与本地基线不同才同步。通知与
+//! 周期探测用的是同一判据，因此两者互不冲突——通知先到就先同步，探测后到
+//! 时基线已更新，无事可做（见
+//! `taim-doc/鉴权和用户数据加密/端到端加密/detail/同步触发与重试.md` §1.3）。
+
+use std::time::Duration;
+
+use taim_member::backend::notification::{
+    NotificationCancellation, NotificationEvent, VaultChanged,
+};
+
+/// 通知通道的工作区级状态。
+///
+/// 拥有三样东西：
+///
+/// - **终止标志**：登出、关开关、登录失效都要置位它，否则重连会把已经关掉
+///   的连接重新拉起来。
+/// - **通道任务**：跑在进程期 Tokio 上（WebSocket 的读写要用 Tokio 定时器，
+///   在 GPUI 的 executor 上 await 会因没有 Tokio 上下文而 panic）。
+/// - **去抖任务**：把窗口内的多次通知合并成一次同步。
+pub(in crate::workspace) struct VaultNotifyState {
+    /// 重连循环的终止标志。
+    ///
+    /// `None` 表示通道没在跑。
+    pub(in crate::workspace) cancellation: Option<NotificationCancellation>,
+    /// 通道任务。
+    pub(in crate::workspace) task: Option<gpui::Task<()>>,
+    /// 通道在 Tokio 上的任务句柄。
+    ///
+    /// WebSocket 的读写要用 Tokio 定时器，通道任务必须跑在 Tokio 上；工作区
+    /// 释放时靠终止标志把它停下来。
+    pub(in crate::workspace) channel_task: Option<tokio::task::JoinHandle<()>>,
+    /// 同步触发的去抖任务。
+    ///
+    /// 保留句柄是为了能取消上一次未到期的去抖：连续通知只触发一次同步。
+    pub(in crate::workspace) debounce_task: Option<gpui::Task<()>>,
+    /// 周期探测的定时任务。
+    pub(in crate::workspace) probe_task: Option<gpui::Task<()>>,
+    /// 在途的探测请求。
+    ///
+    /// 与 `probe_task` 分开：定时任务是常驻的循环，在途请求是一次性的。
+    /// 两者共用一个槽位会互相顶掉——顶掉定时器就永远不再有下一次探测，
+    /// 顶掉请求则失败被静默吞掉。
+    pub(in crate::workspace) probe_request_task: Option<gpui::Task<()>>,
+}
+
+impl Default for VaultNotifyState {
+    fn default() -> Self {
+        Self {
+            cancellation: None,
+            task: None,
+            channel_task: None,
+            debounce_task: None,
+            probe_task: None,
+            probe_request_task: None,
+        }
+    }
+}
+
+impl VaultNotifyState {
+    /// 停掉通道并置位终止标志。
+    ///
+    /// 置位与取消要一起做：只取消任务不置位的话，重连循环会在下一次握手
+    /// 前检查不到标志，把连接重新建起来。
+    pub(in crate::workspace) fn stop(&mut self) {
+        if let Some(cancellation) = self.cancellation.take() {
+            cancellation.cancel();
+        }
+        self.task = None;
+        self.channel_task = None;
+        self.debounce_task = None;
+        self.probe_task = None;
+        self.probe_request_task = None;
+    }
+}
+
+/// 通知转同步触发的去抖窗口。
+///
+/// 通知帧可能连着来（服务端一次事务推进一个版本号，但多台设备会各推一次）。
+/// 逐条触发同步会让同一批变更反复拉取；去抖把窗口内的多次触发合并成一次。
+///
+/// 窗口从第一次触发起算，不因后续触发重置：这样窗口长度是触发频率的上界，
+/// 不会因为云端持续变更而永远不触发。
+pub(in crate::workspace) const VAULT_NOTIFY_DEBOUNCE: Duration = Duration::from_millis(1500);
+
+/// 周期探测的间隔。
+///
+/// 探测是通知的兜底：通知在连接断开、客户端进程被杀等情形下一律丢失，
+/// 探测是独立于连接状态的补漏路径。
+///
+/// 必须显著大于心跳间隔：探测不需要与通知同频。
+pub(in crate::workspace) const VAULT_PROBE_INTERVAL: Duration = Duration::from_secs(60);
+
+/// 版本基线的比对结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::workspace) enum VersionComparison {
+    /// 与基线相同：云端没有本机未同步的变更，什么都不做。
+    Same,
+    /// 与基线不同：云端有写入，跑一次完整同步。
+    Different,
+}
+
+impl VersionComparison {
+    /// 比对云端版本号与本地基线。
+    ///
+    /// 没有基线按「不同」处理：那份账号从未同步成功过，或基线属于另一个
+    /// 账号——两种情况都意味着云端状态未知，先同步一次再谈基线。
+    pub(in crate::workspace) fn compare(remote: u64, baseline: Option<u64>) -> Self {
+        match baseline {
+            Some(baseline) if baseline == remote => Self::Same,
+            _ => Self::Different,
+        }
+    }
+}
+
+/// 通知事件在本层的处理结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::workspace) enum NotificationAction {
+    /// 版本变了：应当触发一次同步。
+    TriggerSync,
+    /// 通知到达但版本没变：无事可做。
+    Ignore,
+    /// 重连成功：应当立即探测一次。
+    Probe,
+    /// 登录不可恢复：应当清会话走登录引导。
+    SessionExpired,
+}
+
+/// 把通知事件翻译成本层的动作。
+///
+/// 通知只带版本号，所以「版本变了」与「版本没变」的判定只能在这里做——
+/// 通道层不知道基线。
+pub(in crate::workspace) fn action_for_event(
+    event: NotificationEvent,
+    baseline: Option<u64>,
+) -> NotificationAction {
+    match event {
+        NotificationEvent::VaultChanged(VaultChanged { vault_version }) => {
+            match VersionComparison::compare(vault_version, baseline) {
+                VersionComparison::Same => NotificationAction::Ignore,
+                VersionComparison::Different => NotificationAction::TriggerSync,
+            }
+        }
+        // 重连后必须立即探测一次：连接断开期间服务端发生的变更，客户端
+        // 一律没收到通知。
+        NotificationEvent::Reconnected => NotificationAction::Probe,
+        NotificationEvent::SessionExpired => NotificationAction::SessionExpired,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_version_equal_to_the_baseline_means_nothing_to_do() {
+        // 版本号与基线相同 → 云端没有本机未同步的变更。
+        assert_eq!(
+            VersionComparison::compare(42, Some(42)),
+            VersionComparison::Same
+        );
+    }
+
+    #[test]
+    fn a_version_above_the_baseline_means_a_sync_is_needed() {
+        // 云端有写入 → 跑一次完整同步。
+        assert_eq!(
+            VersionComparison::compare(43, Some(42)),
+            VersionComparison::Different
+        );
+    }
+
+    #[test]
+    fn an_account_without_a_baseline_always_needs_a_sync() {
+        // 没有基线意味着云端状态未知：先同步一次再谈基线。
+        assert_eq!(
+            VersionComparison::compare(0, None),
+            VersionComparison::Different
+        );
+    }
+
+    #[test]
+    fn a_notification_with_a_new_version_triggers_a_sync() {
+        let event = NotificationEvent::VaultChanged(VaultChanged { vault_version: 43 });
+        assert_eq!(
+            action_for_event(event, Some(42)),
+            NotificationAction::TriggerSync
+        );
+    }
+
+    #[test]
+    fn a_notification_with_the_baseline_version_is_ignored() {
+        // 重复通知是幂等的：版本号只增不减，见到不大于基线的直接丢弃。
+        let event = NotificationEvent::VaultChanged(VaultChanged { vault_version: 42 });
+        assert_eq!(
+            action_for_event(event, Some(42)),
+            NotificationAction::Ignore
+        );
+    }
+
+    #[test]
+    fn a_reconnect_asks_for_a_probe() {
+        // 重连后立即探测一次，把断开期间漏掉的变更补齐。
+        assert_eq!(
+            action_for_event(NotificationEvent::Reconnected, Some(42)),
+            NotificationAction::Probe
+        );
+    }
+
+    #[test]
+    fn an_expired_session_asks_for_the_sign_in_flow() {
+        assert_eq!(
+            action_for_event(NotificationEvent::SessionExpired, Some(42)),
+            NotificationAction::SessionExpired
+        );
+    }
+}

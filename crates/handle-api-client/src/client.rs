@@ -15,6 +15,16 @@ use token_store;
 
 const TENANT_ID_HEADER: HeaderName = HeaderName::from_static("tenant-id");
 
+/// 标记「这个请求不要带 `Authorization` 头」。
+///
+/// 刷新令牌端点靠刷新令牌自身的校验，不靠访问令牌——带上一个已经过期的
+/// 访问令牌会让服务端先校验它，把一次本该成功的续期变成 401。
+///
+/// 它做成请求扩展而不是独立客户端：中间件链在同一次请求里共享同一个
+/// `Extensions`，`AuthHeaderMiddleware` 读得到这个标记就会跳过附加令牌。
+#[derive(Debug, Clone, Copy)]
+pub struct OmitAuthorization;
+
 /// Wraps the whole deployment [`ApiProfile`] rather than copying the fields the
 /// transport layer reads today, so a profile field added later reaches `reqwest`
 /// without anyone having to thread it through here.
@@ -139,6 +149,31 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> Result<String, ApiError> {
         Self::read_body_inner(response, context, true).await
+    }
+
+    /// `POST` 带查询参数，且**不**附加 `Authorization` 头。
+    ///
+    /// 刷新令牌端点走这条路：它靠刷新令牌自身校验，请求不能带访问令牌。
+    ///
+    /// 查询参数值会被 `reqwest` 百分号编码，所以刷新令牌里出现 `&` 或 `=`
+    /// 也不会截断参数。
+    pub async fn post_with_query_without_authorization(
+        &self,
+        url: &str,
+        query: (&str, &str),
+    ) -> Result<InnerResponse, ApiError> {
+        let builder = self
+            .inner
+            .post(url)
+            .query(&[query])
+            .with_extension(OmitAuthorization);
+        builder
+            .send()
+            .await
+            .map_err(|e| ApiError::Transport {
+                context: format!("POST {url}"),
+                source: anyhow::anyhow!(e),
+            })
     }
 
     /// 读取响应体但**不**打印响应体。
@@ -271,6 +306,26 @@ impl ApiClient {
         crate::error::decode::<T>(http_status, &body_text, &context)
     }
 
+    /// `POST` 带查询参数、不带 `Authorization` 头，解码信封。
+    ///
+    /// 与 [`Self::post_with_query_without_authorization`] 配套，供刷新令牌
+    /// 端点使用。
+    pub async fn post_with_query_without_authorization_with_decode<T: DeserializeOwned + Send>(
+        &self,
+        url: &str,
+        query: (&str, &str),
+        context: impl Into<String>,
+    ) -> ApiResult<T> {
+        let context = context.into();
+        let response = self
+            .post_with_query_without_authorization(url, query)
+            .await
+            .map_err(|err| err.with_context(format!("{context}: POST {url}")))?;
+        let http_status = response.status().as_u16();
+        let body_text = Self::read_body(response, &context).await?;
+        crate::error::decode::<T>(http_status, &body_text, &context)
+    }
+
     /// `PUT` with a JSON body, **without** logging the response body.
     ///
     /// 加密列端点的响应体含 `user_salt` / `encrypted_private_key` /
@@ -397,6 +452,11 @@ impl Middleware for AuthHeaderMiddleware {
         extensions: &mut http::Extensions,
         next: Next<'_>,
     ) -> MwResult<reqwest::Response> {
+        // 刷新令牌端点自带凭据（查询参数里的 refreshToken），带上访问令牌
+        // 反而会被服务端先校验那个可能已过期的令牌。
+        if extensions.get::<OmitAuthorization>().is_some() {
+            return next.run(req, extensions).await;
+        }
         if let Some(token) = token_store::current_token() {
             let value = HeaderValue::from_str(&format!("Bearer {}", &*token)).map_err(|_| {
                 reqwest_middleware::Error::Middleware(anyhow::anyhow!(
@@ -488,6 +548,52 @@ mod tests {
         );
     }
 
+    /// 起一个最小 HTTP 服务,读完整请求头后应答,返回基地址与收到的请求头。
+    ///
+    /// 读**请求头**而不是请求行:断言「有没有带 `Authorization` 头」需要看到
+    /// 头,请求行里没有它。
+    async fn serve_one_request_head() -> (String, tokio::task::JoinHandle<String>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind an ephemeral port");
+        let addr = listener.local_addr().expect("read the bound address");
+        let handle = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept one request");
+            let mut buf = [0u8; 4096];
+            let mut head = String::new();
+            // 头是分块到达的:读到空行（请求头结束）为止。
+            loop {
+                let n = stream.read(&mut buf).await.expect("read the request head");
+                if n == 0 {
+                    break;
+                }
+                head.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if head.contains("\r\n\r\n") {
+                    break;
+                }
+            }
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+                .await;
+            let _ = stream.flush().await;
+            head
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    /// 会话存储的串行锁。
+    ///
+    /// `token-store` 的当前会话是**进程级**的全局量：两个用例各自装上会话再
+    /// 清理，并行跑时一个用例的清理会把另一个用例刚装上的会话抹掉。
+    /// 锁只串行化这两个用例，不影响用例之间的并行度。
+    ///
+    /// 用 `tokio::sync::Mutex` 而不是 `std::sync::Mutex`：用例是异步的，
+    /// `std` 的锁守卫跨 `await` 会被 clippy 判为隐患。
+    fn session_lock() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
     /// 起一个只读一行请求行就应答的最小 HTTP 服务,返回基地址与收到的请求行。
     ///
     /// 观察真实请求行是必须的:`reqwest` 把 `[("", "")]` 规范地序列化成一个
@@ -557,6 +663,84 @@ mod tests {
             "/member/auth/login-status?login_id=abc",
             "带参数的接口必须仍然把 key/value 写进 query,实际请求行: {head}"
         );
+    }
+
+    /// 刷新令牌端点**不能**带访问令牌：服务端会先校验它，带上一个已过期的
+    /// 令牌会把一次本该成功的续期变成 401。
+    ///
+    /// 用例先在 `token-store` 里装一个会话，让 `AuthHeaderMiddleware` 真的
+    /// 会附加令牌——否则「没有 Authorization 头」是因为本来就没有令牌可加，
+    /// 证明不了标记生效。
+    #[tokio::test]
+    async fn the_refresh_request_carries_no_authorization_header() {
+        // 会话存储是进程级的全局量：两个用例都改它，必须串行，否则一个用例
+        // 的 `clear` 会把另一个用例刚装上的会话抹掉。
+        let _guard = session_lock().lock().await;
+        let blob = token_store::SessionBlob {
+            token: zeroize::Zeroizing::new("stale-access-token".into()),
+            refresh_token: Some(zeroize::Zeroizing::new("refresh-token".into())),
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            issued_at: chrono::Utc::now(),
+            tenant_id: 162,
+        };
+        // 写不进钥匙串也不影响本用例：内存里的会话才是中间件读的那份。
+        let _ = token_store::install_session(&blob);
+
+        let (base, server) = serve_one_request_head().await;
+        let client = test_client();
+
+        let _ = client
+            .post_with_query_without_authorization(
+                &format!("{base}/member/auth/refresh-token"),
+                ("refreshToken", "refresh-token"),
+            )
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert!(
+            !head.to_ascii_lowercase().contains("authorization"),
+            "刷新请求不得带 Authorization 头,实际请求头: {head}"
+        );
+        assert!(
+            head.to_ascii_lowercase().contains("tenant-id:"),
+            "租户头仍然要带上,它与鉴权无关,实际请求头: {head}"
+        );
+
+        // 复位:测试之间共享进程级会话存储。
+        let _ = token_store::clear();
+    }
+
+    /// 反向用例：普通请求仍然要带 `Authorization` 头。
+    ///
+    /// 少了这一条，上一条可能在「标记把整个中间件短路了」的情况下也通过。
+    #[tokio::test]
+    async fn an_ordinary_request_still_carries_the_authorization_header() {
+        let _guard = session_lock().lock().await;
+        let blob = token_store::SessionBlob {
+            token: zeroize::Zeroizing::new("live-access-token".into()),
+            refresh_token: None,
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            issued_at: chrono::Utc::now(),
+            tenant_id: 162,
+        };
+        let _ = token_store::install_session(&blob);
+
+        let (base, server) = serve_one_request_head().await;
+        let client = test_client();
+
+        let _ = client
+            .get_with_query(&format!("{base}/member/user/get"), None)
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert!(
+            head.to_ascii_lowercase().contains("authorization: bearer live-access-token"),
+            "普通请求必须带 Bearer 头,实际请求头: {head}"
+        );
+
+        let _ = token_store::clear();
     }
 
     fn test_client() -> ApiClient {

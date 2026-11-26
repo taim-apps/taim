@@ -167,7 +167,12 @@ fn classify_response(response: LoginStatusResponse) -> PollOutcome {
             response.issued_at,
         ) {
             (Some(token), Some(expires_in), Some(issued_at)) => {
-                match build_issued_session(token, expires_in, issued_at) {
+                match build_issued_session(
+                    token,
+                    response.refresh_token,
+                    expires_in,
+                    issued_at,
+                ) {
                     Ok(issued) => PollOutcome::Issued(issued),
                     Err(err) => PollOutcome::TerminalFailed {
                         error_code: None,
@@ -192,6 +197,7 @@ fn classify_response(response: LoginStatusResponse) -> PollOutcome {
 
 fn build_issued_session(
     token: String,
+    refresh_token: Option<String>,
     expires_in: i64,
     issued_at: i64,
 ) -> TaimMemberResult<IssuedSession> {
@@ -202,6 +208,7 @@ fn build_issued_session(
         .ok_or_else(|| TaimMemberError::Other(anyhow::anyhow!("expires_in out of range")))?;
     Ok(IssuedSession {
         token,
+        refresh_token,
         expires_at: expires_at_ts,
         issued_at: issued_at_ts,
     })

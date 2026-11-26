@@ -24,6 +24,13 @@ const APPLE_EMAIL_NOT_VERIFIED: i32 = 1_004_003_012;
 /// 客户端只认信封里的 `code`，不认 HTTP 状态。
 pub const UNAUTHORIZED: i32 = 401;
 
+/// 全局参数错误码，与 `GlobalErrorCodeConstants.BAD_REQUEST` 对齐。
+///
+/// 刷新令牌无效时后端抛的就是这个码（`OAuth2TokenServiceImpl#refreshAccessToken`
+/// 的「无效的刷新令牌」）。它与 `UNAUTHORIZED` 一样是**不可重试**的：
+/// 刷新令牌不存在，重试一万次也是同一结果。
+pub const BAD_REQUEST: i32 = 400;
+
 /// E2EE 加密列的错误码,与
 /// `cn.iocoder.yudao.module.member.enums.ErrorCodeConstants` 一一对应。
 ///

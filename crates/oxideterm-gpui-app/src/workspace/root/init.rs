@@ -976,6 +976,7 @@ impl WorkspaceApp {
             sign_out_confirm: sign_out_confirm::SignOutConfirmState::default(),
             vault_gate_task: None,
             vault_sync_task: None,
+            vault_notify: vault_notify::VaultNotifyState::default(),
         };
         // App Store sandbox: if the user has previously authorized
         // `~/.ssh/` (the persisted security-scoped bookmark is

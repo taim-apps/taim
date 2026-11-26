@@ -313,6 +313,18 @@ pub struct VaultSettings {
     /// 用户不主动开就不上云。
     #[serde(default)]
     pub cloud_sync_enabled_users: Vec<i64>,
+    /// 各账号上次同步完成后的 `vault_version`（版本基线）。
+    ///
+    /// 通知与周期探测共用的判据：两者读回云端版本号，与这里的基线比对，
+    /// 不同才发起同步。
+    ///
+    /// 按账号编号存，与同步开关同一口径：账号 A 的基线不该被账号 B 比对，
+    /// 否则两个账号会互相触发同步。
+    ///
+    /// 跨进程存活是硬要求：否则每次冷启动都要先全量拉一次才能建立基线，
+    /// 用户每次开应用都产生一批流量。
+    #[serde(default)]
+    pub vault_version_baselines: std::collections::BTreeMap<String, u64>,
 }
 
 impl VaultSettings {
@@ -341,6 +353,22 @@ impl VaultSettings {
         } else if !enabled && already_enabled {
             self.cloud_sync_enabled_users.retain(|id| *id != user_id);
         }
+    }
+
+    /// 该账号的版本基线。
+    ///
+    /// `None` 表示还没有基线：该账号从未同步成功过，或基线属于另一个账号。
+    /// 这两种情况都按「云端有本机未同步的变更」处理——先同步一次再谈基线。
+    pub fn vault_version_baseline(&self, user_id: i64) -> Option<u64> {
+        self.vault_version_baselines.get(&user_id.to_string()).copied()
+    }
+
+    /// 记下该账号的版本基线。
+    ///
+    /// 只在一次同步成功后调用：同步失败时云端状态未知，不猜。
+    pub fn set_vault_version_baseline(&mut self, user_id: i64, version: u64) {
+        self.vault_version_baselines
+            .insert(user_id.to_string(), version);
     }
 }
 
@@ -739,6 +767,44 @@ mod misc_tests {
             "开关必须能跨会话保留,否则每次启动都要重开"
         );
         assert!(!restored.vault.cloud_sync_enabled(43));
+    }
+
+    #[test]
+    fn the_vault_version_baseline_is_scoped_by_account() {
+        // 基线按账号维度隔离:账号 A 的基线不该被账号 B 拿去比对,
+        // 否则两个账号会互相触发同步。
+        let mut settings = PersistedSettings::default();
+
+        settings.vault.set_vault_version_baseline(1, 42);
+
+        assert_eq!(settings.vault.vault_version_baseline(1), Some(42));
+        assert_eq!(
+            settings.vault.vault_version_baseline(2),
+            None,
+            "基线不得波及其它账号"
+        );
+    }
+
+    #[test]
+    fn an_account_without_a_baseline_reads_none() {
+        // 从未同步成功过的账号没有基线:通知与探测都要按「云端有未同步变更」
+        // 处理,先同步一次再谈基线。
+        let settings = PersistedSettings::default();
+        assert_eq!(settings.vault.vault_version_baseline(1), None);
+    }
+
+    #[test]
+    fn the_vault_version_baseline_round_trips_through_the_settings_file() {
+        // 基线必须跨进程存活:否则每次冷启动都要先全量拉一次才能建立基线。
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_vault_version_baseline(42, 7);
+
+        let serialized = settings.to_value();
+        let restored: PersistedSettings =
+            serde_json::from_value(serialized).expect("settings should deserialize");
+
+        assert_eq!(restored.vault.vault_version_baseline(42), Some(7));
+        assert_eq!(restored.vault.vault_version_baseline(43), None);
     }
 
     #[test]

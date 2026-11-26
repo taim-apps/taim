@@ -90,6 +90,7 @@ mod vault;
 mod vault_dialog;
 mod vault_gate;
 mod vault_gate_screen;
+mod vault_notify;
 mod vault_sync;
 mod virtual_list;
 mod window_intent;
@@ -1061,6 +1062,11 @@ pub(crate) struct WorkspaceApp {
     /// 同步在后台跑，界面不阻塞。持有着它是为了登出与账号切换时能取消：
     /// 旧账号的同步任务回来后不能往新账号的存储里写。
     vault_sync_task: Option<gpui::Task<()>>,
+    /// 云端变更通知通道的状态。
+    ///
+    /// 通道的存续归属同步层，不归属单个终端窗格：它服务的是整个应用的云
+    /// 同步，关掉某个终端窗格不该影响它。
+    vault_notify: vault_notify::VaultNotifyState,
     /// 登出确认弹窗的状态。
     ///
     /// 登出要删本机加密数据，两类用户的代价不同（订阅用户可从云端重下，
