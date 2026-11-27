@@ -26,6 +26,9 @@ pub use backend::balance::{
     spawn_balance_grants_fetch,
 };
 pub use backend::session::AccountSession;
+pub use backend::subscription::{
+    SubscriptionStatusPayload, fetch_subscription_status, spawn_subscription_status_fetch,
+};
 pub use config::{Oauth2Profile, TaimMemberConfig};
 pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;

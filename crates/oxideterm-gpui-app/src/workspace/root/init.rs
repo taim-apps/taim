@@ -977,6 +977,7 @@ impl WorkspaceApp {
                 ..payment::PaymentState::default()
             },
             balance_fetch_task: None,
+            subscription_status_task: None,
             payment_task: None,
             payment_listener_task: None,
             sign_in_prompt: sign_in_prompt::SignInPromptState::Closed,

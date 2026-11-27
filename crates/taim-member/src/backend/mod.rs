@@ -6,6 +6,7 @@ pub mod balance;
 pub mod notification;
 pub mod refresh;
 pub mod session;
+pub mod subscription;
 
 pub use account::{AccountInfoPayload, fetch_account_info};
 pub use apple_oauth::IssuedSession;
@@ -20,3 +21,6 @@ pub use notification::{
 };
 pub use refresh::{RefreshFailure, RefreshedSession, refresh_access_token, renew_current_session};
 pub use session::AccountSession;
+pub use subscription::{
+    SubscriptionStatusPayload, fetch_subscription_status, spawn_subscription_status_fetch,
+};

@@ -25,6 +25,7 @@
 use gpui::Context;
 
 use taim_member::BalanceAccountPayload;
+use taim_member::SubscriptionStatusPayload;
 use taim_pay::apple::AppleProvider;
 use taim_pay::catalog::{BillingPeriod, CatalogEntry, Offering};
 use taim_pay::config::PayConfig;
@@ -99,6 +100,14 @@ pub struct PaymentState {
     /// 也决定购买交易归属谁。把「登录后开付费墙」记成待办，而不是让登录回调去猜
     /// 上一次的意图——意图只有一个来源时，猜错就会在无关的登录后弹出付费墙。
     pub open_paywall_after_sign_in: bool,
+    /// 会员订阅状态。
+    ///
+    /// 订阅与额度是两路独立信号：订阅管 Pro 权益（端到端加密、云同步），
+    /// 额度管云端 AI 可用性。单独买 AI 包的人额度充足但没有订阅，
+    /// 因此这里不能拿额度状态反推订阅状态。
+    ///
+    /// `None` 表示还没查到：此时按「未订阅」呈现会让订阅用户误以为订阅失效。
+    pub subscription_status: Option<SubscriptionStatusPayload>,
 }
 
 impl Default for PaymentState {
@@ -116,6 +125,7 @@ impl Default for PaymentState {
             listener_running: false,
             subscription_hovered_period: None,
             open_paywall_after_sign_in: false,
+            subscription_status: None,
         }
     }
 }
@@ -144,14 +154,42 @@ impl PaymentState {
             .collect()
     }
 
-    /// 某个币种账户的可用余额展示文本。
-    pub fn available_display(account: &BalanceAccountPayload) -> String {
-        trim_decimal_for_display(&account.available_balance)
-    }
-
     /// 某个币种账户是否有欠费。
     pub fn has_debt(account: &BalanceAccountPayload) -> bool {
         !is_zero_amount(&account.debt_amount)
+    }
+
+    /// 一次性商品（AI 包）的报价。
+    ///
+    /// 与订阅分开：一次性商品不是订阅档位，混进周期选择会让用户以为买的是订阅。
+    /// AI 包按消耗型申报，额度在服务端记账，这里只负责给出可购买的入口。
+    pub fn one_time_offerings(&self) -> Vec<(String, &Offering)> {
+        self.catalog
+            .iter()
+            .flat_map(|entry| {
+                let title = entry.title.clone();
+                entry
+                    .offerings
+                    .iter()
+                    .filter(|offering| {
+                        offering.kind == taim_pay::catalog::ProductKind::OneTime
+                            && !offering.display_price.is_empty()
+                    })
+                    .map(move |offering| (title.clone(), offering))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// 是否有有效订阅。
+    ///
+    /// 查不到订阅状态时按「未订阅」处理：未订阅的用户看到「需订阅」是正确的默认，
+    /// 而查不到状态就显示「已订阅」会让免费用户以为自己有 Pro 权益。
+    /// 订阅状态还没查到时界面另有加载态，不靠这里区分。
+    pub fn has_active_subscription(&self) -> bool {
+        self.subscription_status
+            .as_ref()
+            .is_some_and(|status| status.active)
     }
 
     /// 订阅弹窗里可选的订阅报价。
@@ -226,30 +264,6 @@ impl PaymentState {
             return None;
         }
         Some(discount.clamp(1.0, 99.0) as u32)
-    }
-}
-
-/// 把 `decimal(20,12)` 的字面值裁剪成展示文本。
-///
-/// 只做字符串处理：金额有 12 位小数，转成 `f64` 会丢有效位，
-/// 而余额显示与实际扣减必须一致。
-///
-/// 裁剪规则：去掉小数部分的尾随零；小数部分全为零时不留小数点。
-/// `"10.000000000000"` → `"10"`，`"0.000000000001"` → `"0.000000000001"`。
-pub fn trim_decimal_for_display(amount: &str) -> String {
-    let trimmed = amount.trim();
-    let (sign, digits) = match trimmed.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", trimmed),
-    };
-    let Some((integer, fraction)) = digits.split_once('.') else {
-        return format!("{sign}{digits}");
-    };
-    let fraction = fraction.trim_end_matches('0');
-    if fraction.is_empty() {
-        format!("{sign}{integer}")
-    } else {
-        format!("{sign}{integer}.{fraction}")
     }
 }
 
@@ -400,6 +414,9 @@ impl WorkspaceApp {
         self.start_payment_listener(cx);
         // 启动即预取目录：用户点充值时数据多半已在，弹窗内 loading 只是兜底。
         self.prefetch_payment_catalog(cx);
+        // 订阅状态同样要预取：账号页的 Pro 权益呈现依赖它，
+        // 启动后第一次进账号页就能拿到，不必等用户点开。
+        self.refresh_subscription_status(cx);
     }
 
     /// 停止交易监听并清空余额状态。
@@ -411,6 +428,7 @@ impl WorkspaceApp {
         self.payment.listener_running = false;
         self.payment.balances.clear();
         self.payment.catalog.clear();
+        self.payment.subscription_status = None;
         self.payment.subscription_dialog_open = false;
         self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
@@ -421,6 +439,7 @@ impl WorkspaceApp {
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;
         self.payment.balance_refresh_pending = false;
+        self.subscription_status_task = None;
     }
 
     /// 拉一次余额并写回状态。
@@ -490,6 +509,58 @@ impl WorkspaceApp {
             });
         });
         self.balance_fetch_task = Some(task);
+    }
+
+    /// 拉一次会员订阅状态并写回状态。
+    ///
+    /// 订阅状态与额度状态是两路独立信号：订阅管 Pro 权益（端到端加密、云同步），
+    /// 额度管云端 AI 可用性。单独买 AI 包的人额度充足但没有订阅，
+    /// 因此这里不能拿额度批次反推订阅。
+    ///
+    /// 未登录时跳过：接口会 401，而且未登录本来就没有订阅。
+    pub(in crate::workspace) fn refresh_subscription_status(&mut self, cx: &mut Context<Self>) {
+        if self.subscription_status_task.is_some() {
+            return;
+        }
+        let Some(config) = self.account.as_ref().map(|account| account.config()) else {
+            return;
+        };
+        if !self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in())
+        {
+            return;
+        }
+        let task = cx.spawn(async move |weak, cx| {
+            let client = process_runtime::api_client();
+            let handle = taim_member::spawn_subscription_status_fetch(client, config);
+            let result = handle.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                // 会话失效走统一入口：旧订阅状态不能继续展示，清理无条件先行。
+                if matches!(
+                    result,
+                    Ok(Err(taim_member::TaimMemberError::SessionExpired(_)))
+                ) {
+                    workspace.handle_session_expired(
+                        crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        cx,
+                    );
+                    return;
+                }
+                // 写回前复查登录态：登出会取消本任务，但取消与完成可能同帧竞态。
+                let still_signed_in = workspace
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| account.is_signed_in());
+                if still_signed_in && let Ok(Ok(status)) = result {
+                    workspace.payment.subscription_status = Some(status);
+                }
+                workspace.subscription_status_task = None;
+                cx.notify();
+            });
+        });
+        self.subscription_status_task = Some(task);
     }
 
     /// 拉一次商品目录并写回状态。
@@ -600,6 +671,9 @@ impl WorkspaceApp {
                         // 已完成：后端已受理上报，余额随后到位。
                         workspace.payment.subscription_dialog_open = false;
                         workspace.refresh_account_balance(cx);
+                        // 订阅商品买完 Pro 权益就变了：订阅状态要重拉一次，
+                        // 否则账号页仍按「未订阅」呈现云同步入口。
+                        workspace.refresh_subscription_status(cx);
                     }
                     Some(PurchaseOutcome::Cancelled) => {
                         workspace.push_payment_notification(
@@ -630,6 +704,25 @@ impl WorkspaceApp {
             });
         });
         self.payment_task = Some(task);
+    }
+
+    /// 打开 AI 包购买入口。
+    ///
+    /// 一次性商品不走上层的周期选择付费墙：那里展示的是订阅档位，
+    /// 混进来会让用户以为买的是订阅。AI 包直接从目录里取第一个一次性报价
+    /// 发起购买；目录还没取到时先刷新目录，等目录到了再买。
+    ///
+    /// 拿不到一次性商品时不发起购买：无商品 ID 就无法向 StoreKit 提问。
+    pub(in crate::workspace) fn open_ai_pack_purchase(&mut self, cx: &mut Context<Self>) {
+        if self.payment.operation.is_some() {
+            return;
+        }
+        let Some((_, offering)) = self.payment.one_time_offerings().into_iter().next() else {
+            // 目录尚未取到：先补一次目录，取到后由用户再次点击。
+            self.refresh_payment_catalog(cx);
+            return;
+        };
+        self.purchase_offering(offering.channel_product_id.clone(), cx);
     }
 
     /// 恢复历史购买。
@@ -728,33 +821,6 @@ mod tests {
     }
 
     #[test]
-    fn trailing_zeros_are_trimmed() {
-        assert_eq!(trim_decimal_for_display("10.000000000000"), "10");
-        assert_eq!(trim_decimal_for_display("9.990000000000"), "9.99");
-    }
-
-    #[test]
-    fn significant_fractional_digits_are_preserved() {
-        // 12 位小数里有效位必须留着：截断会让「几乎为零」显示成零。
-        assert_eq!(
-            trim_decimal_for_display("0.000000000001"),
-            "0.000000000001"
-        );
-    }
-
-    #[test]
-    fn negative_amounts_keep_their_sign() {
-        assert_eq!(trim_decimal_for_display("-3.500000000000"), "-3.5");
-        assert_eq!(trim_decimal_for_display("-4.000000000000"), "-4");
-    }
-
-    #[test]
-    fn an_integer_amount_keeps_no_decimal_point() {
-        assert_eq!(trim_decimal_for_display("12"), "12");
-        assert_eq!(trim_decimal_for_display("12.000"), "12");
-    }
-
-    #[test]
     fn zero_detection_covers_the_backend_shapes() {
         assert!(is_zero_amount("0.000000000000"));
         assert!(is_zero_amount("0"));
@@ -773,12 +839,6 @@ mod tests {
     fn debt_is_detected_from_the_backend_amount() {
         assert!(PaymentState::has_debt(&account("1.000000000000", "9")));
         assert!(!PaymentState::has_debt(&account("0.000000000000", "9")));
-    }
-
-    #[test]
-    fn available_balance_is_shown_with_trimmed_decimals() {
-        let account = account("0.000000000000", "10.000000000000");
-        assert_eq!(PaymentState::available_display(&account), "10");
     }
 
     #[test]

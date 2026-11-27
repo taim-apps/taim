@@ -354,6 +354,8 @@ impl super::WorkspaceApp {
                     .is_some_and(|account| account.is_signed_in())
                 {
                     workspace.refresh_account_balance(cx);
+                    // 订阅状态与余额是两路独立信号，登录后各自取一次。
+                    workspace.refresh_subscription_status(cx);
                 }
             });
         });

@@ -1062,6 +1062,10 @@ pub(crate) struct WorkspaceApp {
     /// running so the account-page refresh and the transaction listener
     /// cannot stack duplicate balance requests.
     balance_fetch_task: Option<gpui::Task<()>>,
+    /// In-flight `/app-api/member/subscription/status` fetch.
+    ///
+    /// 订阅状态决定 Pro 权益的呈现，与余额取数是两路独立信号，因此单独持有。
+    subscription_status_task: Option<gpui::Task<()>>,
     /// 加密口令门禁的状态。
     ///
     /// 登录用户必须先设过加密口令（或解锁）才能进入应用。这个状态是

@@ -65,14 +65,23 @@ pub struct BalanceGrantPayload {
     pub used_amount: String,
     /// 剩余金额 = 发放金额 - 已消耗金额，由服务端算。
     pub remaining_amount: String,
-    /// 到期时间（UTC）；永久余额为空。
+    /// 已用百分比（0-100），按批次各算各的，由服务端算。
+    ///
+    /// 客户端不自己换算：各端实现不一致会出现「显示用了 10%、实际扣了 12%」。
+    /// 老后端没有这个字段时为 `None`，此时不显示百分比而不是崩。
     #[serde(default)]
-    pub expires_at: Option<String>,
+    pub used_percent: Option<i64>,
+    /// 到期时间（UTC epoch 毫秒）；永不到期的批次为空。
+    ///
+    /// 后端的 `LocalDateTime` 由 `TimestampLocalDateTimeSerializer` 序列化成
+    /// UTC epoch 毫秒，因此这里是数字而不是时间字符串。
+    #[serde(default)]
+    pub expires_at: Option<i64>,
     /// 批次状态：`ACTIVE` / `EXPIRED` / `REVOKED`。
     pub status: String,
-    /// 发放时间（UTC）。
+    /// 发放时间（UTC epoch 毫秒）。
     #[serde(default)]
-    pub create_time: Option<String>,
+    pub create_time: Option<i64>,
 }
 
 /// 一条余额流水。
@@ -109,9 +118,9 @@ pub struct BalanceTransactionPayload {
     /// 备注。
     #[serde(default)]
     pub remark: Option<String>,
-    /// 发生时间（UTC）。
+    /// 发生时间（UTC epoch 毫秒）。
     #[serde(default)]
-    pub create_time: Option<String>,
+    pub create_time: Option<i64>,
 }
 
 /// 分页结果。
@@ -231,7 +240,7 @@ mod tests {
 
     #[test]
     fn balance_grant_tolerates_missing_optional_fields() {
-        // 永久余额没有到期时间，`expiresAt` 缺失必须能被解析。
+        // 永不到期的批次没有到期时间，`expiresAt` 缺失必须能被解析。
         let payload: BalanceGrantPayload = serde_json::from_value(json!({
             "id": 1024,
             "currency": "USD",
@@ -245,6 +254,44 @@ mod tests {
         assert_eq!(payload.id, 1024);
         assert_eq!(payload.source_type, "PERMANENT");
         assert_eq!(payload.expires_at, None);
+        assert_eq!(payload.used_percent, None);
+    }
+
+    #[test]
+    fn balance_grant_reads_used_percent() {
+        let payload: BalanceGrantPayload = serde_json::from_value(json!({
+            "id": 1024,
+            "currency": "USD",
+            "sourceType": "SUBSCRIPTION",
+            "grantAmount": "10.000000000000",
+            "usedAmount": "1.000000000000",
+            "remainingAmount": "9.000000000000",
+            "usedPercent": 10,
+            "status": "ACTIVE"
+        }))
+        .unwrap();
+        assert_eq!(payload.used_percent, Some(10));
+    }
+
+    #[test]
+    fn balance_grant_reads_expiry_as_epoch_millis() {
+        // 后端的 `LocalDateTime` 序列化成 UTC epoch 毫秒（数字），
+        // 客户端必须按数字解析：按字符串解析会整条响应解析失败。
+        let payload: BalanceGrantPayload = serde_json::from_value(json!({
+            "id": 1024,
+            "currency": "CNY",
+            "sourceType": "PERMANENT",
+            "grantAmount": "128.000000000000",
+            "usedAmount": "0.000000000000",
+            "remainingAmount": "128.000000000000",
+            "usedPercent": 0,
+            "expiresAt": 1790000000000_i64,
+            "status": "ACTIVE",
+            "createTime": 1760000000000_i64
+        }))
+        .unwrap();
+        assert_eq!(payload.expires_at, Some(1790000000000_i64));
+        assert_eq!(payload.create_time, Some(1760000000000_i64));
     }
 
     #[test]

@@ -83,6 +83,7 @@ mod tests {
             expires_at: None,
             status: status.to_string(),
             create_time: None,
+            used_percent: None,
         }
     }
 

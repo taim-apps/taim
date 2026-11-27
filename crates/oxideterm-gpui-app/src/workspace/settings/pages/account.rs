@@ -1,6 +1,6 @@
 // Settings → Account 页面。形态严格对齐 `taim-doc/帐号页/Account-MVP.md` §3:
 //
-// - 两张卡片:账号卡 + 余额卡;余额卡形态见该文档引用的支付文档
+// - 三张卡片:账号卡 + AI 用量卡 + 端到端加密卡
 // - 已登录态:`sign_in_with_apple` 标签 + `signed_in` 徽标(顶行)+ email / Member ID 行
 //   + `session_restore_hint` 副文案 + `logout` 按钮(独占末行)
 // - 未登录态:`sign_in_with_apple` 按钮(触发 `begin_taim_member_sign_in`)+ `signed_out` 徽标
@@ -13,17 +13,17 @@
 
 use super::*;
 use crate::workspace::member::AccountState;
-use crate::workspace::payment::{PaymentState, trim_decimal_for_display};
+use crate::workspace::payment::PaymentState;
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
 use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
-use taim_member::BalanceAccountPayload;
+use oxideterm_gpui_ui::{CheckboxOptions, checkbox_with};
 
 /// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
 const ACCOUNT_VALUE_PLACEHOLDER: &str = "—";
 
-/// 余额卡右侧金额列的最小宽度。表头与各币种行共用同一宽度,
-/// 右对齐后金额纵向对齐;窄窗口下金额列按内容收缩,不会挤出卡片。
-const BALANCE_AMOUNT_COLUMN_MIN_WIDTH: f32 = 96.0;
+/// 账号卡值列的最小宽度。表头与各值行共用同一宽度,
+/// 右对齐后值纵向对齐;窄窗口下值列按内容收缩,不会挤出卡片。
+const ACCOUNT_VALUE_COLUMN_MIN_WIDTH: f32 = 96.0;
 
 /// "已复制"提示的停留时长。超过后 UI 自动回到 id 本身。
 const ACCOUNT_COPY_HINT_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
@@ -103,31 +103,123 @@ impl WorkspaceApp {
         self.settings_card("settings_view.account.section_title", "", rows)
     }
 
-    /// 余额卡片。各币种一行(可用余额 + 欠费提示),下面挂"充值"与
-    /// "恢复购买"两个入口。
+    /// AI 用量卡片。按额度批次逐条列出「已用 X% · 到期 YYYY-MM-DD」，
+    /// 下面挂"购买 AI 包"与"恢复购买"两个入口。
     ///
-    /// 余额取数失败时**静默回落占位符**,与 email / Member ID 的既有约定一致:
+    /// **不显示任何金额**：额度只是消耗进度，金额是平台内部计价单位。
+    /// 用户看到金额就会把订阅费与额度并列比较，算出「付 ¥39 得 ¥15，亏了」。
+    /// 欠费同理——只提示有欠费，不给数字。
+    ///
+    /// 额度取数失败时**静默回落空态**,与 email / Member ID 的既有约定一致:
     /// 账号页不因一次网络抖动弹错误通知。
     fn balance_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let signed_in = self
             .account
             .as_ref()
             .is_some_and(AccountState::is_signed_in);
-        let balances = &self.payment.balances;
+        let grants = self.active_grants();
 
         let mut rows: Vec<AnyElement> = Vec::new();
-        if signed_in && balances.is_empty() {
+        if signed_in && grants.is_empty() {
             rows.push(self.balance_empty_row());
-        } else if !balances.is_empty() {
-            // 多个币种时给金额列一个表头：否则"10"是哪种币种的 10 说不清。
-            rows.push(self.balance_label_row());
-            for account in balances {
-                rows.push(self.balance_currency_row(account));
+        } else {
+            for grant in &grants {
+                rows.push(self.grant_usage_row(grant));
+            }
+            if self.has_debt() {
+                rows.push(self.balance_debt_row());
             }
         }
         rows.push(self.balance_actions_row(signed_in, cx));
 
         self.settings_card("settings_view.account.balance_title", "", rows)
+    }
+
+    /// 当前生效中的额度批次。
+    ///
+    /// 只取 `ACTIVE` 的批次：已过期与已回收的批次不该出现在「当前用量」里，
+    /// 否则用户会看到一条早已归零的额度行。
+    fn active_grants(&self) -> Vec<&taim_member::BalanceGrantPayload> {
+        self.payment
+            .grants
+            .iter()
+            .filter(|grant| grant.status.eq_ignore_ascii_case("ACTIVE"))
+            .collect()
+    }
+
+    /// 是否有欠费。
+    ///
+    /// 欠费是账户级的事实，不在批次上：扣减超支时余额会欠，欠费挂在账户上。
+    /// 这里只取「有没有」这一位事实——金额不进入展示链路。
+    fn has_debt(&self) -> bool {
+        self.payment
+            .balances
+            .iter()
+            .any(|account| PaymentState::has_debt(account))
+    }
+
+    /// 一条额度批次：左侧批次名，右侧「已用 X% · 到期日期」。
+    ///
+    /// 批次名取自来源类型：订阅赠送、AI 包、注册赠送是三条独立的额度线，
+    /// 用户需要能分辨自己看到的是哪一条。
+    fn grant_usage_row(&self, grant: &taim_member::BalanceGrantPayload) -> AnyElement {
+        let percent = grant.used_percent.unwrap_or(0);
+        let usage = self
+            .i18n
+            .t("settings_view.account.grant_used_percent")
+            .replace("{{percent}}", &percent.to_string());
+        let detail = match grant.expires_at {
+            Some(expires_at) => {
+                let date = self.format_grant_expiry(expires_at);
+                self.i18n
+                    .t("settings_view.account.grant_expires_at")
+                    .replace("{{date}}", &date)
+            }
+            None => self.i18n.t("settings_view.account.grant_no_expiry").to_string(),
+        };
+        account_action_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            div()
+                .text_size(px(self.tokens.metrics.ui_text_sm))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(rgb(self.tokens.ui.text))
+                .child(self.grant_source_label(grant))
+                .into_any_element(),
+            vec![div()
+                .flex_none()
+                .text_size(px(self.tokens.metrics.ui_text_xs))
+                .text_color(rgb(self.tokens.ui.text_muted))
+                .text_align(gpui::TextAlign::Right)
+                .child(format!("{usage} · {detail}"))
+                .into_any_element()],
+        )
+    }
+
+    /// 批次名。
+    ///
+    /// 取自来源类型而不是商品键：商品键是业务标识（`taim_ai_pack`），
+    /// 拿它当标签展示给用户不合适。
+    fn grant_source_label(&self, grant: &taim_member::BalanceGrantPayload) -> String {
+        let key = match grant.source_type.as_str() {
+            "SUBSCRIPTION" => "settings_view.account.grant_source_subscription",
+            "REGISTRATION" => "settings_view.account.grant_source_registration",
+            _ => "settings_view.account.grant_source_one_time",
+        };
+        self.i18n.t(key).to_string()
+    }
+
+    /// 到期日按本地时区格式化。
+    ///
+    /// 后端给的是 UTC epoch 毫秒；到期日是用户本地日历上的那一天，
+    /// 因此先换到本地时区再格式化。
+    fn format_grant_expiry(&self, expires_at_millis: i64) -> String {
+        let Some(datetime) = chrono::DateTime::from_timestamp_millis(expires_at_millis) else {
+            return ACCOUNT_VALUE_PLACEHOLDER.to_string();
+        };
+        datetime
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string()
     }
 
     /// 端到端加密卡片。
@@ -296,29 +388,45 @@ impl WorkspaceApp {
     ///
     /// 开关与「启用 E2EE」是两个正交的选择：启用 E2EE 只保护本地数据，
     /// 勾上这个开关才把数据上云。见 `design.md` §4.13。
+    ///
+    /// 未订阅时开关置灰并说明原因：云同步是 Pro 权益，
+    /// 让用户点了才被服务端拒绝，等于把失败反馈推迟到用户已经动手之后。
+    /// 入口仍然可见，隐藏会让用户以为这个能力不存在。
     fn vault_cloud_sync_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        self.setting_row(
-            "settings_view.account.vault_cloud_sync_label",
-            "settings_view.account.vault_cloud_sync_hint",
-            checkbox(
-                &self.tokens,
-                "settings_view.account.vault_cloud_sync_label".to_owned(),
-                String::new(),
-                self.vault_cloud_sync_enabled(),
-            )
-            .on_mouse_down(
+        let subscribed = self.payment.has_active_subscription();
+        let hint_key = if subscribed {
+            "settings_view.account.vault_cloud_sync_hint"
+        } else {
+            "settings_view.account.vault_sync_subscription_required"
+        };
+        let mut control = checkbox_with(
+            &self.tokens,
+            "settings_view.account.vault_cloud_sync_label".to_owned(),
+            String::new(),
+            self.vault_cloud_sync_enabled(),
+            CheckboxOptions {
+                focused: false,
+                disabled: !subscribed,
+            },
+        );
+        if subscribed {
+            control = control.on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _event, _window, cx| {
                     this.toggle_vault_cloud_sync(cx);
                     cx.stop_propagation();
                 }),
-            )
-            .into_any_element(),
+            );
+        }
+        self.setting_row(
+            "settings_view.account.vault_cloud_sync_label",
+            hint_key,
+            control.into_any_element(),
             cx,
         )
     }
 
-    /// 无余额记录时的一行提示。
+    /// 无额度记录时的一行提示。
     fn balance_empty_row(&self) -> AnyElement {
         div()
             .w_full()
@@ -333,90 +441,41 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 金额列的表头。
-    fn balance_label_row(&self) -> AnyElement {
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(String::new()),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
-                    .text_align(gpui::TextAlign::Right)
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(
-                        self.i18n
-                            .t("settings_view.account.balance_available_label")
-                            .to_string(),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    /// 一个币种的余额行:左侧币种,右侧可用余额;有欠费时补一行欠费提示。
+    /// 欠费提示行。
     ///
-    /// 欠费单独一行而不是并到金额后面:金额是后端算好的可用余额,
-    /// 把欠费混进去会让用户对不上账。
-    fn balance_currency_row(&self, account: &BalanceAccountPayload) -> AnyElement {
-        let available = PaymentState::available_display(account);
-        let row = balance_value_row_layout(
-            self.tokens.metrics.settings_row_gap,
-            self.tokens.metrics.ui_text_sm,
-            account.currency.clone(),
-            available,
-            self.tokens.ui.text,
-        );
-        if !PaymentState::has_debt(account) {
-            return row.into_any_element();
-        }
-        let debt_text = self
-            .i18n
-            .t("settings_view.account.balance_debt")
-            .replace("{{amount}}", &trim_decimal_for_display(&account.debt_amount));
+    /// 只提示「有欠费」不给金额：金额是平台内部计价单位，
+    /// 展示它会让用户把欠费与额度并列比较，而额度本身都不带金额。
+    fn balance_debt_row(&self) -> AnyElement {
         div()
             .w_full()
             .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(row)
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(0xef4444))
-                    .child(debt_text),
-            )
+            .text_size(px(self.tokens.metrics.ui_text_xs))
+            .text_color(rgb(0xef4444))
+            .child(self.i18n.t("settings_view.account.balance_debt").to_string())
             .into_any_element()
     }
 
-    /// "充值"与"恢复购买"两个按钮一行。
+    /// "购买 AI 包"与"恢复购买"两个按钮一行。
     ///
     /// 未登录时两者都不可用：没有会员身份就没有 `appAccountToken`，
     /// 购买会产生无归属的交易。
+    ///
+    /// AI 包入口在非商店形态下不渲染：那里没有 StoreKit，
+    /// 按钮点下去必然失败。
     fn balance_actions_row(&self, signed_in: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.payment.operation.is_some();
         let disabled = !signed_in || busy;
-        let top_up = self.help_outline_button_with_disabled(
-            self.i18n.t("settings_view.account.top_up").to_string(),
-            LucideIcon::Zap,
-            disabled,
-            |this, _, _, cx| this.open_payment_panel(cx),
-            cx,
-        );
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        if self.can_purchase_on_this_build() {
+            let buy_pack = self.help_outline_button_with_disabled(
+                self.i18n.t("settings_view.account.buy_ai_pack").to_string(),
+                LucideIcon::Zap,
+                disabled,
+                |this, _, _, cx| this.open_ai_pack_purchase(cx),
+                cx,
+            );
+            buttons.push(div().flex_none().child(buy_pack).into_any_element());
+        }
         let restore = self.help_outline_button_with_disabled(
             self.i18n.t("settings_view.account.restore_purchases").to_string(),
             LucideIcon::RotateCcw,
@@ -424,6 +483,7 @@ impl WorkspaceApp {
             |this, _, _, cx| this.restore_purchases(cx),
             cx,
         );
+        buttons.push(div().flex_none().child(restore).into_any_element());
         div()
             .w_full()
             .min_w(px(0.0))
@@ -432,8 +492,7 @@ impl WorkspaceApp {
             .flex_wrap()
             .items_center()
             .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(div().flex_none().child(top_up))
-            .child(div().flex_none().child(restore))
+            .children(buttons)
             .into_any_element()
     }
 
@@ -721,62 +780,14 @@ fn account_card_rows(
     rows
 }
 
-/// 余额卡的金额列。
-///
-/// 定宽、右对齐,与账号卡的值列共用同一宽度和同一对齐方式。
-fn balance_value_column(text_size: f32, amount: String, color: u32) -> Div {
-    div()
-        .flex_none()
-        .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
-        .text_align(gpui::TextAlign::Right)
-        .text_size(px(text_size))
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgb(color))
-        .child(amount)
-}
-
-/// 余额卡的「币种: 金额」行。
-///
-/// 右侧金额列定宽并右对齐,与账号卡的值列共用同一宽度,两张卡的右侧值
-/// 因此落在同一条竖线上。
-///
-/// 抽成独立函数是为了能脱离 `WorkspaceApp` 做对齐回归测试。
-fn balance_value_row_layout(
-    row_gap: f32,
-    text_size: f32,
-    currency: String,
-    amount: String,
-    color: u32,
-) -> AnyElement {
-    div()
-        .w_full()
-        .min_w(px(0.0))
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .gap(px(row_gap))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(0.0))
-                .truncate()
-                .text_size(px(text_size))
-                .text_color(rgb(color))
-                .child(currency),
-        )
-        .child(balance_value_column(text_size, amount, color))
-        .into_any_element()
-}
-
 /// 账号卡的值列。
 ///
-/// 定宽、右对齐,与余额卡的金额列共用同一宽度和同一对齐方式。
+/// 定宽、右对齐,与账号卡的其它行共用同一宽度和同一对齐方式。
 fn account_value_column(text_size: f32, value: String, color: u32) -> Div {
     div()
         .flex_none()
-        .min_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
-        .max_w(px(BALANCE_AMOUNT_COLUMN_MIN_WIDTH))
+        .min_w(px(ACCOUNT_VALUE_COLUMN_MIN_WIDTH))
+        .max_w(px(ACCOUNT_VALUE_COLUMN_MIN_WIDTH))
         .truncate()
         .text_align(gpui::TextAlign::Right)
         .text_size(px(text_size))
@@ -1103,29 +1114,22 @@ mod tests {
         );
     }
 
-    /// 账号卡的值列与余额卡的金额列必须同为右对齐。
+    /// 账号卡的值列必须右对齐。
     ///
     /// 回归测试:账号卡的 Email / Member ID 值列曾用 `flex_1` 左对齐,落在
-    /// 标签与卡片右缘之间的中间位置;余额卡的金额列却贴住卡片右缘。
-    /// 同一页两张卡的值分处两条不同的竖线,读起来像两套对齐规则。
+    /// 标签与卡片右缘之间的中间位置,与卡内其它值分处两条不同的竖线。
     ///
     /// 这里断言的是值列自身声明的对齐方式,而不是盒子右缘:值列改成
     /// `flex_1` 后盒子右缘不变(仍贴卡片右缘),只有文字的对齐方式变了,
     /// 因此盒子几何断言拦不住这个回退。
     #[test]
-    fn account_and_balance_value_columns_are_both_right_aligned() {
+    fn account_value_column_is_right_aligned() {
         let mut account_value = account_value_column(12.0, "demo@example.com".to_string(), 0x111111);
-        let mut balance_value = balance_value_column(12.0, "10.00".to_string(), 0x111111);
 
         assert_eq!(
             account_value.style().text.text_align,
             Some(gpui::TextAlign::Right),
             "账号卡的 Email / Member ID 值列必须右对齐"
-        );
-        assert_eq!(
-            balance_value.style().text.text_align,
-            Some(gpui::TextAlign::Right),
-            "余额卡的金额列必须右对齐"
         );
     }
 }

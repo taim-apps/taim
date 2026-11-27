@@ -235,6 +235,17 @@ impl TaimMemberConfig {
             self.backend_base_url.trim_end_matches('/')
         )
     }
+
+    /// `GET /app-api/member/subscription/status`：会员订阅状态。
+    ///
+    /// 订阅状态决定 Pro 权益，额度状态决定云端 AI 可用性，客户端要分别呈现，
+    /// 因此这个端点与 AI 域的余额端点分开。
+    pub fn subscription_status_url(&self) -> String {
+        format!(
+            "{}/app-api/member/subscription/status",
+            self.backend_base_url.trim_end_matches('/')
+        )
+    }
 }
 
 #[cfg(test)]
@@ -334,6 +345,17 @@ mod tests {
         assert_eq!(
             cfg.balance_transactions_url(),
             "https://app-api.betop.vip/app-api/ai/balance/transactions",
+        );
+    }
+
+    #[test]
+    fn subscription_status_url_uses_app_api_prefix() {
+        let cfg = TaimMemberConfig::for_env(TaimEnv::Prod).unwrap();
+        assert_eq!(
+            cfg.subscription_status_url(),
+            "https://app-api.betop.vip/app-api/member/subscription/status",
+            "subscription status must hit the app-api controller prefix; \
+             without /app-api the request is routed into admin-api and rejected"
         );
     }
 
