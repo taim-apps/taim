@@ -194,7 +194,10 @@ impl WorkspaceApp {
         self.sync_ai_workspace_visibility(cx);
         self.sync_knowledge_cache_visibility(cx);
         self.sync_terminal_render_caches(cx);
+        #[cfg(feature = "cloud-sync")]
         let cloud_sync_confirm_open = self.cloud_sync.read(cx).view.confirm.is_some();
+        #[cfg(not(feature = "cloud-sync"))]
+        let cloud_sync_confirm_open = false;
         if self.app_lock.locked {
             window.set_window_title(&SharedString::from(
                 self.i18n.t("settings_view.general.app_lock_window_title"),

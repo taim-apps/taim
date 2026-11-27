@@ -107,6 +107,7 @@ pub enum BrokerError {
 }
 
 const DOMAIN_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 impl DomainBroker {
@@ -134,6 +135,7 @@ impl DomainBroker {
             .chain(call.additional_required_groups().iter().copied())
             .collect::<Vec<_>>();
         // Network-backed sync plans may legitimately exceed the interactive broker timeout.
+        #[cfg(feature = "cloud-sync")]
         let timeout = if matches!(
             &call,
             PublicToolCall::SyncPullPreview(_)
@@ -145,6 +147,8 @@ impl DomainBroker {
         } else {
             DOMAIN_REQUEST_TIMEOUT
         };
+        #[cfg(not(feature = "cloud-sync"))]
+        let timeout = DOMAIN_REQUEST_TIMEOUT;
         let (response, receiver) = oneshot::channel();
         let cancellation = CancellationToken::new();
         let cancellation_guard = cancellation.clone().drop_guard();

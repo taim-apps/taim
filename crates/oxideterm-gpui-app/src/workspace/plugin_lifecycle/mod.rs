@@ -1623,9 +1623,13 @@ impl WorkspaceApp {
             .export_saved_forwards_snapshot()
             .ok()
             .map(|snapshot| snapshot.revision);
+        #[cfg(feature = "cloud-sync")]
         let sync_plugin_settings =
             oxideterm_cloud_sync::plugin_settings::load_plugin_settings(self.settings_store.path())
                 .unwrap_or_default();
+        #[cfg(not(feature = "cloud-sync"))]
+        let sync_plugin_settings: Vec<oxideterm_connections::oxide_file::EncryptedPluginSetting> =
+            Vec::new();
         let sync_plugin_settings_revisions =
             native_plugin_settings_revision_map(&sync_plugin_settings);
         let plugin_secret_store = self.ai_entity.read(cx).key_store().clone();

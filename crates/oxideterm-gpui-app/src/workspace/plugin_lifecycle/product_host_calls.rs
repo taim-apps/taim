@@ -49,6 +49,7 @@ impl WorkspaceApp {
             ("theme", "setActive") => self.apply_native_plugin_theme_effect(&args, cx),
             ("ide", method) => self.apply_native_plugin_ide_effect(method, args, cx),
             ("ai", method) => self.apply_native_plugin_ai_effect(method, args, cx),
+            #[cfg(feature = "cloud-sync")]
             ("cloudSync", method) => self.apply_native_plugin_cloud_sync_effect(method, &args, cx),
             _ => return false,
         }
@@ -375,6 +376,7 @@ impl WorkspaceApp {
         }
     }
 
+    #[cfg(feature = "cloud-sync")]
     fn apply_native_plugin_cloud_sync_effect(
         &mut self,
         method: &str,

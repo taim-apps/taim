@@ -1,3 +1,10 @@
+#[cfg(not(feature = "cloud-sync"))]
+const CLOUD_SYNC_AI_TOOL_NAMES: [&str; 3] = [
+    "get_cloud_sync_state",
+    "configure_cloud_sync",
+    "manage_cloud_sync",
+];
+
 pub(in crate::workspace) fn ai_stream_tool_definitions(
     tool_use_enabled: bool,
     skills_enabled: bool,
@@ -16,6 +23,11 @@ pub(in crate::workspace) fn ai_stream_tool_definitions(
         // The global Skills switch controls capability exposure, not only
         // whether a guessed tool call succeeds at execution time.
         tools.retain(|tool| tool.name != "load_skill" && tool.name != "read_skill_resource");
+    }
+    #[cfg(not(feature = "cloud-sync"))]
+    {
+        // Cloud Sync 缺席时这三个工具必须从清单中消失，而不是调用时才报错。
+        tools.retain(|tool| !CLOUD_SYNC_AI_TOOL_NAMES.contains(&tool.name.as_str()));
     }
     // Native does not ship Tauri's autonomous agent path yet. Expose MCP
     // resource/dynamic tools through chat as a native-only bridge so MCP

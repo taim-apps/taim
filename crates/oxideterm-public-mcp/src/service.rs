@@ -42,15 +42,19 @@ use crate::{
         QuickCommandsRunArgs, QuickCommandsSaveArgs, ReadArtifactArgs, ReadDesktopClipboardArgs,
         ReadTerminalArgs, RecordingsControlArgs, RecordingsExportArgs, RecordingsSearchArgs,
         RecordingsStatusArgs, ReleaseNodeArgs, RemovePublicConnectionArgs, RequestAccessArgs,
-        ResizeDesktopArgs, ResizeTerminalArgs, RevertArgs, RevokeAccessArgs,
+        ResizeDesktopArgs, ResizeTerminalArgs, RevokeAccessArgs,
         SavePublicConnectionArgs, StageArtifactArgs, StartCommandArgs, StartTransferArgs,
-        StoreCredentialArgs, SubmitTerminalArgs, SyncApplyPlanArgs, SyncPublishPreviewArgs,
-        SyncPullPreviewArgs, SyncRestoreArgs, SyncStatusArgs, TerminalHandleArgs, ToolEnvelope,
+        StoreCredentialArgs, SubmitTerminalArgs, TerminalHandleArgs, ToolEnvelope,
         ToolOutcome, TransferHandleArgs, WorkspaceApplyEditsArgs, WorkspaceCloseArgs,
         WorkspaceFileEdits, WorkspaceMountArgs, WorkspaceReadArgs, WorkspaceSearchArgs,
         WorkspaceTextEdit, WorkspaceTreeArgs, WriteDesktopClipboardArgs,
     },
     handles::{ApprovalRef, ClientRef, ConnectionRef, NodeRef, TerminalRef, WorkspaceRef},
+};
+#[cfg(feature = "cloud-sync")]
+use crate::calls::{
+    RevertArgs, SyncApplyPlanArgs, SyncPublishPreviewArgs, SyncPullPreviewArgs, SyncRestoreArgs,
+    SyncStatusArgs,
 };
 
 const TOOL_LIST_CACHE_TTL_MS: u64 = 1_000;
@@ -839,6 +843,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "mcp_revert" => match parse_arguments::<RevertArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::Revert(args))
@@ -898,6 +903,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "sync_status" => match parse_arguments::<SyncStatusArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::SyncStatus(args))
@@ -905,6 +911,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "sync_pull_preview" => match parse_arguments::<SyncPullPreviewArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::SyncPullPreview(args))
@@ -912,6 +919,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "sync_publish_preview" => match parse_arguments::<SyncPublishPreviewArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::SyncPublishPreview(args))
@@ -919,6 +927,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "sync_apply_plan" => match parse_arguments::<SyncApplyPlanArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::SyncApplyPlan(args))
@@ -926,6 +935,7 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            #[cfg(feature = "cloud-sync")]
             "sync_restore" => match parse_arguments::<SyncRestoreArgs>(arguments) {
                 Ok(args) => {
                     self.execute_call(&client, PublicToolCall::SyncRestore(args))
@@ -1624,6 +1634,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             false,
             false,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<RevertArgs>(
             "mcp_revert",
             "Apply the exact inverse retained for a client-owned Cloud Sync undo handle.",
@@ -1687,6 +1698,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             false,
             true,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<SyncStatusArgs>(
             "sync_status",
             "Read Cloud Sync state and configured capability without locations, tokens, or protected references.",
@@ -1694,6 +1706,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             true,
             false,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<SyncPullPreviewArgs>(
             "sync_pull_preview",
             "Prepare a bounded causal Cloud Sync merge plan without applying or publishing it. Concurrent values remain unresolved until explicitly chosen.",
@@ -1701,6 +1714,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             true,
             false,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<SyncPublishPreviewArgs>(
             "sync_publish_preview",
             "Prepare a bounded causal Cloud Sync merge and publication plan. Force selects this device's candidate where available; secrets are never returned.",
@@ -1708,6 +1722,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             true,
             false,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<SyncApplyPlanArgs>(
             "sync_apply_plan",
             "Apply one prepared causal sync plan on the live configuration owner, then publish an immutable encrypted snapshot. Unresolved conflicts keep local values.",
@@ -1715,6 +1730,7 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             false,
             true,
         ),
+        #[cfg(feature = "cloud-sync")]
         define_tool::<SyncRestoreArgs>(
             "sync_restore",
             "Restore an exact local checkpoint returned by a prior Cloud Sync apply.",
@@ -2960,8 +2976,10 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "cloud-sync")]
     struct AuditKeys;
 
+    #[cfg(feature = "cloud-sync")]
     impl oxideterm_audit::AuditKeyProvider for AuditKeys {
         fn load(
             &self,
@@ -2978,6 +2996,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cloud-sync")]
     #[tokio::test]
     async fn concurrent_clients_keep_their_own_audit_context_through_domain_queue() {
         let dir = tempfile::tempdir().unwrap();

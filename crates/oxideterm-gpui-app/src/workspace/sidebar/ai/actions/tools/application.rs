@@ -786,6 +786,7 @@ impl WorkspaceApp {
         }))
     }
 
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn execute_ai_get_cloud_sync_state(
         &self,
         cx: &App,
@@ -793,6 +794,7 @@ impl WorkspaceApp {
         oxideterm_ai::sanitize_json_for_ai(&self.cloud_sync.read(cx).ai_snapshot())
     }
 
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn execute_ai_manage_cloud_sync(
         &mut self,
         arguments: &serde_json::Value,
@@ -816,6 +818,7 @@ impl WorkspaceApp {
         Ok(serde_json::json!({ "accepted": true, "action": action }))
     }
 
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn execute_ai_configure_cloud_sync(
         &mut self,
         arguments: &serde_json::Value,

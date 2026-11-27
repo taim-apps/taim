@@ -25,7 +25,9 @@ impl WorkspaceApp {
         let window_button_layout_subscription =
             cx.observe_button_layout_changed(window, |_workspace, _window, cx| cx.notify());
         let mut settings_store = SettingsStore::load_default()?;
+        #[cfg(feature = "cloud-sync")]
         let mut connection_store = ConnectionStore::load(default_connections_path())?;
+        #[cfg(feature = "cloud-sync")]
         oxideterm_cloud_sync::sync_v3::RecoveryJournal::recover_pending(
             &mut connection_store,
             &mut settings_store,
@@ -446,15 +448,19 @@ impl WorkspaceApp {
             node_router.clone(),
             crate::workspace::ide::node_agent_mode_from_settings(&settings),
         );
+        #[cfg(feature = "cloud-sync")]
         let cloud_sync_store = oxideterm_cloud_sync::state::CloudSyncStateStore::load(
             oxideterm_cloud_sync::state::default_cloud_sync_state_path(settings_store.path()),
         )?;
+        #[cfg(feature = "cloud-sync")]
         let cloud_sync =
             cx.new(|cx| cloud_sync::CloudSyncWorkspaceEntity::new(cloud_sync_store, cx));
+        #[cfg(feature = "cloud-sync")]
         let cloud_sync_observation = cx.observe(&cloud_sync, |_workspace, _cloud_sync, cx| {
             // Entity-owned delivery and timers repaint every mounted Cloud Sync surface.
             cx.notify();
         });
+        #[cfg(feature = "cloud-sync")]
         let cloud_sync_subscription = cx.subscribe(
             &cloud_sync,
             |workspace, _cloud_sync, event: &cloud_sync::CloudSyncWorkspaceEvent, cx| {
@@ -902,8 +908,11 @@ impl WorkspaceApp {
             _graphics_subscription: graphics_subscription,
             host_tools,
             _host_tools_subscription: host_tools_subscription,
+            #[cfg(feature = "cloud-sync")]
             cloud_sync,
+            #[cfg(feature = "cloud-sync")]
             _cloud_sync_observation: cloud_sync_observation,
+            #[cfg(feature = "cloud-sync")]
             _cloud_sync_subscription: cloud_sync_subscription,
             i18n,
             tokens,
@@ -1015,6 +1024,7 @@ impl WorkspaceApp {
             workspace.ensure_ai_chat_initialized(cx);
             workspace.bootstrap_ai_mcp_registry(cx);
         }
+        #[cfg(feature = "cloud-sync")]
         workspace.bootstrap_cloud_sync_controller(cx);
         workspace.start_public_mcp_delivery(cx);
         workspace.sync_ssh_config_sync_service();

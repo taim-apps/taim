@@ -21,7 +21,7 @@ oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view" }
 oxideterm-settings = { path = "../oxideterm-settings" }
-oxideterm-settings-model = { path = "../oxideterm-settings-model" }
+oxideterm-settings-model = { path = "../oxideterm-settings-model", features = ["cloud-sync"] }
 oxideterm-theme = { path = "../oxideterm-theme" }
 serde.workspace = true
 serde_json.workspace = true

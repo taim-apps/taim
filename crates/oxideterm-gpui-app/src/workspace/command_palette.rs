@@ -91,6 +91,7 @@ enum PaletteAction {
     OpenRuntime(ConnectionRuntimeSection),
     OpenTopology,
     OpenPluginManager,
+    #[cfg(feature = "cloud-sync")]
     OpenCloudSync,
     ManageTerminalTriggers,
     ReloadWindow,
@@ -642,6 +643,7 @@ impl WorkspaceApp {
             }
             PaletteAction::OpenTopology => self.open_topology_tab(window, cx),
             PaletteAction::OpenPluginManager => self.open_plugin_manager_tab(window, cx),
+            #[cfg(feature = "cloud-sync")]
             PaletteAction::OpenCloudSync => self.open_cloud_sync_tab(window, cx),
             PaletteAction::ManageTerminalTriggers => {
                 self.open_terminal_trigger_settings(window, cx)
@@ -3105,6 +3107,7 @@ fn command_palette_specs() -> Vec<CommandSpec> {
             shortcut_action: None,
             action: PaletteAction::OpenPluginManager,
         },
+        #[cfg(feature = "cloud-sync")]
         CommandSpec {
             id: "cmd:open_cloud_sync",
             label_key: "command_palette.cmd_open_cloud_sync".into(),

@@ -10,14 +10,18 @@ use gpui::{App, Context, Task};
 use oxideterm_connections::{ConnectionInfo, ConnectionStore};
 use oxideterm_gpui_terminal::{TerminalNotice, TerminalNoticeVariant};
 use oxideterm_plugin_registry as plugin_host;
+#[cfg(feature = "cloud-sync")]
+use oxideterm_public_mcp::{SyncPlanRef, UndoRef};
 use oxideterm_public_mcp::{
     AddonRef, ApprovalRef, ApprovalStatus, ArtifactRef, AuditQuery, ClientApprovalMode,
     ClientCredential, ClientProjection, ClientRef, ClientRegistry, CommandRef, ConnectionRef,
     DesktopRef, DomainBroker, DomainMessage, DomainRequest, DomainRequestReceiver, FileSessionRef,
     ForwardRef, NodeRef, OperationRef, PublicMcpHttpServer, PublicMcpState, PublicToolCall,
-    QuickCommandRef, RecordingRef, SyncPlanRef, SyncRestoreArgs, TerminalRef, ToolEnvelope,
-    ToolGroup, ToolOutcome, TransferRef, UndoRef, WorkspaceRef, start_http_server,
+    QuickCommandRef, RecordingRef, TerminalRef, ToolEnvelope, ToolGroup, ToolOutcome, TransferRef,
+    WorkspaceRef, start_http_server,
 };
+#[cfg(feature = "cloud-sync")]
+use oxideterm_public_mcp::SyncRestoreArgs;
 use oxideterm_session_adapter::ssh_config_from_saved_connection;
 use oxideterm_ssh::{ConnectionConsumer, NodeId, NodeRouter, SshTransportError};
 use parking_lot::Mutex;
@@ -29,6 +33,7 @@ use zeroize::Zeroizing;
 use super::{TabId, TerminalSessionId, WorkspaceApp};
 
 mod addons;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync;
 mod connections;
 pub(in crate::workspace) mod desktops;
@@ -84,7 +89,9 @@ pub(in crate::workspace) struct PublicMcpWorkspaceBridge {
     quick_command_ids: HashMap<QuickCommandRef, (ClientRef, String)>,
     addon_refs: HashMap<(ClientRef, String), AddonRef>,
     addon_ids: HashMap<AddonRef, (ClientRef, String)>,
+    #[cfg(feature = "cloud-sync")]
     sync_plans: HashMap<SyncPlanRef, cloud_sync::PublicMcpSyncPlan>,
+    #[cfg(feature = "cloud-sync")]
     sync_undos: HashMap<UndoRef, cloud_sync::PublicMcpSyncUndo>,
     terminals: HashMap<TerminalRef, PublicMcpTerminalRecord>,
     pending_terminal_opens: HashMap<String, PublicMcpPendingTerminalOpen>,
@@ -400,7 +407,9 @@ impl PublicMcpWorkspaceBridge {
             quick_command_ids: HashMap::new(),
             addon_refs: HashMap::new(),
             addon_ids: HashMap::new(),
+            #[cfg(feature = "cloud-sync")]
             sync_plans: HashMap::new(),
+            #[cfg(feature = "cloud-sync")]
             sync_undos: HashMap::new(),
             terminals: HashMap::new(),
             pending_terminal_opens: HashMap::new(),
@@ -1183,6 +1192,7 @@ impl WorkspaceApp {
             }
             ToolGroup::WorkspaceRead => self.revoke_public_mcp_client_workspaces(client_ref),
             ToolGroup::WorkspaceEdit => self.cancel_public_mcp_client_workspace_edits(client_ref),
+            #[cfg(feature = "cloud-sync")]
             ToolGroup::CloudSync => self.public_mcp.revoke_client_sync_handles(client_ref),
             ToolGroup::Basic
             | ToolGroup::ConnectionDirectory
@@ -1200,6 +1210,8 @@ impl WorkspaceApp {
             | ToolGroup::AddonRead
             | ToolGroup::AddonManage
             | ToolGroup::ForwardRead => {}
+            #[cfg(not(feature = "cloud-sync"))]
+            ToolGroup::CloudSync => {}
         }
     }
 
@@ -1250,6 +1262,7 @@ impl WorkspaceApp {
         self.revoke_public_mcp_client_forwards(client_ref);
         self.revoke_public_mcp_client_transfers(client_ref);
         self.revoke_public_mcp_client_file_sessions(client_ref);
+        #[cfg(feature = "cloud-sync")]
         self.public_mcp.revoke_client_sync_handles(client_ref);
         self.public_mcp
             .revoke_client_runtime(client_ref, &self.node_router);
@@ -1339,6 +1352,7 @@ impl WorkspaceApp {
                 PublicToolCall::CancelOperation(_) => {
                     self.handle_public_mcp_cancel_operation(request)
                 }
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::Revert(args) => {
                     let call = PublicToolCall::SyncRestore(SyncRestoreArgs {
                         undo_ref: args.undo_ref.clone(),
@@ -1366,16 +1380,21 @@ impl WorkspaceApp {
                 PublicToolCall::ForgetCredential(_) => {
                     self.handle_public_mcp_forget_credential(request, cx)
                 }
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::SyncStatus(_) => self.handle_public_mcp_sync_status(request, cx),
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::SyncPullPreview(_) => {
                     self.handle_public_mcp_sync_pull_preview(request, cx)
                 }
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::SyncPublishPreview(_) => {
                     self.handle_public_mcp_sync_publish_preview(request, cx)
                 }
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::SyncApplyPlan(_) => {
                     self.handle_public_mcp_sync_apply_plan(request, cx)
                 }
+                #[cfg(feature = "cloud-sync")]
                 PublicToolCall::SyncRestore(_) => self.handle_public_mcp_sync_restore(request, cx),
                 PublicToolCall::ConnectNode(_) => self.handle_public_mcp_connect_node(request, cx),
                 PublicToolCall::InspectNode(_) => self.handle_public_mcp_inspect_node(request),

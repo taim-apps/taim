@@ -38,8 +38,7 @@ pub use calls::{
     PublicMoshUdpPortSelection, PublicQuickCommandConfirmationPolicy, PublicQuickCommandParameter,
     PublicQuickCommandParameterKind, PublicQuickCommandTargetProtocol, PublicRdpNetworkProfile,
     PublicRemoteDesktopOptions, PublicRemoteDesktopProfile, PublicSavedConnectionProfile,
-    PublicSerialFlowControl, PublicSerialParity, PublicSshChannelStrategy,
-    PublicSyncConflictStrategy, PublicSyncSection, PublicTelnetControl,
+    PublicSerialFlowControl, PublicSerialParity, PublicSshChannelStrategy, PublicTelnetControl,
     PublicTerminalBackspaceSequence, PublicTerminalDeleteSequence, PublicTerminalEncoding,
     PublicTerminalOptions, PublicTerminalSessionLogPolicy, PublicToolCall, PublicUpstreamProxy,
     PublicUpstreamProxyProtocol, PublicVncCompression, PublicVncImageQuality,
@@ -47,9 +46,13 @@ pub use calls::{
     ReadDesktopClipboardArgs, RecordingExportFormat, RecordingStatusTarget, RecordingsControlArgs,
     RecordingsExportArgs, RecordingsSearchArgs, RecordingsStatusArgs, RemovePublicConnectionArgs,
     ResizeDesktopArgs, SavePublicConnectionArgs, StartTransferArgs, StoreCredentialArgs,
-    SyncApplyPlanArgs, SyncPublishPreviewArgs, SyncPullPreviewArgs, SyncRestoreArgs, SyncSelection,
-    SyncStatusArgs, TerminalControlAction, TerminalOpenSource, ToolEnvelope, ToolOutcome,
-    TransferHandleArgs, WriteDesktopClipboardArgs,
+    TerminalControlAction, TerminalOpenSource, ToolEnvelope, ToolOutcome, TransferHandleArgs,
+    WriteDesktopClipboardArgs,
+};
+#[cfg(feature = "cloud-sync")]
+pub use calls::{
+    PublicSyncConflictStrategy, PublicSyncSection, SyncApplyPlanArgs, SyncPublishPreviewArgs,
+    SyncPullPreviewArgs, SyncRestoreArgs, SyncSelection, SyncStatusArgs,
 };
 pub use handles::{
     AddonRef, ApprovalRef, ArtifactRef, AuditRef, ClientRef, CommandRef, ConnectionRef, DesktopRef,

@@ -594,19 +594,7 @@ impl WorkspaceApp {
                 .connection_form_state(cx)
                 .open_select
                 .is_some_and(|select| Self::new_connection_select_anchor_id(select) == anchor.id)
-            || matches!(
-                (self.cloud_sync.read(cx).view.open_select, anchor.id),
-                (
-                    Some(crate::workspace::cloud_sync::CloudSyncSelect::Backend),
-                    SelectAnchorId::CloudSyncBackend
-                ) | (
-                    Some(crate::workspace::cloud_sync::CloudSyncSelect::AuthMode),
-                    SelectAnchorId::CloudSyncAuthMode
-                ) | (
-                    Some(crate::workspace::cloud_sync::CloudSyncSelect::ConflictStrategy),
-                    SelectAnchorId::CloudSyncConflictStrategy
-                )
-            )
+            || cloud_sync_select_owns_anchor(self, anchor.id, cx)
             || (matches!(
                 anchor.id,
                 SelectAnchorId::AiPanelRoot
@@ -1349,8 +1337,15 @@ impl WorkspaceApp {
                 | SettingsInput::VaultCurrentPassword
         );
         let cloud_sync_input = {
-            let cloud_sync = self.cloud_sync.read(cx);
-            cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).is_some()
+            #[cfg(feature = "cloud-sync")]
+            {
+                let cloud_sync = self.cloud_sync.read(cx);
+                cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).is_some()
+            }
+            #[cfg(not(feature = "cloud-sync"))]
+            {
+                false
+            }
         };
         if (app_lock_input || vault_input || cloud_sync_input)
             && self.focused_settings_input == Some(input)
@@ -1398,11 +1393,18 @@ impl WorkspaceApp {
         } else if cloud_sync_input {
             // Cloud Sync form values move into the root only while it acts as
             // the focused IME adapter. No second secret buffer is created.
-            self.cloud_sync
-                .update(cx, |cloud_sync, _cx| {
-                    take_cloud_sync_form_input_value(&mut cloud_sync.view.form, input)
-                })
-                .unwrap_or_default()
+            #[cfg(feature = "cloud-sync")]
+            {
+                self.cloud_sync
+                    .update(cx, |cloud_sync, _cx| {
+                        take_cloud_sync_form_input_value(&mut cloud_sync.view.form, input)
+                    })
+                    .unwrap_or_default()
+            }
+            #[cfg(not(feature = "cloud-sync"))]
+            {
+                current_value
+            }
         } else {
             current_value
         };
@@ -1439,6 +1441,8 @@ impl WorkspaceApp {
         self.settings_input_draft.clear();
     }
 
+    /// Cloud Sync 缺席时这个提交入口不存在，空实现在 `cloud_sync_stub` 中提供。
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn apply_focused_cloud_sync_input_draft(
         &mut self,
         cx: &mut Context<Self>,
@@ -1457,6 +1461,7 @@ impl WorkspaceApp {
         true
     }
 
+    #[cfg(feature = "cloud-sync")]
     fn commit_focused_cloud_sync_input(
         &mut self,
         input: SettingsInput,
@@ -1527,6 +1532,7 @@ impl WorkspaceApp {
             // render paths borrow the Entity-owned theme draft directly.
             return value.to_owned();
         }
+        #[cfg(feature = "cloud-sync")]
         if let Some(value) =
             cloud_sync_form_input_value_ref(&self.cloud_sync.read(cx).view.form, input)
         {
@@ -1699,8 +1705,15 @@ impl WorkspaceApp {
             return;
         }
         let cloud_sync_input = {
-            let cloud_sync = self.cloud_sync.read(cx);
-            cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).is_some()
+            #[cfg(feature = "cloud-sync")]
+            {
+                let cloud_sync = self.cloud_sync.read(cx);
+                cloud_sync_form_input_value_ref(&cloud_sync.view.form, input).is_some()
+            }
+            #[cfg(not(feature = "cloud-sync"))]
+            {
+                false
+            }
         };
         if cloud_sync_input {
             // The root draft remains the only owner while the IME is focused;
@@ -1991,6 +2004,38 @@ impl WorkspaceApp {
             );
         });
     }
+}
+
+/// Reports whether the Cloud Sync surface currently owns the given select anchor.
+#[cfg(feature = "cloud-sync")]
+fn cloud_sync_select_owns_anchor(
+    workspace: &WorkspaceApp,
+    anchor_id: SelectAnchorId,
+    cx: &App,
+) -> bool {
+    matches!(
+        (workspace.cloud_sync.read(cx).view.open_select, anchor_id),
+        (
+            Some(crate::workspace::cloud_sync::CloudSyncSelect::Backend),
+            SelectAnchorId::CloudSyncBackend
+        ) | (
+            Some(crate::workspace::cloud_sync::CloudSyncSelect::AuthMode),
+            SelectAnchorId::CloudSyncAuthMode
+        ) | (
+            Some(crate::workspace::cloud_sync::CloudSyncSelect::ConflictStrategy),
+            SelectAnchorId::CloudSyncConflictStrategy
+        )
+    )
+}
+
+/// Cloud Sync 缺席时没有任何同步选择框持有锚点。
+#[cfg(not(feature = "cloud-sync"))]
+fn cloud_sync_select_owns_anchor(
+    _workspace: &WorkspaceApp,
+    _anchor_id: SelectAnchorId,
+    _cx: &App,
+) -> bool {
+    false
 }
 
 pub(in crate::workspace) fn select_anchor_tracks_while_closed(anchor_id: SelectAnchorId) -> bool {

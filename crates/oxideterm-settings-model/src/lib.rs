@@ -9,6 +9,7 @@
 //! view-model helpers.
 
 pub mod ai;
+#[cfg(feature = "cloud-sync")]
 pub mod cloud_sync_form;
 pub mod input_draft;
 pub mod knowledge;
@@ -21,6 +22,7 @@ pub mod theme;
 pub mod types;
 
 pub use ai::*;
+#[cfg(feature = "cloud-sync")]
 pub use cloud_sync_form::*;
 pub use input_draft::*;
 pub use knowledge::*;

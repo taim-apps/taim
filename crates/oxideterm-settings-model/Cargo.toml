@@ -7,9 +7,14 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Cloud Sync 移出默认构建时，本 crate 的云同步表单模型整体不参与编译，
+# 从依赖图上断开 oxideterm-cloud-sync，否则它会被传递引入默认产物。
+cloud-sync = ["dep:oxideterm-cloud-sync"]
+
 [dependencies]
 oxideterm-ai = { path = "../oxideterm-ai" }
-oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync" }
+oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", optional = true }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 oxideterm-theme = { path = "../oxideterm-theme" }

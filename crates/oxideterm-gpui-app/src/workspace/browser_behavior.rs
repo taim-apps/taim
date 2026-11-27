@@ -44,6 +44,8 @@ pub(crate) fn browser_select_next_index(
     }
 }
 
+/// 只有 Cloud Sync 的选择框使用指针高亮语义，其余构建下这两个辅助函数没有调用方。
+#[cfg(any(feature = "cloud-sync", test))]
 pub(crate) fn toggle_browser_highlighted_select_from_pointer<T>(
     open_select: &mut Option<T>,
     focused_select: &mut Option<T>,
@@ -70,6 +72,8 @@ where
     true
 }
 
+/// 只有 Cloud Sync 的选择框使用指针高亮语义，其余构建下这两个辅助函数没有调用方。
+#[cfg(any(feature = "cloud-sync", test))]
 pub(crate) fn clear_browser_highlighted_select_focus<T>(
     open_select: &mut Option<T>,
     focused_select: &mut Option<T>,

@@ -1035,6 +1035,7 @@ impl WorkspaceApp {
                     "interactive",
                 )
             }
+            #[cfg(feature = "cloud-sync")]
             "get_cloud_sync_state" => {
                 let data = self.execute_ai_get_cloud_sync_state(cx);
                 current_snapshot.ok(
@@ -1044,6 +1045,7 @@ impl WorkspaceApp {
                     "read",
                 )
             }
+            #[cfg(feature = "cloud-sync")]
             "configure_cloud_sync" => {
                 let result = self.execute_ai_configure_cloud_sync(&args, cx);
                 ai_application_action_result(
@@ -1053,6 +1055,7 @@ impl WorkspaceApp {
                     "write",
                 )
             }
+            #[cfg(feature = "cloud-sync")]
             "manage_cloud_sync" => {
                 let result = self.execute_ai_manage_cloud_sync(&args, window, cx);
                 ai_application_action_result(

@@ -1681,10 +1681,12 @@ impl WorkspaceApp {
             return;
         }
 
+        #[cfg(feature = "cloud-sync")]
         if self.handle_cloud_sync_confirm_key(event, cx) {
             return;
         }
 
+        #[cfg(feature = "cloud-sync")]
         if self.handle_cloud_sync_select_key(event, cx) {
             return;
         }

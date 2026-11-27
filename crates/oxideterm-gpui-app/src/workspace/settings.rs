@@ -25,20 +25,25 @@ use oxideterm_settings_model::{
     ai_model_context_window_row as ai_model_context_window_row_model, ai_provider_card_signature,
     ai_provider_model_chip_rows, ai_provider_model_row_signature, ai_provider_views,
     ai_tool_auto_approve_total_count, ai_tool_auto_approved_count, ai_tool_policy_groups,
-    ai_update_provider, apply_cloud_sync_form_input_owned, apply_persisted_settings_input_draft,
-    cloud_sync_form_input_value_ref, create_custom_semantic_scheme, current_time_millis,
-    custom_theme_display_name, delete_custom_semantic_rule, delete_custom_semantic_scheme,
-    delete_custom_theme_from_settings, edit_custom_semantic_scheme, editor_terminal_theme,
-    editor_ui_colors, export_custom_semantic_scheme, import_custom_semantic_scheme_named,
-    is_custom_theme_id, parse_color_hex, persisted_settings_input_value,
-    plugin_setting_draft_to_value, plugin_setting_input_value, reconnect_attempt_label,
-    reconnect_base_delay_options, reconnect_delay_label, reconnect_max_attempt_options,
-    reconnect_max_delay_options, save_theme_editor_snapshot_to_settings,
-    set_ai_tool_policy_group_approval, set_ai_user_context_window, settings_multiline_line_ranges,
+    ai_update_provider, apply_persisted_settings_input_draft, create_custom_semantic_scheme,
+    current_time_millis, custom_theme_display_name, delete_custom_semantic_rule,
+    delete_custom_semantic_scheme, delete_custom_theme_from_settings, edit_custom_semantic_scheme,
+    editor_terminal_theme, editor_ui_colors, export_custom_semantic_scheme,
+    import_custom_semantic_scheme_named, is_custom_theme_id, parse_color_hex,
+    persisted_settings_input_value, plugin_setting_draft_to_value, plugin_setting_input_value,
+    reconnect_attempt_label, reconnect_base_delay_options, reconnect_delay_label,
+    reconnect_max_attempt_options, reconnect_max_delay_options,
+    save_theme_editor_snapshot_to_settings, set_ai_tool_policy_group_approval,
+    set_ai_user_context_window, settings_multiline_line_ranges,
     settings_multiline_line_selection,
     settings_section_list_identity as settings_model_section_list_identity,
     settings_section_list_item_count as settings_model_section_list_item_count,
-    take_cloud_sync_form_input_value, theme_editor_from_settings,
+    theme_editor_from_settings,
+};
+#[cfg(feature = "cloud-sync")]
+use oxideterm_settings_model::{
+    apply_cloud_sync_form_input_owned, cloud_sync_form_input_value_ref,
+    take_cloud_sync_form_input_value,
 };
 use oxideterm_ssh::{HostKeyStatus, UpstreamProxyConfig, probe_upstream_proxy_route};
 use oxideterm_theme::BUILT_IN_THEMES;

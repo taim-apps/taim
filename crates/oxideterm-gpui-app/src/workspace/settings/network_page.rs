@@ -250,7 +250,11 @@ fn public_mcp_permission_sections()
         ),
         (
             "settings_view.network.mcp_family_other",
+            // Cloud Sync 缺席时该组不可授权，因此不出现在授权界面里。
+            #[cfg(feature = "cloud-sync")]
             &[AddonRead, AddonManage, AuditRead, CloudSync],
+            #[cfg(not(feature = "cloud-sync"))]
+            &[AddonRead, AddonManage, AuditRead],
         ),
     ]
 }

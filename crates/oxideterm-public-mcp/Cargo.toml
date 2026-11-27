@@ -7,6 +7,12 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+# Cloud Sync 移出默认构建时整组不授权 sync 工具。本 crate 不依赖
+# oxideterm-cloud-sync，只持有 sync 工具的数据类型与 ToolGroup::CloudSync，
+# 因此必须自己声明该 feature 并由 gpui-app 传递。
+cloud-sync = []
+
 [dependencies]
 chrono.workspace = true
 chacha20poly1305.workspace = true

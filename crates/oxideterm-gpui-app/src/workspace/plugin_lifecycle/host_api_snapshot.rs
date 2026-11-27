@@ -92,16 +92,24 @@ pub(super) fn native_plugin_host_api_snapshot_from_workspace(
     let theme_tokens = native_plugin_theme_tokens_snapshot(&workspace.tokens, theme_name);
     let available_themes = native_plugin_available_themes(settings, theme_name);
     let (cloud_sync_summary, cloud_sync_history) = {
-        let cloud_sync = workspace.cloud_sync.read(cx);
-        let persisted_state = cloud_sync.controller.store.state();
-        (
-            native_plugin_cloud_sync_summary(
-                persisted_state,
-                cloud_sync.controller.active_action,
-                cloud_sync.controller.progress.as_ref(),
-            ),
-            native_plugin_cloud_sync_history(&persisted_state.sync_history),
-        )
+        #[cfg(feature = "cloud-sync")]
+        {
+            let cloud_sync = workspace.cloud_sync.read(cx);
+            let persisted_state = cloud_sync.controller.store.state();
+            (
+                native_plugin_cloud_sync_summary(
+                    persisted_state,
+                    cloud_sync.controller.active_action,
+                    cloud_sync.controller.progress.as_ref(),
+                ),
+                native_plugin_cloud_sync_history(&persisted_state.sync_history),
+            )
+        }
+        // 字段保留但标记为不可用，插件读到的是明确的缺席状态而非缺失键。
+        #[cfg(not(feature = "cloud-sync"))]
+        {
+            native_plugin_cloud_sync_unavailable_snapshot()
+        }
     };
     let host_tools_snapshots =
         oxideterm_plugin_host_api::host_tools::native_plugin_host_tools_snapshot_array(
@@ -252,6 +260,16 @@ fn native_plugin_available_themes(
     })
 }
 
+/// 缺席状态下的快照：字段仍在，但明确标记该功能不可用。
+#[cfg(not(feature = "cloud-sync"))]
+fn native_plugin_cloud_sync_unavailable_snapshot() -> (Value, Value) {
+    (
+        json!({ "available": false, "status": "unavailable" }),
+        json!({ "available": false, "entries": [] }),
+    )
+}
+
+#[cfg(feature = "cloud-sync")]
 /// Removes operational errors and remote revisions from Cloud Sync history.
 fn native_plugin_cloud_sync_history(
     history: &[oxideterm_cloud_sync::state::CloudSyncHistoryEntry],
@@ -272,6 +290,7 @@ fn native_plugin_cloud_sync_history(
     )
 }
 
+#[cfg(feature = "cloud-sync")]
 /// Projects Cloud Sync state through an explicit allowlist so remote locations,
 /// credentials, error details, and synchronized content never reach plugins.
 fn native_plugin_cloud_sync_summary(
@@ -308,6 +327,7 @@ fn native_plugin_cloud_sync_summary(
     })
 }
 
+#[cfg(feature = "cloud-sync")]
 fn native_plugin_cloud_sync_is_configured(
     state: &oxideterm_cloud_sync::state::CloudSyncPersistedState,
 ) -> bool {
@@ -359,6 +379,7 @@ fn native_plugin_cloud_sync_is_configured(
     namespace_configured && backend_configured && has_secret(secret_keys::SYNC_PASSWORD)
 }
 
+#[cfg(feature = "cloud-sync")]
 fn native_plugin_cloud_sync_backend(backend: &oxideterm_cloud_sync::BackendType) -> &'static str {
     use oxideterm_cloud_sync::BackendType;
 
@@ -374,6 +395,7 @@ fn native_plugin_cloud_sync_backend(backend: &oxideterm_cloud_sync::BackendType)
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn native_plugin_cloud_sync_status(status: &oxideterm_cloud_sync::CloudSyncStatus) -> &'static str {
     use oxideterm_cloud_sync::CloudSyncStatus;
 
@@ -387,6 +409,7 @@ fn native_plugin_cloud_sync_status(status: &oxideterm_cloud_sync::CloudSyncStatu
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn native_plugin_cloud_sync_progress_stage(
     stage: oxideterm_cloud_sync::progress::CloudSyncProgressStage,
 ) -> &'static str {
@@ -692,6 +715,7 @@ mod tests {
         assert_eq!(snapshot["density"], "comfortable");
     }
 
+    #[cfg(feature = "cloud-sync")]
     #[test]
     fn cloud_sync_summary_exposes_status_without_private_configuration_or_content() {
         use oxideterm_cloud_sync::{

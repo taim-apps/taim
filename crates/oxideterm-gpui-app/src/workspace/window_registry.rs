@@ -360,6 +360,7 @@ pub(in crate::workspace) enum WorkspaceWindowEffect {
     WindowIntent(window_intent::WindowIntentAction),
     Runtime(runtime_entity::WorkspaceRuntimeEvent),
     ConnectionFlow,
+    #[cfg(feature = "cloud-sync")]
     CloudSync(cloud_sync::CloudSyncWorkspaceEvent),
     Ai(AiWindowEffect),
     Plugin(PluginWindowEffect),
@@ -374,6 +375,7 @@ pub(in crate::workspace) enum WorkspaceWindowEffect {
 pub(in crate::workspace) enum WorkspaceWindowEffectKey {
     Runtime,
     ConnectionFlow,
+    #[cfg(feature = "cloud-sync")]
     CloudSyncDeliveries,
     Ai(AiWindowEffectKey),
     Plugin(PluginWindowEffect),
@@ -406,9 +408,11 @@ impl WorkspaceWindowEffect {
             Self::WindowIntent(_) => None,
             Self::Runtime(_) => Some(WorkspaceWindowEffectKey::Runtime),
             Self::ConnectionFlow => Some(WorkspaceWindowEffectKey::ConnectionFlow),
+            #[cfg(feature = "cloud-sync")]
             Self::CloudSync(cloud_sync::CloudSyncWorkspaceEvent::DeliveriesReady) => {
                 Some(WorkspaceWindowEffectKey::CloudSyncDeliveries)
             }
+            #[cfg(feature = "cloud-sync")]
             Self::CloudSync(_) => None,
             Self::Ai(effect) => Some(WorkspaceWindowEffectKey::Ai(match effect {
                 AiWindowEffect::AcpAgentProbeDeliveryReady => AiWindowEffectKey::AcpAgentProbe,
@@ -447,6 +451,7 @@ impl WorkspaceWindowEffect {
 
     fn target_hint(&self) -> WindowTargetHint {
         match self {
+            #[cfg(feature = "cloud-sync")]
             Self::CloudSync(cloud_sync::CloudSyncWorkspaceEvent::UiIntent(intent)) => {
                 let source_window = match intent {
                     cloud_sync::CloudSyncUiIntent::BeginInputSelection {
@@ -550,6 +555,7 @@ impl WorkspaceApp {
         self.enqueue_window_effect(WorkspaceWindowEffect::ConnectionFlow, cx);
     }
 
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn enqueue_cloud_sync_window_effect(
         &mut self,
         event: cloud_sync::CloudSyncWorkspaceEvent,
@@ -715,6 +721,7 @@ impl WorkspaceApp {
             WorkspaceWindowEffect::ConnectionFlow => {
                 self.apply_connection_flow_worker_delivery(window, cx);
             }
+            #[cfg(feature = "cloud-sync")]
             WorkspaceWindowEffect::CloudSync(event) => {
                 self.handle_cloud_sync_workspace_event(&event, window, cx);
             }

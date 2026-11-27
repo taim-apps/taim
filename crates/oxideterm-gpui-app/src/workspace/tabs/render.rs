@@ -33,6 +33,7 @@ enum WelcomeToolAction {
     LocalTerminal,
     ImportConnections,
     SessionManager,
+    #[cfg(feature = "cloud-sync")]
     CloudSync,
 }
 
@@ -1330,8 +1331,6 @@ impl WorkspaceApp {
                     .child(self.i18n.t("layout.empty.get_started")),
             )
             .child({
-                // App Store 构建不渲染本地终端入口，`tools` 不会被重新赋值。
-                #[cfg_attr(feature = "app-store-distribution", allow(unused_mut))]
                 let mut tools = div()
                     .w_full()
                     .flex()
@@ -1357,28 +1356,32 @@ impl WorkspaceApp {
                         cx,
                     ));
                 }
-                tools
-                    .child(self.render_welcome_tool_button(
-                        LucideIcon::Download,
-                        "layout.empty.import_connections",
-                        "layout.empty.import_connections_hint",
-                        WelcomeToolAction::ImportConnections,
-                        cx,
-                    ))
-                    .child(self.render_welcome_tool_button(
-                        LucideIcon::LayoutList,
-                        "layout.empty.open_session_manager",
-                        "layout.empty.open_session_manager_hint",
-                        WelcomeToolAction::SessionManager,
-                        cx,
-                    ))
-                    .child(self.render_welcome_tool_button(
+                tools = tools.child(self.render_welcome_tool_button(
+                    LucideIcon::Download,
+                    "layout.empty.import_connections",
+                    "layout.empty.import_connections_hint",
+                    WelcomeToolAction::ImportConnections,
+                    cx,
+                ));
+                tools = tools.child(self.render_welcome_tool_button(
+                    LucideIcon::LayoutList,
+                    "layout.empty.open_session_manager",
+                    "layout.empty.open_session_manager_hint",
+                    WelcomeToolAction::SessionManager,
+                    cx,
+                ));
+                // Cloud Sync 缺席时不提供欢迎页入口。
+                #[cfg(feature = "cloud-sync")]
+                {
+                    tools = tools.child(self.render_welcome_tool_button(
                         LucideIcon::Cloud,
                         "plugin.cloud_sync.panel_title",
                         "layout.empty.cloud_sync_hint",
                         WelcomeToolAction::CloudSync,
                         cx,
-                    ))
+                    ));
+                }
+                tools
             })
     }
 
@@ -1437,6 +1440,7 @@ impl WorkspaceApp {
                         WelcomeToolAction::SessionManager => {
                             this.open_session_manager_tab(window, cx)
                         }
+                        #[cfg(feature = "cloud-sync")]
                         WelcomeToolAction::CloudSync => this.open_cloud_sync_tab(window, cx),
                     }
                     cx.stop_propagation();

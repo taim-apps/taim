@@ -11,14 +11,16 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.tokens.ui;
-        let top_items = [
+        let mut top_items = vec![
             (SidebarSection::Sessions, LucideIcon::Link2),
             (SidebarSection::Connections, LucideIcon::LayoutList),
             (SidebarSection::Runtime, LucideIcon::Gauge),
             (SidebarSection::Extensions, LucideIcon::Puzzle),
-            (SidebarSection::CloudSync, LucideIcon::Cloud),
-            (SidebarSection::Knowledge, LucideIcon::BookOpen),
         ];
+        // Cloud Sync 缺席时不提供活动栏入口，枚举变体本身仍然保留。
+        #[cfg(feature = "cloud-sync")]
+        top_items.push((SidebarSection::CloudSync, LucideIcon::Cloud));
+        top_items.push((SidebarSection::Knowledge, LucideIcon::BookOpen));
         let bottom_items: Vec<(SidebarSection, LucideIcon)> = {
             #[cfg(not(feature = "app-store-distribution"))]
             {
@@ -527,6 +529,7 @@ impl WorkspaceApp {
                         let _ =
                             this.toggle_context_sidebar_panel(ContextSidebarPanel::HostTools, cx);
                     } else if section == SidebarSection::CloudSync {
+                        #[cfg(feature = "cloud-sync")]
                         this.open_cloud_sync_tab(window, cx);
                     } else if section == SidebarSection::Extensions {
                         this.open_plugin_manager_tab(window, cx);

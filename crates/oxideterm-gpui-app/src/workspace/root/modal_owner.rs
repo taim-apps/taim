@@ -682,12 +682,19 @@ impl WorkspaceApp {
             )
         };
         let cloud_sync_phase = {
-            let cloud_sync = self.cloud_sync.read(cx);
-            cloud_sync
-                .view
-                .confirm
-                .is_some()
-                .then_some(cloud_sync.view.confirm_presence.phase())
+            #[cfg(feature = "cloud-sync")]
+            {
+                let cloud_sync = self.cloud_sync.read(cx);
+                cloud_sync
+                    .view
+                    .confirm
+                    .is_some()
+                    .then_some(cloud_sync.view.confirm_presence.phase())
+            }
+            #[cfg(not(feature = "cloud-sync"))]
+            {
+                None
+            }
         };
         let native_plugin_phase = {
             let plugins = self.plugin_entity.read(cx);

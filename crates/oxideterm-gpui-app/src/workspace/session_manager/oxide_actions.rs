@@ -627,9 +627,11 @@ impl WorkspaceApp {
             .iter()
             .map(|forward| forward.id.clone())
             .collect();
+        #[cfg(feature = "cloud-sync")]
         let plugin_settings =
             oxideterm_cloud_sync::plugin_settings::load_plugin_settings(self.settings_store.path())
                 .unwrap_or_default();
+        #[cfg(feature = "cloud-sync")]
         for setting in plugin_settings {
             if let Some(plugin_id) = plugin_id_from_setting_storage_key(&setting.storage_key) {
                 *dialog.plugin_groups.entry(plugin_id).or_insert(0) += 1;
@@ -1932,13 +1934,23 @@ impl WorkspaceApp {
             None
         };
         let plugin_settings = if dialog.include_plugin_settings {
-            oxideterm_cloud_sync::plugin_settings::load_plugin_settings(self.settings_store.path())?
+            #[cfg(feature = "cloud-sync")]
+            {
+                oxideterm_cloud_sync::plugin_settings::load_plugin_settings(
+                    self.settings_store.path(),
+                )?
                 .into_iter()
                 .filter(|setting| {
                     plugin_id_from_setting_storage_key(&setting.storage_key)
                         .is_some_and(|plugin_id| dialog.selected_plugin_ids.contains(&plugin_id))
                 })
                 .collect()
+            }
+            // Cloud Sync 缺席时不导出插件设置文件。
+            #[cfg(not(feature = "cloud-sync"))]
+            {
+                Vec::new()
+            }
         } else {
             Vec::new()
         };
@@ -2129,10 +2141,19 @@ impl WorkspaceApp {
             })
             .cloned()
             .collect::<Vec<_>>();
-        oxideterm_cloud_sync::plugin_settings::upsert_plugin_settings(
-            self.settings_store.path(),
-            &filtered,
-        )
+        #[cfg(feature = "cloud-sync")]
+        {
+            oxideterm_cloud_sync::plugin_settings::upsert_plugin_settings(
+                self.settings_store.path(),
+                &filtered,
+            )
+        }
+        // Cloud Sync 缺席时不落盘插件设置，返回 0 表示没有导入任何设置。
+        #[cfg(not(feature = "cloud-sync"))]
+        {
+            let _ = filtered;
+            Ok(0)
+        }
     }
 
     #[allow(dead_code)]

@@ -87,6 +87,8 @@ impl ToolGroup {
             Self::FileWrite => "file_write",
             Self::WorkspaceRead => "workspace_read",
             Self::WorkspaceEdit => "workspace_edit",
+            // 该变体始终保留：客户端授权记录按原样恢复，缺失它会让含
+            // cloud_sync 的持久化记录无法解码。
             Self::CloudSync => "cloud_sync",
         }
     }
@@ -125,6 +127,7 @@ impl ToolGroup {
             Self::FileWrite,
             Self::WorkspaceRead,
             Self::WorkspaceEdit,
+            #[cfg(feature = "cloud-sync")]
             Self::CloudSync,
         ]
     }

@@ -9,10 +9,12 @@ use crate::{
     auth::ToolGroup,
     handles::{
         AddonRef, ArtifactRef, AuditRef, CommandRef, ConnectionRef, DesktopRef, FileSessionRef,
-        ForwardRef, NodeRef, OperationRef, QuickCommandRef, RecordingRef, SyncPlanRef, TerminalRef,
-        TransferRef, UndoRef, WorkspaceRef,
+        ForwardRef, NodeRef, OperationRef, QuickCommandRef, RecordingRef, TerminalRef, TransferRef,
+        WorkspaceRef,
     },
 };
+#[cfg(feature = "cloud-sync")]
+use crate::handles::{SyncPlanRef, UndoRef};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +47,7 @@ pub struct CancelOperationArgs {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 /// Replays only the exact inverse operation retained behind an opaque undo handle.
+#[cfg(feature = "cloud-sync")]
 pub struct RevertArgs {
     pub undo_ref: UndoRef,
 }
@@ -590,6 +593,7 @@ pub struct ForgetCredentialArgs {
     pub slot: PublicCredentialSlot,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, JsonSchema, Serialize,
 )]
@@ -608,6 +612,7 @@ pub enum PublicSyncSection {
     PluginSettings,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PublicSyncConflictStrategy {
@@ -618,10 +623,12 @@ pub enum PublicSyncConflictStrategy {
     Rename,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncStatusArgs {}
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncSelection {
@@ -630,6 +637,7 @@ pub struct SyncSelection {
     pub sections: Option<Vec<PublicSyncSection>>,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncPullPreviewArgs {
@@ -639,6 +647,7 @@ pub struct SyncPullPreviewArgs {
     pub conflict_strategy: PublicSyncConflictStrategy,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncPublishPreviewArgs {
@@ -648,12 +657,14 @@ pub struct SyncPublishPreviewArgs {
     pub force: bool,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncApplyPlanArgs {
     pub sync_plan_ref: SyncPlanRef,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SyncRestoreArgs {
@@ -1655,6 +1666,7 @@ fn default_host_tool_limit() -> u32 {
     200
 }
 
+#[cfg(feature = "cloud-sync")]
 fn sync_selection_summary(selection: &SyncSelection) -> String {
     selection.sections.as_ref().map_or_else(
         || "configured".to_owned(),
@@ -1667,6 +1679,7 @@ pub enum PublicToolCall {
     RevokeAccess(RevokeAccessArgs),
     OperationState(OperationStateArgs),
     CancelOperation(CancelOperationArgs),
+    #[cfg(feature = "cloud-sync")]
     Revert(RevertArgs),
     BrowseConnections(BrowseConnectionsArgs),
     DescribeConnection(DescribeConnectionArgs),
@@ -1675,10 +1688,15 @@ pub enum PublicToolCall {
     CredentialStatus(CredentialStatusArgs),
     StoreCredential(StoreCredentialArgs),
     ForgetCredential(ForgetCredentialArgs),
+    #[cfg(feature = "cloud-sync")]
     SyncStatus(SyncStatusArgs),
+    #[cfg(feature = "cloud-sync")]
     SyncPullPreview(SyncPullPreviewArgs),
+    #[cfg(feature = "cloud-sync")]
     SyncPublishPreview(SyncPublishPreviewArgs),
+    #[cfg(feature = "cloud-sync")]
     SyncApplyPlan(SyncApplyPlanArgs),
+    #[cfg(feature = "cloud-sync")]
     SyncRestore(SyncRestoreArgs),
     ConnectNode(ConnectNodeArgs),
     InspectNode(InspectNodeArgs),
@@ -1762,6 +1780,7 @@ impl PublicToolCall {
             Self::RevokeAccess(_) => "mcp_revoke_access",
             Self::OperationState(_) => "mcp_operation",
             Self::CancelOperation(_) => "mcp_cancel_operation",
+            #[cfg(feature = "cloud-sync")]
             Self::Revert(_) => "mcp_revert",
             Self::BrowseConnections(_) => "connections_browse",
             Self::DescribeConnection(_) => "connections_describe",
@@ -1770,10 +1789,15 @@ impl PublicToolCall {
             Self::CredentialStatus(_) => "credentials_status",
             Self::StoreCredential(_) => "credentials_store",
             Self::ForgetCredential(_) => "credentials_forget",
+            #[cfg(feature = "cloud-sync")]
             Self::SyncStatus(_) => "sync_status",
+            #[cfg(feature = "cloud-sync")]
             Self::SyncPullPreview(_) => "sync_pull_preview",
+            #[cfg(feature = "cloud-sync")]
             Self::SyncPublishPreview(_) => "sync_publish_preview",
+            #[cfg(feature = "cloud-sync")]
             Self::SyncApplyPlan(_) => "sync_apply_plan",
+            #[cfg(feature = "cloud-sync")]
             Self::SyncRestore(_) => "sync_restore",
             Self::ConnectNode(_) => "nodes_connect",
             Self::InspectNode(_) => "nodes_inspect",
@@ -1855,14 +1879,16 @@ impl PublicToolCall {
             Self::RequestAccess(_)
             | Self::RevokeAccess(_)
             | Self::OperationState(_)
-            | Self::CancelOperation(_)
-            | Self::Revert(_) => ToolGroup::Basic,
+            | Self::CancelOperation(_) => ToolGroup::Basic,
+            #[cfg(feature = "cloud-sync")]
+            Self::Revert(_) => ToolGroup::Basic,
             Self::BrowseConnections(_) => ToolGroup::ConnectionDirectory,
             Self::DescribeConnection(_) => ToolGroup::ConnectionRead,
             Self::SaveConnection(_) | Self::RemoveConnection(_) => ToolGroup::ConnectionManage,
             Self::CredentialStatus(_) | Self::StoreCredential(_) | Self::ForgetCredential(_) => {
                 ToolGroup::CredentialManage
             }
+            #[cfg(feature = "cloud-sync")]
             Self::SyncStatus(_)
             | Self::SyncPullPreview(_)
             | Self::SyncPublishPreview(_)
@@ -1957,22 +1983,20 @@ impl PublicToolCall {
             Self::TransferStart(StartTransferArgs::Download { .. }) => &[ToolGroup::FileRead],
             Self::WorkspaceMount(_) => &[ToolGroup::FileRead],
             Self::WorkspaceApplyEdits(_) => &[ToolGroup::FileWrite],
+            #[cfg(feature = "cloud-sync")]
             Self::Revert(_) => &[ToolGroup::CloudSync],
             _ => &[],
         }
     }
 
     pub fn requires_approval(&self) -> bool {
-        matches!(
+        if matches!(
             self,
             Self::RequestAccess(_)
-                | Self::Revert(_)
                 | Self::SaveConnection(_)
                 | Self::RemoveConnection(_)
                 | Self::StoreCredential(_)
                 | Self::ForgetCredential(_)
-                | Self::SyncApplyPlan(_)
-                | Self::SyncRestore(_)
                 | Self::ConnectNode(_)
                 | Self::DisconnectNode(_)
                 | Self::OpenTerminal(_)
@@ -2002,7 +2026,18 @@ impl PublicToolCall {
                 | Self::FilesRemove(_)
                 | Self::TransferStart(StartTransferArgs::Upload { .. })
                 | Self::WorkspaceApplyEdits(_)
-        )
+        ) {
+            return true;
+        }
+        // 同步计划的应用与恢复在 Cloud Sync 缺席时不复存在。
+        #[cfg(feature = "cloud-sync")]
+        if matches!(
+            self,
+            Self::Revert(_) | Self::SyncApplyPlan(_) | Self::SyncRestore(_)
+        ) {
+            return true;
+        }
+        false
     }
 
     pub fn requires_explicit_app_approval(&self) -> bool {
@@ -2034,6 +2069,7 @@ impl PublicToolCall {
             ),
             Self::OperationState(args) => args.operation_ref.to_string(),
             Self::CancelOperation(args) => args.operation_ref.to_string(),
+            #[cfg(feature = "cloud-sync")]
             Self::Revert(args) => args.undo_ref.to_string(),
             Self::BrowseConnections(_) => "connection directory".to_owned(),
             Self::DescribeConnection(args) => args.connection_ref.to_string(),
@@ -2052,17 +2088,22 @@ impl PublicToolCall {
             Self::ForgetCredential(args) => {
                 format!("{} {:?}", args.connection_ref, args.slot)
             }
+            #[cfg(feature = "cloud-sync")]
             Self::SyncStatus(_) => "cloud sync state".to_owned(),
+            #[cfg(feature = "cloud-sync")]
             Self::SyncPullPreview(args) => format!(
                 "cloud sync pull preview sections={}",
                 sync_selection_summary(&args.selection)
             ),
+            #[cfg(feature = "cloud-sync")]
             Self::SyncPublishPreview(args) => format!(
                 "cloud sync publish preview sections={} force={}",
                 sync_selection_summary(&args.selection),
                 args.force
             ),
+            #[cfg(feature = "cloud-sync")]
             Self::SyncApplyPlan(args) => args.sync_plan_ref.to_string(),
+            #[cfg(feature = "cloud-sync")]
             Self::SyncRestore(args) => args.undo_ref.to_string(),
             Self::ConnectNode(args) => args.connection_ref.to_string(),
             Self::InspectNode(args) => args.node_ref.to_string(),

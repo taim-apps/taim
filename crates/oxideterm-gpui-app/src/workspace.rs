@@ -10,7 +10,10 @@ mod audit;
 mod background_tasks;
 mod breadcrumb_scroll;
 mod browser_behavior;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync;
+#[cfg(not(feature = "cloud-sync"))]
+mod cloud_sync_stub;
 mod command_palette;
 mod connection_monitor;
 mod delivery;
@@ -400,8 +403,11 @@ const AI_PROVIDER_CARD_LIST_OVERSCAN: usize = 3;
 const AI_MCP_SERVER_LIST_INITIAL_ITEM_COUNT: usize = 0;
 const AI_MCP_SERVER_LIST_ESTIMATED_HEIGHT: f32 = 156.0;
 const AI_MCP_SERVER_LIST_OVERSCAN: usize = 4;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_SECTION_LIST_INITIAL_ITEM_COUNT: usize = 7;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_SECTION_LIST_ESTIMATED_HEIGHT: f32 = 240.0;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_SECTION_LIST_OVERSCAN: usize = 1;
 const FORWARDS_SECTION_LIST_INITIAL_ITEM_COUNT: usize = 5;
 const FORWARDS_SECTION_LIST_ESTIMATED_HEIGHT: f32 = 180.0;
@@ -437,11 +443,17 @@ const OXIDE_IMPORT_FORWARD_DETAIL_LIST_OVERSCAN: usize = 6;
 const OXIDE_IMPORT_NAME_GROUP_LIST_INITIAL_ITEM_COUNT: usize = 0;
 const OXIDE_IMPORT_NAME_GROUP_LIST_ESTIMATED_HEIGHT: f32 = 28.0;
 const OXIDE_IMPORT_NAME_GROUP_LIST_OVERSCAN: usize = 6;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_ROLLBACK_BACKUP_LIST_INITIAL_ITEM_COUNT: usize = 0;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_ROLLBACK_BACKUP_LIST_ESTIMATED_HEIGHT: f32 = 72.0;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_ROLLBACK_BACKUP_LIST_OVERSCAN: usize = 4;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_HISTORY_LIST_INITIAL_ITEM_COUNT: usize = 0;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_HISTORY_LIST_ESTIMATED_HEIGHT: f32 = 72.0;
+#[cfg(feature = "cloud-sync")]
 const CLOUD_SYNC_HISTORY_LIST_OVERSCAN: usize = 4;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1125,8 +1137,12 @@ pub(crate) struct WorkspaceApp {
     _graphics_subscription: Subscription,
     host_tools: Entity<HostToolsEntity>,
     _host_tools_subscription: Subscription,
+    // Cloud Sync 移出默认构建时不存在该实体，调用点同步条件编译。
+    #[cfg(feature = "cloud-sync")]
     cloud_sync: Entity<cloud_sync::CloudSyncWorkspaceEntity>,
+    #[cfg(feature = "cloud-sync")]
     _cloud_sync_observation: Subscription,
+    #[cfg(feature = "cloud-sync")]
     _cloud_sync_subscription: Subscription,
     i18n: I18n,
     tokens: ThemeTokens,

@@ -10,6 +10,15 @@ version = "0.0.1"
 [features]
 default = ["plugin-wasm-runtime"]
 plugin-wasm-runtime = ["oxideterm-plugin-host-api/wasm-runtime"]
+# Cloud Sync 移出默认构建：八种同步后端与 Taim 的隐私叙事相悖，
+# 且会稀释 E2EE 保险库同步的定位。两个 crate 保留在 workspace，
+# 开启 feature 可编出带该功能的完整产物。
+cloud-sync = [
+  "dep:oxideterm-cloud-sync",
+  "dep:oxideterm-gpui-cloud-sync",
+  "oxideterm-public-mcp/cloud-sync",
+  "oxideterm-settings-model/cloud-sync",
+]
 # Compile-time switch for App Store submission. Hides the in-app self-update
 # entry points (Settings → Help update footer, update toast, dock/tray
 # "Check for Updates" label, post-startup update confirmation) while keeping
@@ -60,14 +69,14 @@ oxideterm-acp-host-tools = { path = "../oxideterm-acp-host-tools" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
 oxideterm-ble = { path = "../oxideterm-ble" }
 oxideterm-app-lock = { path = "../oxideterm-app-lock" }
-oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync" }
+oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", optional = true }
 oxideterm-connection-monitor = { path = "../oxideterm-connection-monitor" }
 oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-desktop-presence = { path = "../oxideterm-desktop-presence" }
 oxideterm-editor-core = { path = "../oxideterm-editor-core" }
 oxideterm-forwarding = { path = "../oxideterm-forwarding" }
-oxideterm-gpui-cloud-sync = { path = "../oxideterm-gpui-cloud-sync" }
+oxideterm-gpui-cloud-sync = { path = "../oxideterm-gpui-cloud-sync", optional = true }
 oxideterm-gpui-editor = { path = "../oxideterm-gpui-editor" }
 oxideterm-gpui-ide = { path = "../oxideterm-gpui-ide" }
 oxideterm-gpui-markdown = { path = "../oxideterm-gpui-markdown" }

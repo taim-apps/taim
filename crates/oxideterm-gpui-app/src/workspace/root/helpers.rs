@@ -925,6 +925,7 @@ impl WorkspaceApp {
         // Cloud Sync provider/config selects are Radix-like transient popovers;
         // a modal boundary must release both the open menu and the trigger
         // focus owner so keyboard rings do not leak behind the dialog.
+        #[cfg(feature = "cloud-sync")]
         self.cloud_sync.update(cx, |cloud_sync, cx| {
             let open_changed = cloud_sync.view.open_select.take().is_some();
             let focus_changed = cloud_sync.view.focused_select.take().is_some();
@@ -961,6 +962,7 @@ impl WorkspaceApp {
             self.close_new_connection_select(cx);
             changed = true;
         }
+        #[cfg(feature = "cloud-sync")]
         if self.cloud_sync.update(cx, |cloud_sync, cx| {
             let open_changed = cloud_sync.view.open_select.take().is_some();
             if open_changed {
