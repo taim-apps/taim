@@ -1625,6 +1625,7 @@ name = "cloud-ai"
 version = "2.3.2"
 dependencies = [
  "anyhow",
+ "chrono",
  "handle-api-client",
  "oxideterm-ai",
  "oxideterm-network-proxy",
@@ -1633,6 +1634,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+ "token-store",
  "tokio",
  "zeroize",
 ]

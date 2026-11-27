@@ -439,3 +439,150 @@ fn managed_embedding_roots_tolerate_a_trailing_slash() {
         "https://api.taim.app/app-api/ai/v1/embedding-models"
     );
 }
+
+/// 托管客户端必须真的把请求发出去，并带上认证与租户头。
+///
+/// 托管客户端在渲染期被调用，而 `reqwest` 的 `build()` 会同步加载系统原生根证书库，
+/// macOS 上单次 0.7–3.5 秒。每次新建客户端会把整个 UI 事件循环卡住；复用代理
+/// 运行时的池化客户端后，这条路径不再重建传输状态。
+///
+/// 这里断言的是可观察行为：托管客户端发出的请求确实到达服务端，并带着
+/// `tenant-id` 与 `Authorization` 头——认证中间件与租户中间件都挂上了。
+#[tokio::test]
+async fn the_managed_client_sends_requests_with_the_tenant_and_auth_headers() {
+    let _guard = session_lock().lock().await;
+    let blob = token_store::SessionBlob {
+        token: zeroize::Zeroizing::new("managed-access-token".into()),
+        refresh_token: None,
+        expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        issued_at: chrono::Utc::now(),
+        tenant_id: 162,
+    };
+    // 写不进钥匙串也不影响本用例：中间件读的是内存里的会话。
+    let _ = token_store::install_session(&blob);
+
+    let (base, server) = serve_one_request_head().await;
+    let client = crate::build_managed_client(162).expect("the managed client must build");
+
+    let _ = client
+        .get(&base)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .expect("the request must reach the server");
+    let head = server.await.expect("server task must finish");
+
+    assert!(
+        head.to_ascii_lowercase().contains("tenant-id: 162"),
+        "托管请求必须带租户头,实际请求头: {head}"
+    );
+    assert!(
+        head.to_ascii_lowercase()
+            .contains("authorization: bearer managed-access-token"),
+        "托管请求必须带当前会话令牌,实际请求头: {head}"
+    );
+
+    // 复位:会话存储是进程级共享量。
+    let _ = token_store::clear();
+}
+
+/// 令牌轮转后，同一个托管客户端必须带新令牌。
+///
+/// 认证中间件逐请求从 `token-store` 读当前令牌，因此缓存或复用 HTTP 客户端
+/// 都不影响令牌轮转——这一条正是「复用客户端」的前提。
+#[tokio::test]
+async fn the_managed_client_carries_the_rotated_token_without_being_rebuilt() {
+    let _guard = session_lock().lock().await;
+    let client = crate::build_managed_client(162).expect("the managed client must build");
+
+    let install = |token: &str| {
+        token_store::SessionBlob {
+            token: zeroize::Zeroizing::new(token.into()),
+            refresh_token: None,
+            expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            issued_at: chrono::Utc::now(),
+            tenant_id: 162,
+        }
+    };
+    let _ = token_store::install_session(&install("first-token"));
+
+    let (first_base, first_server) = serve_one_request_head().await;
+    let _ = client
+        .get(&first_base)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .expect("the request must reach the server");
+    let first_head = first_server.await.expect("server task must finish");
+    assert!(
+        first_head
+            .to_ascii_lowercase()
+            .contains("authorization: bearer first-token"),
+        "首次请求必须带首次安装的令牌,实际请求头: {first_head}"
+    );
+
+    // 轮转令牌：同一个客户端对象，不重建。
+    let _ = token_store::install_session(&install("rotated-token"));
+
+    let (second_base, second_server) = serve_one_request_head().await;
+    let _ = client
+        .get(&second_base)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .expect("the request must reach the server");
+    let second_head = second_server.await.expect("server task must finish");
+
+    assert!(
+        second_head
+            .to_ascii_lowercase()
+            .contains("authorization: bearer rotated-token"),
+        "令牌轮转后同一客户端必须带新令牌,实际请求头: {second_head}"
+    );
+    assert!(
+        !second_head.to_ascii_lowercase().contains("first-token"),
+        "轮转后不得继续携带旧令牌,实际请求头: {second_head}"
+    );
+
+    let _ = token_store::clear();
+}
+
+/// 起一个只读一行请求头就应答的最小 HTTP 服务,返回基地址与收到的请求头。
+async fn serve_one_request_head() -> (String, tokio::task::JoinHandle<String>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind an ephemeral port");
+    let addr = listener.local_addr().expect("read the bound address");
+    let handle = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept one request");
+        let mut buf = [0u8; 4096];
+        let mut head = String::new();
+        // 头是分块到达的:读到空行(请求头结束)为止。
+        loop {
+            let n = stream.read(&mut buf).await.expect("read the request head");
+            if n == 0 {
+                break;
+            }
+            head.push_str(&String::from_utf8_lossy(&buf[..n]));
+            if head.contains("\r\n\r\n") {
+                break;
+            }
+        }
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            .await;
+        let _ = stream.flush().await;
+        head
+    });
+    (format!("http://{addr}"), handle)
+}
+
+/// 会话存储的串行锁。
+///
+/// `token-store` 的当前会话是**进程级**的全局量：两个用例各自装上会话再清理，
+/// 并行跑时一个用例的清理会把另一个用例刚装上的会话抹掉。
+fn session_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}

@@ -2,15 +2,20 @@ use handle_api_client::client::{AuthHeaderMiddleware, TenantHeaderMiddleware};
 
 use crate::catalog::{BackendModelCatalog, CloudAiError};
 
-/// 托管客户端：代理连接池 + 逐请求认证中间件；token 轮转免重建。
+/// 托管客户端：复用应用级连接池 + 逐请求认证中间件；token 轮转免重建。
 /// 认证归调用方组装，传输只选用，不解释中间件内容。
 pub fn build_managed_client(
     tenant_id: u64,
 ) -> anyhow::Result<reqwest_middleware::ClientWithMiddleware> {
-    let raw = oxideterm_network_proxy::application_http_client_builder()
-        // 长流不能用 15s 客户端级超时；请求级仍可覆盖。
-        .map(|builder| builder.timeout(std::time::Duration::from_secs(3600)))
-        .and_then(|builder| builder.build().map_err(Into::into))
+    // 复用代理运行时的池化客户端，而不是为托管路径另建一个：`reqwest` 在
+    // `build()` 里会同步加载系统原生根证书库，macOS 上单次 0.7–3.5 秒。
+    // 托管路径在渲染期被调用，另建客户端会把整个 UI 事件循环卡住。池化客户端
+    // 随应用启动装好，代理策略变更时由代理运行时整体替换，因此策略仍然生效。
+    //
+    // 池化客户端没有客户端级超时，但托管路径的每个请求都自带请求级超时
+    // （流式 3600 秒、目录 20 秒、向量 120 秒），请求级超时覆盖客户端级，
+    // 长流不会因此被掐断。
+    let raw = oxideterm_network_proxy::application_http_client()
         .map_err(|error: oxideterm_network_proxy::ApplicationProxyError| {
             anyhow::anyhow!("failed to acquire managed AI client: {error}")
         })?;
