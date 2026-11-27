@@ -75,6 +75,45 @@ impl TextInputViewport {
             .position_for_index(index)
     }
 
+    /// The character index of the given UTF-8 byte boundary in the painted
+    /// string.
+    ///
+    /// A secret field paints one bullet per character while a plaintext field
+    /// paints the value itself, so the painted string is the only place that
+    /// knows how many characters a byte offset stands for: a bullet is three
+    /// UTF-8 bytes wide, a digit is one. Callers get the count instead of the
+    /// text so a plaintext field's content stays inside the viewport.
+    pub fn char_index_for_byte_index(&self, byte_index: usize) -> Option<usize> {
+        let state = self.state.borrow();
+        let layout = state.layout.as_ref()?;
+        let painted = layout.text();
+        let mut count = 0;
+        for (index, _) in painted.char_indices() {
+            if index >= byte_index {
+                break;
+            }
+            count += 1;
+        }
+        Some(count)
+    }
+
+    /// The UTF-8 byte index of the given character index in the painted string.
+    ///
+    /// The counterpart of [`Self::char_index_for_byte_index`]: it answers where
+    /// a character sits in the painted string without handing the content out.
+    pub fn byte_index_for_char_index(&self, char_index: usize) -> Option<usize> {
+        let state = self.state.borrow();
+        let layout = state.layout.as_ref()?;
+        let painted = layout.text();
+        Some(
+            painted
+                .char_indices()
+                .nth(char_index)
+                .map(|(index, _)| index)
+                .unwrap_or(painted.len()),
+        )
+    }
+
     /// Gives the platform IME the same caret rectangle used by the input painter.
     pub fn caret_bounds_for_byte_index(
         &self,

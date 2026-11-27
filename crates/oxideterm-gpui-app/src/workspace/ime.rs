@@ -925,19 +925,29 @@ impl InputHandler for WorkspaceInputHandler {
                     Some(draft) => byte_index_for_utf16(draft.as_str(), range_utf16.end),
                     None => {
                         let visible_text = view.ime_text_with_marked_text_for_target(target, cx)?;
-                        let secret = ime_geometry_uses_secret_mask(target);
-                        let visual_offset = text_input_visual_range(
-                            &visible_text,
-                            secret,
-                            range_utf16.end..range_utf16.end,
-                        )
-                        .end;
-                        let display = if secret {
-                            text_input_secret_mask(&visible_text)
+                        if ime_geometry_uses_secret_mask(target) {
+                            // A secret field paints one glyph per real
+                            // character, whether that glyph is a bullet or the
+                            // character itself, so the character index in the
+                            // painted string is the one the projection
+                            // carries. Masking the projection a second time
+                            // would count three bytes per bullet that is
+                            // already three bytes wide.
+                            let char_index = text_input_visual_range(
+                                &visible_text,
+                                true,
+                                range_utf16.end..range_utf16.end,
+                            )
+                            .end;
+                            viewport
+                                .byte_index_for_char_index(char_index)
+                                .unwrap_or_else(|| {
+                                    let display = text_input_secret_mask(&visible_text);
+                                    byte_index_for_utf16(&display, char_index)
+                                })
                         } else {
-                            visible_text
-                        };
-                        byte_index_for_utf16(&display, visual_offset)
+                            byte_index_for_utf16(&visible_text, range_utf16.end)
+                        }
                     }
                 };
                 if let Some(caret_bounds) = viewport.caret_bounds_for_byte_index(
@@ -1885,11 +1895,26 @@ impl WorkspaceApp {
                     .ime_text_with_marked_text_for_target(target, cx)
                     .unwrap_or_else(|| text.clone());
                 if ime_geometry_uses_secret_mask(target) {
-                    let display = text_input_secret_mask(&visible_text);
-                    let count = display
-                        [..floor_char_boundary(&display, byte_index.min(display.len()))]
-                        .chars()
-                        .count();
+                    // A secret field paints one glyph per character, but the
+                    // glyph is a bullet while the field is masked and the
+                    // character itself while it is shown. The painted string
+                    // therefore decides what a byte offset stands for: a
+                    // bullet is three UTF-8 bytes wide and a digit is one, so
+                    // measuring a plaintext layout against the bullet
+                    // projection would land the caret at a third of the
+                    // clicked position.
+                    let count = viewport
+                        .char_index_for_byte_index(byte_index)
+                        .unwrap_or_else(|| {
+                            let display = text_input_secret_mask(&visible_text);
+                            display
+                                [..floor_char_boundary(
+                                    &display,
+                                    byte_index.min(display.len()),
+                                )]
+                                .chars()
+                                .count()
+                        });
                     return Some(utf16_offset_for_char_index(&visible_text, count));
                 }
                 return Some(utf16_offset_for_byte_index(

@@ -1301,6 +1301,77 @@ mod tests {
         });
     }
 
+    /// 明文与掩码两种渲染下，鼠标点击都必须落在点到的那个字符上。
+    ///
+    /// 加密口令的输入框带一个明文/掩码切换按钮，两种渲染的排布基准不同：
+    /// 掩码的 `•` 占三个字节，明文一个字符占一个字节。命中换算若一律按
+    /// 掩码基准量，就会把点击位置算成三分之一——20 个字符的口令只能点到
+    /// 第 6 个。方向键与双击不走像素换算，所以它们看起来一直正常。
+    ///
+    /// 点击坐标取自输入框自己排布出来的字形位置，不写死字宽：字体或字号
+    /// 一变，硬编码的坐标就会指向别的字符，用例也就失去意义。
+    #[gpui::test]
+    fn clicking_a_passphrase_lands_on_the_clicked_character(cx: &mut gpui::TestAppContext) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        let target = WorkspaceImeTarget::Settings(SettingsInput::VaultNewPassword);
+        let password = "12345678901234567890";
+
+        for visible in [false, true] {
+            workspace.update(cx, |workspace, _cx| {
+                workspace.account = Some(signed_in_account_state());
+                workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+                workspace.vault_gate.dialog = Some(super::super::vault_gate::VaultDialog::Setup);
+                workspace.focused_settings_input = Some(SettingsInput::VaultNewPassword);
+                workspace.settings_input_draft = password.to_string();
+                workspace.vault_gate.visible_inputs.clear();
+                if visible {
+                    workspace
+                        .vault_gate
+                        .toggle_input_visibility(SettingsInput::VaultNewPassword);
+                }
+            });
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+
+            // 第 12 个字符的字形位置，两种渲染都由输入框自己算出来。
+            // 明文下它是第 12 个字节，掩码下是第 36 个字节：掩码的
+            // `•` 占三个字节。
+            let click_x = workspace.read_with(cx, |workspace, _| {
+                let viewport = workspace.text_input_anchors.viewport(target.anchor_id());
+                let byte = viewport
+                    .byte_index_for_char_index(12)
+                    .expect("输入框必须已排布");
+                viewport
+                    .position_for_byte_index(byte)
+                    .expect("输入框必须已排布")
+                    .x
+            });
+            let bounds = workspace.read_with(cx, |workspace, _| {
+                workspace
+                    .text_input_anchors
+                    .get(target.anchor_id())
+                    .expect("对话框输入框必须已布局")
+                    .bounds
+            });
+            cx.simulate_click(
+                gpui::point(click_x, bounds.center().y),
+                gpui::Modifiers::default(),
+            );
+            workspace.read_with(cx, |workspace, cx| {
+                let range = workspace
+                    .ime_selection_range_for_target(target, cx)
+                    .expect("点击必须给出光标位置");
+                assert!(
+                    (11..=12).contains(&range.start),
+                    "visible={visible} 时点击第 12 个字符，光标必须落在那里，实际在 {:?}",
+                    range
+                );
+            });
+        }
+    }
+
     /// 取消设置提示只是本次行为：不写任何持久标记。
     ///
     /// 用户没勾「下次不再弹」就取消，说明他下次还愿意被问——下次照旧弹。
