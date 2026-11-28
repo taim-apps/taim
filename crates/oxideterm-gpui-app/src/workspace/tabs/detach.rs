@@ -856,7 +856,7 @@ impl WorkspaceApp {
         // The workspace owns at most one return relay. A generation check keeps
         // a stale cleanup task from removing a newer user-initiated handoff.
         cx.spawn(async move |weak, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = weak.update(cx, |workspace, cx| {
                 if workspace
                     .detached_tab_return_handoff

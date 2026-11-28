@@ -284,7 +284,7 @@ impl WorkspaceApp {
         });
         self.audit.recordings.playback_task = Some(cx.spawn(async move |weak, cx| {
             loop {
-                Timer::after(Duration::from_millis(16)).await;
+                cx.background_executor().timer(Duration::from_millis(16)).await;
                 let Ok(request) = weak.update(cx, |this, cx| {
                     let Some(player) = this.audit.recordings.player.as_mut() else {
                         return None;

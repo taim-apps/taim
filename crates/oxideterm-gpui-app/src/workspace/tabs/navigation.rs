@@ -1202,7 +1202,7 @@ impl WorkspaceApp {
             width: bounds.end - bounds.start,
             visual_index,
             was_active: Some(tab.id) == self.active_tab_id(cx),
-            started_at: Instant::now(),
+            started_at: cx.background_executor().now(),
         })
     }
 
@@ -1219,10 +1219,10 @@ impl WorkspaceApp {
             return;
         }
         let tab_id = exiting_visual.tab_id;
-        exiting_visual.started_at = Instant::now();
+        exiting_visual.started_at = cx.background_executor().now();
         self.main_window_tabs.exiting_tabs.push(exiting_visual);
         cx.spawn(async move |weak, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = weak.update(cx, |this, cx| {
                 let Some(position) = this
                     .main_window_tabs

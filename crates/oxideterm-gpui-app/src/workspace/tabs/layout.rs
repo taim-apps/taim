@@ -77,6 +77,7 @@ impl TabStripLayout {
 
 impl WorkspaceApp {
     pub(super) fn tab_strip_layout(&self, window: &Window, cx: &App) -> TabStripLayout {
+        let now = cx.background_executor().now();
         let mut layout = TabStripLayout {
             items: self
                 .main_tabs(cx)
@@ -111,7 +112,7 @@ impl WorkspaceApp {
             .enumerate()
             .map(|(index, tab)| {
                 let width = if self.tokens.motion.spatial_enabled {
-                    tab.width * tab.exit_visibility(&self.tokens)
+                    tab.width * tab.exit_visibility(&self.tokens, now)
                 } else {
                     tab.width
                 };
@@ -204,7 +205,9 @@ impl WorkspaceApp {
 }
 
 impl ExitingTabVisual {
-    pub(super) fn exit_visibility(&self, tokens: &oxideterm_theme::ThemeTokens) -> f32 {
+    /// 退场进度由 GPUI 调度器时钟驱动，与动效时长共用同一时间源，
+    /// 测试里推进虚拟时钟即可确定地落在动画中点。
+    pub(super) fn exit_visibility(&self, tokens: &oxideterm_theme::ThemeTokens, now: Instant) -> f32 {
         let duration = oxideterm_gpui_ui::motion::duration(
             tokens,
             oxideterm_gpui_ui::motion::MotionDuration::Control,
@@ -212,8 +215,9 @@ impl ExitingTabVisual {
         if duration.is_zero() {
             return 0.0;
         }
+        let elapsed = now.saturating_duration_since(self.started_at);
         1.0 - oxideterm_gpui_ui::motion::ease_in_out_cubic(
-            self.started_at.elapsed().as_secs_f32() / duration.as_secs_f32(),
+            elapsed.as_secs_f32() / duration.as_secs_f32(),
         )
     }
 }
@@ -453,7 +457,7 @@ mod tests {
                     oxideterm_gpui_ui::motion::MotionDuration::Control,
                 );
                 workspace.main_window_tabs.exiting_tabs[0].started_at =
-                    Instant::now() - duration / 2;
+                    cx.background_executor().now() - duration / 2;
             });
             window.draw(cx).clear(cx);
         });
@@ -471,7 +475,8 @@ mod tests {
                     &workspace.tokens,
                     oxideterm_gpui_ui::motion::MotionDuration::Control,
                 );
-                workspace.main_window_tabs.exiting_tabs[0].started_at = Instant::now() - duration;
+                workspace.main_window_tabs.exiting_tabs[0].started_at =
+                    cx.background_executor().now() - duration;
                 workspace.tokens.motion.enabled = false;
                 workspace.tab_host.update(cx, |host, _| {
                     host.insert_and_select_main_tab(Tab {

@@ -635,16 +635,20 @@ which preserves upstream behavior. Keep the clamping and edge-range unit test;
 this patch prevents empty edges during fast scrolling without changing the
 list's ownership of scrolling.
 
-### Timer and Corner compatibility exports
+### Corner compatibility export
 
-`crates/gpui-ce/gpui/src/gpui.rs` temporarily re-exports:
+`crates/gpui-ce/gpui/src/gpui.rs` temporarily re-exports `geometry::Anchor` as
+`gpui::Corner` for existing anchored overlays.
 
-- `smol::Timer` as `gpui::Timer` for existing asynchronous delays;
-- `geometry::Anchor` as `gpui::Corner` for existing anchored overlays.
+This alias is a migration compatibility layer, not a new GPUI abstraction.
+Remove it only after all OxideTerm call sites have moved to the GPUI-CE API
+and the full workspace builds without it.
 
-These aliases are migration compatibility layers, not new GPUI abstractions.
-Remove either alias only after all OxideTerm call sites have moved to the
-GPUI-CE API and the full workspace builds without it.
+The former `smol::Timer` re-export was removed once every OxideTerm delay had
+moved to `BackgroundExecutor::timer`. That timer is owned by the GPUI
+scheduler, so it shares the test scheduler's clock and never wakes a task from
+a foreign thread; `smol::Timer` was driven by the `async-io` reactor thread and
+broke test determinism.
 
 ## Product-Owned Remote Desktop Integration
 

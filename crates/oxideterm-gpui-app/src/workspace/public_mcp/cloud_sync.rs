@@ -300,7 +300,7 @@ impl WorkspaceApp {
                 let summary=match prepared.summary(){Ok(summary)=>summary,Err(error)=>{workspace.fail_public_mcp_sync_action("sync",&error.to_string(),request,cx);return;}};
                 workspace.cloud_sync.update(cx,|cloud_sync,_|cloud_sync.controller.store.state_mut().secret_hints=hints);
                 let plan_ref=workspace.public_mcp.insert_sync_plan(PublicMcpSyncPlan {client_ref:request.client_ref.clone(),created_at:Instant::now(),local_state,sections:sections.clone(),kind:PublicMcpSyncPlanKind::Causal(prepared)});
-                cx.spawn(async move |workspace,cx| {gpui::Timer::after(SYNC_PLAN_TTL).await;let _=workspace.update(cx,|workspace,_|workspace.public_mcp.expire_sync_handles());}).detach();
+                cx.spawn(async move |workspace,cx| {cx.background_executor().timer(SYNC_PLAN_TTL).await;let _=workspace.update(cx,|workspace,_|workspace.public_mcp.expire_sync_handles());}).detach();
                 finish_serialized(request,json!({"sync_plan_ref":plan_ref,"sections":sections,"mode":"causal_merge","changed_fields":summary.changed_fields,"conflicts":summary.conflicts.len(),"upgrading":summary.upgrading,"requires_confirmation":true}));
             });
         }).detach();

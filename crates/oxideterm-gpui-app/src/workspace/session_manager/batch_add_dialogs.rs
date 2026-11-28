@@ -151,7 +151,7 @@ impl SessionManagerState {
             return true;
         }
         self.batch_add_exit_task = Some(cx.spawn(async move |session_manager, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = session_manager.update(cx, |session_manager, cx| {
                 session_manager.finish_batch_add_dialog_exit(generation, cx);
             });

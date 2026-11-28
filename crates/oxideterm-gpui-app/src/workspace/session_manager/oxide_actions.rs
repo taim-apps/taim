@@ -313,7 +313,7 @@ impl SessionManagerState {
             return true;
         }
         self.import_dialog_exit_task = Some(cx.spawn(async move |session_manager, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = session_manager.update(cx, |session_manager, cx| {
                 session_manager.finish_import_dialog_exit(generation, cx);
             });
@@ -352,7 +352,7 @@ impl SessionManagerState {
             return true;
         }
         self.export_dialog_exit_task = Some(cx.spawn(async move |session_manager, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = session_manager.update(cx, |session_manager, cx| {
                 session_manager.finish_export_dialog_exit(generation, cx);
             });
@@ -494,7 +494,7 @@ impl SessionManagerState {
             return;
         };
         self.dialog_auto_close_task = Some(cx.spawn(async move |session_manager, cx| {
-            Timer::after(delay).await;
+            cx.background_executor().timer(delay).await;
             let _ = session_manager.update(cx, |session_manager, cx| {
                 let should_close =
                     session_manager

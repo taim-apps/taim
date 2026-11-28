@@ -665,7 +665,7 @@ impl WorkspaceApp {
             .w(px(width))
             .flex_none()
             .overflow_hidden()
-            .opacity(exiting.exit_visibility(&self.tokens))
+            .opacity(exiting.exit_visibility(&self.tokens, cx.background_executor().now()))
             .child(tab)
             .into_any_element()
     }

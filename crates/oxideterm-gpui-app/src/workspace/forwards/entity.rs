@@ -387,7 +387,7 @@ impl ForwardingWorkspaceEntity {
     fn schedule_sampling(&mut self, generation: u64, cx: &mut Context<Self>) {
         self.sampling_task = Some(cx.spawn(async move |entity, cx| {
             loop {
-                Timer::after(FORWARDS_SAMPLING_TICK_INTERVAL).await;
+                cx.background_executor().timer(FORWARDS_SAMPLING_TICK_INTERVAL).await;
                 let keep_running = entity
                     .update(cx, |entity, cx| entity.apply_sampling_tick(generation, cx))
                     .unwrap_or(false);

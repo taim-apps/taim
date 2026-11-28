@@ -212,7 +212,7 @@ impl WorkspaceApp {
         // cannot emit a semantic prompt event for them. Debounce ordinary
         // output and let the workspace inspect the current input block.
         self.privilege_prompt_sync_task = Some(cx.spawn(async move |workspace, cx| {
-            gpui::Timer::after(std::time::Duration::from_millis(150)).await;
+            cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
             let _ = workspace.update(cx, |workspace, cx| {
                 workspace.privilege_prompt_sync_task = None;
                 if workspace.sync_active_privilege_prompt_inline_hint(cx) {

@@ -18,7 +18,7 @@ impl WorkspaceApp {
         // The workspace retains this timer; it cannot keep a terminal or SSH transport alive.
         self.public_mcp.history_cleanup = Some(cx.spawn(async move |workspace, cx| {
             loop {
-                gpui::Timer::after(Duration::from_secs(15)).await;
+                cx.background_executor().timer(Duration::from_secs(15)).await;
                 if workspace
                     .update(cx, |_, _| store.lock().expire(Instant::now()))
                     .is_err()

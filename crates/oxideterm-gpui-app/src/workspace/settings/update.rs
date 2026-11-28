@@ -1103,7 +1103,7 @@ impl WorkspaceApp {
         // process out of the way. Delay one frame so the final toast/state can
         // render before GPUI begins app shutdown.
         cx.spawn(async move |weak, cx| {
-            Timer::after(std::time::Duration::from_millis(750)).await;
+            cx.background_executor().timer(std::time::Duration::from_millis(750)).await;
             let _ = weak.update(cx, |workspace, cx| {
                 workspace.quit_after_confirmation(cx);
             });

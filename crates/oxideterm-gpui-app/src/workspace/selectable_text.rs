@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, Hsla, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Pixels, Point, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, StyledText, TextLayout, TextRun, Timer, Window, div, font,
+    StatefulInteractiveElement, Styled, StyledText, TextLayout, TextRun, Window, div, font,
     prelude::FluentBuilder, px, rgb,
 };
 use oxideterm_gpui_ui::{
@@ -188,7 +188,7 @@ impl WorkspaceApp {
         }
         self.selectable_text_autoscroll_scheduled = true;
         cx.spawn(async move |weak, cx| {
-            Timer::after(Duration::from_millis(16)).await;
+            cx.background_executor().timer(Duration::from_millis(16)).await;
             let _ = weak.update(cx, |this, cx| {
                 this.selectable_text_autoscroll_scheduled = false;
                 let Some(position) = this.selectable_text_autoscroll_position else {
