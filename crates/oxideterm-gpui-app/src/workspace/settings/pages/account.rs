@@ -1,11 +1,15 @@
 // Settings → Account 页面。形态严格对齐 `taim-doc/帐号页/Account-MVP.md` §3:
 //
-// - 三张卡片:账号卡 + AI 用量卡 + 端到端加密卡
+// - 四张卡片:账号卡 + Taim Pro 订阅卡 + AI 用量卡 + 端到端加密卡
 // - 已登录态:`sign_in_with_apple` 标签 + `signed_in` 徽标(顶行)+ email / Member ID 行
 //   + `session_restore_hint` 副文案 + `logout` 按钮(独占末行)
 // - 未登录态:`sign_in_with_apple` 按钮(触发 `begin_taim_member_sign_in`)+ `signed_out` 徽标
 // - 登录中:按钮置灰 + 文本切换到 `signing_in`(URL 状态由 `signin_task` 单源决定)
 // - 错误回退:不弹本卡内模态,复用既有的 `SignInOutcome` 通知中心(§5 硬约束 S-3 / §8)
+//
+// 订阅、订阅派生的额度、单独购买的额度包是三件独立的事,分别落在三张卡上:
+// 订阅决定 Pro 权益,额度批次决定云端 AI 可用性,额度包是一次性商品。
+// 混在一列里会让用户分不清自己看到的是哪一条。
 //
 // 状态读取:登录态来自 `AccountState::is_signed_in()`,单一真相源;
 // 这里不再发起任何 `fetch_account_info` 类的网络请求 —— 取数由
@@ -34,12 +38,14 @@ impl WorkspaceApp {
         section_index: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // 账号卡片(section 0)与余额卡片(section 1);越界索引直接落空,
+        // 账号卡片(section 0)、订阅卡片(section 1)、AI 用量卡片(section 2)
+        // 与端到端加密卡片(section 3);越界索引直接落空,
         // 避免 `for` 循环里渲染尾部空元素。
         match section_index {
             0 => self.account_card(cx),
-            1 => self.balance_card(cx),
-            2 => self.vault_card(cx),
+            1 => self.subscription_card(cx),
+            2 => self.balance_card(cx),
+            3 => self.vault_card(cx),
             _ => div().into_any_element(),
         }
     }
@@ -103,8 +109,225 @@ impl WorkspaceApp {
         self.settings_card("settings_view.account.section_title", "", rows)
     }
 
-    /// AI 用量卡片。按额度批次逐条列出「已用 X% · 到期 YYYY-MM-DD」，
-    /// 下面挂"购买 AI 包"与"恢复购买"两个入口。
+    /// Taim Pro 订阅卡片。
+    ///
+    /// 订阅与额度是**两路独立信号**：订阅决定 Pro 权益（端到端加密云同步等），
+    /// 额度决定云端 AI 可用性。单独买 AI 包的人额度充足但没有订阅，
+    /// 因此订阅状态必须独立成卡，不能混进额度批次里。
+    ///
+    /// 未登录时整段不渲染：没有账号就没有订阅可查。
+    fn subscription_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(AccountState::is_signed_in);
+        if !signed_in {
+            return div().into_any_element();
+        }
+        // 订阅状态还没查到时不判断「未订阅」：此刻显示「未订阅」会让
+        // 订阅用户以为自己已失效。
+        let Some(status) = self.payment.subscription_status.as_ref() else {
+            return self.settings_card(
+                "settings_view.account.subscription_title",
+                "",
+                vec![self.subscription_status_row(
+                    "settings_view.account.subscription_status_checking",
+                    "settings_view.account.subscription_status_checking",
+                    None,
+                )],
+            );
+        };
+        let mut rows = vec![self.subscription_status_row(
+            "settings_view.account.subscription_status_label",
+            if status.active {
+                "settings_view.account.subscription_status_active"
+            } else {
+                "settings_view.account.subscription_status_inactive"
+            },
+            Some(if status.active {
+                self.tokens.ui.success
+            } else {
+                self.tokens.ui.text_muted
+            }),
+        )];
+        // 周期只在订阅生效时才有意义：失效订阅的结束时间已经是过去。
+        if status.active {
+            rows.push(self.subscription_period_row(status));
+        }
+        rows.push(self.subscription_benefits_row());
+        rows.push(self.subscription_actions_row(signed_in, cx));
+
+        self.settings_card("settings_view.account.subscription_title", "", rows)
+    }
+
+    /// 订阅状态行：左侧标签，右侧状态徽标。
+    ///
+    /// 形态与账号卡的登录状态徽标一致：徽标是状态指示，不与操作入口同行。
+    fn subscription_status_row(
+        &self,
+        label_key: &str,
+        badge_key: &str,
+        color: Option<u32>,
+    ) -> AnyElement {
+        let label = div()
+            .flex_none()
+            .max_w_full()
+            .truncate()
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(self.tokens.ui.text))
+            .child(self.i18n.t(label_key).to_string())
+            .into_any_element();
+        let trailing = color.map(|color| {
+            div()
+                .flex_none()
+                .child(self.text_badge(self.i18n.t(badge_key).to_string(), color))
+                .into_any_element()
+        });
+        account_action_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            label,
+            trailing.into_iter().collect(),
+        )
+    }
+
+    /// 当前订阅周期行：左侧标签，右侧起止时间。
+    ///
+    /// 时间按本地时区展示：周期边界是用户本地时间轴上的时刻。
+    /// 只在订阅生效时渲染。
+    fn subscription_period_row(
+        &self,
+        status: &taim_member::SubscriptionStatusPayload,
+    ) -> AnyElement {
+        let value = match (status.start_at, status.end_at) {
+            (Some(start), Some(end)) => self
+                .i18n
+                .t("settings_view.account.subscription_period_value")
+                .replace("{{start}}", &format_local_datetime(start))
+                .replace("{{end}}", &format_local_datetime(end)),
+            _ => self
+                .i18n
+                .t("settings_view.account.subscription_period_unknown")
+                .to_string(),
+        };
+        subscription_period_row_layout(
+            self.tokens.metrics.settings_row_gap,
+            self.tokens.metrics.ui_text_sm,
+            self.i18n
+                .t("settings_view.account.subscription_period_row")
+                .to_string(),
+            value,
+            self.tokens.ui.text,
+            self.tokens.ui.text_muted,
+        )
+    }
+
+    /// Pro 权益清单行。
+    ///
+    /// 权益条目与付费墙里的一致：账号页是订阅生效后的常态视图，
+    /// 付费墙是购买前的引导视图，两处必须给用户同一份承诺。
+    fn subscription_benefits_row(&self) -> AnyElement {
+        let mut benefits = div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(
+                        self.i18n
+                            .t("settings_view.account.subscription_features_title")
+                            .to_string(),
+                    ),
+            );
+        for feature_key in [
+            "settings_view.account.subscription_feature_1",
+            "settings_view.account.subscription_feature_2",
+            "settings_view.account.subscription_feature_3",
+        ] {
+            benefits = benefits.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .mt(px(3.0))
+                            .child(Self::render_lucide_icon(
+                                LucideIcon::Check,
+                                14.0,
+                                rgb(self.tokens.ui.saturated_green),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(self.tokens.metrics.ui_text_xs))
+                            .text_color(rgb(self.tokens.ui.text_muted))
+                            .child(self.i18n.t(feature_key).to_string()),
+                    ),
+            );
+        }
+        benefits.into_any_element()
+    }
+
+    /// 订阅卡的操作行：订阅 / 续订 + 恢复购买。
+    ///
+    /// 未订阅时给「订阅」，已订阅时给「续订」：两者开的是同一个付费墙，
+    /// 区别只在文案——续订一次与首次订阅的用户心智不同。
+    ///
+    /// 恢复购买放在这里而不是用量卡：一次性商品（AI 包）在苹果侧按消耗型申报，
+    /// 不出现在 `currentEntitlements`，「恢复购买」恢复不了它们；
+    /// 它恢复的只有订阅。
+    fn subscription_actions_row(&self, signed_in: bool, cx: &mut Context<Self>) -> AnyElement {
+        let busy = self.payment.operation.is_some();
+        let disabled = !signed_in || busy;
+        let active = self.payment.has_active_subscription();
+        let (label_key, icon) = if active {
+            (
+                "settings_view.account.subscription_renew",
+                LucideIcon::RefreshCw,
+            )
+        } else {
+            ("settings_view.account.subscription_subscribe", LucideIcon::Zap)
+        };
+        let subscribe = self.help_outline_button_with_disabled(
+            self.i18n.t(label_key).to_string(),
+            icon,
+            disabled,
+            |this, _, _, cx| this.open_payment_panel(cx),
+            cx,
+        );
+        let restore = self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.restore_purchases").to_string(),
+            LucideIcon::RotateCcw,
+            disabled,
+            |this, _, _, cx| this.restore_purchases(cx),
+            cx,
+        );
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(div().flex_none().child(subscribe))
+            .child(div().flex_none().child(restore))
+            .into_any_element()
+    }
+
+    /// AI 用量卡片。按来源把额度批次分组，逐条列出
+    /// 「已用 X% · 到期 YYYY-MM-DD HH:MM:SS」。
     ///
     /// **不显示任何金额**：额度只是消耗进度，金额是平台内部计价单位。
     /// 用户看到金额就会把订阅费与额度并列比较，算出「付 ¥39 得 ¥15，亏了」。
@@ -112,7 +335,7 @@ impl WorkspaceApp {
     ///
     /// 额度取数失败时**静默回落空态**,与 email / Member ID 的既有约定一致:
     /// 账号页不因一次网络抖动弹错误通知。
-    fn balance_card(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn balance_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let signed_in = self
             .account
             .as_ref()
@@ -123,8 +346,21 @@ impl WorkspaceApp {
         if signed_in && grants.is_empty() {
             rows.push(self.balance_empty_row());
         } else {
-            for grant in &grants {
-                rows.push(self.grant_usage_row(grant));
+            // 按来源分组：三额度线的来源不同，混在一列平铺会让用户
+            // 分不清看到的是订阅送的、单独买的还是试用的。
+            for group in GrantSourceGroup::all() {
+                let members: Vec<&taim_member::BalanceGrantPayload> = grants
+                    .iter()
+                    .copied()
+                    .filter(|grant| grant_source_group(&grant.source_type) == group)
+                    .collect();
+                if members.is_empty() {
+                    continue;
+                }
+                rows.push(self.grant_group_header(group, members.len()));
+                for grant in members {
+                    rows.push(self.grant_usage_row(grant));
+                }
             }
             if self.has_debt() {
                 rows.push(self.balance_debt_row());
@@ -132,18 +368,79 @@ impl WorkspaceApp {
         }
         rows.push(self.balance_actions_row(signed_in, cx));
 
-        self.settings_card("settings_view.account.balance_title", "", rows)
+        self.settings_card_with_title_action(
+            "settings_view.account.balance_title",
+            self.balance_refresh_action(cx),
+            rows,
+        )
+    }
+
+    /// 一组额度的分组标题。
+    ///
+    /// 带条数：同一来源可能有多批（多次购买、跨周期），条数让用户知道
+    /// 下面看到的是一批还是几批。
+    fn grant_group_header(&self, group: GrantSourceGroup, count: usize) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(self.tokens.ui.text_secondary))
+                    .child(self.i18n.t(group.label_key()).to_string()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(count.to_string()),
+            )
+            .into_any_element()
+    }
+
+    /// 卡片标题旁的刷新动作。
+    ///
+    /// 额度会随时间失效（批次到期、订阅被取消），页面上的数字随时可能过期。
+    /// 用户不该为了看到当下的事实而重新进一次页签，因此在卡片里给出显式刷新。
+    fn balance_refresh_action(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.workspace_tooltip_icon_button(
+            LucideIcon::RefreshCw,
+            14.0,
+            rgb(self.tokens.ui.text_muted),
+            IconButtonOptions {
+                hover_background: Some(rgb(self.tokens.ui.bg_hover)),
+                ..IconButtonOptions::opaque_toolbar(24.0, ButtonRadius::Sm)
+            },
+            self.i18n.t("settings_view.account.balance_refresh").to_string(),
+            "account-balance-refresh",
+            true,
+            cx.listener(|this, _event, _window, cx| {
+                this.refresh_account_balance(cx);
+                this.refresh_subscription_status(cx);
+                cx.stop_propagation();
+            }),
+            cx.entity(),
+        )
     }
 
     /// 当前生效中的额度批次。
     ///
-    /// 只取 `ACTIVE` 的批次：已过期与已回收的批次不该出现在「当前用量」里，
+    /// 除了 `ACTIVE` 状态，还要求批次未过到期时间：服务端的定时任务每 10 分钟
+    /// 才把过期批次改写为 `EXPIRED`，在它跑到之前状态仍是 `ACTIVE`。
+    /// 判定口径与服务端的可用余额查询（`expires_at > now`）保持一致，
     /// 否则用户会看到一条早已归零的额度行。
     fn active_grants(&self) -> Vec<&taim_member::BalanceGrantPayload> {
+        let now_millis = chrono::Utc::now().timestamp_millis();
         self.payment
             .grants
             .iter()
-            .filter(|grant| grant.status.eq_ignore_ascii_case("ACTIVE"))
+            .filter(|grant| grant_is_usable(grant, now_millis))
             .collect()
     }
 
@@ -158,10 +455,10 @@ impl WorkspaceApp {
             .any(|account| PaymentState::has_debt(account))
     }
 
-    /// 一条额度批次：左侧批次名，右侧「已用 X% · 到期日期」。
+    /// 一条额度批次：右侧「已用 X% · 到期日期」。
     ///
-    /// 批次名取自来源类型：订阅赠送、AI 包、注册赠送是三条独立的额度线，
-    /// 用户需要能分辨自己看到的是哪一条。
+    /// 左侧不重复来源名：分组标题已经说明了这条额度属于哪条线，
+    /// 再写一遍会让用户看到两行同样的字。
     fn grant_usage_row(&self, grant: &taim_member::BalanceGrantPayload) -> AnyElement {
         let percent = grant.used_percent.unwrap_or(0);
         let usage = self
@@ -179,12 +476,7 @@ impl WorkspaceApp {
         };
         account_action_row_layout(
             self.tokens.metrics.settings_row_gap,
-            div()
-                .text_size(px(self.tokens.metrics.ui_text_sm))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(rgb(self.tokens.ui.text))
-                .child(self.grant_source_label(grant))
-                .into_any_element(),
+            div().flex_none().into_any_element(),
             vec![div()
                 .flex_none()
                 .text_size(px(self.tokens.metrics.ui_text_xs))
@@ -195,31 +487,13 @@ impl WorkspaceApp {
         )
     }
 
-    /// 批次名。
+    /// 到期时间按本地时区格式化。
     ///
-    /// 取自来源类型而不是商品键：商品键是业务标识（`taim_ai_pack`），
-    /// 拿它当标签展示给用户不合适。
-    fn grant_source_label(&self, grant: &taim_member::BalanceGrantPayload) -> String {
-        let key = match grant.source_type.as_str() {
-            "SUBSCRIPTION" => "settings_view.account.grant_source_subscription",
-            "REGISTRATION" => "settings_view.account.grant_source_registration",
-            _ => "settings_view.account.grant_source_one_time",
-        };
-        self.i18n.t(key).to_string()
-    }
-
-    /// 到期日按本地时区格式化。
-    ///
-    /// 后端给的是 UTC epoch 毫秒；到期日是用户本地日历上的那一天，
-    /// 因此先换到本地时区再格式化。
+    /// 后端给的是 UTC epoch 毫秒；到期时间是用户本地时间轴上的一个时刻，
+    /// 因此先换到本地时区再格式化，并带上时分秒：额度按秒级到期，
+    /// 只显示日期会让用户看不出额度是否已经归零。
     fn format_grant_expiry(&self, expires_at_millis: i64) -> String {
-        let Some(datetime) = chrono::DateTime::from_timestamp_millis(expires_at_millis) else {
-            return ACCOUNT_VALUE_PLACEHOLDER.to_string();
-        };
-        datetime
-            .with_timezone(&chrono::Local)
-            .format("%Y-%m-%d")
-            .to_string()
+        format_grant_expiry(expires_at_millis)
     }
 
     /// 端到端加密卡片。
@@ -455,35 +729,61 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// "购买 AI 包"与"恢复购买"两个按钮一行。
+    /// AI 额度包的购买入口。
     ///
-    /// 未登录时两者都不可用：没有会员身份就没有 `appAccountToken`，
+    /// AI 包是一次性商品，与订阅是两条独立的产品线，因此入口留在用量卡：
+    /// 用户在这里看到额度不足，顺手买包；把它挪到订阅卡会让「买包」看起来
+    /// 像是订阅的一部分。
+    ///
+    /// 恢复购买不在这里：一次性商品在苹果侧按消耗型申报，
+    /// 不出现在 `currentEntitlements`，恢复不了它们；它恢复的只有订阅。
+    ///
+    /// 未登录时不可用：没有会员身份就没有 `appAccountToken`，
     /// 购买会产生无归属的交易。
     ///
     /// AI 包入口在非商店形态下不渲染：那里没有 StoreKit，
     /// 按钮点下去必然失败。
-    fn balance_actions_row(&self, signed_in: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn balance_actions_row(&mut self, signed_in: bool, cx: &mut Context<Self>) -> AnyElement {
         let busy = self.payment.operation.is_some();
         let disabled = !signed_in || busy;
         let mut buttons: Vec<AnyElement> = Vec::new();
         if self.can_purchase_on_this_build() {
-            let buy_pack = self.help_outline_button_with_disabled(
-                self.i18n.t("settings_view.account.buy_ai_pack").to_string(),
-                LucideIcon::Zap,
-                disabled,
-                |this, _, _, cx| this.open_ai_pack_purchase(cx),
-                cx,
-            );
-            buttons.push(div().flex_none().child(buy_pack).into_any_element());
+            // 目录里可能有多个额度包：逐个列出，让用户按量选而不是被
+            // 系统替他挑第一个。
+            for (name, offering) in self.payment.one_time_offerings() {
+                let product_id = offering.channel_product_id.clone();
+                let label = self
+                    .i18n
+                    .t("settings_view.account.ai_pack_buy")
+                    .replace("{{name}}", &name);
+                let button = self.help_outline_button_with_disabled(
+                    label,
+                    LucideIcon::Zap,
+                    disabled,
+                    move |this, _, _, cx| {
+                        this.purchase_offering(product_id.clone(), cx);
+                    },
+                    cx,
+                );
+                buttons.push(div().flex_none().child(button).into_any_element());
+            }
+            if buttons.is_empty() {
+                // 目录为空有可能是「还没取到」而不是「没有可售商品」：
+                // 补拉一次目录，取到后这一行会换成购买按钮。
+                self.refresh_payment_catalog(cx);
+                buttons.push(
+                    div()
+                        .text_size(px(self.tokens.metrics.ui_text_xs))
+                        .text_color(rgb(self.tokens.ui.text_muted))
+                        .child(
+                            self.i18n
+                                .t("settings_view.account.ai_pack_unavailable")
+                                .to_string(),
+                        )
+                        .into_any_element(),
+                );
+            }
         }
-        let restore = self.help_outline_button_with_disabled(
-            self.i18n.t("settings_view.account.restore_purchases").to_string(),
-            LucideIcon::RotateCcw,
-            disabled,
-            |this, _, _, cx| this.restore_purchases(cx),
-            cx,
-        );
-        buttons.push(div().flex_none().child(restore).into_any_element());
         div()
             .w_full()
             .min_w(px(0.0))
@@ -829,6 +1129,46 @@ fn account_member_row_layout(
         .child(account_value_column(text_size, value, value_color))
 }
 
+/// 订阅周期行：左侧标签，右侧起止时间。
+///
+/// 不复用账号卡的「标签: 值」行：那个行的值列定宽 96px 并截断，
+/// 周期区间放不下会被截成半截时间。
+fn subscription_period_row_layout(
+    row_gap: f32,
+    text_size: f32,
+    label: String,
+    value: String,
+    label_color: u32,
+    value_color: u32,
+) -> AnyElement {
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(row_gap))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .flex_basis(px(SETTINGS_ROW_LABEL_MIN_WIDTH))
+                .text_size(px(text_size))
+                .text_color(rgb(label_color))
+                .child(label),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(text_size))
+                .text_color(rgb(value_color))
+                .text_align(gpui::TextAlign::Right)
+                .child(value),
+        )
+        .into_any_element()
+}
+
 /// 登出按钮所在的末行。
 ///
 /// 破坏性操作独占一行并靠左,与状态徽标所在的顶行分离。
@@ -845,6 +1185,97 @@ fn account_logout_row_layout(row_gap: f32, logout: AnyElement) -> AnyElement {
         .gap(px(row_gap))
         .child(div().flex_none().child(logout))
         .into_any_element()
+}
+
+/// 批次当前是否仍然可用。
+///
+/// 与服务端的可用余额查询同口径：状态必须是 `ACTIVE`，且要么永不过期，
+/// 要么到期时间还在将来。只看状态会漏掉「已过期但定时任务还没改写状态」
+/// 的那段时间。
+fn grant_is_usable(grant: &taim_member::BalanceGrantPayload, now_millis: i64) -> bool {
+    grant.status.eq_ignore_ascii_case("ACTIVE")
+        && grant
+            .expires_at
+            .is_none_or(|expires_at| expires_at > now_millis)
+}
+
+/// 额度批次的来源分组。
+///
+/// 三条额度线彼此独立：订阅每个周期发放、AI 包单独购买、注册赠送。
+/// 平铺在一列里时用户分不清看到的是哪一条，因此按来源分组呈现。
+///
+/// `Other` 承接后端新增的来源类型：来源枚举会演进，未知类型归到这里
+/// 而不是被静默丢弃，否则用户会看不到自己实际持有的额度。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GrantSourceGroup {
+    Subscription,
+    OneTime,
+    Registration,
+    Other,
+}
+
+impl GrantSourceGroup {
+    /// 分组顺序即呈现顺序：订阅额度在最前，因为它随订阅周期滚动，
+    /// 是用户最常看的那条线。
+    fn all() -> [GrantSourceGroup; 4] {
+        [
+            GrantSourceGroup::Subscription,
+            GrantSourceGroup::OneTime,
+            GrantSourceGroup::Registration,
+            GrantSourceGroup::Other,
+        ]
+    }
+
+    /// 分组标题的 i18n 键。
+    fn label_key(self) -> &'static str {
+        match self {
+            GrantSourceGroup::Subscription => {
+                "settings_view.account.grant_group_subscription"
+            }
+            GrantSourceGroup::OneTime => "settings_view.account.grant_group_one_time",
+            GrantSourceGroup::Registration => {
+                "settings_view.account.grant_group_registration"
+            }
+            GrantSourceGroup::Other => "settings_view.account.grant_group_other",
+        }
+    }
+}
+
+/// 一条批次属于哪个分组。
+///
+/// 来源类型取自服务端的 `ai_balance_grant.source_type`：
+/// `SUBSCRIPTION` / `PERMANENT` / `REGISTRATION`。
+/// 未知来源归到 `Other`，不静默丢弃。
+fn grant_source_group(source_type: &str) -> GrantSourceGroup {
+    match source_type {
+        "SUBSCRIPTION" => GrantSourceGroup::Subscription,
+        "PERMANENT" | "ONE_TIME" => GrantSourceGroup::OneTime,
+        "REGISTRATION" => GrantSourceGroup::Registration,
+        _ => GrantSourceGroup::Other,
+    }
+}
+
+/// 把 UTC epoch 毫秒格式化成用户本地时间，带时分秒。
+///
+/// 后端给的是 UTC epoch 毫秒；到期时间是用户本地时间轴上的一个时刻，
+/// 因此先换到本地时区再格式化。带时分秒是必要的：额度按秒级到期，
+/// 只显示日期会让用户看不出额度是否已经归零。
+fn format_grant_expiry(expires_at_millis: i64) -> String {
+    format_local_datetime(expires_at_millis)
+}
+
+/// 把 UTC epoch 毫秒按本地时区格式化。
+///
+/// 订阅周期与额度到期都是用户本地时间轴上的时刻，因此都按本地时区呈现。
+/// 时间戳越界时回落占位符，不崩也不显示 1970。
+fn format_local_datetime(timestamp_millis: i64) -> String {
+    let Some(datetime) = chrono::DateTime::from_timestamp_millis(timestamp_millis) else {
+        return ACCOUNT_VALUE_PLACEHOLDER.to_string();
+    };
+    datetime
+        .with_timezone(&chrono::Local)
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string()
 }
 
 /// 把拉到的身份映射成两行要显示的文案。
@@ -902,6 +1333,173 @@ mod tests {
         let (email, id) = account_member_display_values(Some(&member));
         assert_eq!(email, ACCOUNT_VALUE_PLACEHOLDER, "空 email 必须回落占位符");
         assert_eq!(id, "7", "同一次取数里 id 仍应正常显示");
+    }
+
+    /// 额度批次夹具。
+    fn grant(status: &str, expires_at: Option<i64>) -> taim_member::BalanceGrantPayload {
+        taim_member::BalanceGrantPayload {
+            id: 1,
+            currency: "CNY".to_string(),
+            source_type: "SUBSCRIPTION".to_string(),
+            product_key: String::new(),
+            grant_amount: "100".to_string(),
+            used_amount: "0".to_string(),
+            remaining_amount: "100".to_string(),
+            expires_at,
+            status: status.to_string(),
+            create_time: None,
+            used_percent: None,
+        }
+    }
+
+    #[test]
+    fn an_expired_but_still_active_grant_is_not_shown_as_current_quota() {
+        // 服务端的到期任务每 10 分钟才把过期批次改写为 EXPIRED,
+        // 在它跑到之前状态仍是 ACTIVE。只看状态会让用户看到一条已经归零的额度行。
+        let now = 1_000_000i64;
+        let expired_but_active = grant("ACTIVE", Some(now - 1));
+        assert!(
+            !grant_is_usable(&expired_but_active, now),
+            "已过期但状态仍是 ACTIVE 的批次不能算作生效中"
+        );
+
+        let active = grant("ACTIVE", Some(now + 1));
+        assert!(
+            grant_is_usable(&active, now),
+            "到期时间在将来的批次必须算作生效中"
+        );
+    }
+
+    #[test]
+    fn a_grant_without_expiry_is_usable_and_a_non_active_grant_is_not() {
+        let now = 1_000_000i64;
+        assert!(
+            grant_is_usable(&grant("ACTIVE", None), now),
+            "永不到期的批次必须一直算作生效中"
+        );
+        assert!(
+            !grant_is_usable(&grant("EXPIRED", None), now),
+            "已过期状态的批次不能算作生效中"
+        );
+        assert!(
+            !grant_is_usable(&grant("REVOKED", None), now),
+            "已回收状态的批次不能算作生效中"
+        );
+    }
+
+    #[test]
+    fn the_grant_expiry_is_rendered_in_local_time_with_seconds() {
+        // 后端给的是 UTC epoch 毫秒,展示必须换到本地时区。
+        // 断言用本地时区独立算出期望值:验证的是"换算到本地"与"带时分秒",
+        // 而不是把被测实现的输出原样抄回来。
+        let expires_at = 1_792_078_432_123i64;
+        let expected = chrono::DateTime::from_timestamp_millis(expires_at)
+            .expect("毫秒时间戳必须可解析")
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        assert_eq!(format_grant_expiry(expires_at), expected);
+        // 时分秒必须在:额度按秒级到期,只显示日期看不出额度是否已归零。
+        assert!(
+            expected.contains(':'),
+            "到期时间必须带时分秒,实际输出: {expected}"
+        );
+    }
+
+    #[test]
+    fn an_unparsable_grant_expiry_falls_back_to_the_placeholder() {
+        assert_eq!(
+            format_grant_expiry(i64::MAX),
+            ACCOUNT_VALUE_PLACEHOLDER,
+            "越界时间戳必须回落占位符,不能崩"
+        );
+    }
+
+    /// 三条额度线各自归到自己的分组。
+    ///
+    /// 分组错位会让用户把订阅额度当成自己买的额度包，
+    /// 因此每种来源都要有独立断言。
+    #[test]
+    fn every_grant_source_lands_in_its_own_group() {
+        assert_eq!(
+            grant_source_group("SUBSCRIPTION"),
+            GrantSourceGroup::Subscription
+        );
+        assert_eq!(
+            grant_source_group("PERMANENT"),
+            GrantSourceGroup::OneTime,
+            "一次性商品的后端枚举名是 PERMANENT，与 ONE_TIME 是同一个来源"
+        );
+        assert_eq!(
+            grant_source_group("ONE_TIME"),
+            GrantSourceGroup::OneTime
+        );
+        assert_eq!(
+            grant_source_group("REGISTRATION"),
+            GrantSourceGroup::Registration
+        );
+    }
+
+    #[test]
+    fn an_unknown_grant_source_falls_into_the_other_group() {
+        // 后端新增来源类型时，客户端不能把它静默丢掉：
+        // 丢掉会让用户看不到自己实际持有的额度。
+        assert_eq!(grant_source_group("SOMETHING_NEW"), GrantSourceGroup::Other);
+    }
+
+    #[test]
+    fn the_group_order_puts_the_subscription_quota_first() {
+        // 订阅额度随周期滚动，是用户最常看的那条线，必须排在最前。
+        let groups = GrantSourceGroup::all();
+        assert_eq!(groups[0], GrantSourceGroup::Subscription);
+        assert_eq!(
+            groups.iter().filter(|group| **group == GrantSourceGroup::Subscription).count(),
+            1,
+            "同一个分组不能出现两次，否则同一批额度会被渲染两遍"
+        );
+    }
+
+    #[test]
+    fn every_group_has_its_own_label_key() {
+        // 分组标题是给人看的，不同分组不能共用同一个键位，
+        // 否则页面上会出现两个同名分组。
+        let mut keys: Vec<&str> = GrantSourceGroup::all()
+            .iter()
+            .map(|group| group.label_key())
+            .collect();
+        let count = keys.len();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), count, "分组标题键位不能重复");
+    }
+
+    #[test]
+    fn the_subscription_period_is_rendered_in_local_time() {
+        // 订阅周期边界是用户本地时间轴上的时刻，必须按本地时区呈现。
+        let start = 1_792_078_432_123i64;
+        let end = 1_795_000_000_000i64;
+        assert_eq!(
+            format_local_datetime(start),
+            chrono::DateTime::from_timestamp_millis(start)
+                .expect("毫秒时间戳必须可解析")
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        );
+        assert_ne!(
+            format_local_datetime(start),
+            format_local_datetime(end),
+            "两个不同的周期边界不能格式化成同一个字符串"
+        );
+    }
+
+    #[test]
+    fn an_unparsable_subscription_boundary_falls_back_to_the_placeholder() {
+        assert_eq!(
+            format_local_datetime(i64::MAX),
+            ACCOUNT_VALUE_PLACEHOLDER,
+            "越界时间戳必须回落占位符,不能崩"
+        );
     }
 
     /// 顶行布局夹具:模拟已登录态 —— 左侧是登录方式标签(固定宽),

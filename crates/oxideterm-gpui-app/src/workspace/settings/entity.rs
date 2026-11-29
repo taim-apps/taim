@@ -555,6 +555,12 @@ pub(in crate::workspace) enum SettingsWorkspaceEvent {
         operation: CliCompanionOperation,
         success: bool,
     },
+    /// 请求刷新账号页的余额、额度批次与订阅状态。
+    ///
+    /// 额度与订阅状态会随时间失效：额度批次有到期时刻，订阅状态也会在
+    /// 另一台设备上被取消。设置页签自身拿不到工作区的取数能力，
+    /// 因此由它发出请求，由工作区执行取数。
+    RequestAccountRefresh,
 }
 
 impl EventEmitter<SettingsWorkspaceEvent> for SettingsWorkspaceEntity {}
@@ -715,6 +721,11 @@ impl SettingsWorkspaceEntity {
         self.route.active_tab = tab;
         if tab == SettingsTab::Connections {
             self.refresh_known_hosts(cx);
+        }
+        if tab == SettingsTab::Account {
+            // 额度批次会到期，订阅状态也会在别的设备上被取消：进页签时重新取，
+            // 否则页面显示的是进页签之前那一次拉取的快照。
+            cx.emit(SettingsWorkspaceEvent::RequestAccountRefresh);
         }
         cx.notify();
         true

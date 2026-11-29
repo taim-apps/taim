@@ -144,6 +144,50 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
+    /// 带标题栏动作的卡片。
+    ///
+    /// 与 `settings_card` 的卡面完全一致，只把标题换成「标题 + 右侧动作」的
+    /// 一行：卡片需要就地刷新时，动作必须落在标题旁才找得到，
+    /// 放进内容行会与数据行混在一起。
+    pub(in crate::workspace) fn settings_card_with_title_action(
+        &self,
+        title_key: &str,
+        action: AnyElement,
+        rows: Vec<AnyElement>,
+    ) -> AnyElement {
+        let card = div()
+            .w_full()
+            .min_w(px(0.0))
+            .rounded(px(self.tokens.radii.lg))
+            .border_1()
+            .border_color(rgb(self.tokens.ui.border))
+            .p(px(self.tokens.metrics.settings_card_padding))
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_card_gap))
+            .child(
+                div()
+                    .w_full()
+                    .mb(px(self.tokens.metrics.settings_card_title_nudge_y))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .child(
+                        div()
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(rgb(self.tokens.ui.text))
+                            .child(self.i18n.t(title_key).to_uppercase()),
+                    )
+                    .child(action),
+            )
+            .children(rows);
+        self.settings_card_surface(card, self.tokens.ui.bg_card)
+            .into_any_element()
+    }
+
     pub(in crate::workspace) fn terminal_input_settings_card(
         &self,
         section_index: usize,

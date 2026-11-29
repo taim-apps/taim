@@ -220,8 +220,8 @@ pub fn settings_tab_section_count(
             keybinding_settings_section_count(dynamic.visible_keybinding_scope_count)
         }
         SettingsTab::Help => 6,
-        // 账号卡片、余额卡片与端到端加密卡片各占一个 section；余额卡片内嵌购买面板。
-        SettingsTab::Account => 3,
+        // 账号卡片、订阅卡片、AI 用量卡片与端到端加密卡片各占一个 section。
+        SettingsTab::Account => 4,
     }
 }
 

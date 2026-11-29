@@ -417,6 +417,9 @@ impl WorkspaceApp {
         // 订阅状态同样要预取：账号页的 Pro 权益呈现依赖它，
         // 启动后第一次进账号页就能拿到，不必等用户点开。
         self.refresh_subscription_status(cx);
+        // 余额与发放批次同样要预取：冷启动走的是会话恢复，不经过登录流程，
+        // 不拉的话账号页的 AI 用量卡片会一直显示「暂无用量记录」。
+        self.refresh_account_balance(cx);
     }
 
     /// 停止交易监听并清空余额状态。
@@ -704,25 +707,6 @@ impl WorkspaceApp {
             });
         });
         self.payment_task = Some(task);
-    }
-
-    /// 打开 AI 包购买入口。
-    ///
-    /// 一次性商品不走上层的周期选择付费墙：那里展示的是订阅档位，
-    /// 混进来会让用户以为买的是订阅。AI 包直接从目录里取第一个一次性报价
-    /// 发起购买；目录还没取到时先刷新目录，等目录到了再买。
-    ///
-    /// 拿不到一次性商品时不发起购买：无商品 ID 就无法向 StoreKit 提问。
-    pub(in crate::workspace) fn open_ai_pack_purchase(&mut self, cx: &mut Context<Self>) {
-        if self.payment.operation.is_some() {
-            return;
-        }
-        let Some((_, offering)) = self.payment.one_time_offerings().into_iter().next() else {
-            // 目录尚未取到：先补一次目录，取到后由用户再次点击。
-            self.refresh_payment_catalog(cx);
-            return;
-        };
-        self.purchase_offering(offering.channel_product_id.clone(), cx);
     }
 
     /// 恢复历史购买。

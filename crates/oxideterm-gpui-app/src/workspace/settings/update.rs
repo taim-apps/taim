@@ -1026,6 +1026,12 @@ impl WorkspaceApp {
                     self.push_ai_settings_toast(error, TerminalNoticeVariant::Error, cx);
                 }
             }
+            SettingsWorkspaceEvent::RequestAccountRefresh => {
+                // 余额与额度批次会随时间失效，订阅状态也会在别的设备上被取消：
+                // 进账号页签时重新取一次，页面呈现的才是当下的事实。
+                self.refresh_account_balance(cx);
+                self.refresh_subscription_status(cx);
+            }
         }
     }
 

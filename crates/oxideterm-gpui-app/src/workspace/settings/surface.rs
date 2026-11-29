@@ -786,11 +786,33 @@ impl WorkspaceApp {
                     .read(cx)
                     .registry()
                     .contributions()
-                    .runtime_keybindings
+                    .                    runtime_keybindings
                 {
                     entry.plugin_id.hash(&mut hasher);
                     entry.normalized_keybinding.hash(&mut hasher);
                     entry.label.hash(&mut hasher);
+                }
+            }
+            SettingsTab::Account => {
+                // 订阅卡的高度随订阅状态变化：状态未查到时只有一行，
+                // 查到后多出周期行与权益清单。额度卡的分组数量也会
+                // 改变行数。这两处不参与 hash，GPUI 会沿用旧的行高，
+                // 内容被裁掉或留白。
+                if index == SETTINGS_SECTION_HEADER_ITEM_COUNT + 1 {
+                    self.payment
+                        .subscription_status
+                        .as_ref()
+                        .map(|status| status.active)
+                        .hash(&mut hasher);
+                }
+                if index == SETTINGS_SECTION_HEADER_ITEM_COUNT + 2 {
+                    self.payment.grants.len().hash(&mut hasher);
+                    self.payment
+                        .grants
+                        .iter()
+                        .map(|grant| grant.source_type.as_str())
+                        .collect::<Vec<_>>()
+                        .hash(&mut hasher);
                 }
             }
             _ => {}
