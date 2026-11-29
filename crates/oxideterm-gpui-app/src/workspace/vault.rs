@@ -607,6 +607,9 @@ impl super::WorkspaceApp {
     /// 在下一次握手前检查不到标志，把连接重新建起来。
     pub(in crate::workspace) fn stop_vault_notify(&mut self) {
         self.vault_notify.stop();
+        // 状态一并清掉：通道不存在与通道失败是两件事，留着上一次的失败原因会
+        // 让界面显示一条已经不成立的结论。
+        self.vault_notify.status = None;
     }
 
     /// 处理一条通知事件。
@@ -637,6 +640,13 @@ impl super::WorkspaceApp {
                     cx,
                 );
                 true
+            }
+            NotificationAction::UpdateStatus(status) => {
+                // 状态变化要落到界面上：用户要能看到通道是否可用，以及不可用时
+                // 的原因，而不是只能从日志里找。
+                self.vault_notify.status = Some(status);
+                cx.notify();
+                false
             }
         }
     }

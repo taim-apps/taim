@@ -16,7 +16,8 @@
 use std::time::Duration;
 
 use taim_member::backend::notification::{
-    NotificationCancellation, NotificationEvent, VaultChanged,
+    NotificationCancellation, NotificationEvent, NotificationFailure, NotificationStatus,
+    VaultChanged,
 };
 
 /// 通知通道的工作区级状态。
@@ -52,6 +53,12 @@ pub(in crate::workspace) struct VaultNotifyState {
     /// 两者共用一个槽位会互相顶掉——顶掉定时器就永远不再有下一次探测，
     /// 顶掉请求则失败被静默吞掉。
     pub(in crate::workspace) probe_request_task: Option<gpui::Task<()>>,
+    /// 通知通道当前的连接状态。
+    ///
+    /// `None` 表示通道没在跑（云同步开关关闭、vault 后端未挂载或尚未建立
+    /// 连接）。界面据此显示「未连接」，而不是显示上一次失败的原因——
+    /// 通道不存在与通道失败是两件事。
+    pub(in crate::workspace) status: Option<NotificationStatus>,
 }
 
 impl Default for VaultNotifyState {
@@ -63,6 +70,7 @@ impl Default for VaultNotifyState {
             debounce_task: None,
             probe_task: None,
             probe_request_task: None,
+            status: None,
         }
     }
 }
@@ -81,6 +89,8 @@ impl VaultNotifyState {
         self.debounce_task = None;
         self.probe_task = None;
         self.probe_request_task = None;
+        // 连接状态一并清掉：通道不存在与通道失败是两件事。
+        self.status = None;
     }
 }
 
@@ -134,6 +144,8 @@ pub(in crate::workspace) enum NotificationAction {
     Probe,
     /// 登录不可恢复：应当清会话走登录引导。
     SessionExpired,
+    /// 通道连接状态变化：应当更新界面上的连接状态。
+    UpdateStatus(NotificationStatus),
 }
 
 /// 把通知事件翻译成本层的动作。
@@ -155,6 +167,27 @@ pub(in crate::workspace) fn action_for_event(
         // 一律没收到通知。
         NotificationEvent::Reconnected => NotificationAction::Probe,
         NotificationEvent::SessionExpired => NotificationAction::SessionExpired,
+        NotificationEvent::Status(status) => NotificationAction::UpdateStatus(status),
+    }
+}
+
+/// 连接状态对应的界面文案键。
+///
+/// 状态与文案一一对应：新增状态时这里必须同步补一条，否则界面会落回
+/// 「未知」而看不出真实状态。
+pub(in crate::workspace) fn status_label_key(status: NotificationStatus) -> &'static str {
+    match status {
+        NotificationStatus::Connecting => "settings_view.account.vault_notify_connecting",
+        NotificationStatus::Connected => "settings_view.account.vault_notify_connected",
+        NotificationStatus::Failed(NotificationFailure::TokenRejected) => {
+            "settings_view.account.vault_notify_token_rejected"
+        }
+        NotificationStatus::Failed(NotificationFailure::Unreachable) => {
+            "settings_view.account.vault_notify_unreachable"
+        }
+        NotificationStatus::Failed(NotificationFailure::AttemptsExhausted) => {
+            "settings_view.account.vault_notify_attempts_exhausted"
+        }
     }
 }
 
@@ -223,5 +256,40 @@ mod tests {
             action_for_event(NotificationEvent::SessionExpired, Some(42)),
             NotificationAction::SessionExpired
         );
+    }
+
+    #[test]
+    fn a_status_event_asks_for_the_status_to_be_shown() {
+        // 状态事件不触发同步：它只描述通道本身，与云端有无变更无关。
+        assert_eq!(
+            action_for_event(
+                NotificationEvent::Status(NotificationStatus::Connected),
+                Some(42)
+            ),
+            NotificationAction::UpdateStatus(NotificationStatus::Connected)
+        );
+    }
+
+    #[test]
+    fn every_status_has_its_own_label_key() {
+        // 每种状态都要有独立的文案键：两种状态共用一个键时，用户分不清
+        // 是「正在连」还是「连不上」。
+        let keys = [
+            status_label_key(NotificationStatus::Connecting),
+            status_label_key(NotificationStatus::Connected),
+            status_label_key(NotificationStatus::Failed(
+                NotificationFailure::TokenRejected,
+            )),
+            status_label_key(NotificationStatus::Failed(NotificationFailure::Unreachable)),
+            status_label_key(NotificationStatus::Failed(
+                NotificationFailure::AttemptsExhausted,
+            )),
+        ];
+        for (index, key) in keys.iter().enumerate() {
+            assert!(
+                !keys[index + 1..].contains(key),
+                "状态文案键重复：{key}"
+            );
+        }
     }
 }

@@ -566,6 +566,11 @@ impl WorkspaceApp {
             // 云同步开关只在已启用时可用：没启用 E2EE 就没有可同步的记录，
             // 这个开关也没有意义。
             rows.push(self.vault_cloud_sync_row(cx));
+            // 通知通道状态只在云同步打开时才有意义：开关关着时通道根本不会
+            // 建立，显示「未连接」会被误读成连接出了问题。
+            if self.vault_cloud_sync_enabled() {
+                rows.push(self.vault_notify_status_row());
+            }
         } else {
             rows.push(self.vault_action_row(
                 "settings_view.account.vault_unlock",
@@ -607,6 +612,55 @@ impl WorkspaceApp {
             label,
             trailing.into_iter().collect(),
         )
+    }
+
+    /// 云端变更通知通道的状态行。
+    ///
+    /// 左侧是标签，右侧是状态徽标，徽标文字就是原因本身：连不上时用户要
+    /// 能直接看到「令牌失效」还是「服务端不可达」，而不是只看到「未连接」
+    /// 再自己去猜。
+    ///
+    /// 通道没在跑时显示「未连接」：它与「连接失败」是两件事，失败的原因在
+    /// 通道跑起来之后才有。
+    fn vault_notify_status_row(&self) -> AnyElement {
+        let status = self.vault_notify.status;
+        let color = match status {
+            Some(taim_member::backend::notification::NotificationStatus::Connected) => 0x22c55e,
+            Some(taim_member::backend::notification::NotificationStatus::Connecting) => {
+                self.tokens.ui.text_muted
+            }
+            Some(taim_member::backend::notification::NotificationStatus::Failed(_)) => 0xef4444,
+            None => self.tokens.ui.text_muted,
+        };
+        let label = div()
+            .flex_none()
+            .max_w_full()
+            .truncate()
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(rgb(self.tokens.ui.text))
+            .child(
+                self.i18n
+                    .t("settings_view.account.vault_notify_label")
+                    .to_string(),
+            )
+            .into_any_element();
+        // 徽标文字就是状态本身：失败时它直接给出原因。
+        let badge_text = match status {
+            Some(status) => {
+                let key = super::super::vault_notify::status_label_key(status);
+                self.i18n.t(key).to_string()
+            }
+            None => self
+                .i18n
+                .t("settings_view.account.vault_notify_disconnected")
+                .to_string(),
+        };
+        let trailing = div()
+            .flex_none()
+            .child(self.text_badge(badge_text, color))
+            .into_any_element();
+        account_action_row_layout(self.tokens.metrics.settings_row_gap, label, vec![trailing])
     }
 
     /// 端到端加密的说明行。

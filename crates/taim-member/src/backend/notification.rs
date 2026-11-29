@@ -89,6 +89,31 @@ pub struct VaultChanged {
     pub vault_version: u64,
 }
 
+/// 通知通道的连接状态。
+///
+/// 状态只描述通道本身，不描述云端有无变更：变更由版本号比对判断，与连接状态
+/// 是两件事。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationStatus {
+    /// 正在建立连接。
+    Connecting,
+    /// 已连接。
+    Connected,
+    /// 连接不可用，附带原因。
+    Failed(NotificationFailure),
+}
+
+/// 连接不可用的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationFailure {
+    /// 令牌无效或过期：正在续期令牌后重连。
+    TokenRejected,
+    /// 服务端不可达，或连接已中断。
+    Unreachable,
+    /// 连续重连失败达到上限，本轮重连已停止。
+    AttemptsExhausted,
+}
+
 /// 通知通道向同步层交付的事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotificationEvent {
@@ -98,6 +123,8 @@ pub enum NotificationEvent {
     Reconnected,
     /// 登录已不可恢复：调用方应清会话走登录引导。
     SessionExpired,
+    /// 通道的连接状态变化。
+    Status(NotificationStatus),
 }
 
 /// 握手结果的判定。
@@ -269,8 +296,11 @@ impl NotificationChannel {
                 // 没有会话就没有可通知的会员：不必再连。
                 return;
             };
+            let _ = sink.send(NotificationEvent::Status(NotificationStatus::Connecting));
             let delay = match self.handshake(&token).await {
                 Handshake::Connected(stream) => {
+                    eprintln!("[taim-member] 通知通道已连接");
+                    let _ = sink.send(NotificationEvent::Status(NotificationStatus::Connected));
                     if ever_connected {
                         // 重连成功：立即探测一次，把断开期间漏掉的变更补齐。
                         // 基线不随之重置——它记的是「上次同步完成后的版本」。
@@ -280,6 +310,18 @@ impl NotificationChannel {
                     }
                     ever_connected = true;
                     let lived = self.serve(stream, &sink, &mut stop).await;
+                    // 连接已经不可用了：界面必须立刻反映出来，不能等到下次
+                    // 握手（最长退避 15 秒）才把状态改掉——这段时间里界面显示
+                    // 「已连接」是错的。
+                    //
+                    // 终止标志置位时不报失败：那是用户主动关掉通道，不是连接
+                    // 出问题，报了会让界面残留一条不成立的失败结论。
+                    if !*stop.borrow() {
+                        eprintln!("[taim-member] 通知连接已断开");
+                        let _ = sink.send(NotificationEvent::Status(NotificationStatus::Failed(
+                            NotificationFailure::Unreachable,
+                        )));
+                    }
                     if lived {
                         // 连接站住了：连续失败计数归零，下一次断开从头开始退避。
                         attempt = 0;
@@ -292,6 +334,10 @@ impl NotificationChannel {
                 Handshake::Rejected => {
                     // 令牌无效：先续期，再用新令牌重连。
                     attempt = attempt.saturating_add(1);
+                    eprintln!("[taim-member] 通知通道令牌被拒，正在续期令牌");
+                    let _ = sink.send(NotificationEvent::Status(NotificationStatus::Failed(
+                        NotificationFailure::TokenRejected,
+                    )));
                     match refresh::renew_current_session(
                         process_runtime::api_client(),
                         &self.config,
@@ -309,12 +355,20 @@ impl NotificationChannel {
                 }
                 Handshake::Unreachable => {
                     attempt = attempt.saturating_add(1);
+                    eprintln!("[taim-member] 通知通道不可达，第 {attempt} 次尝试");
+                    let _ = sink.send(NotificationEvent::Status(NotificationStatus::Failed(
+                        NotificationFailure::Unreachable,
+                    )));
                     self.backoff(attempt)
                 }
             };
             if attempt >= self.max_attempts {
                 // 本轮重连用尽尝试次数：停止本轮。周期探测会继续兜底——
                 // 它是独立的 HTTP 请求，不依赖长连接。
+                eprintln!("[taim-member] 通知通道重连次数用尽，停止本轮重连");
+                let _ = sink.send(NotificationEvent::Status(NotificationStatus::Failed(
+                    NotificationFailure::AttemptsExhausted,
+                )));
                 return;
             }
             tokio::select! {
@@ -380,6 +434,7 @@ impl NotificationChannel {
             tokio::select! {
                 _ = stop.changed() => {
                     // 终止：主动关闭连接，不留下服务端侧的悬空会话。
+                    eprintln!("[taim-member] 通知通道已停止");
                     let _ = stream.close(None).await;
                     return false;
                 }
@@ -387,17 +442,27 @@ impl NotificationChannel {
                     match message {
                         Some(Ok(Message::Text(text))) => {
                             monitor.note_inbound_frame();
-                            if let Some(vault_version) = parse_vault_version(&text)
-                                && sink.send(NotificationEvent::VaultChanged(VaultChanged {
+                            if text == "pong" {
+                                eprintln!("[taim-member] 通知通道收到 pong");
+                            }
+                            if let Some(vault_version) = parse_vault_version(&text) {
+                                eprintln!("[taim-member] 通知通道收到 vault 变更通知，版本 {vault_version}");
+                                if sink.send(NotificationEvent::VaultChanged(VaultChanged {
                                     vault_version,
                                 })).is_err()
-                            {
-                                return false;
+                                {
+                                    return false;
+                                }
                             }
                         }
                         // 其它入向帧（二进制、pong、ping）同样证明链路是通的。
                         Some(Ok(_)) => monitor.note_inbound_frame(),
-                        Some(Err(_)) | None => {
+                        Some(Err(error)) => {
+                            eprintln!("[taim-member] 通知通道读帧失败: {error}");
+                            return started_at.elapsed() >= HEARTBEAT_INTERVAL;
+                        }
+                        None => {
+                            eprintln!("[taim-member] 通知通道已被服务端关闭");
                             return started_at.elapsed() >= HEARTBEAT_INTERVAL;
                         }
                     }
@@ -407,12 +472,15 @@ impl NotificationChannel {
                     if monitor.is_dead() {
                         // 连续三个窗口没有任何入向帧：主动断开，进重连流程。
                         // 留着它只会让心跳任务空转。
+                        eprintln!("[taim-member] 通知通道心跳连续三个窗口无响应，主动断开");
                         let _ = stream.close(None).await;
                         return true;
                     }
                     if stream.send(Message::text("ping")).await.is_err() {
+                        eprintln!("[taim-member] 通知通道发送 ping 失败");
                         return started_at.elapsed() >= HEARTBEAT_INTERVAL;
                     }
+                    eprintln!("[taim-member] 通知通道发送 ping");
                 }
             }
         }
