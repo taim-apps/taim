@@ -1259,6 +1259,9 @@ impl FileManagerView {
         }
     }
 
+    // App Store 构建不能派生本地进程，"在终端打开"入口整体移除，
+    // 方法随之不参与编译。
+    #[cfg(not(feature = "app-store-distribution"))]
     pub(super) fn open_terminal_at_file_manager_path(
         &mut self,
         window: &mut Window,
