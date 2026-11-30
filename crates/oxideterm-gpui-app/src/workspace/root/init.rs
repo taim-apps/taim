@@ -1227,15 +1227,9 @@ impl WorkspaceApp {
             vault_sync_task: None,
             vault_notify: vault_notify::VaultNotifyState::default(),
         };
-        // App Store sandbox: if the user has previously authorized
-        // `~/.ssh/` (the persisted security-scoped bookmark is
-        // present), open the security scope now so that the
-        // onboarding SSH host count and other pre-settings
-        // code paths can read `~/.ssh/config` and
-        // `~/.ssh/known_hosts` without hitting EPERM. The scope
-        // is held for the remainder of the process via
-        // `WorkspaceApp::ssh_dir_active_scope` and released by its
-        // `Drop` impl.
+        // App Store 构建若已有 `~/.ssh/` 授权书签，启动时开启安全作用域，
+        // 让引导页与设置页之前的 SSH 文件读取不会因沙箱而失败。
+        // 作用域由工作区持有，工作区销毁时释放。
         #[cfg(target_os = "macos")]
         if app_store_distribution::dirs_compat::is_app_store_build() {
             if let Some(authorized) =

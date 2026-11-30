@@ -969,7 +969,7 @@ impl WorkspaceApp {
             WelcomeToolAction::LocalTerminal,
             false,
         ));
-        let mut utility_actions = vec![
+        let utility_actions = vec![
             (
                 LucideIcon::Download,
                 "layout.empty.import_connections",

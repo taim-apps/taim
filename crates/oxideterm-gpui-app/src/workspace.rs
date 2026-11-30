@@ -174,7 +174,7 @@ use oxideterm_gpui_ui::scroll::ScrollableElement;
 use oxideterm_gpui_ui::{
     ConfirmDialogAction, ConfirmDialogVariant, ConfirmDialogView, checkbox,
     button::{
-        ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, IconButtonOptions,
+        ButtonOptions, ButtonRadius, ButtonSize, IconButtonOptions,
         ToolbarButtonOptions,
     },
     modal::{
@@ -484,13 +484,8 @@ pub(crate) struct WorkspaceApp {
     // Non-SSH connection records outlive their current terminal or desktop surface.
     standalone_connections: standalone_connections::StandaloneConnectionRegistry,
     detached_local_terminals_popover_open: bool,
-    // macOS App Store sandbox: holds the security-scoped NSURL for the
-    // user-authorized `~/.ssh/` directory once the user has granted
-    // access via NSOpenPanel. Keeping the scope alive here means
-    // every subsequent `fs::File::open` against `config` /
-    // `known_hosts` / identity files inside this directory is
-    // permitted by the sandbox for the remainder of the process
-    // lifetime.
+    // App Store 构建下启动时开启 `~/.ssh/` 安全作用域，工作区是该作用域的所有者，
+    // 必须持有到所有 SSH 文件读取结束。
     #[cfg(target_os = "macos")]
     ssh_dir_active_scope: Option<objc2::rc::Retained<objc2_foundation::NSURL>>,
     command_palette: Entity<command_palette::CommandPaletteEntity>,
@@ -765,11 +760,12 @@ pub(crate) struct WorkspaceApp {
 impl Drop for WorkspaceApp {
     fn drop(&mut self) {
         self.archive_command = None;
-        // App Lock and Cloud Sync move the focused secret into this window IME
-        // adapter, so window destruction must zeroize it even without a blur event.
+        // 应用锁与 Cloud Sync 会把临时密钥放进窗口输入法缓存，窗口销毁时必须清零。
         zeroize::Zeroize::zeroize(&mut self.settings_input_draft);
-        // WorkspaceApp owns the shared session runtime. Window, tab, and page
-        // release must not stop transfers or tunnels; final owner drop must.
+        #[cfg(target_os = "macos")]
+        self.clear_ssh_dir_active_scope();
+        // 工作区是所有会话的拥有者，窗口与标签释放时不能停止传输，
+        // 只有最后一名所有者销毁时才统一收尾。
         self.shutdown_final_session_services();
     }
 }

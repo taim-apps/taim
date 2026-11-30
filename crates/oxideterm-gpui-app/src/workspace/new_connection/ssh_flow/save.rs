@@ -6,10 +6,8 @@ use crate::workspace::{
     WorkspaceNotificationKind, WorkspaceNotificationScope, WorkspaceNotificationSeverity,
     standalone_connections::{StandaloneConnectionKind, StandaloneConnectionLaunch},
 };
-use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_connections::profiles::{SavedSshOpen, prepare_saved_ssh_open};
 use oxideterm_gpui_terminal::TerminalNoticeVariant;
-use oxideterm_ssh::AuthMethod;
 
 fn authorize_discovery_form(
     discovery: &oxideterm_discovery::DiscoveryService,

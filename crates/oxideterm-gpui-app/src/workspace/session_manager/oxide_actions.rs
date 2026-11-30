@@ -210,6 +210,7 @@ impl WorkspaceApp {
         )
     }
 
+    #[cfg(feature = "cloud-sync")]
     pub(in crate::workspace) fn apply_oxide_import_portable_secrets(
         &mut self,
         envelope: &mut ImportResultEnvelope,

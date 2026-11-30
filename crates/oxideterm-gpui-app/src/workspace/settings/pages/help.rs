@@ -200,19 +200,4 @@ impl WorkspaceApp {
         )
         .into_any_element()
     }
-
-    pub(in crate::workspace) fn help_pill_badge(&self, label: String, color: u32) -> AnyElement {
-        div()
-            .rounded_full()
-            .border_1()
-            .border_color(rgb(self.tokens.ui.border))
-            .bg(rgb(self.tokens.ui.bg_elevated))
-            .px(px(12.0))
-            .py(px(4.0))
-            .text_size(px(self.tokens.metrics.ui_text_xs))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(rgb(color))
-            .child(label)
-            .into_any_element()
-    }
 }

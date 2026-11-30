@@ -5,7 +5,7 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, Bounds, Context, Entity, MouseButton, MouseDownEvent, Pixels, Timer,
+    AnyElement, Bounds, Context, Entity, MouseButton, MouseDownEvent, Pixels,
     UniformListScrollHandle, Window, canvas, div, prelude::*, px, relative, rgb,
 };
 use oxideterm_audit::{

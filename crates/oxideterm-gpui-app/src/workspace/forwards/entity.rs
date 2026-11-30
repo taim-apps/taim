@@ -154,19 +154,6 @@ impl ForwardingWorkspaceEntity {
         self.pages.get_mut(&id)?.start_after_save.take()
     }
 
-    #[cfg(test)]
-    fn test_fixture(cx: &mut Context<Self>) -> Self {
-        let (worker_tx, worker_rx) = delivery::ActiveDeliverySender::channel();
-        let (_runtime_tx, runtime_event_rx) = std::sync::mpsc::channel();
-        Self::new(
-            worker_tx,
-            worker_rx,
-            runtime_event_rx,
-            ForwardingRuntimeService::test_fixture(),
-            cx,
-        )
-    }
-
     pub(in crate::workspace) fn new(
         worker_tx: delivery::ActiveDeliverySender<ForwardingWorkerResult>,
         worker_rx: std::sync::mpsc::Receiver<ForwardingWorkerResult>,

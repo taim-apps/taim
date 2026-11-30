@@ -5,7 +5,7 @@
 //! 避免在数十个无关文件里逐处加条件编译。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, Window, div};
+use gpui::{AnyElement, Context, Window, div};
 
 use super::{SettingsInput, WorkspaceApp};
 

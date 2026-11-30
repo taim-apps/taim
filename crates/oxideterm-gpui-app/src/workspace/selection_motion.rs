@@ -7,7 +7,7 @@ pub(in crate::workspace) const AI_SETTINGS_SWITCHER_ID: &str = "ai-settings-page
 ///
 /// Cloud Sync 已移出默认构建，对应 crate 是可选依赖，所以这里保留本地
 /// 常量而不是向上游那样从 `oxideterm_gpui_cloud_sync` 转发。
-#[cfg(any(feature = "cloud-sync", test))]
+#[cfg(feature = "cloud-sync")]
 pub(in crate::workspace) const CLOUD_SYNC_SWITCHER_ID: &str = "cloud-sync-tab-bar";
 pub(in crate::workspace) const PLUGIN_MANAGER_SWITCHER_ID: &str = "plugin-manager-tab-bar";
 pub(in crate::workspace) const CONNECTION_RUNTIME_SWITCHER_ID: &str = "connection-runtime-tab-bar";

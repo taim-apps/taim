@@ -1,6 +1,3 @@
-#[cfg(test)]
-use oxideterm_gpui_ai::sidebar::transcript::ai_message_is_awaiting_tool_summary;
-
 impl WorkspaceApp {
     pub(in crate::workspace) fn insert_ai_code_block_command(
         &mut self,

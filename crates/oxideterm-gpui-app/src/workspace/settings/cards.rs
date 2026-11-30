@@ -91,18 +91,6 @@ impl WorkspaceApp {
             .settings_card(title_key, description_key, rows)
     }
 
-    pub(in crate::workspace) fn plain_settings_card(&self, rows: Vec<AnyElement>) -> AnyElement {
-        self.settings_components().plain_settings_card(rows)
-    }
-
-    /// 卡面外壳：只给已经在应用层拼装好的卡片加边框与背景。
-    ///
-    /// 应用层自己拼卡片时（例如托管模型分组），无法走 `settings_card` 的
-    /// 行模型，必须复用同一层外壳，否则两张卡片的边框与背景会不一致。
-    pub(in crate::workspace) fn settings_card_surface(&self, card: Div, color: u32) -> Div {
-        self.settings_components().settings_card_surface(card, color)
-    }
-
     /// 带标题栏动作的卡片。
     ///
     /// 与 `settings_card` 的卡面完全一致，只把标题换成「标题 + 右侧动作」的

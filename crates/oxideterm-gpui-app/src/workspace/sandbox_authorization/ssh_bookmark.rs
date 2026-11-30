@@ -34,24 +34,14 @@ use tracing::{info, warn};
 
 const SSH_DIR_BOOKMARK_FILENAME: &str = "ssh_dir.bookmark";
 
-/// Bridges the NSURL that resolves the `~/.ssh/` directory to
-/// the rest of the codebase that works with `PathBuf`.
-///
-/// The path is the only stable anchor the settings UI needs;
-/// subsequent launches use the persisted bookmark to recover the
-/// same path without re-prompting.
+/// 启动时解析出的 `~/.ssh/` 授权 URL，交给调用方持有安全作用域。
 #[derive(Debug)]
 pub(crate) struct AuthorizedSshDir {
-    pub path: PathBuf,
-    /// The NSURL that produced the path. Always `Some` — both the
-    /// NSOpenPanel pick path and the persisted-bookmark path hold
-    /// onto the resolved URL so the caller can pair it with a
-    /// `start_security_scope` / `stop_security_scope` round-trip.
+    /// 书签解析出的 NSURL，供调用方开启并随后关闭安全作用域。
     pub url: Option<Retained<NSURL>>,
 }
 
-/// Returns the on-disk path of the bookmark file, derived from the
-/// sandbox-writable home. The directory is created on first call.
+/// 书签文件路径由沙容器内可写目录推导，首次访问时创建目录。
 pub fn ssh_dir_bookmark_path() -> Result<PathBuf> {
     let home = dirs::sandbox_writable_home()
         .ok_or_else(|| anyhow!("sandbox_writable_home returned None"))?;
@@ -174,15 +164,12 @@ pub unsafe fn resolve_app_scope_bookmark(
     Ok((url, is_stale_objc.as_bool()))
 }
 
-/// Best-effort directory existence check, used to decide whether a
-/// resolved bookmark still points at a real directory.
+/// 尽力检查解析出的书签是否仍指向真实目录。
 pub fn directory_exists(path: &Path) -> bool {
     path.is_dir()
 }
 
-/// Tells callers whether the resolved path lives inside `~/.ssh/`.
-/// Used by the SSH settings UI to display the authorization status
-/// to the user.
+/// 校验解析出的路径确实是 `~/.ssh/`，避免把其他目录当成授权目录。
 pub fn is_user_authorized_ssh_dir(path: &Path) -> bool {
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;

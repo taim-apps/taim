@@ -78,6 +78,12 @@ impl WorkspaceApp {
                 self.reset_standard_confirm_focus();
                 cx.notify();
             }
+            SettingsWorkspaceEvent::RequestAccountRefresh => {
+                // 余额与额度批次会随时间失效，订阅状态也会在别的设备上被取消：
+                // 进账号页签时重新取一次，页面呈现的才是当下的事实。
+                self.refresh_account_balance(cx);
+                self.refresh_subscription_status(cx);
+            }
             _ => {
                 let completions = settings.update(cx, |settings, _cx| {
                     settings.take_completions(*event, self.settings_store.path(), &self.i18n)
@@ -113,52 +119,6 @@ impl WorkspaceApp {
                     }
                 }
                 cx.notify();
-            }
-            SettingsWorkspaceEvent::PortablePasswordChangeFinished { success } => {
-                if *success {
-                    self.push_ai_settings_toast(
-                        self.i18n
-                            .t("settings_view.general.portable_password_changed"),
-                        TerminalNoticeVariant::Success,
-                        cx,
-                    );
-                    self.refresh_portable_settings_snapshot(true, cx);
-                } else if let Some(error) =
-                    settings.read(cx).portable_action_error().map(str::to_owned)
-                {
-                    self.push_ai_settings_toast(error, TerminalNoticeVariant::Error, cx);
-                }
-            }
-            SettingsWorkspaceEvent::CliCompanionFinished { operation, success } => {
-                if *operation == CliCompanionOperation::Refresh {
-                    return;
-                }
-                if *success {
-                    let message_key = match operation {
-                        CliCompanionOperation::Install => "settings_view.general.cli_installed",
-                        CliCompanionOperation::Uninstall => "settings_view.general.cli_uninstalled",
-                        CliCompanionOperation::UninstallLegacy => {
-                            "migration.cli_legacy_uninstalled"
-                        }
-                        CliCompanionOperation::Migrate => "migration.cli_migrated",
-                        CliCompanionOperation::Refresh => unreachable!("handled above"),
-                    };
-                    self.push_ai_settings_toast(
-                        self.i18n.t(message_key),
-                        TerminalNoticeVariant::Success,
-                        cx,
-                    );
-                } else if let Some(error) =
-                    settings.read(cx).cli_companion_error().map(str::to_owned)
-                {
-                    self.push_ai_settings_toast(error, TerminalNoticeVariant::Error, cx);
-                }
-            }
-            SettingsWorkspaceEvent::RequestAccountRefresh => {
-                // 余额与额度批次会随时间失效，订阅状态也会在别的设备上被取消：
-                // 进账号页签时重新取一次，页面呈现的才是当下的事实。
-                self.refresh_account_balance(cx);
-                self.refresh_subscription_status(cx);
             }
         }
     }

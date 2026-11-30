@@ -41,37 +41,6 @@ impl WorkspaceApp {
         })
     }
 
-    /// 托管路径发请求前的目录闸门。
-    ///
-    /// 目录只在内存里：冷启动后尚未在手，模型标识就无法解析成后端模型编号。
-    /// 启动预热通常已把目录拉回，但预热还没回来、或刚切到托管后端时仍会缺失。
-    /// 这里在目录缺失时先拉取并挂起这次动作，等目录到手后自动重放，
-    /// 用户不必先弹一次模型选择器才能发出第一条消息。
-    ///
-    /// 返回 `Err(())` 表示目录未就绪、动作已被挂起；调用方应直接返回，
-    /// 不要再报错——目录缺失不是错误状态，它会自行恢复。
-    pub(in crate::workspace) fn gate_ai_backend_catalog(
-        &mut self,
-        action: oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction,
-        cx: &mut Context<Self>,
-    ) -> Result<(), ()> {
-        if self.settings_store.settings().ai.active_backend != AiActiveBackend::Backend {
-            return Ok(());
-        }
-        if self.ai_backend_catalog_ready(cx) {
-            return Ok(());
-        }
-        // 目录已经在拉：等它到手，不重复发请求。
-        if !self.ai.state.read(cx).backend_catalog_is_loading() {
-            self.refresh_ai_backend_catalog(cx);
-        }
-        self.ai.state.update(cx, |ai, _cx| {
-            ai.push_pending_backend_send(action);
-        });
-        cx.notify();
-        Err(())
-    }
-
     /// 目录到手后重放挂起的动作。
     ///
     /// 目录拉取失败时也要走到这里：此时没有目录可解析，重放只会再次失败，
