@@ -8,6 +8,14 @@ impl WorkspaceApp {
         &self,
         cx: &App,
     ) -> Option<PrivilegeCredentialScope> {
+        let pane = self.active_pane(cx)?;
+        if self
+            .plugin_entity
+            .read(cx)
+            .discovery_terminal(&pane.read(cx).shared_session())
+        {
+            return None;
+        }
         match self.active_terminal_kind(cx)? {
             oxideterm_terminal::TerminalSessionKind::LocalPty => {
                 // Local shell sudo/su prompts have no SavedConnection owner. Use a
@@ -46,6 +54,15 @@ impl WorkspaceApp {
                     ));
                     return None;
                 };
+                // The authenticated SSH login alone does not establish the effective shell account.
+                if self
+                    .node_router
+                    .runtime_store()
+                    .discovery_origin(&node_id)
+                    .is_some()
+                {
+                    return None;
+                }
                 let connection_id = self
                     .ssh_privilege_scope_id_for_node(&node_id)
                     .filter(|id| self.connection_store.get(id).is_some());
@@ -537,7 +554,12 @@ impl WorkspaceApp {
                 .into_iter()
                 .find(|credential| credential.id == matched.credential_id);
             let kind = credential
-                .map(|credential| self.settings_privilege_prompt_type_label(credential.prompt_type))
+                .map(|credential| {
+                    oxideterm_gpui_settings_view::credentials_page::settings_privilege_prompt_type_label(
+                        &self.i18n,
+                        credential.prompt_type,
+                    )
+                })
                 .unwrap_or_default();
             rows = rows.child(
                 oxideterm_gpui_ui::select::select_option(
@@ -932,9 +954,27 @@ impl WorkspaceApp {
                     .terminal
                     .command_bar
                     .quick_bar_enabled,
-                |surface| surface.child(self.render_terminal_quick_bar(window, cx)),
+                |surface| {
+                    surface.child(oxideterm_gpui_ui::motion::slide_fade_in_y(
+                        &self.tokens,
+                        "terminal-quick-bar-enter",
+                        div()
+                            .flex_none()
+                            .child(self.render_terminal_quick_bar(window, cx)),
+                        6.0,
+                        oxideterm_gpui_ui::motion::MotionDuration::Micro,
+                    ))
+                },
             )
-            .child(self.render_terminal_command_bar(window, cx))
+            .child(oxideterm_gpui_ui::motion::slide_fade_in_y(
+                &self.tokens,
+                "terminal-command-bar-enter",
+                div()
+                    .flex_none()
+                    .child(self.render_terminal_command_bar(window, cx)),
+                8.0,
+                oxideterm_gpui_ui::motion::MotionDuration::Micro,
+            ))
             .child(self.render_terminal_quick_commands_panel(cx))
             // The toolbar is the sender header. Hidden, compact, and expanded
             // layouts all retain the same document and running jobs below it.

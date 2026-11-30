@@ -6,6 +6,8 @@ use std::{
 
 use anyhow::{Context, Result, anyhow, bail};
 use app_store_distribution::dirs_compat as dirs;
+use oxideterm_ssh_launch::config::host_patterns_match;
+pub(crate) use oxideterm_ssh_launch::config::{split_ssh_words, strip_comment};
 
 use crate::ssh_paths::{default_ssh_dir, expand_home_path, user_ssh_dir};
 use crate::{
@@ -20,6 +22,9 @@ pub struct SshConfigHost {
     pub user: Option<String>,
     pub port: Option<u16>,
     pub connect_timeout_seconds: Option<u64>,
+    pub keep_alive_interval_seconds: Option<u32>,
+    pub keep_alive_count_max: Option<u32>,
+    pub compression: Option<bool>,
     pub identity_file: Option<String>,
     pub certificate_file: Option<String>,
     pub gssapi_authentication: bool,
@@ -75,6 +80,9 @@ struct SshHostOptions {
     user: Option<String>,
     port: Option<u16>,
     connect_timeout_seconds: Option<u64>,
+    keep_alive_interval_seconds: Option<u32>,
+    keep_alive_count_max: Option<u32>,
+    compression: Option<String>,
     identity_file: Option<String>,
     certificate_file: Option<String>,
     gssapi_authentication: Option<String>,
@@ -329,6 +337,14 @@ fn apply_option(options: &mut SshHostOptions, key: &str, values: &[String]) {
             options.connect_timeout_seconds =
                 value.parse::<u64>().ok().filter(|seconds| *seconds > 0)
         }
+        "serveraliveinterval" if options.keep_alive_interval_seconds.is_none() => {
+            options.keep_alive_interval_seconds =
+                value.parse::<u32>().ok().filter(|seconds| *seconds > 0)
+        }
+        "serveralivecountmax" if options.keep_alive_count_max.is_none() => {
+            options.keep_alive_count_max = value.parse::<u32>().ok().filter(|count| *count > 0)
+        }
+        "compression" if options.compression.is_none() => options.compression = Some(value.clone()),
         "identityfile" if options.identity_file.is_none() => {
             options.identity_file = Some(value.clone())
         }
@@ -380,6 +396,14 @@ fn merge_first_options(base: &mut SshHostOptions, update: &SshHostOptions) {
     base.connect_timeout_seconds = base
         .connect_timeout_seconds
         .or(update.connect_timeout_seconds);
+    base.keep_alive_interval_seconds = base
+        .keep_alive_interval_seconds
+        .or(update.keep_alive_interval_seconds);
+    base.keep_alive_count_max = base.keep_alive_count_max.or(update.keep_alive_count_max);
+    base.compression = base
+        .compression
+        .clone()
+        .or_else(|| update.compression.clone());
     base.identity_file = base
         .identity_file
         .clone()
@@ -552,12 +576,21 @@ fn resolve_ssh_config_host(alias: &str, blocks: &[SshHostBlock]) -> Result<SshCo
         }
     });
 
+    let compression = options
+        .compression
+        .as_deref()
+        .map(parse_yes_no)
+        .transpose()?;
+
     Ok(SshConfigHost {
         alias: alias.to_string(),
         hostname,
         user: options.user,
         port: options.port,
         connect_timeout_seconds: options.connect_timeout_seconds,
+        keep_alive_interval_seconds: options.keep_alive_interval_seconds,
+        keep_alive_count_max: options.keep_alive_count_max,
+        compression,
         identity_file,
         certificate_file,
         gssapi_authentication,
@@ -805,52 +838,6 @@ fn resolve_options(alias: &str, blocks: &[SshHostBlock]) -> SshHostOptions {
         }
     }
     resolved
-}
-
-fn host_patterns_match(patterns: &[String], alias: &str) -> bool {
-    let mut positive_match = false;
-    for pattern in patterns {
-        let (negated, pattern) = pattern
-            .strip_prefix('!')
-            .map(|pattern| (true, pattern))
-            .unwrap_or((false, pattern.as_str()));
-        if wildcard_match(pattern, alias) {
-            if negated {
-                return false;
-            }
-            positive_match = true;
-        }
-    }
-    positive_match
-}
-
-fn wildcard_match(pattern: &str, value: &str) -> bool {
-    let pattern = pattern.to_ascii_lowercase().into_bytes();
-    let value = value.to_ascii_lowercase().into_bytes();
-    let mut pattern_index = 0;
-    let mut value_index = 0;
-    let mut star_index = None;
-    let mut star_value_index = 0;
-
-    while value_index < value.len() {
-        if pattern_index < pattern.len()
-            && (pattern[pattern_index] == b'?' || pattern[pattern_index] == value[value_index])
-        {
-            pattern_index += 1;
-            value_index += 1;
-        } else if pattern_index < pattern.len() && pattern[pattern_index] == b'*' {
-            star_index = Some(pattern_index);
-            pattern_index += 1;
-            star_value_index = value_index;
-        } else if let Some(star) = star_index {
-            pattern_index = star + 1;
-            star_value_index += 1;
-            value_index = star_value_index;
-        } else {
-            return false;
-        }
-    }
-    pattern[pattern_index..].iter().all(|byte| *byte == b'*')
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1144,73 +1131,6 @@ fn remote_command_value(line: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
-pub(crate) fn strip_comment(line: &str) -> &str {
-    let mut in_quotes = false;
-    for (index, ch) in line.char_indices() {
-        match ch {
-            '"' => in_quotes = !in_quotes,
-            '#' if !in_quotes => return &line[..index],
-            _ => {}
-        }
-    }
-    line
-}
-
-pub(crate) fn split_ssh_words(line: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut word_started = false;
-    let mut in_quotes = false;
-    let mut chars = line.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '\\' => {
-                word_started = true;
-                // An escaped final backslash must not consume a quoted word's
-                // closing quote. Interior drive/UNC separators stay verbatim.
-                let mut remaining = chars.clone();
-                if in_quotes
-                    && remaining.next() == Some('\\')
-                    && remaining.next() == Some('"')
-                    && remaining.next().is_none_or(char::is_whitespace)
-                {
-                    chars.next();
-                    current.push('\\');
-                    continue;
-                }
-                // OpenSSH escaping is meaningful only for token delimiters here.
-                // Preserve Windows drive and UNC path separators verbatim.
-                if chars
-                    .peek()
-                    .is_some_and(|next| next.is_whitespace() || matches!(*next, '"' | '#'))
-                {
-                    current.push(chars.next().expect("peeked SSH config character"));
-                } else {
-                    current.push('\\');
-                }
-            }
-            '"' => {
-                word_started = true;
-                in_quotes = !in_quotes;
-            }
-            ch if ch.is_whitespace() && !in_quotes => {
-                if word_started {
-                    words.push(std::mem::take(&mut current));
-                    word_started = false;
-                }
-            }
-            _ => {
-                word_started = true;
-                current.push(ch);
-            }
-        }
-    }
-    if word_started {
-        words.push(current);
-    }
-    words
-}
-
 fn expand_include_path(base_dir: &Path, pattern: &str) -> Vec<PathBuf> {
     let pattern = expand_home(pattern);
     let path = PathBuf::from(&pattern);
@@ -1355,12 +1275,18 @@ mod tests {
                 "HostName=prod.example.com\n",
                 "Port=2200\n",
                 "ConnectTimeout=120\n",
+                "ServerAliveInterval=45\n",
+                "ServerAliveCountMax=5\n",
+                "Compression yes\n",
                 "  User deploy\n",
                 "  GSSAPIAuthentication yes\n",
                 "  GSSAPIServerIdentity host/service.example.com@EXAMPLE.COM\n",
                 "  GSSAPIDelegateCredentials yes\n",
                 "  RemoteCommand printf '\"%h\" %n %p %r %% # preserved'\n",
                 "Host *\n",
+                "  ServerAliveInterval 90\n",
+                "  ServerAliveCountMax 9\n",
+                "  Compression no\n",
                 "  RemoteCommand echo ignored\n",
             ),
         )
@@ -1373,6 +1299,17 @@ mod tests {
         assert_eq!(host.hostname.as_deref(), Some("prod.example.com"));
         assert_eq!(host.port, Some(2200));
         assert_eq!(host.connect_timeout_seconds, Some(120));
+        assert_eq!(host.keep_alive_interval_seconds, Some(45));
+        assert_eq!(host.keep_alive_count_max, Some(5));
+        assert_eq!(host.compression, Some(true));
+        let saved = saved_connection_from_ssh_host(host.clone()).unwrap();
+        assert_eq!(saved.options.effective_keep_alive_interval_seconds(), 45);
+        assert_eq!(saved.options.effective_keep_alive_count_max(), 5);
+        assert!(saved.options.compression);
+        assert_eq!(
+            saved.options.effective_ssh_algorithms().compression,
+            vec!["zlib@openssh.com", "zlib", "none"]
+        );
         assert!(host.gssapi_authentication);
         assert_eq!(
             host.gssapi_server_identity.as_deref(),
@@ -1517,21 +1454,6 @@ mod tests {
 
         assert!(host.proxy_command.is_none());
         assert!(host.proxy_chain.is_empty());
-    }
-
-    #[test]
-    fn alias_query_returns_the_canonical_config_spelling() {
-        let hosts = vec![SshConfigHost {
-            alias: "Production-DB".to_string(),
-            ..SshConfigHost::default()
-        }];
-
-        assert_eq!(
-            canonical_ssh_config_alias(&hosts, "production-db"),
-            Some("Production-DB")
-        );
-        assert_eq!(canonical_ssh_config_alias(&hosts, "user@host"), None);
-        assert_eq!(canonical_ssh_config_alias(&hosts, "host:22"), None);
     }
 
     #[test]

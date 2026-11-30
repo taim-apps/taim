@@ -1,5 +1,8 @@
 {
   "sessionManager": {
+    "browser_load_failed": "No se pudieron cargar las conexiones guardadas. Los cambios se conservarán solo en esta pestaña.",
+    "browser_not_saved": "Los cambios solo están en esta pestaña. Permite el almacenamiento del sitio y vuelve a guardar.",
+    "browser_conflict": "Otra pestaña modificó las conexiones. Tus cambios no se guardaron. Recarga la página para ver las versiones guardadas.",
     "title": "Gestor de sesiones",
     "toolbar": {
       "search_placeholder": "Buscar conexiones...",
@@ -52,6 +55,8 @@
     },
     "actions": {
       "connect": "Conectar",
+      "start_tunnel": "Iniciar túnel",
+      "stop_tunnel": "Detener túnel",
       "edit": "Editar",
       "duplicate": "Duplicar",
       "delete": "Eliminar",
@@ -245,6 +250,15 @@
       "template_hint": "Directivas OpenSSH con los marcadores {host}, {profile}, {user}, {port}, {name}, {group}. IdentityFile y ProxyCommand se aplican a cada línea.",
       "data_label": "Hosts",
       "data_hint": "Una conexión por línea: [user[:contraseña|key]@]host[:port][?name=\"…\"&group=…&profile=…&tags=a,b]  ·  un valor con / o ~ es una ruta de clave; key= o pass= lo fuerza  ·  # inicia un comentario",
+      "data_placeholder": "root@192.168.1.10:22?name=web-01&group=prod",
+      "syntax_help": "Sintaxis",
+      "template_summary_empty": "Plantilla vacía",
+      "preview_title": "Vista previa",
+      "preview_empty_title": "Aún no hay hosts analizados",
+      "preview_empty_hint": "Escribe una conexión por línea a la izquierda para previsualizar aquí los destinos.",
+      "summary_added": "{{count}} por añadir",
+      "summary_skipped": "{{count}} omitidas",
+      "summary_invalid": "{{count}} con error",
       "summary": "{{added}} por escribir · {{skipped}} omitidas · {{invalid}} con error",
       "more_issues": "+{{count}} problemas más",
       "preview_overflow": "Mostrando las primeras {{count}} filas",
@@ -271,7 +285,8 @@
         "proxy": "Proxy",
         "status": "Estado",
         "auth": "Auth",
-        "tags": "Etiquetas"
+        "tags": "Etiquetas",
+        "target": "Destino"
       },
       "status": {
         "add": "Añadir",
@@ -315,7 +330,7 @@
       "choose_hosts_file": "Elegir archivo de hosts",
       "file_read_failed": "No se pudo leer el archivo de hosts",
       "save": "Guardar",
-      "save_as_new": "Guardar como nueva plantilla",
+      "save_as_new": "Guardar como nuevo",
       "template_name_required": "Escriba un nombre de plantilla",
       "template_name_placeholder": "Nombre de la plantilla",
       "key_select_placeholder": "Seleccionar clave",
@@ -323,6 +338,13 @@
       "preset_aws_name": "Plantilla predefinida - AWS",
       "apply_blocked_issues": "Corrige los problemas listados antes de añadir",
       "templates_load_failed": "No se pudieron leer las plantillas guardadas"
+    },
+    "container_profiles": {
+      "delete": "Eliminar",
+      "open_failed": "Error al abrir el perfil de contenedor",
+      "container_not_found": "Ningún contenedor coincide con el nombre guardado; puede que se haya eliminado o renombrado.",
+      "confirm_delete": "¿Eliminar el perfil de contenedor \"{{name}}\"?",
+      "delete_failed": "Error al eliminar el perfil de contenedor"
     }
   }
 }

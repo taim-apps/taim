@@ -1,6 +1,7 @@
 impl IdeSurface {
     /// Returns the surface-owned filesystem scope for host-mediated AI actions.
     /// The caller must still validate its own runtime capability before use.
+    #[cfg(not(target_family = "wasm"))]
     pub fn ai_owner_file_system(&self) -> NodeAgentIdeFileSystem {
         self.fs.clone()
     }
@@ -146,7 +147,7 @@ impl IdeSurface {
         };
         self.open_remote_file(
             IdeLocation::remote(node_id, path),
-            Some(oxideterm_audit::AuditSource::Plugin),
+            Some(FileOrigin::Plugin),
             cx,
         );
         true
@@ -175,7 +176,7 @@ impl IdeSurface {
         let Some(tab_id) = self.workspace.active_tab() else {
             return false;
         };
-        self.save_tab_with_source(tab_id, oxideterm_audit::AuditSource::Plugin, cx);
+        self.save_tab_with_source(tab_id, FileOrigin::Plugin, cx);
         true
     }
 
@@ -195,6 +196,12 @@ impl IdeSurface {
     }
 
     pub fn copy_active_editor_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(picker) = &self.quick_open {
+            picker
+                .input
+                .update(cx, |input, cx| input.copy_selection_to_clipboard(cx));
+            return true;
+        }
         if self.is_markdown_preview() {
             self.copy_markdown_selection(cx);
             return true;
@@ -208,6 +215,12 @@ impl IdeSurface {
     }
 
     pub fn cut_active_editor_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(picker) = &self.quick_open {
+            picker
+                .input
+                .update(cx, |input, cx| input.cut_selection_to_clipboard(cx));
+            return true;
+        }
         if self.is_markdown_preview() {
             return true;
         }
@@ -218,6 +231,12 @@ impl IdeSurface {
     }
 
     pub fn paste_into_active_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(picker) = &self.quick_open {
+            picker
+                .input
+                .update(cx, |input, cx| input.paste_from_clipboard(cx));
+            return true;
+        }
         if self.is_markdown_preview() {
             return true;
         }
@@ -231,6 +250,10 @@ impl IdeSurface {
     }
 
     pub fn select_all_in_active_editor(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(picker) = &self.quick_open {
+            picker.input.update(cx, |input, cx| input.select_all(cx));
+            return true;
+        }
         if self.is_markdown_preview() {
             self.select_all_markdown(cx);
             return true;
@@ -245,6 +268,9 @@ impl IdeSurface {
     }
 
     pub fn open_active_editor_search(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.quick_open.is_some() {
+            return true;
+        }
         if let Some(tab_id) = self.workspace.active_tab() {
             self.show_markdown_source(tab_id, cx);
         }
@@ -255,7 +281,7 @@ impl IdeSurface {
     }
 
     pub fn select_next_active_editor_search_match(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.is_markdown_preview() {
+        if self.quick_open.is_some() || self.is_markdown_preview() {
             return true;
         }
         let Some(editor) = self.active_editor() else {
@@ -266,7 +292,7 @@ impl IdeSurface {
     }
 
     pub fn select_previous_active_editor_search_match(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.is_markdown_preview() {
+        if self.quick_open.is_some() || self.is_markdown_preview() {
             return true;
         }
         let Some(editor) = self.active_editor() else {
@@ -294,6 +320,8 @@ impl IdeSurface {
             return;
         }
 
+        self.reset_quick_open();
+        self.tab_close_batch = None;
         self.node_id = Some(node_id);
         self.root_path = Some(root_path);
         self.load_state = IdeLoadState::Ready;
@@ -305,6 +333,7 @@ impl IdeSurface {
         for buffer in buffers {
             self.create_editor(buffer.tab_id, &buffer.location, buffer.text.clone(), cx);
         }
+        #[cfg(not(target_family = "wasm"))]
         self.resume_agent_sampling(cx);
         cx.notify();
     }
@@ -318,6 +347,7 @@ impl IdeSurface {
         self.git_branch = result.git_branch;
         self.load_state = IdeLoadState::Ready;
         self.clear_search_cache();
+        #[cfg(not(target_family = "wasm"))]
         self.resume_agent_sampling(cx);
         cx.emit(IdeSurfaceEvent::ProjectOpened);
         let node_id = self.node_id.clone();
@@ -337,7 +367,7 @@ impl IdeSurface {
     fn load_directory(
         &mut self,
         directory: IdeLocation,
-        source: Option<oxideterm_audit::AuditSource>,
+        source: Option<FileOrigin>,
         cx: &mut Context<Self>,
     ) {
         if !self.ensure_remote_actions_ready(cx) {
@@ -350,29 +380,19 @@ impl IdeSurface {
         self.loading_paths.insert(key.clone());
         let fs = self.fs.clone();
         let generation = self.generation;
-        let backend_runtime = self.backend_runtime.clone();
-        let audit_request = source.and_then(|source| {
-            oxideterm_audit::AuditContext::current_request().or_else(|| {
-                oxideterm_audit::AuditContext::current().map(|mut context| {
-                    context.source = source;
-                    context
-                })
-            })
-        });
+        let jobs = self.file_jobs();
+        let audit_request = FileRequest::capture(source);
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
             let directory_for_task = directory.clone();
-            let result = await_ide_backend(backend_runtime.spawn(async move {
-                let task = fs.list_dir(&directory_for_task);
-                let result = if let Some(context) = audit_request {
-                    context.scope(task).await
-                } else {
-                    task.await
-                };
-                result.map(sort_tree_entries)
-            }))
-            .await;
+            let result = jobs
+                .run(async move {
+                    let task = fs.list_dir(&directory_for_task);
+                    let result = audit_request.run(task).await;
+                    result.map(sort_tree_entries)
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -407,183 +427,11 @@ impl IdeSurface {
         cx.emit(IdeSurfaceEvent::ReconnectRestoreProjectOpened { reconnect_node_id });
     }
 
-    fn refresh_tree_for_watch_path(&mut self, path: String, cx: &mut Context<Self>) {
-        if !self.mount.is_visible() {
-            return;
-        }
-        let Some(node_id) = self.node_id.clone() else {
-            return;
-        };
-        let Some(root_path) = self.root_path.clone() else {
-            return;
-        };
-        let path = normalize_remote_path(&path);
-        let root_path = normalize_remote_path(&root_path);
-        if path != root_path && !path.starts_with(&format!("{}/", root_path.trim_end_matches('/')))
-        {
-            return;
-        }
-        self.load_directory(IdeLocation::remote(node_id, path), None, cx);
-    }
-
-    fn start_agent_watch_if_ready(&mut self, cx: &mut Context<Self>) {
-        if !self.fs.supports_watching() {
-            return;
-        }
-        if !self.mount.is_visible() {
-            self.stop_agent_watch(cx);
-            return;
-        }
-        if self.agent_watch_stop_in_flight {
-            // Re-evaluate readiness after the retained stop operation finishes.
-            self.agent_watch_restart_requested = true;
-            return;
-        }
-        if !matches!(
-            self.fs.status_for_node(self.node_id.as_deref()),
-            AgentStatus::Ready { .. }
-        ) {
-            self.stop_agent_watch(cx);
-            return;
-        }
-        let Some(node_id) = self.node_id.clone() else {
-            return;
-        };
-        let Some(root_path) = self.root_path.clone() else {
-            return;
-        };
-        let root_path = normalize_remote_path(&root_path);
-        if self.watched_root_path.as_deref() == Some(root_path.as_str()) {
-            return;
-        }
-        if self.watched_root_path.is_some() {
-            self.stop_agent_watch_with_restart(true, cx);
-            return;
-        }
-        self.agent_watch_generation = self.agent_watch_generation.wrapping_add(1);
-        let generation = self.agent_watch_generation;
-        self.watched_root_path = Some(root_path.clone());
-        let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
-        let watch_backend_task = backend_runtime.spawn({
-            let root_path = root_path.clone();
-            async move { fs.watch_directory(node_id, root_path, Vec::new()).await }
-        });
-        self.agent_watch_backend_abort = Some(watch_backend_task.abort_handle());
-        self.agent_watch_task = Some(cx.spawn(async move |weak, cx| {
-            let watch = await_ide_backend(watch_backend_task).await;
-
-            match watch {
-                Ok(Some(mut subscription)) => {
-                    while let Some(event) = subscription.recv().await {
-                        let refresh_path = watch_refresh_path(&root_path, &event.path);
-                        let should_continue = weak
-                            .update(cx, |this, cx| {
-                                if this.agent_watch_generation != generation
-                                    || !this.mount.is_visible()
-                                {
-                                    return false;
-                                }
-                                this.clear_search_cache();
-                                this.refresh_tree_for_watch_path(refresh_path, cx);
-                                true
-                            })
-                            .unwrap_or(false);
-                        if !should_continue {
-                            return;
-                        }
-                    }
-                }
-                Ok(None) | Err(_) => {}
-            }
-
-            let _ = weak.update(cx, |this, cx| {
-                if this.agent_watch_generation == generation
-                    && this.watched_root_path.as_deref() == Some(root_path.as_str())
-                    && this.mount.is_visible()
-                {
-                    this.agent_watch_backend_abort = None;
-                    this.schedule_agent_watch_retry(cx);
-                }
-            });
-        }));
-    }
-
-    fn schedule_agent_watch_retry(&mut self, cx: &mut Context<Self>) {
-        if !self.mount.is_visible() {
-            return;
-        }
-        let generation = self.agent_watch_generation;
-        self.agent_watch_retry_task = Some(cx.spawn(async move |weak, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(IDE_AGENT_WATCH_RETRY_SECS))
-                .await;
-            let _ = weak.update(cx, |this, cx| {
-                if this.agent_watch_generation == generation && this.mount.is_visible() {
-                    this.watched_root_path = None;
-                    this.start_agent_watch_if_ready(cx);
-                }
-            });
-        }));
-    }
-
-    fn stop_agent_watch(&mut self, cx: &mut Context<Self>) {
-        self.stop_agent_watch_with_restart(false, cx);
-    }
-
-    fn stop_agent_watch_with_restart(&mut self, restart_after_stop: bool, cx: &mut Context<Self>) {
-        self.agent_watch_generation = self.agent_watch_generation.wrapping_add(1);
-        self.agent_watch_task = None;
-        self.agent_watch_retry_task = None;
-        if let Some(abort_handle) = self.agent_watch_backend_abort.take() {
-            // The Tokio acquisition can otherwise outlive the cancelled GPUI
-            // listener and register a consumer after the surface is released.
-            abort_handle.abort();
-        }
-        if self.agent_watch_stop_in_flight {
-            self.agent_watch_restart_requested = restart_after_stop;
-            return;
-        }
-        let Some(root_path) = self.watched_root_path.take() else {
-            return;
-        };
-        let Some(node_id) = self.node_id.clone() else {
-            return;
-        };
-        let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
-        let release_queue = Arc::new(IdeWatchStopReleaseQueue::default());
-        self.agent_watch_stop_release_queue = Some(release_queue.clone());
-        self.agent_watch_stop_generation = self.agent_watch_stop_generation.wrapping_add(1);
-        let stop_generation = self.agent_watch_stop_generation;
-        self.agent_watch_stop_in_flight = true;
-        self.agent_watch_restart_requested = restart_after_stop;
-        self.agent_watch_stop_task = Some(cx.spawn(async move |weak, cx| {
-            let _ = backend_runtime
-                .spawn(async move {
-                    let _ = fs.stop_watch_directory(node_id, root_path).await;
-                    // Resource release belongs to this backend completion path,
-                    // not the optional GPUI weak update below.
-                    release_queue.finish_stop(&fs);
-                })
-                .await;
-            let _ = weak.update(cx, |this, cx| {
-                if this.agent_watch_stop_generation != stop_generation {
-                    return;
-                }
-                this.agent_watch_stop_in_flight = false;
-                this.agent_watch_stop_release_queue = None;
-                if std::mem::take(&mut this.agent_watch_restart_requested) {
-                    this.start_agent_watch_if_ready(cx);
-                }
-            });
-        }));
-    }
-
     fn open_project_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.ensure_remote_actions_ready(cx) {
             return;
         }
+        self.reset_quick_open();
         self.search.open = true;
         self.search.error = None;
         let query_end = self.search.query.encode_utf16().count();
@@ -681,29 +529,21 @@ impl IdeSurface {
         self.search.generation = self.search.generation.wrapping_add(1);
         let generation = self.search.generation;
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
-        let audit_request = oxideterm_audit::AuditContext::current_request().or_else(|| {
-            oxideterm_audit::AuditContext::current().map(|mut context| {
-                context.source = oxideterm_audit::AuditSource::User;
-                context
-            })
-        });
+        let jobs = self.file_jobs();
+        let audit_request = FileRequest::capture(Some(FileOrigin::User));
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
-            let result = await_ide_backend(backend_runtime.spawn({
-                let search_query = search_query.clone();
-                async move {
-                    let task = fs.search_project(node_id, search_query);
-                    let result = if let Some(context) = audit_request {
-                        context.scope(task).await
-                    } else {
-                        task.await
-                    };
-                    result.map(group_search_matches)
-                }
-            }))
-            .await;
+            let result = jobs
+                .run({
+                    let search_query = search_query.clone();
+                    async move {
+                        let task = fs.search_project(node_id, search_query);
+                        let result = audit_request.run(task).await;
+                        result.map(group_search_matches)
+                    }
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.search.generation != generation {
                     return;
@@ -859,116 +699,35 @@ impl IdeSurface {
             return;
         };
         let path = resolve_search_match_path(&root_path, &hit.path);
-        self.pending_search_queries
-            .insert(path.clone(), self.search.query.clone());
-        self.open_remote_file(
+        let Some(tab_id) = self.open_remote_file(
             IdeLocation::remote(node_id, path),
-            Some(oxideterm_audit::AuditSource::User),
+            Some(FileOrigin::User),
             cx,
-        );
-    }
-
-    fn go_to_symbol_definition(&mut self, word: String, cx: &mut Context<Self>) {
-        if !self.fs.supports_symbols() {
+        ) else {
             return;
+        };
+        if !self.file_open_errors.contains_key(&tab_id) {
+            let target = PendingEditorReveal {
+                line: hit.line,
+                column: hit.column,
+            };
+            self.pending_search_queries
+                .insert(tab_id, (self.search.query.clone(), target));
+            self.apply_pending_search_query(tab_id, cx);
         }
-        let Some(root_path) = self.root_path.clone() else {
-            return;
-        };
-        let Some(buffer) = self
-            .workspace
-            .active_tab()
-            .and_then(|tab_id| self.workspace.buffer(tab_id))
-            .cloned()
-        else {
-            return;
-        };
-        let IdeLocation::Remote { node_id, .. } = buffer.location else {
-            return;
-        };
-        let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
-        let generation = self.generation;
-
-        cx.spawn(async move |weak, cx| {
-            let result = backend_runtime
-                .spawn(async move {
-                    // Tauri runs symbol lookup as an agent-side best-effort
-                    // RPC. Keep failures non-fatal so modifier-click remains
-                    // a lightweight editor gesture.
-                    fs.node_agent_symbol_definitions(node_id, root_path, word)
-                        .await
-                })
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|result| result.map_err(|error| error.to_string()));
-            let _ = weak.update(cx, |this, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                match result {
-                    Ok(definitions) => {
-                        if let Some(definition) = definitions.into_iter().next() {
-                            this.open_symbol_definition(definition, cx);
-                        }
-                    }
-                    Err(_error) => {
-                        // Tauri treats modifier-click symbol lookup as a
-                        // best-effort editor gesture, so failed lookups should
-                        // not interrupt normal editing.
-                    }
-                }
-            });
-        })
-        .detach();
     }
 
-    fn open_symbol_definition(
-        &mut self,
-        definition: oxideterm_ide_fs::NodeAgentSymbolInfo,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(node_id) = self.node_id.clone() else {
+    fn apply_pending_search_query(&mut self, tab_id: EditorTabId, cx: &mut Context<Self>) {
+        let Some(editor) = self.editors.get(&tab_id).cloned() else {
             return;
         };
-        self.pending_editor_reveals.insert(
-            definition.path.clone(),
-            PendingEditorReveal {
-                line: definition.line,
-                column: definition.column,
-            },
-        );
-        self.open_remote_file(
-            IdeLocation::remote(node_id, definition.path),
-            Some(oxideterm_audit::AuditSource::User),
-            cx,
-        );
-    }
-
-    fn apply_pending_search_query_for_location(
-        &mut self,
-        location: &IdeLocation,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(path) = remote_path(location).map(ToOwned::to_owned) else {
-            return;
-        };
-        let Some(query) = self.pending_search_queries.remove(&path) else {
-            return;
-        };
-        let Some(tab_id) = self
-            .workspace
-            .tabs()
-            .iter()
-            .find(|tab| tab.location == *location)
-            .map(|tab| tab.id)
-        else {
+        let Some((query, hit)) = self.pending_search_queries.remove(&tab_id) else {
             return;
         };
         self.show_markdown_source(tab_id, cx);
-        if let Some(editor) = self.editors.get(&tab_id) {
-            editor.update(cx, |editor, cx| editor.set_find_query(query, cx));
-        }
+        editor.update(cx, |editor, cx| {
+            editor.show_project_match(query, hit.line, hit.column, cx)
+        });
     }
 
     fn apply_pending_editor_reveal_for_location(
@@ -1044,15 +803,11 @@ impl IdeSurface {
                     let _ = self.workspace.set_tree_expanded(&entry.location, false);
                     cx.notify();
                 } else {
-                    self.load_directory(
-                        entry.location,
-                        Some(oxideterm_audit::AuditSource::User),
-                        cx,
-                    );
+                    self.load_directory(entry.location, Some(FileOrigin::User), cx);
                 }
             }
             FileKind::File | FileKind::Symlink | FileKind::Other => {
-                self.open_remote_file(entry.location, Some(oxideterm_audit::AuditSource::User), cx);
+                self.open_remote_file(entry.location, Some(FileOrigin::User), cx);
             }
         }
     }
@@ -1060,30 +815,32 @@ impl IdeSurface {
     fn open_remote_file(
         &mut self,
         location: IdeLocation,
-        source: Option<oxideterm_audit::AuditSource>,
+        source: Option<FileOrigin>,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<EditorTabId> {
         if !self.ensure_remote_actions_ready(cx) {
-            return;
+            return None;
         }
-        if let Some(tab_id) = self
+        let existing = self
             .workspace
             .tabs()
             .iter()
             .find(|tab| tab.location == location)
-            .map(|tab| tab.id)
-        {
+            .map(|tab| tab.id);
+        if matches!(source, Some(FileOrigin::User)) {
+            self.autosave_before_switch(existing, cx);
+        }
+        if let Some(tab_id) = existing {
             let _ = self.workspace.set_active_tab(tab_id);
             self.sync_tab_render_caches(cx);
             self.apply_pending_reconnect_dirty_for_tab(tab_id, cx);
-            self.apply_pending_search_query_for_location(&location, cx);
             self.apply_pending_editor_reveal_for_location(&location, cx);
             cx.notify();
-            return;
+            return Some(tab_id);
         }
         let key = location.stable_key();
         if self.loading_paths.contains(&key) {
-            return;
+            return None;
         }
         let tab_id = match self.workspace.open_file(
             location.clone(),
@@ -1095,7 +852,7 @@ impl IdeSurface {
             Err(error) => {
                 self.last_error = Some(error.to_string());
                 cx.notify();
-                return;
+                return None;
             }
         };
         self.loading_file_tabs.insert(tab_id);
@@ -1103,33 +860,23 @@ impl IdeSurface {
         self.loading_paths.insert(key.clone());
         let fs = self.fs.clone();
         let generation = self.generation;
-        let backend_runtime = self.backend_runtime.clone();
-        let audit_request = source.and_then(|source| {
-            oxideterm_audit::AuditContext::current_request().or_else(|| {
-                oxideterm_audit::AuditContext::current().map(|mut context| {
-                    context.source = source;
-                    context
-                })
-            })
-        });
+        let jobs = self.file_jobs();
+        let audit_request = FileRequest::capture(source);
         cx.notify();
 
         let encoding = remote_path(&location)
             .and_then(|path| self.pending_restore_file_formats.get(path))
             .map(|format| format.encoding.clone());
         cx.spawn(async move |weak, cx| {
-            let result = await_ide_backend(backend_runtime.spawn({
-                let location = location.clone();
-                async move {
-                    let task = open_text_file(fs, location, encoding);
-                    if let Some(context) = audit_request {
-                        context.scope(task).await
-                    } else {
-                        task.await
+            let result = jobs
+                .run({
+                    let location = location.clone();
+                    async move {
+                        let task = open_text_file(fs, location, encoding);
+                        audit_request.run(task).await
                     }
-                }
-            }))
-            .await;
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -1141,6 +888,7 @@ impl IdeSurface {
             });
         })
         .detach();
+        Some(tab_id)
     }
 
     fn complete_file_open(
@@ -1162,15 +910,25 @@ impl IdeSurface {
                 }
                 let dirty_text = remote_path(&result.location)
                     .and_then(|path| self.pending_restore_dirty_contents.remove(path));
-                let text: SharedText = result.text.into();
-                let _ = self.workspace.replace_buffer_text(tab_id, text.clone());
+                let text = if let Some(editor) = self.editors.get(&tab_id) {
+                    // A background upload can refresh an already focused editor.
+                    editor.update(cx, |editor, cx| {
+                        editor.replace_text_external(result.text, cx);
+                        editor.mark_saved_external(cx);
+                        editor.buffer().shared_text()
+                    })
+                } else {
+                    let text: SharedText = result.text.into();
+                    self.create_editor(tab_id, &result.location, text.clone(), cx);
+                    text
+                };
+                let _ = self.workspace.replace_buffer_text(tab_id, text);
                 let _ = self.workspace.set_file_format(tab_id, result.format);
                 let _ = self.workspace.mark_saved(tab_id, result.version);
-                self.create_editor(tab_id, &result.location, text, cx);
                 if let Some(dirty_text) = dirty_text {
                     self.apply_reconnect_dirty_text(tab_id, dirty_text, cx);
                 }
-                self.apply_pending_search_query_for_location(&result.location, cx);
+                self.apply_pending_search_query(tab_id, cx);
                 self.apply_pending_editor_reveal_for_location(&result.location, cx);
             }
             Err(error) => {
@@ -1179,6 +937,8 @@ impl IdeSurface {
                     .buffer(tab_id)
                     .is_some_and(|current| current.location == location)
                 {
+                    self.editors.remove(&tab_id);
+                    self.pending_search_queries.remove(&tab_id);
                     self.file_open_errors.insert(tab_id, error);
                 }
             }
@@ -1201,9 +961,9 @@ impl IdeSurface {
             IdeLocation::Remote { path, .. } => std::path::PathBuf::from(path),
         };
         // The IDE owns this editor; callbacks must not retain the IDE in return.
-        let surface = cx.weak_entity();
-        let save_surface = surface.clone();
-        let symbol_surface = surface;
+        let save_surface = cx.weak_entity();
+        #[cfg(not(target_family = "wasm"))]
+        let symbol_surface = save_surface.clone();
         let cache_active = self.mount.is_visible()
             && self.workspace.active_tab() == Some(tab_id)
             && !self.is_markdown_preview();
@@ -1235,6 +995,7 @@ impl IdeSurface {
                 });
                 Ok(())
             }));
+            #[cfg(not(target_family = "wasm"))]
             editor.set_on_modified_word_click(Box::new(move |word, _window, cx| {
                 let _ = symbol_surface.update(cx, |surface, cx| {
                     surface.go_to_symbol_definition(word, cx);
@@ -1308,26 +1069,28 @@ impl IdeSurface {
 
     fn activate_tab(&mut self, tab_id: EditorTabId, cx: &mut Context<Self>) {
         self.finish_markdown_selection();
-        let previous = self.workspace.active_tab();
-        if previous == Some(tab_id) {
+        if self.workspace.active_tab() == Some(tab_id) {
             return;
         }
-        // Tauri auto-saves the previously active dirty tab when activeTabId
-        // changes. Window-blur save-all still needs a GPUI focus-loss hook.
-        if self.runtime_settings.auto_save
-            && let Some(previous_tab_id) = previous
-            && self.is_tab_dirty(previous_tab_id, cx)
-        {
-            self.save_tab_with_source(previous_tab_id, oxideterm_audit::AuditSource::System, cx);
-        }
+        self.autosave_before_switch(Some(tab_id), cx);
         let _ = self.workspace.set_active_tab(tab_id);
         self.sync_tab_render_caches(cx);
         cx.notify();
     }
 
-    fn close_tab(&mut self, tab_id: EditorTabId, cx: &mut Context<Self>) {
+    fn autosave_before_switch(&mut self, next: Option<EditorTabId>, cx: &mut Context<Self>) {
+        if self.runtime_settings.auto_save
+            && let Some(previous_tab_id) = self.workspace.active_tab()
+            && Some(previous_tab_id) != next
+            && self.is_tab_dirty(previous_tab_id, cx)
+        {
+            self.save_tab_with_source(previous_tab_id, FileOrigin::System, cx);
+        }
+    }
+
+    fn close_tab(&mut self, tab_id: EditorTabId, cx: &mut Context<Self>) -> bool {
         self.sync_editor_to_workspace(tab_id, cx);
-        match self.workspace.request_close_tab(tab_id) {
+        let closed = match self.workspace.request_close_tab(tab_id) {
             Ok(None) => {
                 self.remove_editor(tab_id);
                 self.sync_tab_render_caches(cx);
@@ -1341,14 +1104,17 @@ impl IdeSurface {
                 {
                     self.conflict_state = None;
                 }
-                cx.notify();
+                true
             }
-            Ok(Some(_)) => cx.notify(),
+            Ok(Some(_)) => false,
             Err(error) => {
                 self.last_error = Some(error.to_string());
-                cx.notify();
+                self.tab_close_batch = None;
+                false
             }
-        }
+        };
+        cx.notify();
+        closed
     }
 
     fn request_delete_tree_item(
@@ -1444,6 +1210,7 @@ impl IdeSurface {
             entries.push(FileTreeEntry {
                 location,
                 name,
+                is_symlink: false,
                 kind: if is_directory {
                     FileKind::Directory
                 } else {
@@ -1530,44 +1297,45 @@ impl IdeSurface {
         }
 
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
+        let file_jobs = self.file_jobs();
         let generation = self.generation;
         let operation = clipboard.operation;
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
-            let delivery = await_ide_backend(backend_runtime.spawn({
-                let node_id = node_id.clone();
-                async move {
-                    let mut completed = Vec::new();
-                    for (location, source_path, target_path) in jobs {
-                        let result = match operation {
-                            TreeClipboardOperation::Copy => {
-                                fs.copy_item(
-                                    node_id.clone(),
-                                    source_path.clone(),
-                                    target_path.clone(),
-                                )
-                                .await
+            let delivery = file_jobs
+                .run({
+                    let node_id = node_id.clone();
+                    async move {
+                        let mut completed = Vec::new();
+                        for (location, source_path, target_path) in jobs {
+                            let result = match operation {
+                                TreeClipboardOperation::Copy => {
+                                    fs.copy_item(
+                                        node_id.clone(),
+                                        source_path.clone(),
+                                        target_path.clone(),
+                                    )
+                                    .await
+                                }
+                                TreeClipboardOperation::Cut => {
+                                    fs.rename_item(
+                                        node_id.clone(),
+                                        source_path.clone(),
+                                        target_path.clone(),
+                                    )
+                                    .await
+                                }
+                            };
+                            if let Err(error) = result {
+                                return Ok((completed, Some(error)));
                             }
-                            TreeClipboardOperation::Cut => {
-                                fs.rename_item(
-                                    node_id.clone(),
-                                    source_path.clone(),
-                                    target_path.clone(),
-                                )
-                                .await
-                            }
-                        };
-                        if let Err(error) = result {
-                            return Ok((completed, Some(error)));
+                            completed.push((location, source_path, target_path));
                         }
-                        completed.push((location, source_path, target_path));
+                        Ok((completed, None))
                     }
-                    Ok((completed, None))
-                }
-            }))
-            .await;
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -1611,6 +1379,7 @@ impl IdeSurface {
                                 cx,
                             );
                         }
+                        #[cfg(not(target_family = "wasm"))]
                         this.start_agent_watch_if_ready(cx);
                     }
                     Err(error) => {
@@ -1707,7 +1476,7 @@ impl IdeSurface {
         let parent_path = input.parent_path.clone();
         let fs = self.fs.clone();
         let generation = self.generation;
-        let backend_runtime = self.backend_runtime.clone();
+        let jobs = self.file_jobs();
         input.submitting = true;
         input.error = None;
         self.tree_name_input = Some(input.clone());
@@ -1717,39 +1486,40 @@ impl IdeSurface {
             let node_id_for_task = node_id.clone();
             let new_path_for_task = new_path.clone();
             let old_location_for_task = old_location.clone();
-            let result = await_ide_backend(backend_runtime.spawn({
-                async move {
-                    match input.kind {
-                        TreeNameInputKind::NewFile => fs
-                            .create_file(node_id_for_task, new_path_for_task.clone())
-                            .await
-                            .map(|_| ()),
-                        TreeNameInputKind::NewFolder => {
-                            fs.create_folder(node_id_for_task, new_path_for_task).await
-                        }
-                        TreeNameInputKind::Rename => {
-                            if let IdeLocation::Remote { path: old_path, .. } =
-                                &old_location_for_task
-                            {
-                                if normalize_remote_path(old_path)
-                                    == normalize_remote_path(&new_path_for_task)
-                                {
-                                    return Ok(());
-                                }
-                                fs.rename_item(
-                                    node_id_for_task,
-                                    old_path.clone(),
-                                    new_path_for_task.clone(),
-                                )
+            let result = jobs
+                .run({
+                    async move {
+                        match input.kind {
+                            TreeNameInputKind::NewFile => fs
+                                .create_file(node_id_for_task, new_path_for_task.clone())
                                 .await
-                            } else {
-                                Ok(())
+                                .map(|_| ()),
+                            TreeNameInputKind::NewFolder => {
+                                fs.create_folder(node_id_for_task, new_path_for_task).await
+                            }
+                            TreeNameInputKind::Rename => {
+                                if let IdeLocation::Remote { path: old_path, .. } =
+                                    &old_location_for_task
+                                {
+                                    if normalize_remote_path(old_path)
+                                        == normalize_remote_path(&new_path_for_task)
+                                    {
+                                        return Ok(());
+                                    }
+                                    fs.rename_item(
+                                        node_id_for_task,
+                                        old_path.clone(),
+                                        new_path_for_task.clone(),
+                                    )
+                                    .await
+                                } else {
+                                    Ok(())
+                                }
                             }
                         }
                     }
-                }
-            }))
-            .await;
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -1776,6 +1546,7 @@ impl IdeSurface {
                         if input.kind == TreeNameInputKind::NewFile {
                             this.open_remote_file(IdeLocation::remote(node_id, new_path), None, cx);
                         }
+                        #[cfg(not(target_family = "wasm"))]
                         this.start_agent_watch_if_ready(cx);
                     }
                     Err(error) => {
@@ -1957,7 +1728,7 @@ impl IdeSurface {
         confirm.deleting = true;
         self.delete_confirm = Some(confirm.clone());
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
+        let jobs = self.file_jobs();
         let parents = confirm
             .entries
             .iter()
@@ -1973,16 +1744,17 @@ impl IdeSurface {
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
-            let result = await_ide_backend(backend_runtime.spawn(async move {
-                for entry in confirm.entries {
-                    if let IdeLocation::Remote { node_id, path } = entry.location {
-                        fs.delete_item(node_id, path, entry.kind == FileKind::Directory)
-                            .await?;
+            let result = jobs
+                .run(async move {
+                    for entry in confirm.entries {
+                        if let IdeLocation::Remote { node_id, path } = entry.location {
+                            fs.delete_item(node_id, path, entry.kind == FileKind::Directory)
+                                .await?;
+                        }
                     }
-                }
-                Ok(())
-            }))
-            .await;
+                    Ok(())
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -1997,6 +1769,7 @@ impl IdeSurface {
                 match result {
                     Ok(()) => {
                         if root_path.as_deref() == this.root_path.as_deref() {
+                            #[cfg(not(target_family = "wasm"))]
                             this.start_agent_watch_if_ready(cx);
                         }
                     }
@@ -2071,7 +1844,7 @@ impl IdeSurface {
 
     fn resolve_dirty_close(&mut self, decision: DirtyCloseDecision, cx: &mut Context<Self>) {
         if decision == DirtyCloseDecision::Cancel {
-            self.shell_return_requested = false;
+            self.tab_close_batch = None;
         }
         let Some(request) = self.workspace.pending_close().cloned() else {
             return;
@@ -2099,17 +1872,17 @@ impl IdeSurface {
                 cx.notify();
             }
         }
-        self.advance_shell_return(cx);
+        self.advance_tab_close_batch(cx);
     }
 
     fn save_tab(&mut self, tab_id: EditorTabId, cx: &mut Context<Self>) {
-        self.save_tab_with_source(tab_id, oxideterm_audit::AuditSource::User, cx);
+        self.save_tab_with_source(tab_id, FileOrigin::User, cx);
     }
 
     fn save_tab_with_source(
         &mut self,
         tab_id: EditorTabId,
-        source: oxideterm_audit::AuditSource,
+        source: FileOrigin,
         cx: &mut Context<Self>,
     ) {
         self.sync_editor_to_workspace(tab_id, cx);
@@ -2123,13 +1896,13 @@ impl IdeSurface {
         cx: &mut Context<Self>,
     ) {
         let _ = self.workspace.replace_buffer_text(tab_id, text);
-        self.save_tab_current(tab_id, oxideterm_audit::AuditSource::User, cx);
+        self.save_tab_current(tab_id, FileOrigin::User, cx);
     }
 
     fn save_tab_current(
         &mut self,
         tab_id: EditorTabId,
-        source: oxideterm_audit::AuditSource,
+        source: FileOrigin,
         cx: &mut Context<Self>,
     ) {
         if let Some(request) = self.prepare_file_save(tab_id, source, cx) {
@@ -2140,7 +1913,7 @@ impl IdeSurface {
     fn prepare_file_save(
         &mut self,
         tab_id: EditorTabId,
-        source: oxideterm_audit::AuditSource,
+        source: FileOrigin,
         cx: &mut Context<Self>,
     ) -> Option<FileSaveRequest> {
         let close_request = self.save_after_close.take();
@@ -2151,12 +1924,7 @@ impl IdeSurface {
             return None;
         }
         let buffer = self.workspace.buffer(tab_id)?.clone();
-        let audit_request = oxideterm_audit::AuditContext::current_request().or_else(|| {
-            oxideterm_audit::AuditContext::current().map(|mut context| {
-                context.source = source;
-                context
-            })
-        });
+        let audit_request = FileRequest::capture(Some(source));
         if self.saving_tabs.contains(&tab_id) {
             self.pending_saves
                 .entry(tab_id)
@@ -2184,7 +1952,7 @@ impl IdeSurface {
 
     fn dispatch_file_save(&mut self, request: FileSaveRequest, cx: &mut Context<Self>) {
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
+        let jobs = self.file_jobs();
         let generation = self.generation;
         let buffer = request.buffer.clone();
         let audit_request = request.audit_request.clone();
@@ -2194,8 +1962,8 @@ impl IdeSurface {
             } else {
                 WriteMode::CreateOrReplace
             };
-            let result = backend_runtime
-                .spawn(async move {
+            let result = jobs
+                .run(async move {
                     let task = async {
                         match fs
                             .write_file(
@@ -2219,22 +1987,10 @@ impl IdeSurface {
                             Err(error) => Err((error, None)),
                         }
                     };
-                    if let Some(context) = audit_request {
-                        context.scope(task).await
-                    } else {
-                        task.await
-                    }
+                    Ok(audit_request.run(task).await)
                 })
                 .await
-                .unwrap_or_else(|error| {
-                    Err((
-                        IdeFileError::new(
-                            IdeFileErrorKind::Other,
-                            format!("IDE backend task failed: {error}"),
-                        ),
-                        None,
-                    ))
-                });
+                .unwrap_or_else(|error| Err((error, None)));
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -2242,7 +1998,7 @@ impl IdeSurface {
                 if let Some(next) = this.complete_file_save(request, result, cx) {
                     this.dispatch_file_save(next, cx);
                 }
-                this.advance_shell_return(cx);
+                this.advance_tab_close_batch(cx);
                 cx.notify();
             });
         })
@@ -2393,11 +2149,12 @@ impl IdeSurface {
     }
 
     fn clear_conflict(&mut self, cx: &mut Context<Self>) {
+        #[cfg(not(target_family = "wasm"))]
         if let Some(conflict) = &self.conflict_state
             && let Some(buffer) = self.workspace.buffer(conflict.tab_id)
             && let Some(mut context) = oxideterm_audit::AuditContext::current()
         {
-            context.source = oxideterm_audit::AuditSource::User;
+            context.source = FileOrigin::User;
             context
                 .operation(
                     oxideterm_audit::AuditCategory::File,
@@ -2446,28 +2203,13 @@ impl IdeSurface {
         }
         self.saving_tabs.insert(conflict.tab_id);
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
+        let jobs = self.file_jobs();
         let generation = self.generation;
         let conflict_location = buffer.location.clone();
         let saved_text = buffer.text.clone();
         let saved_revision = buffer.revision;
         let saved_format = buffer.format.clone();
-        let audit_context = oxideterm_audit::AuditContext::current_request().or_else(|| {
-            oxideterm_audit::AuditContext::current().map(|mut context| {
-                context.source = oxideterm_audit::AuditSource::User;
-                context
-            })
-        });
-        let audit = oxideterm_audit::AuditOperation::in_context(
-            audit_context.as_ref(),
-            oxideterm_audit::AuditCategory::File,
-            "file_conflict_overwrite",
-            Some(&buffer.location.stable_key()),
-        );
-        let child_context = audit_context.map(|mut context| {
-            context.parent_id = audit.id().map(str::to_owned);
-            context
-        });
+        let audit = ConflictRequest::new("file_conflict_overwrite", &buffer.location);
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
@@ -2476,27 +2218,18 @@ impl IdeSurface {
             } else {
                 WriteMode::CreateOrReplace
             };
-            let result = await_ide_backend(backend_runtime.spawn(async move {
-                let task =
-                    force_write_conflict(&fs, &buffer.location, &buffer.text, &buffer.format, mode);
-                let result = if let Some(context) = child_context {
-                    context.scope(task).await
-                } else {
-                    task.await
-                };
-                audit.finish(
-                    if result.is_ok() {
-                        oxideterm_audit::AuditOutcome::Succeeded
-                    } else {
-                        oxideterm_audit::AuditOutcome::Failed
-                    },
-                    oxideterm_audit::AuditEvidence::Protocol,
-                    None,
-                    result.as_ref().ok().and_then(|version| version.size_bytes),
-                );
-                result
-            }))
-            .await;
+            let result = jobs
+                .run(async move {
+                    let task = force_write_conflict(
+                        &fs,
+                        &buffer.location,
+                        &buffer.text,
+                        &buffer.format,
+                        mode,
+                    );
+                    audit.run(task, |version| version.size_bytes).await
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation {
                     return;
@@ -2569,7 +2302,7 @@ impl IdeSurface {
                         }
                     }
                 }
-                this.advance_shell_return(cx);
+                this.advance_tab_close_batch(cx);
                 cx.notify();
             });
         })
@@ -2589,51 +2322,19 @@ impl IdeSurface {
             return;
         };
         let fs = self.fs.clone();
-        let backend_runtime = self.backend_runtime.clone();
+        let jobs = self.file_jobs();
         let generation = self.generation;
         let conflict_location = buffer.location.clone();
-        let audit_context = oxideterm_audit::AuditContext::current_request().or_else(|| {
-            oxideterm_audit::AuditContext::current().map(|mut context| {
-                context.source = oxideterm_audit::AuditSource::User;
-                context
-            })
-        });
-        let audit = oxideterm_audit::AuditOperation::in_context(
-            audit_context.as_ref(),
-            oxideterm_audit::AuditCategory::File,
-            "file_conflict_reload",
-            Some(&buffer.location.stable_key()),
-        );
-        let child_context = audit_context.map(|mut context| {
-            context.parent_id = audit.id().map(str::to_owned);
-            context
-        });
+        let audit = ConflictRequest::new("file_conflict_reload", &buffer.location);
         cx.notify();
 
         cx.spawn(async move |weak, cx| {
-            let result = await_ide_backend(backend_runtime.spawn(async move {
-                let task = fs.read_file(&buffer.location, Some(&buffer.format.encoding));
-                let result = if let Some(context) = child_context {
-                    context.scope(task).await
-                } else {
-                    task.await
-                };
-                audit.finish(
-                    if result.is_ok() {
-                        oxideterm_audit::AuditOutcome::Succeeded
-                    } else {
-                        oxideterm_audit::AuditOutcome::Failed
-                    },
-                    oxideterm_audit::AuditEvidence::Protocol,
-                    None,
-                    result
-                        .as_ref()
-                        .ok()
-                        .and_then(|file| file.version.size_bytes),
-                );
-                result
-            }))
-            .await;
+            let result = jobs
+                .run(async move {
+                    let task = fs.read_file(&buffer.location, Some(&buffer.format.encoding));
+                    audit.run(task, |file| file.version.size_bytes).await
+                })
+                .await;
             let _ = weak.update(cx, |this, cx| {
                 if this.generation != generation
                     || this
@@ -2675,6 +2376,11 @@ impl IdeSurface {
         };
         let text = editor.read(cx).buffer().shared_text();
         let _ = self.workspace.replace_buffer_text(tab_id, text);
+    }
+
+    pub fn has_unsaved_changes(&mut self, cx: &mut Context<Self>) -> bool {
+        self.sync_all_editors(cx);
+        self.workspace.has_dirty_buffers()
     }
 
     fn sync_all_editors(&mut self, cx: &mut Context<Self>) {
@@ -2742,7 +2448,8 @@ impl IdeSurface {
 }
 
 async fn force_write_conflict(
-    fs: &impl AsyncIdeFileSystem,
+    #[cfg(not(target_family = "wasm"))] fs: &impl AsyncIdeFileSystem,
+    #[cfg(target_family = "wasm")] fs: &FileHost,
     location: &IdeLocation,
     text: &SharedText,
     format: &oxideterm_ide_core::TextFileFormat,
@@ -3080,7 +2787,7 @@ mod text_input_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod conflict_overwrite_tests {
     use std::sync::Mutex;
 
@@ -3211,7 +2918,7 @@ fn ide_plugin_file_path(location: &IdeLocation) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod shared_text_tests {
     use super::*;
     use gpui::TestAppContext;
@@ -3462,6 +3169,198 @@ mod shared_text_tests {
     }
 
     #[gpui::test]
+    fn project_search_collapses_one_file_and_reopens_its_match(cx: &mut TestAppContext) {
+        let surface = ready_surface(cx);
+        let original = surface.update(cx, |surface, cx| {
+            let original = surface.workspace.active_tab().unwrap();
+            surface.editors.remove(&original);
+            surface.loading_file_tabs.insert(original);
+            let other = IdeLocation::remote("save-test", "/repo/src/text.txt");
+            surface
+                .workspace
+                .open_file(other.clone(), "original", SavedFileVersion::unknown())
+                .unwrap();
+            let tab = surface.workspace.active_tab().unwrap();
+            surface.create_editor(tab, &other, "original".into(), cx);
+
+            let query = IdeSearchQuery::tauri_literal_project_search(
+                "original",
+                "/repo",
+                IDE_SEARCH_MAX_RESULTS,
+                0,
+            );
+            let hits = [
+                ("/repo/text.txt", 1),
+                ("/repo/text.txt", 3),
+                ("/repo/src/text.txt", 1),
+            ]
+            .map(|(path, line)| IdeSearchMatch {
+                path: path.into(),
+                line,
+                column: 1,
+                preview: "original".into(),
+                match_start: 0,
+                match_end: 8,
+            });
+            surface.put_search_cache(query.cache_key(), group_search_matches(hits.into()), false);
+            surface.search.open = true;
+            surface.search.query = query.pattern;
+            surface.run_project_search(cx);
+            original
+        });
+        let (_, cx) = cx.add_window_view(|_, cx| IdeSurfaceFixture::new(surface.clone(), cx));
+        cx.simulate_resize(gpui::size(px(1000.0), px(650.0)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let header = "ide-search-file-/repo/text.txt";
+        let first_hit = "ide-search-match-/repo/text.txt-1-1";
+        let other_hit = "ide-search-match-/repo/src/text.txt-1-1";
+        assert!(cx.debug_bounds(first_hit).is_some());
+        for expanded in [false, true] {
+            let point = cx.debug_bounds(header).unwrap().center();
+            cx.simulate_click(point, gpui::Modifiers::default());
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(cx.debug_bounds(first_hit).is_some(), expanded);
+            assert!(cx.debug_bounds(other_hit).is_some());
+        }
+        let hit = cx
+            .debug_bounds("ide-search-match-/repo/text.txt-3-1")
+            .unwrap()
+            .center();
+        cx.simulate_click(hit, gpui::Modifiers::default());
+        surface.update(cx, |surface, cx| {
+            let location = surface.workspace.buffer(original).unwrap().location.clone();
+            surface.loading_file_tabs.remove(&original);
+            surface.complete_file_open(
+                original,
+                location.clone(),
+                Ok(FileOpenResult {
+                    format: Default::default(),
+                    location,
+                    text: "original\nother\noriginal".into(),
+                    version: SavedFileVersion::unknown(),
+                }),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        surface.read_with(cx, |surface, cx| {
+            assert_eq!(surface.workspace.active_tab(), Some(original));
+            let editor = surface.editors[&original].read(cx);
+            assert_eq!(editor.find_query(), "original");
+            assert_eq!(editor.active_find_position(), Some((2, 2)));
+        });
+    }
+
+    #[gpui::test]
+    fn quick_open_filters_files_and_reuses_the_selected_editor(cx: &mut TestAppContext) {
+        let surface = ready_surface(cx);
+        let (original, draft_tab, draft_editor) = surface.update(cx, |surface, cx| {
+            let original = surface.workspace.active_tab().unwrap();
+            surface.runtime_settings.auto_save = true;
+            surface.editors[&original].update(cx, |editor, cx| {
+                editor.replace_text_external("edited original", cx);
+                editor.select_all(cx);
+            });
+            // The backend resolved the user's relative project path to /repo.
+            surface.root_path = Some(".".into());
+            let entries: Vec<_> = ["包_分.py", "工具_分.py", "text.txt"]
+                .into_iter()
+                .map(|name| FileTreeEntry {
+                    location: IdeLocation::remote("save-test", format!("/repo/{name}")),
+                    name: name.to_string(),
+                    kind: FileKind::File,
+                    is_symlink: false,
+                    version: SavedFileVersion::unknown(),
+                })
+                .collect();
+            let target = entries[1].location.clone();
+            surface
+                .workspace
+                .set_tree_children(IdeLocation::remote("save-test", "/repo"), entries)
+                .unwrap();
+            surface
+                .workspace
+                .open_file(target.clone(), "saved", SavedFileVersion::unknown())
+                .unwrap();
+            let tab = surface.workspace.active_tab().unwrap();
+            surface.create_editor(tab, &target, "saved".into(), cx);
+            let editor = surface.editors[&tab].clone();
+            editor.update(cx, |editor, cx| editor.replace_text_external("draft", cx));
+            surface.workspace.set_active_tab(original).unwrap();
+            (original, tab, editor)
+        });
+        let (_, cx) = cx.add_window_view(|_, cx| IdeSurfaceFixture::new(surface.clone(), cx));
+        cx.simulate_resize(gpui::size(px(1000.0), px(650.0)));
+        let shortcut = cx.update(|window, cx| {
+            let editor = surface.read(cx).active_editor().unwrap();
+            window.focus(&editor.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+            if cx.platform_info().is_mac() {
+                "cmd-p"
+            } else {
+                "ctrl-p"
+            }
+        });
+        cx.simulate_keystrokes(shortcut);
+        cx.simulate_input("_分");
+        surface.update(cx, |surface, cx| {
+            let input = surface.quick_open.as_ref().unwrap().input.clone();
+            assert!(surface.select_all_in_active_editor(cx));
+            assert!(surface.copy_active_editor_selection(cx));
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("_分")
+            );
+            assert!(surface.cut_active_editor_selection(cx));
+            assert_eq!(input.read(cx).buffer().text(), "");
+            assert!(surface.paste_into_active_editor(cx));
+            assert_eq!(input.read(cx).buffer().text(), "_分");
+            assert_eq!(
+                surface.editors[&original].read(cx).buffer().text(),
+                "edited original"
+            );
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.debug_bounds("ide-quick-open-result-1").is_some());
+        assert!(cx.debug_bounds("ide-quick-open-result-2").is_none());
+        cx.simulate_keystrokes("down enter");
+        surface.read_with(cx, |surface, _| {
+            assert_eq!(surface.workspace.active_tab(), Some(draft_tab));
+            assert_eq!(surface.workspace.tabs().len(), 2);
+            assert!(surface.saving_tabs.contains(&original));
+            assert_eq!(
+                surface.workspace.buffer(original).unwrap().text.to_string(),
+                "edited original"
+            );
+        });
+        cx.simulate_input("!");
+        draft_editor.read_with(cx, |editor, _| assert_eq!(editor.buffer().text(), "!draft"));
+
+        let button = cx.debug_bounds("ide-tree-quick-open").unwrap().center();
+        cx.simulate_click(button, gpui::Modifiers::default());
+        cx.simulate_keystrokes("escape");
+        cx.update(|window, cx| assert!(draft_editor.focus_handle(cx).is_focused(window)));
+
+        cx.simulate_keystrokes(shortcut);
+        cx.simulate_input("包");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        surface.read_with(cx, |surface, _| {
+            let active = surface.workspace.active_tab().unwrap();
+            assert_eq!(
+                remote_path(&surface.workspace.buffer(active).unwrap().location),
+                Some("/repo/包_分.py")
+            );
+            assert!(surface.saving_tabs.contains(&draft_tab));
+            assert_eq!(
+                surface.workspace.buffer(draft_tab).unwrap().text.to_string(),
+                "!draft"
+            );
+        });
+    }
+
+    #[gpui::test]
     fn clicking_document_whitespace_focuses_editor_and_inserts_at_end(cx: &mut TestAppContext) {
         let surface = ready_surface(cx);
         let (_, cx) = cx.add_window_view(|_, cx| IdeSurfaceFixture::new(surface.clone(), cx));
@@ -3513,7 +3412,7 @@ mod shared_text_tests {
             assert_eq!(editor.read(cx).buffer().text(), "original");
         });
         surface.update(cx, |surface, cx| {
-            surface.agent_remove_confirm_open = true;
+            surface.desktop.agent_remove_confirm_open = true;
             cx.notify();
         });
         cx.update(|window, cx| {
@@ -3546,7 +3445,9 @@ mod shared_text_tests {
                 let tab = surface.workspace.active_tab().unwrap();
                 match kind {
                     modal::IdeModal::FolderSwitch => surface.folder_switch_confirm_open = true,
-                    modal::IdeModal::AgentRemove => surface.agent_remove_confirm_open = true,
+                    modal::IdeModal::AgentRemove => {
+                        surface.desktop.agent_remove_confirm_open = true
+                    }
                     modal::IdeModal::Delete => surface.request_delete_tree_item(
                         IdeLocation::remote("save-test", "/repo/text.txt"),
                         "text.txt".into(),
@@ -3642,6 +3543,75 @@ mod shared_text_tests {
                 );
             });
         }
+    }
+
+    #[gpui::test]
+    fn uploaded_file_refreshes_its_clean_tab_and_preserves_edits_during_the_read(
+        cx: &mut TestAppContext,
+    ) {
+        let surface = ready_surface(cx);
+        surface.update(cx, |surface, cx| {
+            let first = surface.workspace.active_tab().unwrap();
+            let target = surface.workspace.buffer(first).unwrap().location.clone();
+            let editor = surface.editors[&first].clone();
+            let other = IdeLocation::remote("save-test", "/repo/other/text.txt");
+            surface
+                .workspace
+                .open_file(other.clone(), "other file", SavedFileVersion::unknown())
+                .unwrap();
+            let active = surface.workspace.active_tab().unwrap();
+            surface.create_editor(active, &other, "other file".into(), cx);
+            let uploaded = || FileOpenResult {
+                format: TextFileFormat::default(),
+                location: target.clone(),
+                text: "uploaded contents".into(),
+                version: SavedFileVersion {
+                    etag: Some("uploaded".into()),
+                    ..SavedFileVersion::unknown()
+                },
+            };
+            let tab = surface.clean_upload_tab(&target, cx).unwrap();
+            surface.apply_upload_tab_refresh(&target, tab, Ok(uploaded()), cx);
+            assert_eq!(editor.read(cx).buffer().text(), "uploaded contents");
+            assert_eq!(
+                surface
+                    .workspace
+                    .buffer(first)
+                    .unwrap()
+                    .version
+                    .etag
+                    .as_deref(),
+                Some("uploaded")
+            );
+            assert!(!surface.is_tab_dirty(first, cx));
+            assert_eq!(surface.workspace.active_tab(), Some(active));
+            assert_eq!(
+                surface.editors[&active].read(cx).buffer().text(),
+                "other file"
+            );
+
+            let tab = surface.clean_upload_tab(&target, cx).unwrap();
+            surface.apply_upload_tab_refresh(
+                &target,
+                tab,
+                Err(IdeFileError::new(
+                    IdeFileErrorKind::Timeout,
+                    "read timed out",
+                )),
+                cx,
+            );
+            assert_eq!(surface.editors[&first], editor);
+            assert_eq!(editor.read(cx).buffer().text(), "uploaded contents");
+
+            let tab = surface.clean_upload_tab(&target, cx).unwrap();
+            editor.update(cx, |editor, cx| {
+                editor.replace_text_external("draft typed during read", cx)
+            });
+            surface.apply_upload_tab_refresh(&target, tab, Ok(uploaded()), cx);
+            assert_eq!(editor.read(cx).buffer().text(), "draft typed during read");
+            assert!(surface.is_tab_dirty(first, cx));
+            assert!(surface.clean_upload_tab(&target, cx).is_none());
+        });
     }
 
     #[gpui::test]

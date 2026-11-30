@@ -8,10 +8,12 @@ use super::history::CellIter;
 use crate::grid::{CellView, GridCell, HistoryCursor, HistoryStorage};
 use crate::index::Column;
 use crate::term::cell::ResetDiscriminant;
+use crate::term::cell::{Cell, PackedHistory};
 
 #[derive(Debug)]
 pub struct Row<T: GridCell> {
     identity: usize,
+    revision: u64,
     // In compact rows the final stored cell represents every remaining logical column.
     inner: Vec<T>,
     packed: Option<T::History>,
@@ -26,10 +28,105 @@ fn next_row_identity() -> usize {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+impl Row<Cell> {
+    /// The row was exposed blank during this batch. Its dense allocation can go
+    /// straight back to the screen without clearing the text stored in history.
+    pub(super) fn pack_ascii(
+        &mut self, line: &str, style: &Cell, reuse: Option<PackedHistory>,
+    ) -> (Vec<Cell>, usize) {
+        debug_assert_eq!(self.occ, 0);
+        let blank = Cell::from(style.bg);
+        let (prefix, tail) = if line.len() == self.len {
+            let last = char::from(line.as_bytes()[line.len() - 1]);
+            (&line[..line.trim_end_matches(last).len() + 1], None)
+        } else {
+            let same_style = style.fg == blank.fg && style.flags == blank.flags && style.extra == blank.extra;
+            (if same_style { line.trim_end_matches(' ') } else { line }, Some(&blank))
+        };
+        self.invalidate_content();
+        self.occ = line.len();
+        let buffer = std::mem::take(&mut self.inner);
+        if prefix.len() + usize::from(tail.is_some()) <= 4 {
+            // A few literal cells cost less than a text row and its run table.
+            self.inner = prefix.bytes().map(|c| Cell { c: char::from(c), ..style.clone() })
+                .chain(tail.cloned()).collect();
+            self.packed = None;
+        } else {
+            self.packed = Some(PackedHistory::from_ascii(prefix, style, tail, reuse));
+        }
+        (buffer, 0)
+    }
+
+    /// Direct history packing for a single-row UTF-8 line (validated: no NUL, no
+    /// combining marks, total display width `cols <= self.len`).
+    pub(super) fn pack_utf8(
+        &mut self,
+        line: &str,
+        cols: usize,
+        wide_count: usize,
+        style: &Cell,
+        reuse: Option<PackedHistory>,
+    ) -> (Vec<Cell>, usize) {
+        if line.is_ascii() {
+            return self.pack_ascii(line, style, reuse);
+        }
+        debug_assert_eq!(self.occ, 0);
+        debug_assert!(cols <= self.len);
+        let blank = Cell::from(style.bg);
+        let (prefix, prefix_cols, tail) = if cols == self.len {
+            (line, cols, None)
+        } else {
+            let same_style =
+                style.fg == blank.fg && style.flags == blank.flags && style.extra == blank.extra;
+            let prefix = if same_style { line.trim_end_matches(' ') } else { line };
+            let prefix_cols = cols - (line.len() - prefix.len());
+            (prefix, prefix_cols, Some(&blank))
+        };
+        self.invalidate_content();
+        self.occ = cols;
+        let buffer = std::mem::take(&mut self.inner);
+        if prefix_cols + usize::from(tail.is_some()) <= 4 {
+            let mut cells = Vec::with_capacity(prefix_cols + usize::from(tail.is_some()));
+            for c in prefix.chars() {
+                if crate::term::char_width_fast(c) == Some(2) {
+                    cells.push(Cell {
+                        c,
+                        flags: style.flags | crate::term::cell::Flags::WIDE_CHAR,
+                        ..style.clone()
+                    });
+                    cells.push(Cell {
+                        c: ' ',
+                        flags: style.flags | crate::term::cell::Flags::WIDE_CHAR_SPACER,
+                        ..style.clone()
+                    });
+                } else {
+                    cells.push(Cell { c, ..style.clone() });
+                }
+            }
+            if let Some(tail) = tail {
+                cells.push(tail.clone());
+            }
+            self.inner = cells;
+            self.packed = None;
+        } else {
+            self.packed = Some(PackedHistory::from_utf8(
+                prefix,
+                prefix_cols,
+                wide_count,
+                style,
+                tail,
+                reuse,
+            ));
+        }
+        (buffer, 0)
+    }
+}
+
 impl<T: GridCell> Default for Row<T> {
     fn default() -> Self {
         Self {
             identity: next_row_identity(),
+            revision: 0,
             inner: Vec::new(),
             packed: None,
             packing_rejected: false,
@@ -43,6 +140,7 @@ impl<T: GridCell> Clone for Row<T> {
     fn clone(&self) -> Self {
         Self {
             identity: next_row_identity(),
+            revision: 0,
             inner: self.inner.clone(),
             packed: self.packed.clone(),
             packing_rejected: self.packing_rejected,
@@ -64,6 +162,7 @@ impl<T: GridCell + Default> Row<T> {
         let inner = std::iter::repeat_with(T::default).take(columns).collect();
         Self {
             identity: next_row_identity(),
+            revision: 0,
             inner,
             packed: None,
             packing_rejected: false,
@@ -77,6 +176,7 @@ impl<T: GridCell + Default> Row<T> {
         assert!(columns > 0);
         Self {
             identity: next_row_identity(),
+            revision: 0,
             inner: vec![T::default()],
             packed: None,
             packing_rejected: false,
@@ -92,6 +192,23 @@ impl<T: GridCell> Row<T> {
     pub fn identity(&self) -> usize {
         self.identity
     }
+    /// Writable access conservatively invalidates text snapshots without changing row identity.
+    #[inline]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    #[inline]
+    fn invalidate_content(&mut self) {
+        if let Some(revision) = self.revision.checked_add(1) {
+            self.revision = revision;
+        } else {
+            // Reusing a version after wraparound must not alias an old snapshot.
+            self.identity = next_row_identity();
+            self.revision = 0;
+        }
+    }
+
     #[inline]
     pub fn occupied_len(&self) -> usize {
         self.occ
@@ -100,6 +217,7 @@ impl<T: GridCell> Row<T> {
     pub fn from_vec(inner: Vec<T>, occ: usize) -> Self {
         Self {
             identity: next_row_identity(),
+            revision: 0,
             len: inner.len(),
             inner,
             packed: None,
@@ -175,6 +293,7 @@ impl<T: GridCell> Row<T> {
 
     #[inline]
     pub fn as_mut_slice(&mut self) -> &mut [T] {
+        self.invalidate_content();
         self.make_dense();
         self.occ = self.len;
         &mut self.inner
@@ -183,12 +302,25 @@ impl<T: GridCell> Row<T> {
     /// Bounded writes preserve the dirty-cell bound used by reset and compaction.
     #[inline]
     pub fn cells_mut(&mut self, range: std::ops::Range<usize>) -> &mut [T] {
+        self.invalidate_content();
         self.make_dense();
         self.occ = max(self.occ, range.end);
         &mut self.inner[range]
     }
 
+    /// A UTF-8 span's cell count is known only after writing its printable prefix.
+    pub(crate) fn write_prefix(&mut self, start: usize, write: impl FnOnce(&mut [T]) -> usize) -> usize {
+        self.make_dense();
+        let count = write(&mut self.inner[start..]);
+        if count != 0 {
+            self.invalidate_content();
+            self.occ = max(self.occ, start + count);
+        }
+        count
+    }
+
     pub fn last_mut(&mut self) -> Option<&mut T> {
+        self.invalidate_content();
         self.make_dense();
         self.occ = self.len;
         self.inner.last_mut()
@@ -198,6 +330,7 @@ impl<T: GridCell> Row<T> {
     where
         T: GridCell,
     {
+        self.invalidate_content();
         self.make_dense();
         self.occ += vec.len();
         self.inner.append(vec);
@@ -205,6 +338,7 @@ impl<T: GridCell> Row<T> {
     }
 
     pub fn append_front(&mut self, mut vec: Vec<T>) {
+        self.invalidate_content();
         self.make_dense();
         self.occ += vec.len();
         vec.append(&mut self.inner);
@@ -213,6 +347,7 @@ impl<T: GridCell> Row<T> {
     }
 
     pub fn front_split_off(&mut self, at: usize) -> Vec<T> {
+        self.invalidate_content();
         self.make_dense();
         self.occ = self.occ.saturating_sub(at);
         let mut split = self.inner.split_off(at);
@@ -271,6 +406,7 @@ impl<T: GridCell> Row<T> {
         if self.len <= columns {
             return None;
         }
+        self.invalidate_content();
         // Removed columns may contain all the attributes that made packing unprofitable.
         self.packing_rejected = false;
         if let Some(packed) = &mut self.packed {
@@ -341,6 +477,7 @@ impl<T: GridCell + Default> Row<T> {
         if self.len >= columns {
             return;
         }
+        self.invalidate_content();
         if let Some(packed) = &mut self.packed {
             if packed.cell(packed.len() - 1).into_owned() == T::default() {
                 self.len = columns;
@@ -428,6 +565,7 @@ impl<T: GridCell> Row<T> {
     }
     #[inline]
     pub fn cell_mut(&mut self, index: Column) -> &mut T {
+        self.invalidate_content();
         self.make_dense();
         self.occ = max(self.occ, index.0 + 1);
         &mut self.inner[index.0]
@@ -605,6 +743,41 @@ mod tests {
     use crate::vte::ansi::{Color, NamedColor};
 
     #[test]
+    fn writable_access_and_reflow_invalidate_row_content_stamps() {
+        let cell = |c| Cell { c, ..Cell::default() };
+        let cases: &[(&str, fn(&mut Row<Cell>), &str)] = &[
+            ("cell", |row| row.cell_mut(Column(1)).c = 'X', "aXc"),
+            ("slice", |row| row.as_mut_slice()[0].c = 'X', "Xbc"),
+            ("range", |row| row.cells_mut(1..2)[0].c = 'X', "aXc"),
+            ("last", |row| row.last_mut().unwrap().c = 'X', "abX"),
+            ("append", |row| row.append(&mut vec![Cell { c: 'X', ..Cell::default() }]), "abcX"),
+            ("prepend", |row| row.append_front(vec![Cell { c: 'X', ..Cell::default() }]), "Xabc"),
+            ("split", |row| { row.front_split_off(1); }, "bc"),
+            ("shrink", |row| { row.shrink(2); }, "ab"),
+            ("grow", |row| row.grow(4), "abc "),
+            ("reset", |row| row.reset(&Cell::default()), "   "),
+            ("recycle", |row| row.recycle(vec![Cell::default(); 4], 0, &Cell::default()), "    "),
+        ];
+        for &(name, mutate, expected) in cases {
+            let mut row = Row::from_vec("abc".chars().map(cell).collect(), 3);
+            let before = (row.identity(), row.revision());
+            mutate(&mut row);
+            assert_eq!(row.iter().map(|cell| cell.c).collect::<String>(), expected, "{name}");
+            assert_ne!((row.identity(), row.revision()), before, "{name}");
+        }
+    }
+
+    #[test]
+    fn version_wrap_cannot_alias_an_old_content_stamp() {
+        let mut row = Row::<Cell>::new(2);
+        let original = (row.identity(), row.revision());
+        row.revision = u64::MAX;
+        row.cell_mut(Column(0)).c = 'X';
+        assert_ne!((row.identity(), row.revision()), original);
+        assert_eq!(row.cell(Column(0)).c, 'X');
+    }
+
+    #[test]
     fn compact_reads_and_mutation_preserve_styles_width_and_identity() {
         let mut tail = Cell {
             bg: Color::Named(NamedColor::Red),
@@ -621,6 +794,7 @@ mod tests {
         row.cell_mut(Column(2)).c = 'e';
         row.cell_mut(Column(2)).push_zerowidth('\u{301}');
         let identity = row.identity();
+        let revision = row.revision();
         let buffer = row.compact().unwrap().0;
         assert_eq!(row.inner.len(), 4);
         assert_eq!(row.inner.capacity(), 4);
@@ -632,7 +806,10 @@ mod tests {
         assert!(row.iter().skip(3).all(|cell| cell == &tail));
         assert!(row.iter().rev().take(117).all(|cell| cell == &tail));
         assert_eq!(row.inner.len(), 4, "reading must not expand history");
+        row.make_dense();
+        assert_eq!(row.revision(), revision);
         row.cell_mut(Column(118)).flags.insert(Flags::UNDERLINE);
+        assert_ne!(row.revision(), revision);
         assert_eq!(row.cell(Column(117)), tail);
         assert!(row.cell(Column(118)).flags.contains(Flags::UNDERLINE));
         assert_eq!(row.cell(Column(119)), tail);

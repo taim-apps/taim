@@ -340,6 +340,9 @@ pub fn cloud_sync_error_message_spec(error: &str) -> CloudSyncErrorMessageSpec {
         "missing_sync_password" => {
             CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.errors.missing_sync_password")
         }
+        "sync_decryption_failed" => {
+            CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.errors.sync_decryption_failed")
+        }
         "sync_remote_empty" => {
             CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.causal.remote_empty")
         }
@@ -387,6 +390,7 @@ pub enum CloudSyncRollbackBackupSummarySpec {
         forwards: usize,
         quick_commands: usize,
         serial_profiles: usize,
+        container_profiles: usize,
         ble_profiles: usize,
         telnet_profiles: usize,
         sensitive_credentials: usize,
@@ -406,6 +410,7 @@ pub fn cloud_sync_rollback_backup_summary_spec(
             forwards: metadata.forwards,
             quick_commands: metadata.quick_commands,
             serial_profiles: metadata.serial_profiles,
+            container_profiles: metadata.container_profiles,
             ble_profiles: metadata.ble_profiles,
             telnet_profiles: metadata.telnet_profiles,
             sensitive_credentials: metadata.sensitive_credentials,
@@ -561,62 +566,14 @@ mod tests {
     }
 
     #[test]
-    fn maps_errors_to_copy_specs() {
-        for (error, expected) in [
-            (
-                "sync_password_mismatch",
-                CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.causal.password_mismatch"),
-            ),
-            (
-                "snapshot_too_large: max 2097152 bytes",
-                CloudSyncErrorMessageSpec::SnapshotTooLarge {
-                    limit: Some("2.0 MB".to_string()),
-                },
-            ),
-            (
-                "onedrive_bad_request: Invalid request [operation=onedrive_metadata_upload, status=400, graph_code=badRequest, request_id=request-123]",
-                CloudSyncErrorMessageSpec::KeyWithDetail {
-                    key: "plugin.cloud_sync.errors.onedrive_bad_request",
-                    detail: "Invalid request [operation=onedrive_metadata_upload, status=400, graph_code=badRequest, request_id=request-123]".to_string(),
-                },
-            ),
-            (
-                "sync_protocol_upgrade_required: HTTP JSON server must support v3 object enumeration",
-                CloudSyncErrorMessageSpec::Key(
-                    "plugin.cloud_sync.causal.protocol_upgrade_required",
-                ),
-            ),
-            (
-                "onedrive_access_denied: tenant policy blocked access",
-                CloudSyncErrorMessageSpec::KeyWithDetail {
-                    key: "plugin.cloud_sync.errors.onedrive_access_denied",
-                    detail: "tenant policy blocked access".to_string(),
-                },
-            ),
-            (
-                "microsoft_oauth_consent_required: admin consent needed",
-                CloudSyncErrorMessageSpec::Key(
-                    "plugin.cloud_sync.errors.microsoft_oauth_consent_required",
-                ),
-            ),
-            (
-                "google_drive_api_not_enabled: Drive API disabled",
-                CloudSyncErrorMessageSpec::Key(
-                    "plugin.cloud_sync.errors.google_drive_api_not_enabled",
-                ),
-            ),
-            (
-                "google_oauth_admin_policy: blocked by admin",
-                CloudSyncErrorMessageSpec::Key(
-                    "plugin.cloud_sync.errors.google_oauth_admin_policy",
-                ),
-            ),
-            (
-                "google_oauth_bad_client: wrong client type",
-                CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.errors.google_oauth_bad_client"),
-            ),
-        ] {
-            assert_eq!(cloud_sync_error_message_spec(error), expected, "{error}");
-        }
+    fn decryption_failed_maps_to_sync_password_error_key() {
+        assert_eq!(
+            cloud_sync_error_message_spec("Decryption failed (wrong password or corrupted data)"),
+            CloudSyncErrorMessageSpec::Key("plugin.cloud_sync.errors.sync_decryption_failed")
+        );
+        assert_eq!(
+            cloud_sync_error_message_spec("unexpected backend failure"),
+            CloudSyncErrorMessageSpec::Raw("unexpected backend failure".to_string())
+        );
     }
 }

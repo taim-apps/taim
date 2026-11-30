@@ -15,12 +15,20 @@ impl TerminalSessionBackend for LocalPtySession {
         LocalPtySession::lifecycle(self)
     }
 
+    fn is_interactive(&self) -> bool {
+        self.lifecycle.is_running() && !self.shell_channel_owned()
+    }
+
     fn process_info(&self) -> TerminalProcessInfo {
         LocalPtySession::process_info(self)
     }
 
     fn launch_shell(&self) -> Option<crate::ShellInfo> {
         Some(LocalPtySession::launch_shell(self).clone())
+    }
+
+    fn take_local_history_file(&mut self) -> Option<crate::LocalShellHistoryFile> {
+        LocalPtySession::take_local_history_file(self)
     }
 
     fn process_info_probe(&self) -> Option<TerminalProcessProbe> {
@@ -57,6 +65,14 @@ impl TerminalSessionBackend for LocalPtySession {
 
     fn take_events(&mut self) -> Vec<TerminalEvent> {
         LocalPtySession::take_events(self)
+    }
+
+    fn shell_channel_owned(&self) -> bool {
+        LocalPtySession::shell_channel_owned(self)
+    }
+
+    fn acquire_shell_channel(&mut self) -> Result<crate::ShellChannelAcquisition> {
+        LocalPtySession::acquire_shell_channel(self)
     }
 
     fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
@@ -258,8 +274,9 @@ impl TerminalSessionBackend for LocalPtySession {
         &self,
         display_offset: usize,
         rows: usize,
+        previous: Option<&TerminalSnapshot>,
     ) -> TerminalSnapshot {
-        LocalPtySession::snapshot_with_display_offset(self, display_offset, rows)
+        LocalPtySession::snapshot_with_display_offset(self, display_offset, rows, previous)
     }
 
     fn terminate_active_task(&mut self) -> Result<()> {

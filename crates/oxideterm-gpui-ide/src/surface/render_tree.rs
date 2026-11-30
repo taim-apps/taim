@@ -1,6 +1,7 @@
 impl IdeSurface {
-    fn render_empty_project(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.access_request.is_some() {
+    fn render_empty_project(&self, _cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(not(target_family = "wasm"))]
+        if self.desktop.access_request.is_some() {
             let mut choices = div()
                 .flex()
                 .flex_col()
@@ -20,7 +21,7 @@ impl IdeSurface {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
+                        _cx.listener(move |this, _, window, cx| {
                             if index == 1 {
                                 this.select_ssh_access(window, cx);
                             } else {
@@ -53,10 +54,16 @@ impl IdeSurface {
     }
 
     fn render_loading_project(&self, _cx: &mut Context<Self>) -> AnyElement {
-        let (label, percent) = self
+        #[cfg(not(target_family = "wasm"))]
+        let install = self
+            .desktop
             .agent_install_progress
-            .map(|progress| self.labels.agent_install_status(progress))
-            .unwrap_or_else(|| (self.labels.loading_project.clone(), None));
+            .map(|progress| self.labels.agent_install_status(progress));
+        #[cfg(target_family = "wasm")]
+        let install: Option<(String, Option<f32>)> = None;
+        let installing = install.is_some();
+        let (label, percent) =
+            install.unwrap_or_else(|| (self.labels.loading_project.clone(), None));
         div()
             .size_full()
             .flex()
@@ -67,7 +74,7 @@ impl IdeSurface {
             .text_color(rgb(self.tokens.ui.text_muted))
             .child(self.spinner_icon("ide-project-loading", 24.0, self.tokens.ui.accent))
             .child(label)
-            .when(self.agent_install_progress.is_some(), |view| {
+            .when(installing, |view| {
                 view.child(
                     div()
                         .w(px(280.0))
@@ -226,6 +233,52 @@ impl IdeSurface {
                             .flex()
                             .items_center()
                             .gap_1()
+                            .child({
+                                use oxideterm_gpui_ui::button::{IconButtonOptions, icon_button};
+                                icon_button(
+                                    &self.tokens,
+                                    self.icon(
+                                        "lucide/list-filter.svg",
+                                        IDE_TREE_TOOLBAR_ICON_SIZE,
+                                        self.tokens.ui.text_muted,
+                                    ),
+                                    IconButtonOptions {
+                                        disabled: search_disabled,
+                                        ..IconButtonOptions::opaque_toolbar(
+                                            IDE_TREE_TOOLBAR_BUTTON_SIZE,
+                                            ButtonRadius::Sm,
+                                        )
+                                    },
+                                )
+                                .id("ide-tree-quick-open")
+                                .debug_selector(|| "ide-tree-quick-open".into())
+                                .tooltip({
+                                    let tokens = self.tokens;
+                                    let label = self.labels.find_file_by_name.clone();
+                                    move |_, cx| {
+                                        let shortcut = if cx.platform_info().is_mac() {
+                                            "⌘P"
+                                        } else {
+                                            "Ctrl+P"
+                                        };
+                                        oxideterm_gpui_ui::tooltip::tooltip_view(
+                                            tokens,
+                                            label.clone(),
+                                            Some(shortcut.into()),
+                                            cx,
+                                        )
+                                    }
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(move |this, _, window, cx| {
+                                        if !search_disabled {
+                                            this.open_quick_open(window, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }),
+                                )
+                            })
                             .child(
                                 div()
                                     .id("ide-tree-search")
@@ -564,7 +617,7 @@ impl IdeSurface {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tree_resize_tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext, point, size};
@@ -650,6 +703,7 @@ mod tree_resize_tests {
                     (0..60)
                         .map(|index| FileTreeEntry {
                             location: IdeLocation::local(format!("/repo/{index:02}.rs")),
+                            is_symlink: false,
                             name: format!("{index:02}_long_filename_for_resize.rs"),
                             kind: FileKind::File,
                             version: SavedFileVersion::unknown(),

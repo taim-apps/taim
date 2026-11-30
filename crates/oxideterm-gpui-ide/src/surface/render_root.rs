@@ -1,20 +1,28 @@
 impl Render for IdeSurface {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(not(target_family = "wasm"))]
         if self.fs.terminal_session_id().is_some()
             && !self.fs.status_for_node(self.node_id.as_deref()).is_ready()
             && matches!(self.load_state, IdeLoadState::Ready)
         {
             self.load_state = IdeLoadState::Disconnected;
+            self.reset_quick_open();
         }
         if self.has_modal() {
             // Floating menus and pointer drags belong to the covered surface, not the dialog.
             self.tab_context_menu = None;
             self.tree_context_menu = None;
             self.file_format_menu = None;
-            self.agent_status_menu = None;
+            #[cfg(not(target_family = "wasm"))]
+            {
+                self.desktop.agent_status_menu = None;
+            }
             self.tree_resize = None;
             self.tree_resize_activation = None;
             self.tab_drag = None;
+            self.reset_quick_open();
+        } else {
+            self.focus_quick_open_result_if_ready(_window, cx);
         }
         let theme = self.tokens.ui;
         let font_family = tauri_ui_font_family(self.tokens.metrics.font_family);
@@ -39,12 +47,10 @@ impl Render for IdeSurface {
                     let closed_tab_menu = this.tab_context_menu.take().is_some();
                     let closed_tree_menu = this.tree_context_menu.take().is_some();
                     let closed_format_menu = this.file_format_menu.take().is_some();
-                    let closed_agent_menu = this.agent_status_menu.take().is_some();
-                    if closed_format_menu
-                        || closed_tab_menu
-                        || closed_tree_menu
-                        || closed_agent_menu
-                    {
+                    let closed = closed_tab_menu || closed_tree_menu || closed_format_menu;
+                    #[cfg(not(target_family = "wasm"))]
+                    let closed = this.desktop.agent_status_menu.take().is_some() || closed;
+                    if closed {
                         cx.notify();
                     }
                 }),
@@ -73,6 +79,22 @@ impl Render for IdeSurface {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.has_modal() {
                     this.handle_modal_key(event, window, cx);
+                    return;
+                }
+                let key = &event.keystroke;
+                if key.key.eq_ignore_ascii_case("p")
+                    && key.modifiers.secondary(cx)
+                    && key.modifiers.number_of_modifiers() == 1
+                    && this.remote_actions_ready()
+                {
+                    if this.quick_open.is_none() {
+                        this.open_quick_open(window, cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                if this.quick_open.is_some() {
                     return;
                 }
                 if event.keystroke.key == "escape" && this.file_format_menu.take().is_some() {
@@ -164,6 +186,9 @@ impl Render for IdeSurface {
         if self.search.open {
             root = root.child(self.render_project_search_panel(cx));
         }
+        if self.quick_open.is_some() {
+            root = root.child(self.render_quick_open(cx));
+        }
         if let Some(menu) = self.tab_context_menu {
             root = root.child(self.render_tab_context_menu(menu, _window, cx));
         }
@@ -173,7 +198,8 @@ impl Render for IdeSurface {
         if let Some(menu) = self.file_format_menu {
             root = root.child(self.render_file_format_menu(menu, _window, cx));
         }
-        if let Some(menu) = self.agent_status_menu {
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(menu) = self.desktop.agent_status_menu {
             root = root.child(self.render_agent_status_menu(menu, _window, cx));
         }
         if self.tree_resize.is_some() {

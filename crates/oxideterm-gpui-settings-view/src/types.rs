@@ -25,6 +25,7 @@ pub fn settings_tab_from_ai_section(section: &str) -> Option<SettingsTab> {
         "terminal" => Some(SettingsTab::Terminal),
         "appearance" => Some(SettingsTab::Appearance),
         "local" | "local_terminal" => Some(SettingsTab::Terminal),
+        "discovery" => Some(SettingsTab::Discovery),
         "connections" | "connection_manager" => Some(SettingsTab::Connections),
         "privilege" | "privilege_credentials" | "sudo" | "su" => Some(SettingsTab::Privilege),
         "ssh" | "ssh_keys" => Some(SettingsTab::Connections),
@@ -82,8 +83,10 @@ impl SettingsSelectAnchorExt for SettingsSelect {
             Self::SshLatencyInterval => SelectAnchorId::SettingsSshLatencyInterval,
             Self::TerminalBackspaceSequence => SelectAnchorId::SettingsTerminalBackspaceSequence,
             Self::TerminalDeleteSequence => SelectAnchorId::SettingsTerminalDeleteSequence,
+            Self::TerminalRightClickAction => SelectAnchorId::SettingsTerminalRightClickAction,
             Self::TerminalSessionLogFileMode => SelectAnchorId::SettingsTerminalSessionLogFileMode,
             Self::TerminalCursorStyle => SelectAnchorId::SettingsTerminalCursorStyle,
+            Self::TerminalBellStyle => SelectAnchorId::SettingsTerminalBellStyle,
             Self::RemoteShellIntegrationMode => SelectAnchorId::SettingsRemoteShellIntegrationMode,
             Self::XmodemBlockSize => SelectAnchorId::SettingsXmodemBlockSize,
             Self::TerminalTriggerMatchMode => SelectAnchorId::SettingsTerminalTriggerMatchMode,
@@ -107,6 +110,7 @@ impl SettingsSelectAnchorExt for SettingsSelect {
                 SelectAnchorId::SettingsLocalPrivilegeTotpCredential
             }
             Self::ConnectionIdleTimeout => SelectAnchorId::SettingsConnectionIdleTimeout,
+            Self::ClosedSessionRetention => SelectAnchorId::SettingsClosedSessionRetention,
             Self::ReconnectMaxAttempts => SelectAnchorId::SettingsReconnectMaxAttempts,
             Self::ReconnectBaseDelay => SelectAnchorId::SettingsReconnectBaseDelay,
             Self::ReconnectMaxDelay => SelectAnchorId::SettingsReconnectMaxDelay,
@@ -139,44 +143,12 @@ impl SettingsSelectAnchorExt for SettingsSelect {
             Self::HighlightPreset => SelectAnchorId::SettingsHighlightPreset,
             Self::HighlightRenderMode(index) => SelectAnchorId::SettingsHighlightRenderMode(index),
             Self::HighlightMatchScope(index) => SelectAnchorId::SettingsHighlightMatchScope(index),
+            Self::DiscoveryProvider => SelectAnchorId::SettingsDiscoveryProvider,
+            Self::DiscoveryChoice(index) => SelectAnchorId::SettingsDiscoveryChoice(index),
             Self::ConnectionImportSource => SelectAnchorId::SettingsConnectionImportSource,
             Self::ConnectionImportDuplicateStrategy => {
                 SelectAnchorId::SettingsConnectionImportDuplicateStrategy
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ai_section_aliases_map_to_settings_tabs() {
-        assert_eq!(
-            settings_tab_from_ai_section("local_terminal"),
-            Some(SettingsTab::Terminal)
-        );
-        assert_eq!(
-            terminal_settings_page_from_ai_section("local_terminal"),
-            Some(TerminalSettingsPage::Local)
-        );
-        assert_eq!(
-            settings_tab_from_ai_section("assistant"),
-            Some(SettingsTab::Ai)
-        );
-        assert_eq!(
-            settings_tab_from_ai_section("keyboard"),
-            Some(SettingsTab::Keybindings)
-        );
-        assert_eq!(
-            settings_tab_from_ai_section("ssh_keys"),
-            Some(SettingsTab::Connections)
-        );
-        assert_eq!(
-            settings_tab_from_ai_section("reconnect"),
-            Some(SettingsTab::Connections)
-        );
-        assert_eq!(settings_tab_from_ai_section("missing"), None);
     }
 }

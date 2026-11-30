@@ -14,6 +14,7 @@ pub const MARKDOWN_IMAGE_CACHE_ID: &str = "taim-markdown-images";
 pub struct MarkdownOptions {
     pub scroll_sync: Option<crate::scroll_sync::MarkdownScrollSync>,
     pub(crate) code_source: Option<crate::model::SourceSpan>,
+    pub(crate) list_depth: usize,
     pub(crate) disclosures: crate::disclosure::DisclosureState,
     pub html_details_label: String,
     pub navigation: Option<crate::navigation::MarkdownNavigation>,
@@ -105,6 +106,7 @@ pub struct MarkdownOptions {
     /// Localized action label for opening Mermaid diagrams in a larger view.
     pub mermaid_expand_label: String,
     pub mermaid_loading_label: String,
+    pub code_action_label: String,
 }
 
 impl Default for MarkdownOptions {
@@ -124,6 +126,7 @@ impl MarkdownOptions {
         Self {
             scroll_sync: None,
             code_source: None,
+            list_depth: 0,
             disclosures: Default::default(),
             html_details_label: "Details".into(),
             navigation: None,
@@ -162,6 +165,7 @@ impl MarkdownOptions {
             math_display_padding: 6.0,
             math_stroke_width: 1.5,
             mermaid_error_prefix: "Unsupported Mermaid diagram".to_string(),
+            code_action_label: "RUN".into(),
             mermaid_expand_label: "EXPAND".to_string(),
             mermaid_loading_label: "Rendering diagram…".to_string(),
         }

@@ -2,6 +2,7 @@ pub struct LocalPtySession {
     pub(crate) audit: Option<oxideterm_audit::AuditContext>,
     term: Arc<FairMutex<Term<LocalEventListener>>>,
     notifier: LocalGraphicsNotifier,
+    shell_release: Option<tokio::sync::watch::Receiver<bool>>,
     event_rx: LocalEventReceiver,
     graphics_rx: Receiver<TerminalGraphicsEvent>,
     magic_rx: Receiver<TerminalMagicKind>,
@@ -16,10 +17,9 @@ pub struct LocalPtySession {
     lifecycle: TerminalLifecycle,
     process: ProcessState,
     launch_shell: crate::ShellInfo,
-    _shell_integration: Option<LocalShellIntegration>,
+    shell_integration: Option<LocalShellIntegration>,
     shell_integration_launch_state: TerminalCwdIntegrationLaunchState,
-    #[cfg(windows)]
-    process_job: Option<WindowsTerminalJob>,
+    process_tree: Arc<LocalPtyProcessTree>,
     graphics: TerminalGraphicsState,
     encoding: TerminalEncoding,
     input_encoder: TerminalInputEncoder,
@@ -209,8 +209,7 @@ impl LocalPtySession {
         let shell_pid = windows_shell_pid(&pty);
         #[cfg(not(target_os = "windows"))]
         let shell_pid = Some(pty.child().id());
-        #[cfg(windows)]
-        let process_job = WindowsTerminalJob::for_shell(shell_pid);
+        let process_tree = Arc::new(LocalPtyProcessTree::new(shell_pid));
         #[cfg(not(target_os = "windows"))]
         let pty_master = pty.file().try_clone().ok();
         #[cfg(target_os = "windows")]
@@ -229,6 +228,7 @@ impl LocalPtySession {
             listener.clone(),
             protocol_rx,
             pty,
+            process_tree.clone(),
             true,
             graphics_tx,
             magic_tx,
@@ -256,6 +256,7 @@ impl LocalPtySession {
             audit,
             term,
             notifier,
+            shell_release: None,
             event_rx,
             graphics_rx,
             magic_rx,
@@ -270,16 +271,19 @@ impl LocalPtySession {
             lifecycle: TerminalLifecycle::Running,
             process,
             launch_shell: shell,
-            _shell_integration: launch.integration,
+            shell_integration: launch.integration,
             shell_integration_launch_state: launch.integration_state,
-            #[cfg(windows)]
-            process_job,
-            graphics: TerminalGraphicsState::default(),
+            process_tree,
+            graphics: crate::desktop_graphics_state(),
             encoding,
             input_encoder: TerminalInputEncoder::new(encoding),
             tmux_display,
             palette: TerminalPalette::default(),
         })
+    }
+
+    pub fn take_local_history_file(&mut self) -> Option<LocalShellHistoryFile> {
+        self.shell_integration.as_mut()?.take_history_file()
     }
 
     pub fn drain_output(&mut self) -> bool {
@@ -341,6 +345,13 @@ impl LocalPtySession {
                 break;
             };
             report.events_drained += 1;
+            if matches!(event, TerminalEvent::ProcessingFailed) && self.lifecycle.is_running() {
+                self.audit_exit(oxideterm_audit::AuditOutcome::Failed, None);
+                self.lifecycle = TerminalLifecycle::Exited(None);
+                self.process.mark_exited();
+                self.shell_integration.take();
+                changed = true;
+            }
             self.pending_events.push(event);
         }
 
@@ -358,6 +369,32 @@ impl LocalPtySession {
 
     pub fn take_events(&mut self) -> Vec<TerminalEvent> {
         std::mem::take(&mut self.pending_events)
+    }
+
+    pub(crate) fn shell_channel_owned(&self) -> bool {
+        self.shell_release
+            .as_ref()
+            .is_some_and(|released| !*released.borrow())
+    }
+
+    pub(crate) fn acquire_shell_channel(&mut self) -> Result<crate::ShellChannelAcquisition> {
+        if !self.lifecycle.is_running() || self.shell_channel_owned() {
+            anyhow::bail!("Local terminal is closed or already owned by an IDE");
+        }
+        let (mut channel, sink) = crate::shell_channel::local_channel(self.notifier.0.clone());
+        channel.set_audit_context(self.audit.clone());
+        self.shell_release = Some(channel.release_receiver());
+        let (reply, acquisition) = tokio::sync::oneshot::channel();
+        let request = crate::local_graphics_event_loop::LocalShellAcquisition {
+            channel,
+            sink,
+            reply,
+        };
+        self.notifier
+            .0
+            .send(LocalGraphicsMsg::AcquireShell(Box::new(request)))
+            .map_err(|_| anyhow::anyhow!("Local terminal is closed"))?;
+        Ok(acquisition)
     }
 
     pub fn write_input(&mut self, bytes: &[u8]) -> Result<()> {
@@ -381,7 +418,7 @@ impl LocalPtySession {
     }
 
     fn write_transport_bytes(&mut self, bytes: &[u8]) -> Result<()> {
-        if self.lifecycle.is_running() && !bytes.is_empty() {
+        if self.lifecycle.is_running() && !self.shell_channel_owned() && !bytes.is_empty() {
             self.notifier.notify(Cow::Owned(bytes.to_vec()));
         }
         Ok(())
@@ -574,6 +611,9 @@ impl LocalPtySession {
     }
 
     fn signal_active_task(&mut self, signal: TerminalSignal) -> Result<()> {
+        if self.shell_channel_owned() {
+            anyhow::bail!("Terminal is owned by an IDE");
+        }
         self.refresh_process_info();
         let foreground_group = self.process.info.foreground_process_group_id;
         let shell_pid = self.process.info.shell_pid;
@@ -684,9 +724,14 @@ impl LocalPtySession {
                 self.pending_events.push(TerminalEvent::Bell);
                 false
             }
-            AlacEvent::Wakeup | AlacEvent::MouseCursorDirty => {
+            AlacEvent::Wakeup => {
                 self.pending_events.push(TerminalEvent::Wakeup);
                 true
+            }
+            AlacEvent::MouseCursorDirty => {
+                // Scrolling and mouse-mode changes need repainting, not content invalidation.
+                self.pending_events.push(TerminalEvent::Wakeup);
+                false
             }
             AlacEvent::CursorBlinkingChange => {
                 let blinking = self.display_term().lock().cursor_style().blinking;
@@ -741,7 +786,7 @@ impl LocalPtySession {
                 self.process.mark_exited();
                 // Startup files are session-owned and can be removed as soon
                 // as the shell exits, even if its closed pane remains mounted.
-                self._shell_integration.take();
+                self.shell_integration.take();
                 self.pending_events.push(TerminalEvent::ChildExited(code));
                 self.join_io_thread_if_finished();
                 true
@@ -757,12 +802,7 @@ impl LocalPtySession {
 
         if self.lifecycle.is_running() {
             self.audit_exit(oxideterm_audit::AuditOutcome::Cancelled, None);
-            #[cfg(windows)]
-            if let Some(job) = &self.process_job {
-                job.terminate();
-            }
-            #[cfg(not(windows))]
-            cleanup_local_pty_process_tree(self.process.info.shell_pid);
+            self.process_tree.terminate();
         }
         // An exited child can still have a reader draining its recorded tail.
         let _ = self.notifier.0.send(LocalGraphicsMsg::Shutdown);
@@ -771,7 +811,7 @@ impl LocalPtySession {
         self.lifecycle = TerminalLifecycle::Closed;
         self.tmux_display.reset();
         self.process.mark_exited();
-        self._shell_integration.take();
+        self.shell_integration.take();
     }
 
     fn audit_exit(&mut self, outcome: oxideterm_audit::AuditOutcome, exit_code: Option<i32>) {
@@ -1059,6 +1099,7 @@ impl LocalPtySession {
         &self,
         display_offset: usize,
         rows: usize,
+        previous: Option<&TerminalSnapshot>,
     ) -> TerminalSnapshot {
         let requested_size = TerminalSize { rows, ..self.size };
         if let Some(snapshot) = self.tmux_display.snapshot(requested_size, None) {
@@ -1073,6 +1114,7 @@ impl LocalPtySession {
             &self.palette,
             display_offset,
             rows,
+            previous,
         )
     }
 }
@@ -1082,548 +1124,6 @@ fn windows_shell_pid(pty: &tty::Pty) -> Option<u32> {
     let handle = windows::Win32::Foundation::HANDLE(pty.child_watcher().raw_handle());
     let pid = unsafe { windows::Win32::System::Threading::GetProcessId(handle) };
     (pid != 0).then_some(pid)
-}
-
-pub(crate) fn snapshot_from_term<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-) -> TerminalSnapshot {
-    snapshot_from_term_with_display_offset(
-        term,
-        size,
-        graphics,
-        palette,
-        term.grid().display_offset(),
-        size.rows,
-    )
-}
-
-pub(crate) fn incremental_snapshot_from_term<T: EventListener>(
-    term: &mut Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-    previous: &TerminalSnapshot,
-) -> TerminalSnapshot {
-    let scrollback_lines = term.total_lines().saturating_sub(term.screen_lines());
-    let display_offset = term.grid().display_offset().min(scrollback_lines);
-    let shape_compatible = previous.cols == size.cols
-        && previous.rows == size.rows
-        && previous.display_offset == display_offset
-        && previous.lines.len() == size.rows;
-
-    let (dirty_rows, scroll_up) = match term.damage() {
-        TermDamage::Full => (None, None),
-        TermDamage::ScrollUp { lines, damage } => (
-            Some(
-                damage
-                    .filter(|line| line.is_damaged() && line.line < size.rows)
-                    .map(|line| line.line)
-                    .collect::<Vec<_>>(),
-            ),
-            Some(lines),
-        ),
-        TermDamage::Partial(damage) => (
-            Some(
-                damage
-                    .filter(|line| line.is_damaged() && line.line < size.rows)
-                    .map(|line| line.line)
-                    .collect::<Vec<_>>(),
-            ),
-            None,
-        ),
-    };
-    term.reset_damage();
-
-    if let (Some(scroll_up), Some(dirty_rows)) = (scroll_up, dirty_rows.as_deref())
-        && shape_compatible
-        && display_offset == 0
-        && scroll_up < size.rows
-    {
-        return snapshot_from_term_after_scroll_up(
-            term,
-            size,
-            graphics,
-            palette,
-            scrollback_lines,
-            scroll_up,
-            dirty_rows,
-            previous,
-        );
-    }
-
-    let compatible = shape_compatible && previous.scrollback_lines == scrollback_lines;
-    if !compatible || dirty_rows.is_none() || scroll_up.is_some() {
-        return snapshot_from_term_with_display_offset(
-            term,
-            size,
-            graphics,
-            palette,
-            display_offset,
-            size.rows,
-        );
-    }
-
-    let mut snapshot = previous.clone();
-    let dirty_rows = dirty_rows.expect("partial terminal damage must contain row indexes");
-    for &row in &dirty_rows {
-        let line_id = snapshot.lines[row].line_id;
-        let mut next_row = snapshot_row_from_term(term, size, palette, display_offset, row);
-        next_row.line_id = line_id;
-        snapshot.lines[row] = next_row;
-    }
-    refresh_snapshot_metadata(
-        &mut snapshot,
-        term,
-        size,
-        graphics,
-        palette,
-        display_offset,
-        dirty_rows,
-    );
-    snapshot
-}
-
-fn snapshot_from_term_after_scroll_up<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-    scrollback_lines: usize,
-    scroll_up: usize,
-    dirty_rows: &[usize],
-    previous: &TerminalSnapshot,
-) -> TerminalSnapshot {
-    let mut rebuild_rows = vec![false; size.rows];
-    rebuild_rows[size.rows - scroll_up..].fill(true);
-    for &dirty_row in dirty_rows {
-        // Damage can be recorded on either side of one or more scrolls. Rebuilding every possible
-        // destination keeps the transform correct without adding per-cell generations to parsing.
-        let first_possible_row = dirty_row.saturating_sub(scroll_up);
-        let last_possible_row = dirty_row.min(size.rows - 1);
-        rebuild_rows[first_possible_row..=last_possible_row].fill(true);
-    }
-
-    let mut snapshot = previous.clone();
-    snapshot.display_offset = 0;
-    snapshot.scrollback_lines = scrollback_lines;
-    let mut dirty_rows = Vec::new();
-    for (row, rebuild) in rebuild_rows.into_iter().enumerate() {
-        let previous_row = row + scroll_up;
-        if !rebuild {
-            snapshot.lines[row] = previous.lines[previous_row].clone();
-            snapshot.lines[row].absolute_line = row as i64;
-            continue;
-        }
-
-        dirty_rows.push(row);
-        let mut next_row = snapshot_row_from_term(term, size, palette, 0, row);
-        if previous_row < previous.lines.len() {
-            next_row.line_id = previous.lines[previous_row].line_id;
-        }
-        snapshot.lines[row] = next_row;
-    }
-    refresh_snapshot_metadata(&mut snapshot, term, size, graphics, palette, 0, dirty_rows);
-    snapshot
-}
-
-pub(crate) fn scroll_snapshot_from_term<T: EventListener>(
-    term: &mut Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-    delta: i32,
-    previous: &TerminalSnapshot,
-) -> TerminalSnapshot {
-    // The parser can advance before the UI observes its wakeup. Capture damage
-    // under the same terminal lock, before scrolling adds full-viewport damage.
-    let previous_offset = term.grid().display_offset();
-    let dirty_rows = match term.damage() {
-        TermDamage::Partial(damage) => {
-            let mut dirty_rows = vec![false; size.rows];
-            for line in damage {
-                if let Some(dirty) = dirty_rows.get_mut(line.line) {
-                    *dirty = true;
-                }
-            }
-            Some(dirty_rows)
-        }
-        TermDamage::Full | TermDamage::ScrollUp { .. } => None,
-    };
-    if delta != 0 {
-        term.scroll_display(Scroll::Delta(delta));
-    }
-
-    let scrollback_lines = term.total_lines().saturating_sub(term.screen_lines());
-    let display_offset = term.grid().display_offset().min(scrollback_lines);
-    let compatible = previous.cols == size.cols
-        && previous.rows == size.rows
-        && previous.display_offset == previous_offset
-        && previous.scrollback_lines == scrollback_lines
-        && previous.lines.len() == size.rows;
-    let offset_distance = previous.display_offset.abs_diff(display_offset);
-    if !compatible || dirty_rows.is_none() || offset_distance >= size.rows {
-        let snapshot = snapshot_from_term_with_display_offset(
-            term,
-            size,
-            graphics,
-            palette,
-            display_offset,
-            size.rows,
-        );
-        term.reset_damage();
-        return snapshot;
-    }
-
-    let dirty_rows = dirty_rows.expect("partial damage permits row reuse");
-    let previous_row_index = |row: usize| {
-        if display_offset >= previous.display_offset {
-            row.checked_sub(offset_distance)
-        } else {
-            row.checked_add(offset_distance)
-                .filter(|row| *row < previous.lines.len())
-        }
-    };
-    let mut rebuilt_rows = Vec::new();
-    let lines = (0..size.rows)
-        .map(|row| {
-            previous_row_index(row)
-                .filter(|previous_row| !dirty_rows[*previous_row])
-                .and_then(|previous_row| previous.lines.get(previous_row))
-                .cloned()
-                .unwrap_or_else(|| {
-                    rebuilt_rows.push(row);
-                    snapshot_row_from_term(term, size, palette, display_offset, row)
-                })
-        })
-        .collect::<Vec<_>>();
-
-    // Only overlapping rows without pending damage retain their shared cell buffers.
-    let mapped_cursor_row = if display_offset >= previous.display_offset {
-        previous.cursor_row.checked_add(offset_distance)
-    } else {
-        previous.cursor_row.checked_sub(offset_distance)
-    }
-    .unwrap_or(usize::MAX);
-    let mut snapshot = TerminalSnapshot {
-        generation: 0,
-        cols: size.cols,
-        rows: size.rows,
-        cursor_col: previous.cursor_col,
-        cursor_row: mapped_cursor_row,
-        cursor_shape: previous.cursor_shape,
-        display_offset,
-        scrollback_lines,
-        lines,
-        images: Vec::new(),
-    };
-    refresh_snapshot_metadata(
-        &mut snapshot,
-        term,
-        size,
-        graphics,
-        palette,
-        display_offset,
-        rebuilt_rows,
-    );
-    term.reset_damage();
-    snapshot
-}
-
-pub(crate) fn snapshot_from_term_with_display_offset<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-    display_offset: usize,
-    rows: usize,
-) -> TerminalSnapshot {
-    let content = term.renderable_content();
-    let scrollback_lines = term.total_lines().saturating_sub(term.screen_lines());
-    let display_offset = display_offset.min(scrollback_lines);
-    let requested_rows = rows.max(1);
-    let mut rows = (0..requested_rows)
-        .map(|row| snapshot_row_from_term(term, size, palette, display_offset, row))
-        .collect::<Vec<_>>();
-
-    let cursor_row = (content.cursor.point.line.0 + display_offset as i32).max(0) as usize;
-    let cursor_col = content.cursor.point.column.0;
-
-    if cursor_row < rows.len() && cursor_col < size.cols {
-        rows[cursor_row].cells_mut()[cursor_col].cursor = true;
-        mark_active_input_rows(&mut rows, cursor_row);
-    }
-    for row in &mut rows {
-        row.refresh_signature();
-    }
-
-    let mut images = graphics.visible_images(display_offset, requested_rows);
-    resolve_sixel_backgrounds(&mut images, palette, term.colors());
-    TerminalSnapshot {
-        generation: 0,
-        cols: size.cols,
-        rows: size.rows,
-        cursor_col,
-        cursor_row,
-        cursor_shape: content.cursor.shape.into(),
-        display_offset,
-        scrollback_lines,
-        lines: rows,
-        images,
-    }
-}
-
-/// Builds cells whose signature is finalized after cursor and input metadata are applied.
-fn snapshot_row_from_term<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    palette: &TerminalPalette,
-    display_offset: usize,
-    row: usize,
-) -> TerminalRow {
-    let Some(source) = snapshot_row_source(term, size, display_offset, row) else {
-        return blank_snapshot_row(
-            size,
-            display_offset,
-            row,
-            default_terminal_cell(palette, term.colors()),
-        );
-    };
-    snapshot_row_from_source(term, size, palette, display_offset, row, source)
-}
-
-#[derive(Clone, Copy)]
-struct SnapshotRowSource {
-    source_id: usize,
-    populated_cols: usize,
-    wrapped: bool,
-}
-
-fn snapshot_row_source<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    display_offset: usize,
-    row: usize,
-) -> Option<SnapshotRowSource> {
-    let grid_line = row as i32 - display_offset as i32;
-    if grid_line < -(term.grid().history_size() as i32) || grid_line >= term.screen_lines() as i32 {
-        return None;
-    }
-
-    let terminal_row = &term.grid()[Line(grid_line)];
-    let default_cell = AlacrittyCell::default();
-    let populated_cols = terminal_row
-        .iter()
-        .take(size.cols)
-        .rposition(|cell| cell != &default_cell)
-        .map_or(0, |column| column + 1);
-    let wrapped = terminal_row
-        .iter()
-        .take(populated_cols)
-        .any(|cell| cell.flags.contains(Flags::WRAPLINE));
-
-    Some(SnapshotRowSource {
-        // Emulator-owned identity survives scrolling and cannot alias recycled cell storage.
-        source_id: terminal_row.identity(),
-        populated_cols,
-        wrapped,
-    })
-}
-
-fn snapshot_row_from_source<T: EventListener>(
-    term: &Term<T>,
-    size: TerminalSize,
-    palette: &TerminalPalette,
-    display_offset: usize,
-    row: usize,
-    source: SnapshotRowSource,
-) -> TerminalRow {
-    let grid_line = row as i32 - display_offset as i32;
-    let terminal_row = &term.grid()[Line(grid_line)];
-    let overrides = term.colors();
-    let mut cells = Vec::with_capacity(size.cols);
-    let mut recent_styles = [None, None];
-    let mut next_style_slot = 0;
-    let mut previous_extra = None;
-    // Default trailing cells have fixed paint data, so skip color and metadata conversion.
-    for cell in terminal_row.iter().take(source.populated_cols) {
-        let spacer = cell
-            .flags
-            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER);
-        // Spacers keep their own colors so a wide glyph's background covers both cells.
-        let ch = if spacer || cell.c == '\0' {
-            ' '
-        } else {
-            cell.c
-        };
-        let attrs = attrs_from_flags(cell.flags);
-        let effective_fg = if attrs.inverse() { cell.bg } else { cell.fg };
-        let ((fg, bg), style_origin) = if crate::color::is_app_chosen_exact_color(&effective_fg) {
-            (
-                style_colors_for_cell(cell.fg, cell.bg, ch, attrs, palette, overrides),
-                style_origin_for_cell(cell.fg, cell.bg, attrs),
-            )
-        } else {
-            // Decoration glyphs bypass contrast adjustment even inside the same ANSI style run.
-            let style_key = (
-                cell.fg,
-                cell.bg,
-                attrs,
-                crate::color::is_terminal_decoration_glyph(ch),
-            );
-            if let Some((_, colors, origin)) = recent_styles
-                .iter()
-                .flatten()
-                .find(|(key, _, _)| *key == style_key)
-            {
-                (*colors, *origin)
-            } else {
-                let colors = style_colors_for_cell(cell.fg, cell.bg, ch, attrs, palette, overrides);
-                let origin = style_origin_for_cell(cell.fg, cell.bg, attrs);
-                recent_styles[next_style_slot] = Some((style_key, colors, origin));
-                next_style_slot = (next_style_slot + 1) % recent_styles.len();
-                (colors, origin)
-            }
-        };
-        let mut snapshot_cell = TerminalCell {
-            ch,
-            wide: !spacer && cell.flags.contains(Flags::WIDE_CHAR),
-            fg,
-            bg,
-            style_origin,
-            attrs,
-            extra: None,
-            cursor: false,
-        };
-        if spacer {
-            cells.push(snapshot_cell);
-            continue;
-        }
-        let zerowidth = cell.zerowidth().unwrap_or_default();
-        let hyperlink = cell.hyperlink();
-        if !zerowidth.is_empty() || hyperlink.is_some() {
-            if let Some((previous_zerowidth, previous_hyperlink, extra)) = &previous_extra
-                && previous_zerowidth == &zerowidth
-                && previous_hyperlink == &hyperlink
-            {
-                snapshot_cell.extra = Some(Arc::clone(extra));
-            } else {
-                snapshot_cell.set_extra(
-                    zerowidth.iter().copied().collect(),
-                    hyperlink.as_ref().map(|link| link.uri().to_owned()),
-                );
-                previous_extra = Some((
-                    zerowidth,
-                    hyperlink,
-                    snapshot_cell.extra.as_ref().unwrap().clone(),
-                ));
-            }
-        }
-        cells.push(snapshot_cell);
-    }
-    cells.resize(size.cols, default_terminal_cell(palette, overrides));
-    TerminalRow {
-        line_id: 0,
-        source_id: source.source_id,
-        absolute_line: i64::from(grid_line),
-        wrapped: source.wrapped,
-        active_input: false,
-        signature: 0,
-        cells: Arc::new(cells),
-    }
-}
-
-pub(crate) fn blank_snapshot_row(
-    size: TerminalSize,
-    display_offset: usize,
-    row: usize,
-    blank: TerminalCell,
-) -> TerminalRow {
-    let mut snapshot_row = TerminalRow {
-        line_id: 0,
-        source_id: 0,
-        absolute_line: row as i64 - display_offset as i64,
-        wrapped: false,
-        active_input: false,
-        signature: 0,
-        cells: Arc::new(vec![blank; size.cols]),
-    };
-    snapshot_row.refresh_signature();
-    snapshot_row
-}
-
-/// Builds an empty cell painted with the emulator's current default colors.
-pub(crate) fn default_terminal_cell(palette: &TerminalPalette, overrides: &Colors) -> TerminalCell {
-    let (fg, bg) = crate::color::default_colors(palette, overrides);
-    TerminalCell {
-        ch: ' ',
-        wide: false,
-        fg,
-        bg,
-        style_origin: TerminalStyleOrigin::default(),
-        attrs: TerminalAttrs::default(),
-        extra: None,
-        cursor: false,
-    }
-}
-
-fn refresh_snapshot_metadata<T: EventListener>(
-    snapshot: &mut TerminalSnapshot,
-    term: &Term<T>,
-    size: TerminalSize,
-    graphics: &TerminalGraphicsState,
-    palette: &TerminalPalette,
-    display_offset: usize,
-    mut metadata_rows: Vec<usize>,
-) {
-    let content = term.renderable_content();
-    let cursor_row = (content.cursor.point.line.0 + display_offset as i32).max(0) as usize;
-    let cursor_col = content.cursor.point.column.0;
-    let cursor_position_changed =
-        snapshot.cursor_row != cursor_row || snapshot.cursor_col != cursor_col;
-    if cursor_position_changed
-        && snapshot.cursor_row < snapshot.lines.len()
-        && snapshot.cursor_col < size.cols
-    {
-        let previous_cursor_row = snapshot.cursor_row;
-        if snapshot.lines[previous_cursor_row].cells[snapshot.cursor_col].cursor {
-            snapshot.lines[previous_cursor_row].cells_mut()[snapshot.cursor_col].cursor = false;
-            metadata_rows.push(previous_cursor_row);
-        }
-    }
-    let active_input_rows = if cursor_row < snapshot.lines.len() && cursor_col < size.cols {
-        active_input_row_range(&snapshot.lines, cursor_row)
-    } else {
-        0..0
-    };
-    for (row_index, row) in snapshot.lines.iter_mut().enumerate() {
-        let active_input = active_input_rows.contains(&row_index);
-        if row.active_input != active_input {
-            row.active_input = active_input;
-            metadata_rows.push(row_index);
-        }
-    }
-    if cursor_row < snapshot.lines.len()
-        && cursor_col < size.cols
-        && !snapshot.lines[cursor_row].cells[cursor_col].cursor
-    {
-        snapshot.lines[cursor_row].cells_mut()[cursor_col].cursor = true;
-        metadata_rows.push(cursor_row);
-    }
-    snapshot.cursor_col = cursor_col;
-    snapshot.cursor_row = cursor_row;
-    snapshot.cursor_shape = content.cursor.shape.into();
-    snapshot.images = graphics.visible_images(display_offset, snapshot.lines.len());
-    resolve_sixel_backgrounds(&mut snapshot.images, palette, term.colors());
-    // New rows and metadata changes share a single hash pass after cursor/input flags are final.
-    // Shared, unchanged rows retain their signatures without visiting their cells.
-    metadata_rows.sort_unstable();
-    metadata_rows.dedup();
-    for row_index in metadata_rows {
-        snapshot.lines[row_index].refresh_signature();
-    }
 }
 
 #[cfg(test)]
@@ -1719,6 +1219,7 @@ mod incremental_snapshot_tests {
             &palette,
             0,
             size.rows,
+            None,
         );
         // Independent content expectations: the burst scrolled three rows into
         // scrollback, leaving the fill lines shifted up and the burst rows at
@@ -1735,99 +1236,6 @@ mod incremental_snapshot_tests {
         term.reset_damage();
         let rebuilt = incremental_snapshot_from_term(&mut term, size, &graphics, &palette, &stamped);
         assert_snapshot_content_eq(&rebuilt, &stamped);
-    }
-
-    #[test]
-    fn snapshot_style_runs_preserve_contrast_attributes_and_link_boundaries() {
-        let size = TerminalSize {
-            cols: 100,
-            rows: 3,
-            cell_width: 0,
-            cell_height: 0,
-        };
-        let (listener, _events) = local_event_channel();
-        let mut term = Term::new(Config::default(), &size, listener);
-        let graphics = TerminalGraphicsState::default();
-        let mut parser = Processor::<StdSyncHandler>::new();
-        parser.advance(&mut term, "\x1b[37;107mab─cd\x1b[2mef\x1b[7mgh\x1b[0mij\x1b[38;2;1;2;3mkl\x1b[38;5;196mmn\x1b[0m\r\n\x1b]8;;https://one.example\x1b\\ABe\u{301}C\x1b]8;;\x1b\\D\x1b]8;;https://two.example\x1b\\EF\x1b]8;;\x1b\\".as_bytes());
-        let snapshot = snapshot_from_term(&term, size, &graphics, &TerminalPalette::default());
-        for (source, actual) in term.grid()[Line(0)]
-            .iter()
-            .take(16)
-            .zip(snapshot.lines[0].cells.iter())
-        {
-            let attrs = attrs_from_flags(source.flags);
-            assert_eq!(
-                (actual.fg, actual.bg),
-                style_colors_for_cell(
-                    source.fg,
-                    source.bg,
-                    source.c,
-                    attrs,
-                    &TerminalPalette::default(),
-                    term.colors(),
-                )
-            );
-            assert_eq!(actual.attrs, attrs);
-            assert_eq!(
-                actual.style_origin,
-                style_origin_for_cell(source.fg, source.bg, attrs)
-            );
-        }
-        let colors = &snapshot.lines[0].cells;
-        assert_ne!(
-            colors[0].fg, colors[2].fg,
-            "decoration glyphs bypass contrast adjustment"
-        );
-        assert_eq!(colors[2].fg, crate::color::TAIM_DARK_THEME.ansi[7]);
-        assert_eq!(colors[12].fg, TerminalColor::rgb(1, 2, 3));
-        let linked = &snapshot.lines[1].cells;
-        assert_eq!(snapshot.lines[1].text().trim_end(), "ABe\u{301}CDEF");
-        assert_eq!(
-            linked[..7]
-                .iter()
-                .map(TerminalCell::hyperlink)
-                .collect::<Vec<_>>(),
-            vec![
-                Some("https://one.example"),
-                Some("https://one.example"),
-                Some("https://one.example"),
-                Some("https://one.example"),
-                None,
-                Some("https://two.example"),
-                Some("https://two.example"),
-            ]
-        );
-        assert_eq!(
-            linked[..7]
-                .iter()
-                .map(TerminalCell::zerowidth)
-                .collect::<Vec<_>>(),
-            vec!["", "", "\u{301}", "", "", "", ""]
-        );
-        assert!(Arc::ptr_eq(
-            linked[0].extra.as_ref().unwrap(),
-            linked[1].extra.as_ref().unwrap()
-        ));
-        parser.advance(
-            &mut term,
-            b"\x1b[2;1H\x1b]8;;https://changed.example\x1b\\Z\x1b]8;;\x1b\\",
-        );
-        let next = incremental_snapshot_from_term(
-            &mut term,
-            size,
-            &graphics,
-            &TerminalPalette::default(),
-            &snapshot,
-        );
-        assert_eq!(
-            next.lines[1].cells[0].hyperlink(),
-            Some("https://changed.example")
-        );
-        assert_eq!(linked[0].hyperlink(), Some("https://one.example"));
-        let mut expected = linked[1].clone();
-        expected.cursor = true;
-        assert_eq!(next.lines[1].cells[1], expected);
     }
 
     #[test]
@@ -2017,43 +1425,6 @@ mod incremental_snapshot_tests {
                 assert_eq!((snapshot.cursor_row, snapshot.cursor_col), (0, 8));
             }
         }
-    }
-
-    #[test]
-    fn incremental_snapshot_clears_the_previous_cursor_cell() {
-        let size = TerminalSize {
-            cols: 8,
-            rows: 3,
-            cell_width: 0,
-            cell_height: 0,
-        };
-        let (listener, _events) = local_event_channel();
-        let mut term = Term::new(Config::default(), &size, listener);
-        let graphics = TerminalGraphicsState::default();
-        let previous = snapshot_from_term(&term, size, &graphics, &TerminalPalette::default());
-        term.reset_damage();
-
-        let mut parser = Processor::<StdSyncHandler>::new();
-        parser.advance(&mut term, b"\r\n");
-        let next = incremental_snapshot_from_term(
-            &mut term,
-            size,
-            &graphics,
-            &TerminalPalette::default(),
-            &previous,
-        );
-
-        assert!(!next.lines[0].cells[0].cursor);
-        assert!(next.lines[1].cells[0].cursor);
-        // Publishing the cursor move must neither alter the old frame nor leave a stale cache key.
-        assert!(previous.lines[0].cells[0].cursor);
-        assert!(!previous.lines[1].cells[0].cursor);
-        assert_ne!(next.lines[0].signature, previous.lines[0].signature);
-        assert_ne!(next.lines[1].signature, previous.lines[1].signature);
-        assert_snapshot_content_eq(
-            &next,
-            &snapshot_from_term(&term, size, &graphics, &TerminalPalette::default()),
-        );
     }
 
     #[test]
@@ -2290,25 +1661,4 @@ mod incremental_snapshot_tests {
         assert!(source.search_matches("needle", &|| true).is_empty());
         assert_eq!(source.search_matches("needle", &|| false).len(), 1);
     }
-}
-
-fn mark_active_input_rows(rows: &mut [TerminalRow], cursor_row: usize) -> std::ops::Range<usize> {
-    let active_rows = active_input_row_range(rows, cursor_row);
-    for row in &mut rows[active_rows.clone()] {
-        row.active_input = true;
-    }
-    active_rows
-}
-
-fn active_input_row_range(rows: &[TerminalRow], cursor_row: usize) -> std::ops::Range<usize> {
-    let mut start = cursor_row;
-    while start > 0 && rows.get(start - 1).is_some_and(|row| row.wrapped) {
-        start -= 1;
-    }
-
-    let mut end = cursor_row + 1;
-    while end < rows.len() && rows.get(end - 1).is_some_and(|row| row.wrapped) {
-        end += 1;
-    }
-    start..end
 }

@@ -9,6 +9,7 @@ pub enum ArchiveEntryOutcome {
     Failed,
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn report_failure<T, E>(
     result: Result<T, E>,
     path: &Path,
@@ -27,6 +28,7 @@ pub fn can_extract_archive(file_name: &str) -> bool {
         .any(|ext| lower.ends_with(&format!(".{ext}")))
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn compress_local_files(
     files: &[String],
     archive_path: &str,
@@ -116,6 +118,7 @@ pub fn compress_local_files(
     Ok(())
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn extract_local_archive(
     archive_path: &str,
     dest_path: &str,
@@ -185,18 +188,24 @@ pub fn extract_local_archive(
     Ok(())
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn list_local_archive_contents(path: &str) -> Result<LocalArchiveInfo, String> {
     use std::fs::File;
-    use zip::ZipArchive;
 
     let file = File::open(path).map_err(|error| format!("Failed to open archive: {error}"))?;
+    list_archive_contents(file)
+}
+
+pub fn list_archive_contents(
+    source: impl std::io::Read + std::io::Seek,
+) -> Result<LocalArchiveInfo, String> {
     let mut archive =
-        ZipArchive::new(file).map_err(|error| format!("Failed to read archive: {error}"))?;
+        zip::ZipArchive::new(source).map_err(|error| format!("Failed to read archive: {error}"))?;
     let mut entries = Vec::new();
     let mut total_files = 0;
     let mut total_dirs = 0;
-    let mut total_size = 0;
-    let mut compressed_size = 0;
+    let mut total_size = 0u64;
+    let mut compressed_size = 0u64;
 
     for index in 0..archive.len() {
         let file = archive
@@ -221,8 +230,10 @@ pub fn list_local_archive_contents(path: &str) -> Result<LocalArchiveInfo, Strin
             total_dirs += 1;
         } else {
             total_files += 1;
-            total_size += size;
-            compressed_size += comp_size;
+            total_size = total_size.checked_add(size).ok_or("Invalid ZIP size")?;
+            compressed_size = compressed_size
+                .checked_add(comp_size)
+                .ok_or("Invalid ZIP size")?;
         }
         let display_name = Path::new(&name)
             .file_name()
@@ -251,7 +262,7 @@ pub fn list_local_archive_contents(path: &str) -> Result<LocalArchiveInfo, Strin
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
     use std::io::{Read, Write};

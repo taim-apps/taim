@@ -9,11 +9,11 @@ use super::*;
 /// 插件目录由 `AnalyseDeCircuit/oxideterm-plugins` 仓库发布，其仓库名与目录格式
 /// 属于上游发布合同，改名会让客户端取不到目录。
 pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v1/index.json";
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v2/index.json";
+pub use oxideterm_plugin_manifest::catalog::OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL;
 const NATIVE_PLUGIN_REGISTRY_VERSION: u32 = 1;
 // The catalog is metadata, not a package transport. Keep malformed endpoints
 // from allocating package-sized responses on the application runtime.
-pub(crate) const NATIVE_PLUGIN_REGISTRY_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) use oxideterm_plugin_manifest::catalog::MAX_CATALOG_BYTES as NATIVE_PLUGIN_REGISTRY_MAX_BYTES;
 const PORTABLE_PLUGIN_PACKAGE_TARGET: &str = "any";
 
 #[derive(Clone, Debug, Default)]
@@ -114,6 +114,36 @@ impl NativePluginRegistry {
 
     pub fn plugins(&self) -> &[NativePluginInfo] {
         &self.plugins
+    }
+
+    pub fn ai_tool_inventory(&self) -> serde_json::Value {
+        let plugins = self
+            .plugins
+            .iter()
+            .map(|plugin| {
+                serde_json::json!({
+                    "id": plugin.manifest.id,
+                    "name": plugin.manifest.name,
+                    "version": plugin.manifest.version,
+                    "state": ai_plugin_state_label(plugin.state),
+                    "enabled": plugin.config.enabled,
+                    "requestedCapabilities": plugin.manifest.permissions.capabilities,
+                    "approvedCapabilities": plugin.config.approved_capabilities,
+                    "contributions": {
+                        "aiTools": plugin.manifest.contributes.as_ref()
+                            .and_then(|contributes| contributes.ai_tools.as_ref())
+                            .map_or(0, Vec::len),
+                        "hostMonitors": plugin.manifest.contributes.as_ref()
+                            .and_then(|contributes| contributes.host_monitors.as_ref())
+                            .map_or(0, Vec::len),
+                        "apiCommands": plugin.manifest.contributes.as_ref()
+                            .and_then(|contributes| contributes.api_commands.as_ref())
+                            .map_or(0, Vec::len),
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({ "plugins": plugins })
     }
 
     pub fn catalog_languages(&self) -> &[(String, NativePluginLanguageDefinition)] {
@@ -1386,6 +1416,7 @@ mod release_tests {
         for (host, target, expected) in [
             ("2.2.0", "aarch64-apple-darwin", Some("1.10.0")),
             ("2.2.0", "x86_64-pc-windows-msvc", Some("1.11.0")),
+            ("2.3.4-beta.1", "aarch64-apple-darwin", Some("1.10.0")),
             ("1.9.0", "aarch64-apple-darwin", Some("1.0.0")),
             ("3.2.0", "aarch64-apple-darwin", Some("2.0.0")),
             ("4.0.0", "aarch64-apple-darwin", Some("3.0.0")),
@@ -1488,5 +1519,18 @@ mod release_tests {
                 "{scenario}"
             );
         }
+    }
+}
+fn ai_plugin_state_label(state: NativePluginState) -> &'static str {
+    match state {
+        NativePluginState::Discovered => "discovered",
+        NativePluginState::Disabled => "disabled",
+        NativePluginState::ReadyManifestOnly => "ready_manifest_only",
+        NativePluginState::ReadyWasm => "ready_wasm",
+        NativePluginState::ReadyProcess => "ready_process",
+        NativePluginState::Loading => "loading",
+        NativePluginState::Active => "active",
+        NativePluginState::Error => "error",
+        NativePluginState::AutoDisabled => "auto_disabled",
     }
 }

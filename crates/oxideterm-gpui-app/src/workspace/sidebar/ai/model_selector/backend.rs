@@ -19,7 +19,7 @@ impl WorkspaceApp {
         cx: &App,
     ) -> Option<String> {
         let model = active_model_selection(self.settings_store.settings().ai.active_model.as_deref())?;
-        let catalog = self.ai_entity.read(cx).backend_catalog()?;
+        let catalog = self.ai.state.read(cx).backend_catalog()?;
         catalog
             .entries()
             .iter()
@@ -35,7 +35,7 @@ impl WorkspaceApp {
         &self,
         cx: &App,
     ) -> Option<AiProviderView> {
-        let catalog = self.ai_entity.read(cx).backend_catalog();
+        let catalog = self.ai.state.read(cx).backend_catalog();
         let models = catalog
             .as_ref()
             .map(|catalog| {
@@ -65,7 +65,7 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn ai_managed_embedding_runtime(
         &self,
         cx: &App,
-    ) -> Option<ManagedEmbeddingRuntime> {
+    ) -> Option<oxideterm_ai::ManagedEmbeddingRuntime> {
         let settings = self.settings_store.settings();
         if !oxideterm_ai::is_managed_embedding_config(settings.ai.embedding_config.as_ref()) {
             return None;
@@ -75,19 +75,25 @@ impl WorkspaceApp {
         let endpoint = cloud_ai::managed_embedding_root(
             process_runtime::api_client().config().backend_base_url.as_str(),
         );
-        Some(ManagedEmbeddingRuntime {
+        Some(oxideterm_ai::ManagedEmbeddingRuntime {
             client,
             endpoint,
-            catalog: self.ai_entity.read(cx).backend_embedding_catalog().cloned(),
+            // 向量路径只关心「模型标识到后端模型编号」的映射，其余目录字段用不上。
+            catalog: self
+                .ai
+                .state
+                .read(cx)
+                .backend_embedding_catalog()
+                .map(|catalog| catalog.backend_model_ids()),
         })
     }
 
     /// 拉取托管目录；已缓存且正在拉取时直接跳过，避免重复请求。
     pub(in crate::workspace) fn refresh_ai_backend_catalog(&mut self, cx: &mut Context<Self>) {
-        if self.ai_entity.read(cx).backend_catalog_is_loading() {
+        if self.ai.state.read(cx).backend_catalog_is_loading() {
             return;
         }
-        if self.ai_entity.read(cx).backend_catalog().is_some() {
+        if self.ai.state.read(cx).backend_catalog().is_some() {
             return;
         }
         let gateway_root = cloud_ai::managed_chat_root(
@@ -98,7 +104,7 @@ impl WorkspaceApp {
         else {
             return;
         };
-        self.ai_entity.update(cx, |ai, _cx| {
+        self.ai.state.update(cx, |ai, _cx| {
             ai.request_backend_catalog(client, gateway_root);
         });
         cx.notify();
@@ -106,7 +112,7 @@ impl WorkspaceApp {
 
     /// 强制重新拉取托管目录；供刷新按钮与设置页复用。
     pub(in crate::workspace) fn reload_ai_backend_catalog(&mut self, cx: &mut Context<Self>) {
-        if self.ai_entity.read(cx).backend_catalog_is_loading() {
+        if self.ai.state.read(cx).backend_catalog_is_loading() {
             return;
         }
         let gateway_root = cloud_ai::managed_chat_root(
@@ -117,7 +123,7 @@ impl WorkspaceApp {
         else {
             return;
         };
-        self.ai_entity.update(cx, |ai, _cx| {
+        self.ai.state.update(cx, |ai, _cx| {
             ai.request_backend_catalog(client, gateway_root);
         });
         cx.notify();
@@ -131,10 +137,10 @@ impl WorkspaceApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        if self.ai_entity.read(cx).backend_embedding_catalog_is_loading() {
+        if self.ai.state.read(cx).backend_embedding_catalog_is_loading() {
             return;
         }
-        if self.ai_entity.read(cx).backend_embedding_catalog().is_some() {
+        if self.ai.state.read(cx).backend_embedding_catalog().is_some() {
             return;
         }
         let gateway_root = cloud_ai::managed_embedding_models_root(
@@ -145,7 +151,7 @@ impl WorkspaceApp {
         else {
             return;
         };
-        self.ai_entity.update(cx, |ai, _cx| {
+        self.ai.state.update(cx, |ai, _cx| {
             ai.request_backend_embedding_catalog(client, gateway_root);
         });
         cx.notify();
@@ -156,7 +162,7 @@ impl WorkspaceApp {
         &mut self,
         cx: &mut Context<Self>,
     ) {
-        if self.ai_entity.read(cx).backend_embedding_catalog_is_loading() {
+        if self.ai.state.read(cx).backend_embedding_catalog_is_loading() {
             return;
         }
         let gateway_root = cloud_ai::managed_embedding_models_root(
@@ -167,7 +173,7 @@ impl WorkspaceApp {
         else {
             return;
         };
-        self.ai_entity.update(cx, |ai, _cx| {
+        self.ai.state.update(cx, |ai, _cx| {
             ai.request_backend_embedding_catalog(client, gateway_root);
         });
         cx.notify();
@@ -183,9 +189,9 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut panel = ai_model_selector_models_panel(&self.tokens);
-        let loading = self.ai_entity.read(cx).backend_catalog_is_loading();
-        let failure = self.ai_entity.read(cx).backend_catalog_failure();
-        let catalog = self.ai_entity.read(cx).backend_catalog().cloned();
+        let loading = self.ai.state.read(cx).backend_catalog_is_loading();
+        let failure = self.ai.state.read(cx).backend_catalog_failure();
+        let catalog = self.ai.state.read(cx).backend_catalog().cloned();
         let Some(catalog) = catalog else {
             // 目录端点已免登录：失败只有网络失败与后端业务失败两档，
             // 失败态只给刷新出口，不引导登录。
@@ -193,10 +199,10 @@ impl WorkspaceApp {
                 self.i18n.t("settings_view.ai.cloud_catalog_loading")
             } else {
                 match failure {
-                    Some(crate::workspace::ai_state::AiBackendCatalogFailure::Unavailable) => {
+                    Some(oxideterm_gpui_ai::state::backend_catalog::AiBackendCatalogFailure::Unavailable) => {
                         self.i18n.t("settings_view.ai.cloud_catalog_unavailable")
                     }
-                    Some(crate::workspace::ai_state::AiBackendCatalogFailure::Backend(label)) => {
+                    Some(oxideterm_gpui_ai::state::backend_catalog::AiBackendCatalogFailure::Backend(label)) => {
                         self.i18n.t(label)
                     }
                     None => self.i18n.t("settings_view.ai.cloud_catalog_unavailable"),
@@ -293,7 +299,8 @@ impl WorkspaceApp {
         let provider_id = provider.id.clone();
         let model = entry.id.clone();
         let highlighted = self
-            .ai_entity
+            .ai
+            .state
             .read(cx)
             .model_selector_highlight()
             .as_ref()
@@ -319,7 +326,8 @@ impl WorkspaceApp {
             cx.listener(move |this, _event: &MouseMoveEvent, _window, cx| {
                 let next = Some((provider_id.clone(), model_for_hover.clone()));
                 if this
-                    .ai_entity
+                    .ai
+                    .state
                     .update(cx, |ai, _cx| ai.set_model_selector_highlight(next))
                 {
                     cx.notify();
@@ -330,7 +338,7 @@ impl WorkspaceApp {
             MouseButton::Left,
             cx.listener(move |this, _event, _window, cx| {
                 this.select_ai_model_from_selector(provider_id.clone(), model.clone(), cx);
-                this.ai_entity.update(cx, |ai, _cx| {
+                this.ai.state.update(cx, |ai, _cx| {
                     ai.set_model_selector_highlight(None);
                 });
                 cx.stop_propagation();

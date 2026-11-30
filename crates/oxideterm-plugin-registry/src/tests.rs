@@ -6,6 +6,126 @@
 use super::*;
 
 #[test]
+fn discovery_validates_terminal_entries_source_actions_and_credential_fields() {
+    let manifest = serde_json::json!({
+        "id":"org.example.inventory","name":"Inventory","version":"1.0.0",
+        "runtime":{"kind":"process","entry":"bin/provider"},"engines":{"oxideterm":">=2.2.4"},
+        "permissions":{"capabilities":["ui.write","credentials.raw.read"]},
+        "contributes":{"discoveryProviders":[{"id":"hosts","title":"Hosts","icon":"server","protocolVersion":1,
+            "recommendedRefreshIntervalMinutes":10,
+            "sourceActions":[{"id":"configure","title":"@configure","field":"root/site"},{"id":"inspect","title":"@inspect"}],
+            "launchKinds":["terminal","ssh"],"terminalEntry":"bin/terminal","form":{"controls":[{"kind":"text","id":"site","use":"catalog"}]}}]}});
+    let directory = unique_temp_dir("discovery-contributions");
+    fs::create_dir_all(directory.join("bin")).unwrap();
+    fs::write(directory.join("bin/terminal"), []).unwrap();
+    let mut common = manifest["contributes"]["discoveryProviders"][0].clone();
+    common["id"] = serde_json::json!("common");
+    common["form"] = serde_json::json!({});
+    common["sourceActions"] = serde_json::json!([]);
+    for (pointer, replacement, error) in [
+        (
+            "/sourceActions/1/id",
+            serde_json::json!("configure"),
+            "duplicate discovery source action",
+        ),
+        (
+            "/sourceActions/0/title",
+            serde_json::json!(""),
+            "sourceActions.title",
+        ),
+        (
+            "/sourceActions/0/field",
+            serde_json::json!("wrong/site"),
+            "source action field",
+        ),
+        ("/terminalEntry", serde_json::Value::Null, "terminalEntry"),
+        (
+            "/recommendedRefreshIntervalMinutes",
+            serde_json::json!(0),
+            "Unsupported discovery provider declaration",
+        ),
+        (
+            "/form/controls/0/kind",
+            serde_json::json!("password"),
+            "secretScope",
+        ),
+        (
+            "/form/controls/0/use",
+            serde_json::json!("private"),
+            "discovery form",
+        ),
+    ] {
+        let mut invalid = manifest.clone();
+        *invalid["contributes"]["discoveryProviders"][0]
+            .pointer_mut(pointer)
+            .unwrap() = replacement;
+        invalid["contributes"]["discoveryProviders"]
+            .as_array_mut()
+            .unwrap()
+            .push(common.clone());
+        let (installed, warnings) =
+            discovery_providers::parse_manifest(&invalid.to_string(), &directory).unwrap();
+        let available = installed
+            .contributes
+            .unwrap()
+            .discovery_providers
+            .into_iter()
+            .map(|p| p.id)
+            .collect::<Vec<_>>();
+        assert_eq!(available, ["common"], "{pointer}");
+        assert!(
+            matches!(warnings.as_slice(), [reason] if reason.contains(error)),
+            "{pointer}: {warnings:?}"
+        );
+    }
+    let mut scoped = manifest.clone();
+    scoped["contributes"]["discoveryProviders"][0]["form"]["controls"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"kind":"password","id":"token","secretScope":["root/site"]}));
+    let parse = |manifest: &serde_json::Value| {
+        discovery_providers::parse_manifest(&manifest.to_string(), &directory).unwrap()
+    };
+    let (installed, warnings) = parse(&scoped);
+    assert!(warnings.is_empty());
+    assert_eq!(
+        installed.contributes.unwrap().discovery_providers[0].id,
+        "hosts"
+    );
+    for scope in ["root/token", "root/missing"] {
+        let mut invalid = scoped.clone();
+        invalid["contributes"]["discoveryProviders"][0]["form"]["controls"][1]["secretScope"] =
+            serde_json::json!([scope]);
+        assert!(parse(&invalid).1[0].contains("non-secret fields"));
+    }
+    scoped["permissions"]["capabilities"] = serde_json::json!(["ui.write"]);
+    assert!(parse(&scoped).1[0].contains("credentials.raw.read"));
+    let declarations = serde_json::json!([
+        common.clone(), common.clone(),
+        {"id":"future","launchKinds":["futureTransport"]},
+        {"id":"missing","title":"Missing","icon":"terminal","protocolVersion":1,"launchKinds":["terminal"],"form":{},"terminalEntry":"bin/missing"},
+        manifest["contributes"]["discoveryProviders"][0].clone()
+    ]);
+    let mut mixed = manifest;
+    mixed["contributes"]["discoveryProviders"] = declarations;
+    fs::write(directory.join(PLUGIN_MANIFEST_FILENAME), mixed.to_string()).unwrap();
+    fs::write(directory.join("bin/provider"), []).unwrap();
+    let (installed, warnings) =
+        load_native_plugin_manifest(&directory, &Default::default()).unwrap();
+    let ids = installed
+        .manifest
+        .contributes
+        .unwrap()
+        .discovery_providers
+        .into_iter()
+        .map(|p| p.id)
+        .collect::<Vec<_>>();
+    assert_eq!(ids, ["hosts"]);
+    assert_eq!(warnings.len(), 4);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn connection_declarations_validate_provider_permissions_and_form_boundaries() {
     let mut manifest = minimal_manifest();
     manifest.runtime = Some(NativePluginRuntime {
@@ -467,6 +587,220 @@ fn language_packages_validate_assets_and_follow_install_update_disable_uninstall
 }
 
 #[test]
+fn language_icon_assets_are_validated_on_install_and_verified_on_load() {
+    use std::io::Read as _;
+
+    let directory = unique_temp_dir("language-icon-assets");
+    let settings = directory.join("settings.json");
+    let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/elixir.zip");
+    let id = "com.oxideterm.language.elixir";
+    let dark_svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>".to_vec();
+    let light_svg = b"<?xml version=\"1.0\"?><!-- light --><svg viewBox=\"0 0 16 16\"><rect width=\"12\" height=\"12\"/></svg>".to_vec();
+    let dark_sha = install::native_plugin_sha256_hex(&dark_svg);
+    let light_sha = install::native_plugin_sha256_hex(&light_svg);
+
+    let build_package = |mutate: &dyn Fn(&mut serde_json::Value), extra_files: &[(&str, &[u8])]| {
+        let mut source = zip::ZipArchive::new(Cursor::new(package)).unwrap();
+        let mut updated = ZipWriter::new(Cursor::new(Vec::new()));
+        for index in 0..source.len() {
+            let mut entry = source.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            if entry.name() == "plugin.json" {
+                let mut manifest: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                mutate(&mut manifest);
+                bytes = serde_json::to_vec(&manifest).unwrap();
+            }
+            updated
+                .start_file(entry.name(), SimpleFileOptions::default())
+                .unwrap();
+            updated.write_all(&bytes).unwrap();
+        }
+        for (path, bytes) in extra_files {
+            updated
+                .start_file(*path, SimpleFileOptions::default())
+                .unwrap();
+            updated.write_all(bytes).unwrap();
+        }
+        updated.finish().unwrap().into_inner()
+    };
+
+    // Missing checksum, iconLight without icon, non-SVG extension, non-SVG payload, checksum mismatch, and oversized SVG must fail install.
+    let non_svg = b"<html><body>not an svg</body></html>";
+    let non_svg_sha = install::native_plugin_sha256_hex(non_svg);
+    let oversized_svg = format!(
+        "<svg>{}</svg>",
+        "a".repeat(NATIVE_PLUGIN_LANGUAGE_ICON_MAX_BYTES as usize)
+    );
+    let oversized_sha = install::native_plugin_sha256_hex(oversized_svg.as_bytes());
+    let invalid_cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        (
+            "missing iconSha256",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["icon"] =
+                        serde_json::json!("icons/exs.svg");
+                },
+                &[("icons/exs.svg", &dark_svg)],
+            ),
+            "declared together",
+        ),
+        (
+            "iconLight without icon",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["iconLight"] =
+                        serde_json::json!("icons/exs_light.svg");
+                    manifest["contributes"]["language"]["iconLightSha256"] =
+                        serde_json::json!(light_sha);
+                },
+                &[("icons/exs_light.svg", &light_svg)],
+            ),
+            "requires icon",
+        ),
+        (
+            "non-svg extension",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["icon"] =
+                        serde_json::json!("icons/exs.png");
+                    manifest["contributes"]["language"]["iconSha256"] = serde_json::json!(dark_sha);
+                },
+                &[("icons/exs.png", &dark_svg)],
+            ),
+            "must be SVG",
+        ),
+        (
+            "non-svg content",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["icon"] =
+                        serde_json::json!("icons/exs.svg");
+                    manifest["contributes"]["language"]["iconSha256"] =
+                        serde_json::json!(non_svg_sha);
+                },
+                &[("icons/exs.svg", non_svg)],
+            ),
+            "root element must be <svg>",
+        ),
+        (
+            "checksum mismatch",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["icon"] =
+                        serde_json::json!("icons/exs.svg");
+                    manifest["contributes"]["language"]["iconSha256"] =
+                        serde_json::json!(light_sha);
+                },
+                &[("icons/exs.svg", &dark_svg)],
+            ),
+            "checksum mismatch",
+        ),
+        (
+            "oversized svg",
+            build_package(
+                &|manifest| {
+                    manifest["contributes"]["language"]["icon"] =
+                        serde_json::json!("icons/exs.svg");
+                    manifest["contributes"]["language"]["iconSha256"] =
+                        serde_json::json!(oversized_sha);
+                },
+                &[("icons/exs.svg", oversized_svg.as_bytes())],
+            ),
+            "size or checksum mismatch",
+        ),
+    ];
+    for (label, bytes, expected_error) in invalid_cases {
+        let error = NativePluginRegistry::install_managed_plugin_package(
+            &settings, id, None, &bytes, false,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains(expected_error),
+            "{label}: expected {expected_error:?} in {error:?}"
+        );
+    }
+
+    let valid_package = build_package(
+        &|manifest| {
+            manifest["contributes"]["language"]["icon"] = serde_json::json!("icons/exs.svg");
+            manifest["contributes"]["language"]["iconLight"] =
+                serde_json::json!("icons/exs_light.svg");
+            manifest["contributes"]["language"]["iconSha256"] = serde_json::json!(dark_sha);
+            manifest["contributes"]["language"]["iconLightSha256"] = serde_json::json!(light_sha);
+        },
+        &[
+            ("icons/exs.svg", &dark_svg),
+            ("icons/exs_light.svg", &light_svg),
+        ],
+    );
+    NativePluginRegistry::install_managed_plugin_package(
+        &settings,
+        id,
+        None,
+        &valid_package,
+        false,
+    )
+    .unwrap();
+    let registry = NativePluginRegistry::discover(&settings);
+    let installed = &registry.plugins()[0];
+    let language = installed
+        .manifest
+        .contributes
+        .as_ref()
+        .unwrap()
+        .language
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        load_verified_language_icon_bytes(
+            &installed.install_dir,
+            language.icon.as_deref().unwrap(),
+            language.icon_sha256.as_deref().unwrap(),
+        )
+        .unwrap(),
+        dark_svg
+    );
+    assert_eq!(
+        load_verified_language_icon_bytes(
+            &installed.install_dir,
+            language.icon_light.as_deref().unwrap(),
+            language.icon_light_sha256.as_deref().unwrap(),
+        )
+        .unwrap(),
+        light_svg
+    );
+
+    // Post-install tampering on disk must be rejected before rendering.
+    fs::write(
+        installed.install_dir.join("icons/exs.svg"),
+        b"<svg><path/></svg>",
+    )
+    .unwrap();
+    assert!(
+        load_verified_language_icon_bytes(&installed.install_dir, "icons/exs.svg", &dark_sha,)
+            .unwrap_err()
+            .contains("checksum mismatch")
+    );
+
+    #[cfg(unix)]
+    {
+        let external = directory.join("outside.svg");
+        fs::write(&external, &dark_svg).unwrap();
+        let icon_file = installed.install_dir.join("icons/exs.svg");
+        fs::remove_file(&icon_file).unwrap();
+        std::os::unix::fs::symlink(&external, &icon_file).unwrap();
+        assert!(
+            load_verified_language_icon_bytes(&installed.install_dir, "icons/exs.svg", &dark_sha)
+                .unwrap_err()
+                .contains("regular file")
+        );
+    }
+
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn embedded_language_assets_are_verified_before_replacing_a_package() {
     use std::io::Read as _;
     let directory = unique_temp_dir("embedded-language-assets");
@@ -724,7 +1058,10 @@ fn official_catalog_endpoints_point_at_the_published_repository() {
 fn host_incompatibility_blocks_install_and_restart_without_losing_plugin_state() {
     let temp_dir = unique_temp_dir("plugin-host-compatibility");
     let settings_path = temp_dir.join("settings.json");
-    let original = manifest_json("com.example.demo", "1.0.0");
+    let mut compatible: serde_json::Value =
+        serde_json::from_str(&manifest_json("com.example.demo", "1.0.0")).unwrap();
+    compatible["engines"] = serde_json::json!({"oxideterm": ">2.2.0"});
+    let original = compatible.to_string();
     let package = plugin_package(&[("plugin.json", original.clone())]);
     NativePluginRegistry::install_plugin_package_from_bytes(&settings_path, &package, None, false)
         .unwrap();
@@ -2802,6 +3139,8 @@ fn runtime_tab_and_sidebar_views_require_manifest_declarations_and_valid_schema(
 #[test]
 fn disabled_or_loading_declarative_buttons_are_not_actionable() {
     let active = NativePluginDeclarativeUiControl {
+        discovery_use: None,
+        secret_scope: None,
         kind: "button".to_string(),
         id: Some("run".to_string()),
         label: Some("Run".to_string()),
@@ -3278,6 +3617,7 @@ fn write_manifest(plugin_dir: &Path, manifest: &NativePluginManifest) {
 
 fn sample_contributes() -> NativePluginContributes {
     NativePluginContributes {
+        discovery_providers: Vec::new(),
         connections: None,
         backgrounds: None,
         helper: None,

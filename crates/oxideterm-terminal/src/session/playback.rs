@@ -41,7 +41,7 @@ impl PlaybackTerminalSession {
             size,
             graphics_options: graphics_options.clone(),
             graphics_ingress: GraphicsIngress::new(graphics_options),
-            graphics: TerminalGraphicsState::default(),
+            graphics: crate::desktop_graphics_state(),
             palette: TerminalPalette::default(),
             shell_integration: TerminalShellIntegration::default(),
             scrollback_lines,
@@ -58,7 +58,7 @@ impl PlaybackTerminalSession {
         )));
         self.parser = Processor::new();
         self.graphics_ingress = GraphicsIngress::new(self.graphics_options.clone());
-        self.graphics = TerminalGraphicsState::default();
+        self.graphics = crate::desktop_graphics_state();
         self.shell_integration = TerminalShellIntegration::default();
         self.pending_events.clear();
         while self.event_rx.try_recv().is_ok() {}
@@ -108,9 +108,13 @@ impl PlaybackTerminalSession {
                 AlacEvent::Bell => {
                     self.pending_events.push(TerminalEvent::Bell);
                 }
-                AlacEvent::Wakeup | AlacEvent::MouseCursorDirty => {
+                AlacEvent::Wakeup => {
                     self.pending_events.push(TerminalEvent::Wakeup);
                     changed = true;
+                }
+                AlacEvent::MouseCursorDirty => {
+                    // Scrolling and mouse-mode changes need repainting, not content invalidation.
+                    self.pending_events.push(TerminalEvent::Wakeup);
                 }
                 AlacEvent::CursorBlinkingChange => {
                     let blinking = self.term.lock().cursor_style().blinking;
@@ -381,7 +385,12 @@ impl TerminalSessionBackend for PlaybackTerminalSession {
         )
     }
 
-    fn snapshot_with_display_offset(&self, display_offset: usize, rows: usize) -> TerminalSnapshot {
+    fn snapshot_with_display_offset(
+        &self,
+        display_offset: usize,
+        rows: usize,
+        previous: Option<&TerminalSnapshot>,
+    ) -> TerminalSnapshot {
         let term = self.term.lock();
         snapshot_from_term_with_display_offset(
             &term,
@@ -390,6 +399,7 @@ impl TerminalSessionBackend for PlaybackTerminalSession {
             &self.palette,
             display_offset,
             rows,
+            previous,
         )
     }
 

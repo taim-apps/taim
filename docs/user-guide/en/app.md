@@ -14,9 +14,11 @@ Recommended first pass:
 4. Add one saved SSH connection.
 5. Connect to the host and verify terminal input, file browsing, Host Tools, and connection status.
 
+For the complete first login, including checking the host key and reopening the saved profile, see [Getting started](getting-started.md).
+
 ## App Layout
 
-The top bar selects the visible tab scope. The left activity bar opens connection management and global pages; the right activity bar opens OxideSens and individual Host Tools. See [Workspace Navigation](workspace.md) for filtering, shortcuts, background tasks, and quick-command groups.
+The top bar selects the visible tab scope. The left activity bar opens connection management and global pages; the right activity bar opens Taim Copilot and individual Host Tools. See [Workspace Navigation](workspace.md) for filtering, shortcuts, background tasks, and quick-command groups.
 
 Primary areas:
 
@@ -24,7 +26,7 @@ Primary areas:
 - Connection pool: reusable connection/runtime state.
 - Connection monitor and Host Tools: health, reconnect status, processes, Docker, services, terminal multiplexers, packages, logs, ports, filesystems, and metrics.
 - Connection matrix: a broader connection overview.
-- File manager and SFTP: browse, preview, upload, download, and edit remote files.
+- File Manager: browse local files. Use SFTP to browse and preview remote files, upload or download them, or open them for editing.
 - Graphics/VNC: open a saved RDP/VNC profile, or open node-launched graphics when a connected SSH node provides it.
 - Plugins: install, enable, disable, and configure plugins.
 - Cloud sync: sync app state and inspect sync status.
@@ -82,7 +84,7 @@ Host Tools belong to the connected node. The local machine is also a Host Tools 
 
 ## SFTP and Remote Files
 
-Use SFTP or the file manager for remote file operations:
+Open SFTP for the remote host to:
 
 - Browse remote directories.
 - Preview files before downloading or editing.
@@ -150,6 +152,8 @@ Never paste secrets into AI prompts. Use the app's provider key and secret stora
 
 Taim Copilot can discover bounded `SKILL.md` workflows from the workspace, user data directories, and enabled native plugins. Open **Settings → Taim Copilot → Tools → Agent Skills** to review discovered skills, enable or disable them, and refresh the catalog. Loading a skill provides instructions only; it does not grant terminal, file, credential, or network permissions. Every resulting action still goes through the existing tool policy and approval mode. See the [Agent Skills reference](../../agent-skills.md) for discovery precedence and resource limits.
 
+A tool waiting for approval or a choice stays visible in the conversation. Respond there to continue the turn. Prompt-cache usage distinguishes the latest request from the session total; a cache hit does not authorize a tool.
+
 ## Knowledge
 
 Open Knowledge from the activity bar. Taim opens or focuses one central Knowledge tab instead of placing the browser in the global companion sidebar.
@@ -175,7 +179,7 @@ External editors, command-line AI tools, and other MCP clients can use saved SSH
 
    ```json
    {
-     "command": "oxideterm",
+     "command": "taim",
      "args": ["mcp", "bridge"],
      "env": {
        "TAIM_MCP_TOKEN": "<client credential>"
@@ -188,8 +192,8 @@ External editors, command-line AI tools, and other MCP clients can use saved SSH
    ```json
    {
      "mcpServers": {
-       "oxideterm": {
-         "command": "oxideterm",
+       "taim": {
+         "command": "taim",
          "args": ["mcp", "bridge"],
          "env": {
            "TAIM_MCP_TOKEN": "<client credential>"
@@ -201,7 +205,7 @@ External editors, command-line AI tools, and other MCP clients can use saved SSH
 
    Both JSON forms contain the client credential. Store them only in a trusted client's secret configuration, never in project files, logs, or public content. Install the command-line tool under **Settings → General** and keep Taim running.
 4. Have the client call `connections_browse`, then inspect the selected connection. The connection-management group can create, update, or remove SSH, Mosh, Telnet, serial, RDP, and VNC profiles. Credential tools can store a new value, report presence, or forget a slot, but never read an existing secret.
-5. In standard mode, review the actual client, target, and command under **Pending Actions** in Taim, then have the client call `mcp_commit_action`. Full-access mode executes directly.
+5. When a tool needs confirmation, review it in **Pending Actions**. Approve to continue the same call, or reject to return an error. Automatic approval executes enabled tools without prompting.
 6. Use the returned `command_ref` to query state and read bounded stdout and stderr ranges.
 
 The current implementation exposes connection and credential management, NodeRouter leases, terminal and recording workflows, RDP/VNC, SSH exec, bounded temporary artifacts, SFTP and background single-file transfers, remote IDE workspaces, forwarding, Quick Commands, managed addon lifecycle, Cloud Sync, the current client's redacted MCP audit records, and typed Host Tools snapshots/actions. Background transfers move data only between an authorized SFTP root and client-owned artifact storage; they never accept local paths. The current bound is 64 MiB and restartable resume is not yet available. IDE workspaces are mounted from an authorized SFTP file session; reading and structured editing are separate grants, reads are limited to 4 MiB, and edits require an observed revision. Cloud Sync returns a one-use preview plan and rechecks both local and remote revisions before applying it. Remote publishes do not claim false undo support, and pulls containing SSH, Mosh, or credentials retain only the product's existing encrypted recovery backup. Host Tools accepts only fixed resource and action schemas; it does not expose free-form shell text or plugin calls. Releasing an MCP node lease does not disconnect a physical SSH node still used by terminal, SFTP, IDE, or forwarding consumers; only an explicitly approved `nodes_disconnect` does that.
@@ -212,7 +216,7 @@ An action is reversible only when its result explicitly contains an `undo_ref`. 
 
 Taim stores only a digest of each client credential. Disabling or revoking a client immediately cancels its commands, pending actions, and node leases. The endpoint, authorization records, and credential are excluded from ordinary settings, `.taim` exports, and cloud sync. The external client process is responsible for protecting the stdio bridge environment variable; Taim does not write it back to configuration files.
 
-Full-access mode does not enable every tool. Each client still needs explicit grants for connection, node, command, audit, and temporary-content groups. A client may request additional groups with `mcp_request_access`, but that request always needs approval in the app even in full-access mode. `mcp_revoke_access` immediately disables the client's selected groups and releases their capabilities. Disabled tools are neither advertised nor callable. Bearer authentication, app lock, secret non-disclosure, and audit remain active in both modes.
+Each client can use only its enabled tool groups. In on-demand mode, it can request more groups with `mcp_request_access`. In automatic mode, enable additional groups in settings. `mcp_revoke_access` immediately disables the selected groups and releases their capabilities.
 
 ## Settings
 

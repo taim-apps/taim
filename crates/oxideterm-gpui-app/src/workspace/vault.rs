@@ -1543,23 +1543,7 @@ mod tests {
     ///
     /// 装一份与 `main.rs` 同源的即可：请求不会真的发出去（用例不碰网络），
     /// 但运行时与客户端存在，任务能跑到「拿不到结果」那一步。
-    fn install_test_runtime() {
-        static INSTALLED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-        INSTALLED.get_or_init(|| {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .enable_all()
-                .build()
-                .expect("测试用的 Tokio 运行时必须能建起来");
-            // 运行时本身要活着：`install_handle` 只存句柄，句柄指向的运行时
-            // 被释放后任务无处可跑。
-            let handle = runtime.handle().clone();
-            std::mem::forget(runtime);
-            process_runtime::install_handle(handle);
-            let env = base_config::TaimEnv::from_env().unwrap_or(base_config::TaimEnv::Prod);
-            let _ = process_runtime::install_api_client(&base_config::ApiProfile::for_env(env));
-        });
-    }
+    use super::super::test_support::install_test_runtime;
 
     /// 把用例放进便携子进程，避免工作区存储污染用户设置。
     ///

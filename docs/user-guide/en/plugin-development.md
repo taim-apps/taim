@@ -689,6 +689,75 @@ Manifest-only plugins are useful for static metadata, declared settings, AI tool
 
 Supported setting types are `string`, `number`, `boolean`, and `select`. A `select` setting must provide `options`, and option values must be strings or numbers.
 
+## Background Material Packs
+
+Background packs use the same installer and declare only
+`contributes.backgrounds`, an array of package-relative media paths. For example:
+
+```json
+{
+  "id": "com.example.backgrounds",
+  "name": "Backgrounds",
+  "version": "1.0.0",
+  "engines": { "oxideterm": ">2.2.2" },
+  "tags": ["backgrounds"],
+  "contributes": { "backgrounds": ["assets/day.mp4", "assets/night.mp4"] }
+}
+```
+
+Omit `runtime`, `main`, capabilities, and other contributions. Set the host range
+in `engines.oxideterm` to exclude 2.2.2, which cannot install this pack
+type. Installation copies media into `backgrounds` beside the active settings
+file, including portable profiles, without changing either appearance's selection.
+Reinstalling a version reuses its copies. New versions add separate media; uninstalling
+keeps imported files for the user to manage in the appearance library.
+
+## Editor Language Plugins
+
+The host keeps 15 grammar entries built in: Bash, Zsh, Fish, PowerShell, JSON,
+YAML, TOML, Markdown, Dockerfile, Make, CMake, Diff, Python, Lua, and SQL.
+Another 24 grammar entries use language plugins: C, C++, C#, CSS, Common Lisp, Elixir, Go,
+HTML, Java, JavaScript, Objective-C, Perl, PHP, R, Ruby, Rust, Scala, Swift,
+TypeScript, TSX, Zig, Nginx, Terraform/HCL, and Protobuf. TypeScript and TSX are separate plugin packages.
+Nginx uses dedicated filenames such as `nginx.conf` or `.nginx` extensions, not
+generic `.conf` files. HCL handles `.tf`, `.tfvars`, and `.hcl`; JSON variants
+remain JSON. Protobuf uses `.proto`.
+The host resolves file types from built-in associations and language-package declarations.
+From host 2.2.2, packages can declare `displayName`, `grammarName`, `extensions` and literal
+`fileNames` for dynamic language IDs. Exact filenames take precedence; extension matching
+uses the longest matching suffix, while existing built-in core-language associations remain
+the default. Installed definitions precede compatible marketplace hints. When support is
+missing or disabled, the editor keeps the document editable and offers a link to Plugin Manager. Installing or enabling
+support loads the parser on demand; updates and disabling refresh open documents
+without discarding their text or undo history. The existing `.h` fallback selects C++
+when no applicable package declaration overrides it.
+
+A language package declares `runtime.kind: "language"` and `contributes.language`.
+It contains a Tree-sitter WebAssembly parser, highlight queries, their SHA-256
+checksums, a host version range, and the upstream licenses. It does not receive the
+general-purpose WASI plugin host API. The marketplace repository maintains the
+[pinned build recipes and release workflow](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/language-plugins.en.md).
+Each language has its own directory under `plugins/`, version, and release asset.
+Language plugin files use Apache-2.0, with upstream licenses retained separately.
+Packages require a host strictly newer than 2.2.0 with the language loader.
+
+The dynamic declaration fields and bundled embedded grammars require host 2.2.2 or later;
+declare that minimum in `engines.oxideterm` when using them. Older published language
+packages retain their existing fallback associations.
+
+`contributes.language.injections` can bundle up to eight embedded grammars inside the
+parent package. Each entry declares its `id`, optional `grammarName`, parser, highlight
+query and parent selector query, with SHA-256 checksums for all three files. The selector
+must capture `injection.content`. Child parsing and highlighting stay within the selected
+regions and retain the original document's byte coordinates across edits. Embedded grammars
+do not register independent file associations or require separately installed child packages.
+Each document owns its embedded parser state and cancellation.
+
+See the [manifest types](../../../crates/oxideterm-plugin-manifest/src/manifest.rs),
+[file matching](../../../crates/oxideterm-gpui-editor/src/languages.rs), and
+[verified grammar loader](../../../crates/oxideterm-editor-syntax/src/plugin.rs).
+
+
 ## Process Runtime Plugin
 
 A process plugin is an executable inside the plugin directory. The host starts it with stdin/stdout pipes and exchanges newline-delimited JSON protocol frames.
@@ -1092,6 +1161,22 @@ Package rules:
 - Use semver-like versions so update checks can compare releases.
 - Keep runtime binaries platform-specific unless the entry is portable.
 
+The marketplace retains each release's host range and platform packages, and selects the
+highest compatible version. Newer incompatible releases display their requirements without
+replacing the installed plugin. Installation and startup both check the manifest range,
+including after app upgrades and downgrades. Incompatible plugins keep their files and settings
+but do not load. The official catalog is refreshed before startup activation and cached for
+offline use. Recorded compatibility corrections take precedence without changing package files.
+Unlisted older packages without a declared range remain permitted; older app builds
+do not gain these checks retroactively. See the
+[publishing guide](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/PUBLISHING.en.md)
+for the catalog format and release workflow.
+
+If the host range contains only stable versions, a prerelease is checked using its
+`major.minor.patch` version. For example, `2.3.4-beta.1` satisfies `>2.2.0` but not
+`<2.3.4`. A range that explicitly names a prerelease uses the full version and
+standard SemVer prerelease matching rules.
+
 During development:
 
 1. Copy the plugin directory into `<config-dir>/plugins/`.
@@ -1411,6 +1496,19 @@ both false. `componentVersion` defaults to `1` for compatibility, but plugins
 should declare it explicitly so future component changes can be negotiated.
 
 ## Host API Reference
+
+Choose the narrowest operation needed. A dashboard showing counts does not need the underlying records.
+
+| Host call | Grant | Effect |
+|---|---|---|
+| `app.getSettingsSummary` | Baseline read | Returns only allowlisted settings. |
+| `eventLog.getSummary` | Baseline read | Returns counts without event contents or sources. |
+| `forward.getSummary` / `transfers.getSummary` | Baseline read | Rule or transfer-state counts; no endpoints, file paths or error details. |
+| `ui.notify` | `ui.write` | Displays a notice without sending input to a session. |
+| `terminal.writeLocal` | `terminal.write` | Displays `text` in the specified `terminalId`, or the active terminal if omitted. Nothing is sent to the transport or session log. |
+| `toolbar.reportActionState` | `ui.write` | Reports the resolved `stateId` for an `actionId` and numeric `paneId`. |
+
+The [host API catalog](../../../crates/oxideterm-plugin-host-api/src/catalog.rs) lists the access tier and capability for each direct call.
 
 All host APIs use:
 

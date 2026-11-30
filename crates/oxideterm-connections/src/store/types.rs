@@ -82,6 +82,13 @@ pub enum SavedAuth {
 }
 
 impl SavedAuth {
+    pub(super) fn has_secret_draft(&self) -> bool {
+        match self.conventional_fallback() {
+            Self::Password { plaintext_password, .. } => plaintext_password.is_some(),
+            Self::Key { plaintext_passphrase, .. } | Self::Certificate { plaintext_passphrase, .. } | Self::ManagedKey { plaintext_passphrase, .. } => plaintext_passphrase.is_some(),
+            _ => false,
+        }
+    }
     pub fn uses_empty_password(&self) -> bool {
         matches!(
             self.conventional_fallback(),
@@ -262,6 +269,21 @@ impl ConnectionTerminalSessionLogPolicy {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionTerminalBellPolicy {
+    #[default]
+    Inherit,
+    Silent,
+    TabHighlight,
+}
+
+impl ConnectionTerminalBellPolicy {
+    fn is_inherit(&self) -> bool {
+        *self == Self::Inherit
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionTerminalOptions {
@@ -280,6 +302,11 @@ pub struct ConnectionTerminalOptions {
         skip_serializing_if = "ConnectionTerminalSessionLogPolicy::is_inherit"
     )]
     pub session_log_policy: ConnectionTerminalSessionLogPolicy,
+    #[serde(
+        default,
+        skip_serializing_if = "ConnectionTerminalBellPolicy::is_inherit"
+    )]
+    pub bell_policy: ConnectionTerminalBellPolicy,
 }
 
 impl ConnectionTerminalOptions {
@@ -290,11 +317,14 @@ impl ConnectionTerminalOptions {
             && self.semantic_scheme.is_none()
             && self.highlight_rule_set.is_none()
             && self.session_log_policy == ConnectionTerminalSessionLogPolicy::Inherit
+            && self.bell_policy == ConnectionTerminalBellPolicy::Inherit
     }
 }
 
 pub const DEFAULT_X11_UNTRUSTED_TIMEOUT_SECONDS: u32 = 20 * 60;
 pub const DEFAULT_SSH_CONNECT_TIMEOUT_SECONDS: u64 = 30;
+pub const DEFAULT_SSH_KEEP_ALIVE_INTERVAL_SECONDS: u32 = 30;
+pub const DEFAULT_SSH_KEEP_ALIVE_COUNT_MAX: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -401,6 +431,9 @@ pub struct ConnectionOptions {
     pub connect_timeout_seconds: Option<u64>,
     #[serde(default)]
     pub keep_alive_interval: u32,
+    /// Overrides the maximum missed keepalive probes before disconnecting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_alive_count_max: Option<u32>,
     #[serde(default)]
     pub compression: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -434,6 +467,9 @@ pub struct ConnectionOptions {
     pub x11_forwarding: ConnectionX11ForwardingOptions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_connect_command: Option<String>,
+    /// Local command that must succeed before this profile opens a transport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     /// Terminal protocol behavior is host-specific; absent values inherit the
     /// application defaults so existing saved connections remain compatible.
     #[serde(
@@ -466,6 +502,35 @@ impl ConnectionOptions {
         self.connect_timeout_seconds
             .filter(|seconds| *seconds > 0)
             .unwrap_or(DEFAULT_SSH_CONNECT_TIMEOUT_SECONDS)
+    }
+
+    pub fn effective_keep_alive_interval_seconds(&self) -> u32 {
+        if self.keep_alive_interval > 0 {
+            self.keep_alive_interval
+        } else {
+            DEFAULT_SSH_KEEP_ALIVE_INTERVAL_SECONDS
+        }
+    }
+
+    pub fn effective_keep_alive_count_max(&self) -> u32 {
+        self.keep_alive_count_max
+            .filter(|count| *count > 0)
+            .unwrap_or(DEFAULT_SSH_KEEP_ALIVE_COUNT_MAX)
+    }
+
+    /// Resolves effective SSH algorithm preferences, translating the legacy
+    /// `compression` flag into a delayed-compression offer only when the
+    /// explicit compression algorithm list is unset.
+    pub fn effective_ssh_algorithms(&self) -> SshAlgorithmPreferences {
+        let mut algorithms = self.ssh_algorithms.clone();
+        if algorithms.compression.is_empty() && self.compression {
+            algorithms.compression = vec![
+                "zlib@openssh.com".to_string(),
+                "zlib".to_string(),
+                "none".to_string(),
+            ];
+        }
+        algorithms
     }
 }
 
@@ -975,6 +1040,8 @@ pub struct ConnectionInfo {
     pub ssh_algorithms: SshAlgorithmPreferences,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub post_connect_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
 }
 
 impl ConnectionInfo {
@@ -1099,6 +1166,7 @@ impl From<&SavedConnection> for ConnectionInfo {
             legacy_ssh_compatibility: conn.options.legacy_ssh_compatibility,
             ssh_algorithms: conn.options.ssh_algorithms.clone(),
             post_connect_command: conn.post_connect_command().map(ToOwned::to_owned),
+            pre_connect_command: conn.options.pre_connect_command.clone(),
         }
     }
 }
@@ -1164,6 +1232,9 @@ pub struct LocalTerminalProfile {
     pub shell_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// Local command that must succeed before the PTY starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1180,6 +1251,7 @@ pub struct SaveLocalTerminalProfileRequest {
     pub icon_background_color: Option<String>,
     pub shell_id: Option<String>,
     pub cwd: Option<String>,
+    pub pre_connect_command: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1212,6 +1284,9 @@ pub struct SerialProfile {
         skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
     )]
     pub terminal: ConnectionTerminalOptions,
+    /// Local command that must succeed before this profile opens its transport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub connect_on_open: bool,
     pub created_at: DateTime<Utc>,
@@ -1238,7 +1313,119 @@ pub struct SaveSerialProfileRequest {
     pub input_line_ending: Option<SerialLineEnding>,
     pub output_line_ending: Option<SerialLineEnding>,
     pub terminal: ConnectionTerminalOptions,
+    pub pre_connect_command: Option<String>,
     pub connect_on_open: Option<bool>,
+}
+
+/// Persisted container launch profile. Addresses the container by name (plus
+/// namespace for kube) instead of the volatile container id, so a recreated
+/// container keeps its profile working; the opener resolves the current id.
+/// Carries no credentials: engine access is granted by the local socket or
+/// kubeconfig, never by stored secrets.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ContainerProfile {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Free-form user metadata. UI copy warns against storing credentials here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_background_color: Option<String>,
+    pub engine: oxideterm_docker::EngineTarget,
+    /// Primary match key on open: Docker container name or kube pod name.
+    pub container_name: String,
+    /// Kube only: namespace the pod lives in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// Kube only: target container inside a multi-container pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_container: Option<String>,
+    pub launch: oxideterm_docker::ContainerLaunchMode,
+    #[serde(
+        default,
+        skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
+    )]
+    pub terminal: ConnectionTerminalOptions,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+impl ContainerProfile {
+    pub fn new(
+        name: impl Into<String>,
+        engine: oxideterm_docker::EngineTarget,
+        container_name: impl Into<String>,
+        namespace: Option<String>,
+        pod_container: Option<String>,
+        launch: oxideterm_docker::ContainerLaunchMode,
+    ) -> Self {
+        let now = Utc::now();
+        Self {
+            id: Uuid::new_v4().to_string(),
+            name: name.into(),
+            group: None,
+            notes: None,
+            icon: None,
+            color: None,
+            icon_background_color: None,
+            engine,
+            container_name: container_name.into(),
+            namespace,
+            pod_container,
+            launch,
+            terminal: ConnectionTerminalOptions::default(),
+            created_at: now,
+            updated_at: now,
+            last_used_at: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.id.trim().is_empty() {
+            bail!("Container profile id is required");
+        }
+        if self.name.trim().is_empty() {
+            bail!("Container profile name is required");
+        }
+        if self.container_name.trim().is_empty() {
+            bail!("Container profile container name is required");
+        }
+        if matches!(self.engine, oxideterm_docker::EngineTarget::Kube { .. })
+            && self
+                .namespace
+                .as_deref()
+                .is_none_or(|namespace| namespace.trim().is_empty())
+        {
+            bail!("Kube container profile requires a namespace");
+        }
+        Ok(())
+    }
+}
+
+// No Default: engine target and launch mode are mandatory user choices.
+#[derive(Clone, Debug)]
+pub struct SaveContainerProfileRequest {
+    pub id: Option<String>,
+    pub name: String,
+    pub group: Option<String>,
+    pub notes: Option<String>,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub icon_background_color: Option<String>,
+    pub engine: oxideterm_docker::EngineTarget,
+    pub container_name: String,
+    pub namespace: Option<String>,
+    pub pod_container: Option<String>,
+    pub launch: oxideterm_docker::ContainerLaunchMode,
+    pub terminal: ConnectionTerminalOptions,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1313,6 +1500,9 @@ pub struct BleProfile {
     /// field existed keep the lower-latency behavior.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub write_without_response: bool,
+    /// Local command that must succeed before this profile opens its transport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub connect_on_open: bool,
     pub created_at: DateTime<Utc>,
@@ -1347,6 +1537,7 @@ pub struct SaveBleProfileRequest {
     /// preferred MTU.
     pub mtu: Option<Option<u16>>,
     pub write_without_response: Option<bool>,
+    pub pre_connect_command: Option<String>,
     pub connect_on_open: Option<bool>,
 }
 
@@ -1378,6 +1569,9 @@ pub struct TelnetProfile {
         skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
     )]
     pub terminal: ConnectionTerminalOptions,
+    /// Local command that must succeed before this profile opens its transport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub connect_on_open: bool,
     pub created_at: DateTime<Utc>,
@@ -1401,6 +1595,7 @@ pub struct SaveTelnetProfileRequest {
     pub output_line_ending: Option<SerialLineEnding>,
     pub upstream_proxy: Option<SavedUpstreamProxyPolicy>,
     pub terminal: ConnectionTerminalOptions,
+    pub pre_connect_command: Option<String>,
     pub connect_on_open: Option<bool>,
 }
 
@@ -1480,6 +1675,9 @@ pub struct MoshProfile {
         skip_serializing_if = "ConnectionTerminalOptions::inherits_application_defaults"
     )]
     pub terminal: ConnectionTerminalOptions,
+    /// Local command that must succeed before the SSH bootstrap starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1514,6 +1712,7 @@ pub struct SaveMoshProfileRequest {
     pub legacy_ssh_compatibility: bool,
     pub ssh_algorithms: SshAlgorithmPreferences,
     pub terminal: ConnectionTerminalOptions,
+    pub pre_connect_command: Option<String>,
 }
 
 /// Carries a newly saved Mosh auth secret directly into one bootstrap attempt.
@@ -1695,6 +1894,9 @@ pub struct StandaloneSftpProfile {
     pub transfer_mode: StandaloneSftpTransferMode,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary_endpoint: Option<StandaloneSftpEndpoint>,
+    /// Local command that must succeed before the first endpoint dials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1723,6 +1925,7 @@ pub struct SaveStandaloneSftpProfileRequest {
     pub initial_remote_path: Option<String>,
     pub transfer_mode: StandaloneSftpTransferMode,
     pub secondary_endpoint: Option<StandaloneSftpEndpoint>,
+    pub pre_connect_command: Option<String>,
 }
 
 impl fmt::Debug for SaveStandaloneSftpProfileRequest {
@@ -1849,10 +2052,16 @@ pub struct RemoteDesktopProfile {
     /// Stable protected-store reference; the credential value is never serialized here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_ref: Option<String>,
+    /// An explicit empty password travels with the profile even when credential sync is disabled.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub empty_password: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub read_only: bool,
     #[serde(default)]
     pub session_options: RemoteDesktopSessionOptions,
+    /// Local command that must succeed before the provider opens the desktop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1883,6 +2092,7 @@ pub struct SaveRemoteDesktopProfileRequest {
     pub clear_credential: bool,
     pub read_only: bool,
     pub session_options: RemoteDesktopSessionOptions,
+    pub pre_connect_command: Option<String>,
 }
 
 impl SerialProfile {
@@ -1905,6 +2115,7 @@ impl SerialProfile {
             input_line_ending: SerialLineEnding::None,
             output_line_ending: SerialLineEnding::None,
             terminal: ConnectionTerminalOptions::default(),
+            pre_connect_command: None,
             connect_on_open: false,
             created_at: now,
             updated_at: now,
@@ -1959,6 +2170,7 @@ impl BleProfile {
             local_echo: false,
             mtu: None,
             write_without_response: true,
+            pre_connect_command: None,
             connect_on_open: false,
             created_at: now,
             updated_at: now,
@@ -2005,6 +2217,7 @@ impl TelnetProfile {
             output_line_ending: SerialLineEnding::None,
             upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             terminal: ConnectionTerminalOptions::default(),
+            pre_connect_command: None,
             connect_on_open: false,
             created_at: now,
             updated_at: now,
@@ -2063,6 +2276,7 @@ impl MoshProfile {
             legacy_ssh_compatibility: false,
             ssh_algorithms: SshAlgorithmPreferences::default(),
             terminal: ConnectionTerminalOptions::default(),
+            pre_connect_command: None,
             created_at: now,
             updated_at: now,
             last_used_at: None,
@@ -2145,6 +2359,7 @@ impl StandaloneSftpProfile {
             initial_remote_path: None,
             transfer_mode: StandaloneSftpTransferMode::LocalRemote,
             secondary_endpoint: None,
+            pre_connect_command: None,
             created_at: now,
             updated_at: now,
             last_used_at: None,
@@ -2189,6 +2404,10 @@ fn default_remote_desktop_proxy() -> SavedUpstreamProxyPolicy {
 }
 
 impl RemoteDesktopProfile {
+    pub fn has_configured_password(&self) -> bool {
+        self.empty_password || self.credential_ref.is_some()
+    }
+
     pub fn new(
         name: impl Into<String>,
         protocol: RemoteDesktopProtocol,
@@ -2212,8 +2431,10 @@ impl RemoteDesktopProfile {
             ssh_gateway_connection_id: None,
             upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             credential_ref: None,
+            empty_password: false,
             read_only: false,
             session_options: RemoteDesktopSessionOptions::default(),
+            pre_connect_command: None,
             created_at: now,
             updated_at: now,
             last_used_at: None,
@@ -2293,6 +2514,8 @@ pub struct SaveConnectionRequest {
     pub icon: Option<String>,
     pub tags: Vec<String>,
     pub connect_timeout_seconds: u64,
+    pub keep_alive_interval_seconds: u32,
+    pub keep_alive_count_max: u32,
     pub agent_forwarding: bool,
     pub identity_agent: Option<String>,
     pub agent_forwarding_socket: Option<String>,
@@ -2303,6 +2526,7 @@ pub struct SaveConnectionRequest {
     pub ssh_channel_strategy: SshChannelStrategy,
     pub x11_forwarding: ConnectionX11ForwardingOptions,
     pub post_connect_command: Option<String>,
+    pub pre_connect_command: Option<String>,
     pub terminal: ConnectionTerminalOptions,
 }
 
@@ -2357,6 +2581,8 @@ impl fmt::Debug for SavedConnectionRuntimeSecrets {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectionStoreData {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub ssh_identity_generations: std::collections::BTreeMap<String, Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plugin_tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2387,6 +2613,10 @@ pub struct ConnectionStoreData {
     pub serial_profiles: Vec<SerialProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub serial_tombstones: Vec<DeletedConnectionTombstone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_profiles: Vec<ContainerProfile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_tombstones: Vec<DeletedConnectionTombstone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ble_profiles: Vec<BleProfile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2429,6 +2659,7 @@ impl Default for ConnectionStoreData {
     fn default() -> Self {
         Self {
             plugin_tombstones: Vec::new(),
+            ssh_identity_generations: Default::default(),
             plugin_profiles: Vec::new(),
             totp_credentials: Vec::new(),
             version: CONFIG_VERSION,
@@ -2443,6 +2674,8 @@ impl Default for ConnectionStoreData {
             managed_ssh_keys: Vec::new(),
             serial_profiles: Vec::new(),
             serial_tombstones: Vec::new(),
+            container_profiles: Vec::new(),
+            container_tombstones: Vec::new(),
             ble_profiles: Vec::new(),
             ble_tombstones: Vec::new(),
             local_terminal_profiles: Vec::new(),
@@ -2472,6 +2705,17 @@ pub struct SerialProfilesSyncSnapshot {
     pub exported_at: String,
     #[serde(default)]
     pub records: Vec<SerialProfile>,
+    #[serde(default)]
+    pub tombstones: Vec<DeletedConnectionTombstone>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerProfilesSyncSnapshot {
+    pub revision: String,
+    pub exported_at: String,
+    #[serde(default)]
+    pub records: Vec<ContainerProfile>,
     #[serde(default)]
     pub tombstones: Vec<DeletedConnectionTombstone>,
 }
@@ -2679,6 +2923,7 @@ impl SavedConnectionsConflictStrategy {
 
 #[derive(Clone, Debug)]
 pub struct ConnectionStore {
+    revision: write_coordination::StoreRevision,
     path: PathBuf,
     data: ConnectionStoreData,
     storage_format: ConnectionStoreStorageFormat,

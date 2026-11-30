@@ -9,6 +9,7 @@
 //! view-model helpers.
 
 pub mod ai;
+pub mod browser_preferences;
 #[cfg(feature = "cloud-sync")]
 pub mod cloud_sync_form;
 pub mod input_draft;

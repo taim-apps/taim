@@ -1,11 +1,9 @@
 use super::*;
 
-use gpui::{PathBuilder, canvas, fill, point};
+use oxideterm_gpui_host_tools::{topology_canvas, topology_node};
 use oxideterm_gpui_ui::context_menu::{ContextMenuActionableStyle, context_menu_event_boundary};
 use oxideterm_gpui_ui::modal::rounded_shell_child_radius;
-use oxideterm_topology::{
-    ConnectionTopologyLayout, TOPOLOGY_NODE_HEIGHT, TOPOLOGY_NODE_WIDTH, TopologyLayoutNode,
-};
+use oxideterm_topology::{ConnectionTopologyLayout, TopologyLayoutNode};
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn render_topology_surface(
@@ -193,109 +191,7 @@ impl WorkspaceApp {
                     }
                 }),
             )
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, _| {
-                        if !has_background {
-                            window.paint_quad(fill(bounds, rgb(theme.bg)));
-                        }
-                        let mut y = 0.0;
-                        while y <= f32::from(bounds.size.height) {
-                            let mut x = 0.0;
-                            while x <= f32::from(bounds.size.width) {
-                                let dot_bounds = gpui::Bounds::new(
-                                    point(bounds.origin.x + px(x), bounds.origin.y + px(y)),
-                                    gpui::size(px(1.0), px(1.0)),
-                                );
-                                window.paint_quad(fill(
-                                    dot_bounds,
-                                    rgba((theme.text_muted << 8) | TOPOLOGY_BG_GRID_ALPHA),
-                                ));
-                                x += TOPOLOGY_BG_GRID_STEP;
-                            }
-                            y += TOPOLOGY_BG_GRID_STEP;
-                        }
-
-                        for edge in &edges {
-                            let start = point(
-                                bounds.origin.x
-                                    + px(topology_transform_x(edge.source_x, transform)),
-                                bounds.origin.y
-                                    + px(topology_transform_y(
-                                        edge.source_y + TOPOLOGY_NODE_HEIGHT / 2.0,
-                                        transform,
-                                    )),
-                            );
-                            let end = point(
-                                bounds.origin.x
-                                    + px(topology_transform_x(edge.target_x, transform)),
-                                bounds.origin.y
-                                    + px(topology_transform_y(
-                                        edge.target_y - TOPOLOGY_NODE_HEIGHT / 2.0,
-                                        transform,
-                                    )),
-                            );
-                            let delta_y = edge.target_y - edge.source_y;
-                            let control_a = point(
-                                bounds.origin.x
-                                    + px(topology_transform_x(edge.source_x, transform)),
-                                bounds.origin.y
-                                    + px(topology_transform_y(
-                                        edge.source_y + delta_y * 0.4,
-                                        transform,
-                                    )),
-                            );
-                            let control_b = point(
-                                bounds.origin.x
-                                    + px(topology_transform_x(edge.target_x, transform)),
-                                bounds.origin.y
-                                    + px(topology_transform_y(
-                                        edge.target_y - delta_y * 0.4,
-                                        transform,
-                                    )),
-                            );
-
-                            if edge.active {
-                                let mut glow = PathBuilder::stroke(px(6.0 * transform.k));
-                                glow.move_to(start);
-                                glow.cubic_bezier_to(end, control_a, control_b);
-                                if let Ok(path) = glow.build() {
-                                    window.paint_path(
-                                        path,
-                                        rgba(
-                                            (topology_view_status_color(edge.source_status) << 8)
-                                                | TOPOLOGY_LINE_GLOW_ALPHA,
-                                        ),
-                                    );
-                                }
-                            }
-
-                            let mut line =
-                                PathBuilder::stroke(px(
-                                    if edge.active { 2.5 } else { 1.5 } * transform.k
-                                ));
-                            line.move_to(start);
-                            line.cubic_bezier_to(end, control_a, control_b);
-                            if let Ok(path) = line.build() {
-                                window.paint_path(
-                                    path,
-                                    rgba(
-                                        (topology_view_status_color(edge.source_status) << 8)
-                                            | if edge.active {
-                                                0xff
-                                            } else {
-                                                TOPOLOGY_LINE_INACTIVE_ALPHA
-                                            },
-                                    ),
-                                );
-                            }
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(topology_canvas(theme, has_background, transform, edges))
             .child(
                 div()
                     .absolute()
@@ -368,125 +264,31 @@ impl WorkspaceApp {
         transform: TopologyTransform,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.tokens.ui;
-        let status_color = topology_view_status_color(node.view_status);
-        let is_down = node.view_status.is_down();
-        let is_connecting = node.view_status.is_connecting();
-        let scale = transform.k;
-        let left = topology_transform_x(node.x, transform) - (TOPOLOGY_NODE_WIDTH * scale / 2.0);
-        let top = topology_transform_y(node.y, transform) - (TOPOLOGY_NODE_HEIGHT * scale / 2.0);
-        let connected_shadow = if node.view_status.is_connected() {
-            vec![gpui::BoxShadow {
-                inset: false,
-                color: rgba((status_color << 8) | 0x30).into(),
-                offset: point(px(0.0), px(0.0)),
-                blur_radius: px(15.0),
-                spread_radius: px(0.0),
-            }]
-        } else {
-            Vec::new()
-        };
-
-        // Mirrors TopologyViewEnhanced NodeCard: fixed 140x50 glass panel with centered
-        // status dot, semibold 11px name, and 9px mono host line.
-        div()
-            .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(TOPOLOGY_NODE_WIDTH * scale))
-            .h(px(TOPOLOGY_NODE_HEIGHT * scale))
-            .rounded(px(self.tokens.radii.lg * scale))
-            .border_1()
-            .border_color(if is_down {
-                rgba((TOPOLOGY_FAILED << 8) | 0x66)
-            } else {
-                rgba((theme.border << 8) | TOPOLOGY_PANEL_BORDER_ALPHA_50)
-            })
-            .bg(rgba((theme.bg_panel << 8) | TOPOLOGY_PANEL_BG_ALPHA_20))
-            .shadow(connected_shadow)
-            .cursor_pointer()
-            .hover(|style| {
-                style
-                    .border_color(rgba((theme.accent << 8) | TOPOLOGY_PANEL_BORDER_ALPHA_50))
-                    .shadow(vec![gpui::BoxShadow {
-                        inset: false,
-                        color: rgba((theme.accent << 8) | 0x26).into(),
-                        offset: point(px(0.0), px(0.0)),
-                        blur_radius: px(20.0),
-                        spread_radius: px(0.0),
-                    }])
-            })
-            .child(
-                div()
-                    .size_full()
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0 * scale))
-                            .mb(px(2.0 * scale))
-                            .child(
-                                div()
-                                    .w(px(8.0 * scale))
-                                    .h(px(8.0 * scale))
-                                    .rounded_full()
-                                    .bg(rgb(status_color))
-                                    .when(is_down || is_connecting, |dot| {
-                                        dot.shadow(vec![gpui::BoxShadow {
-                                            inset: false,
-                                            color: rgba((status_color << 8) | 0x66).into(),
-                                            offset: point(px(0.0), px(0.0)),
-                                            blur_radius: px(8.0),
-                                            spread_radius: px(0.0),
-                                        }])
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .max_w(px(100.0 * scale))
-                                    .truncate()
-                                    .text_size(px(11.0 * scale))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(rgb(theme.text))
-                                    .child(node.name.clone()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .max_w(px(120.0 * scale))
-                            .truncate()
-                            .font_family(settings_mono_font_family(self.settings_store.settings()))
-                            .text_size(px(9.0 * scale))
-                            .text_color(rgba(
-                                (theme.text_muted << 8) | TOPOLOGY_MUTED_TEXT_ALPHA_70,
-                            ))
-                            .child(node.host.clone()),
-                    ),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener({
-                    move |this, event: &MouseDownEvent, window, cx| {
-                        if event.click_count >= 2 {
-                            let node_id =
-                                this.node_router.node_id_for_connection(&node.connection_id);
-                            this.host_tools.update(cx, |host_tools, cx| {
-                                host_tools.open_topology_node_menu(node_id, &node, window, cx);
-                            });
-                        }
+        topology_node(
+            &self.tokens,
+            self.background_surface_active("topology"),
+            &node,
+            transform,
+            settings_mono_font_family(self.settings_store.settings()),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener({
+                move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count >= 2 {
+                        let node_id = this.node_router.node_id_for_connection(&node.connection_id);
                         this.host_tools.update(cx, |host_tools, cx| {
-                            host_tools.end_topology_drag(cx);
+                            host_tools.open_topology_node_menu(node_id, &node, window, cx);
                         });
-                        cx.stop_propagation();
                     }
-                }),
-            )
-            .into_any_element()
+                    this.host_tools.update(cx, |host_tools, cx| {
+                        host_tools.end_topology_drag(cx);
+                    });
+                    cx.stop_propagation();
+                }
+            }),
+        )
+        .into_any_element()
     }
 
     fn render_topology_node_action_menu(
@@ -512,10 +314,11 @@ impl WorkspaceApp {
             false,
             {
                 let node_id = node_id.clone();
-                move |this, _event, _window, _cx| {
+                move |this, _event, _window, cx| {
                     if let Some(node_id) = node_id.clone() {
                         this.active_ssh_node_id = Some(node_id);
-                        this.active_sidebar_section = SidebarSection::Sessions;
+                        this.close_session_manager_sidebar_search(cx);
+                        this.rails.section = SidebarSection::Sessions;
                     }
                 }
             },
@@ -523,48 +326,47 @@ impl WorkspaceApp {
         ));
 
         if is_connected {
-            actions = actions
-                .child(self.render_topology_menu_action(
-                    LucideIcon::Terminal,
-                    MONITOR_EMERALD_DARK,
-                    self.i18n.t("topology.menu.new_terminal"),
-                    false,
-                    false,
-                    {
-                        let node_id = node_id.clone();
-                        move |this, event: &MouseDownEvent, window, cx| {
-                            if let Some(node_id) = node_id.clone()
-                                && let Some(title) =
-                                    this.ssh_nodes.get(&node_id).map(|node| node.title.clone())
-                            {
-                                let _ = this.queue_ssh_terminal_tab_for_existing_node(
-                                    node_id,
-                                    None,
-                                    title,
-                                    event.modifiers.control,
-                                    window,
-                                    cx,
-                                );
-                            }
+            actions = actions.child(self.render_topology_menu_action(
+                LucideIcon::Terminal,
+                MONITOR_EMERALD_DARK,
+                self.i18n.t("topology.menu.new_terminal"),
+                false,
+                false,
+                {
+                    let node_id = node_id.clone();
+                    move |this, event: &MouseDownEvent, window, cx| {
+                        if let Some(node_id) = node_id.clone()
+                            && let Some(title) =
+                                this.ssh_nodes.get(&node_id).map(|node| node.title.clone())
+                        {
+                            let _ = this.queue_ssh_terminal_tab_for_existing_node(
+                                node_id,
+                                None,
+                                title,
+                                event.modifiers.control,
+                                window,
+                                cx,
+                            );
                         }
-                    },
-                    cx,
-                ))
-                .child(self.render_topology_menu_action(
+                    }
+                },
+                cx,
+            ));
+            if let Some(node_id) = node_id.filter(|node| self.node_allows_session_tools(node)) {
+                actions = actions.child(self.render_topology_menu_action(
                     LucideIcon::FolderOpen,
                     0xeab308,
                     self.i18n.t("topology.menu.open_sftp"),
                     false,
                     false,
                     {
-                        move |this, _event, window, _cx| {
-                            if let Some(node_id) = node_id.clone() {
-                                this.open_sftp_tab(node_id, window, _cx);
-                            }
+                        move |this, _event, window, cx| {
+                            this.open_sftp_tab(node_id.clone(), window, cx);
                         }
                     },
                     cx,
                 ));
+            }
         }
 
         let menu_body = context_menu_event_boundary(
@@ -592,7 +394,7 @@ impl WorkspaceApp {
                 .bg(rgba((theme.bg << 8) | 0x80))
                 .child(
                     div()
-                        .max_w(px(TOPOLOGY_MENU_WIDTH - 24.0))
+                        .max_w(px(280.0))
                         .truncate()
                         .text_size(px(12.0))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -704,129 +506,5 @@ impl WorkspaceApp {
             cx,
         )
         .into_any_element()
-    }
-}
-
-impl HostToolsEntity {
-    pub(super) fn topology_transform(&self) -> TopologyTransform {
-        self.topology_transform
-    }
-
-    pub(super) fn topology_dragging(&self) -> bool {
-        self.topology_drag.is_some()
-    }
-
-    pub(super) fn topology_menu(&self) -> Option<TopologyNodeMenuState> {
-        self.topology_menu.clone()
-    }
-
-    pub(in crate::workspace) fn dismiss_topology_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        // The menu contains only node display metadata and remains local to the
-        // Host Tools Entity across main-tab and detached-window renderers.
-        let changed = self.topology_menu.take().is_some();
-        if changed {
-            cx.notify();
-        }
-        changed
-    }
-
-    fn zoom_topology_graph(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) -> bool {
-        let delta = event.delta.pixel_delta(px(16.0));
-        let vertical = f32::from(delta.y);
-        if vertical == 0.0 {
-            return false;
-        }
-
-        let old = self.topology_transform;
-        let wheel_factor = (1.0 - vertical * 0.001).clamp(0.85, 1.15);
-        let next_k = (old.k * wheel_factor).clamp(TOPOLOGY_ZOOM_MIN, TOPOLOGY_ZOOM_MAX);
-        if (next_k - old.k).abs() < f32::EPSILON {
-            return false;
-        }
-
-        let cursor_x = f32::from(event.position.x);
-        let cursor_y = f32::from(event.position.y);
-        let graph_x = (cursor_x - old.x) / old.k;
-        let graph_y = (cursor_y - old.y) / old.k;
-        self.topology_transform = TopologyTransform {
-            x: cursor_x - graph_x * next_k,
-            y: cursor_y - graph_y * next_k,
-            k: next_k,
-        };
-        cx.notify();
-        true
-    }
-
-    fn begin_topology_drag(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        self.topology_drag = Some(TopologyDragState {
-            last_x: f32::from(event.position.x),
-            last_y: f32::from(event.position.y),
-        });
-        cx.notify();
-    }
-
-    fn pan_topology_graph(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
-        let Some(drag) = self.topology_drag else {
-            return false;
-        };
-        if !event.dragging() {
-            return false;
-        }
-
-        let x = f32::from(event.position.x);
-        let y = f32::from(event.position.y);
-        let dx = x - drag.last_x;
-        let dy = y - drag.last_y;
-        if dx == 0.0 && dy == 0.0 {
-            return false;
-        }
-        self.topology_transform.x += dx;
-        self.topology_transform.y += dy;
-        self.topology_drag = Some(TopologyDragState {
-            last_x: x,
-            last_y: y,
-        });
-        cx.notify();
-        true
-    }
-
-    fn end_topology_drag(&mut self, cx: &mut Context<Self>) -> bool {
-        let changed = self.topology_drag.take().is_some();
-        if changed {
-            cx.notify();
-        }
-        changed
-    }
-
-    fn open_topology_node_menu(
-        &mut self,
-        node_id: Option<NodeId>,
-        node: &TopologyLayoutNode,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let transform = self.topology_transform;
-        let window_bounds = window.inner_window_bounds().get_bounds();
-        let max_x = (f32::from(window_bounds.size.width) - TOPOLOGY_MENU_WIDTH).max(0.0);
-        let max_y = (f32::from(window_bounds.size.height) - TOPOLOGY_MENU_MAX_HEIGHT).max(0.0);
-        let x = (topology_transform_x(node.x, transform)
-            + TOPOLOGY_NODE_WIDTH * transform.k / 2.0
-            + 8.0)
-            .min(max_x)
-            .max(0.0);
-        let y = (topology_transform_y(node.y, transform)
-            - TOPOLOGY_NODE_HEIGHT * transform.k / 2.0)
-            .min(max_y)
-            .max(0.0);
-
-        self.topology_menu = Some(TopologyNodeMenuState {
-            node_id,
-            name: node.name.clone(),
-            host: node.host.clone(),
-            view_status: node.view_status,
-            x,
-            y,
-        });
-        cx.notify();
     }
 }

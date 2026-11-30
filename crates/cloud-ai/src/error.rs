@@ -25,13 +25,20 @@ pub fn gateway_error_label(error: &str) -> Option<&'static str> {
 /// 文案键不足以驱动引导动作：余额不足要弹付费墙、模型不存在要提示换模型，
 /// 两者需要的是错误码而不是同一句文案。解析口径与 `gateway_error_label` 一致，
 /// 避免同一个错误串在两处得到不同的判定。
-pub fn gateway_error_code(error: &str) -> Option<i64> {
-    error
-        .strip_prefix(GATEWAY_ERROR_PREFIX)?
-        .trim()
-        .parse::<i64>()
-        .ok()
-}
+pub use oxideterm_ai::gateway_error_code;
+
+/// 托管错误是否是「余额不足」。
+///
+/// 后端把「从没发放过余额」与「余额已用尽」都归到这个码：两者的可用余额口径
+/// 都是 0，客户端无法从错误码区分，而引导动作（充值）对两者一致，因此不需要区分。
+pub use oxideterm_ai::is_balance_insufficient;
+
+/// 托管错误是否是「未登录」。
+///
+/// 后端的未登录是全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`），HTTP 状态仍是 200。
+/// 它必须与余额不足分开：余额不足引导充值，未登录引导登录——混为一谈会让未登录用户
+/// 看到充值入口，而那笔交易根本没有归属的账号。
+pub use oxideterm_ai::is_not_logged_in;
 
 /// 错误串是否是可识别的托管网关错误。
 ///
@@ -39,26 +46,7 @@ pub fn gateway_error_code(error: &str) -> Option<i64> {
 /// 进入界面与持久化。托管网关错误必须在这里被认出来：它只由错误码组成，既不含
 /// provider 的响应体，也不含凭据，放行它不会泄露任何敏感内容；而一旦被替换成通用
 /// 标记，`cloud_gateway:401` 就再也到不了界面，未登录的登录引导也就永远不会触发。
-pub fn is_gateway_error(error: &str) -> bool {
-    gateway_error_code(error).is_some()
-}
-
-/// 托管错误是否是「余额不足」。
-///
-/// 后端把「从没发放过余额」与「余额已用尽」都归到这个码：两者的可用余额口径
-/// 都是 0，客户端无法从错误码区分，而引导动作（充值）对两者一致，因此不需要区分。
-pub fn is_balance_insufficient(error: &str) -> bool {
-    gateway_error_code(error) == Some(crate::catalog::backend_error_code::BALANCE_INSUFFICIENT)
-}
-
-/// 托管错误是否是「未登录」。
-///
-/// 后端的未登录是全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`），HTTP 状态仍是 200。
-/// 它必须与余额不足分开：余额不足引导充值，未登录引导登录——混为一谈会让未登录用户
-/// 看到充值入口，而那笔交易根本没有归属的账号。
-pub fn is_not_logged_in(error: &str) -> bool {
-    gateway_error_code(error) == Some(crate::catalog::backend_error_code::UNAUTHORIZED)
-}
+pub use oxideterm_ai::is_gateway_error;
 
 /// 后端自身错误的完整判定；供目录拉取等非流式路径复用同一套码识别。
 pub fn classify_backend_error(body: &str) -> Option<CloudAiError> {

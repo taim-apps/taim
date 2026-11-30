@@ -6,27 +6,18 @@
 
 use super::*;
 use crate::workspace::terminal_command_sender::{
-    TERMINAL_SENDER_MIN_HEIGHT, TERMINAL_SENDER_RESIZE_HOTZONE_HEIGHT,
-    TerminalCommandSenderDocumentSnapshot, TerminalCommandSenderFailure, TerminalCommandSenderId,
-    TerminalCommandSenderStatus, TerminalCommandSenderTarget, TerminalCommandSenderTargetScope,
+    CompactSuggestionMode, TERMINAL_SENDER_MIN_HEIGHT, TERMINAL_SENDER_RESIZE_HOTZONE_HEIGHT,
+    TerminalCommandSenderDocumentSnapshot, TerminalCommandSenderId, TerminalCommandSenderStatus,
+    TerminalCommandSenderTarget, TerminalCommandSenderTargetScope,
 };
-use oxideterm_terminal::{TerminalSenderInputMode, TerminalSenderPacing};
+use oxideterm_editor_core::utf16::{byte_index_for_utf16, replace_utf16};
+use oxideterm_terminal::TerminalSenderInputMode;
 use zeroize::Zeroizing;
 
-const TERMINAL_SENDER_CONTROL_HEIGHT: f32 = 28.0;
-const TERMINAL_SENDER_PANEL_PADDING: f32 = 8.0;
 const TERMINAL_SENDER_COMPACT_HORIZONTAL_PADDING: f32 = 12.0;
 const TERMINAL_SENDER_COMPACT_EDITOR_HEIGHT: f32 = 24.0;
 const TERMINAL_SENDER_COMPACT_BACKGROUND_ALPHA: u32 = 0xf2;
 const TERMINAL_SENDER_COMPACT_BORDER_ALPHA: u32 = 0x73;
-const TERMINAL_SENDER_INTERVAL_STEP_LINE_MS: i64 = 100;
-const TERMINAL_SENDER_INTERVAL_STEP_CHARACTER_MS: i64 = 20;
-const TERMINAL_SENDER_MODE_CONTROL_WIDTH: f32 = 144.0;
-const TERMINAL_SENDER_PACING_CONTROL_WIDTH: f32 = 196.0;
-const TERMINAL_SENDER_SCOPE_CONTROL_WIDTH: f32 = 288.0;
-const TERMINAL_SENDER_TARGET_LIST_MIN_WIDTH: f32 = 160.0;
-const TERMINAL_SENDER_TARGET_CONTEXT_MAX_WIDTH: f32 = 220.0;
-const TERMINAL_SENDER_PROGRESS_HEIGHT: f32 = 2.0;
 const QUICK_BAR_COMMAND_MAX_WIDTH: f32 = 220.0;
 const QUICK_BAR_PREVIEW_MAX_CHARS: usize = 600;
 const QUICK_BAR_PREVIEW_MAX_LINES: usize = 8;
@@ -114,7 +105,6 @@ impl WorkspaceApp {
             return self.render_compact_terminal_command_sender(&active, window, cx);
         }
         let panel_height = self.terminal_command_sender.read(cx).panel_height();
-        let documents = self.terminal_command_sender.read(cx).document_snapshots();
         let targets = self.terminal_command_sender_target_entries(cx);
         let sender_is_resizing = self.terminal_command_sender.read(cx).is_resizing();
         let has_background = self.window_background_preferences().is_some();
@@ -158,8 +148,19 @@ impl WorkspaceApp {
                     .left_0()
                     .right_0()
                     .h(px(TERMINAL_SENDER_RESIZE_HOTZONE_HEIGHT))
+                    .flex()
+                    .items_start()
+                    .justify_center()
+                    .pt(px(2.0))
                     .cursor(CursorStyle::ResizeRow)
                     .occlude()
+                    .child(
+                        div()
+                            .w(px(28.0))
+                            .h(px(2.0))
+                            .rounded_full()
+                            .bg(rgba((theme.text_muted << 8) | 0x38)),
+                    )
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event: &MouseDownEvent, window, cx| {
@@ -181,15 +182,7 @@ impl WorkspaceApp {
                 // Keep pointer capture inside the sender surface while its divider moves.
                 panel.cursor(CursorStyle::ResizeRow)
             })
-            .child(self.render_terminal_command_sender_tabs(&documents, active.id, window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_hidden()
-                    .child(active.editor.clone()),
-            )
-            .child(self.render_terminal_command_sender_controls(&active, &targets, cx))
+            .child(self.expanded_sender(targets, cx))
             .into_any_element();
         if has_background {
             oxideterm_gpui_ui::surface::tab_surface(&self.tokens, panel)
@@ -216,22 +209,20 @@ impl WorkspaceApp {
         );
         let viewport = sender.active_compact_viewport().unwrap_or_default();
         let placeholder = sender.compact_placeholder().to_string();
-        let suggestions_open = sender.compact_suggestions_open();
+        let suggestion_mode = sender.compact_suggestion_mode();
         let suggestion_highlighted = sender.compact_suggestion_highlighted();
-        let suggestions = if focused
-            && suggestions_open
-            && snapshot.input_mode == TerminalSenderInputMode::Text
-            && snapshot.target_scope == TerminalCommandSenderTargetScope::Current
-            && snapshot.status != TerminalCommandSenderStatus::Running
-        {
-            self.terminal_command_sender_visible_history_suggestions(&draft, cx)
+        let suggestions = if focused {
+            self.terminal_command_sender_compact_suggestions(snapshot, suggestion_mode, cx)
         } else {
             Vec::new()
         };
+        let show_history = suggestion_mode == CompactSuggestionMode::History
+            && Self::terminal_command_sender_supports_suggestions(snapshot);
+        let show_suggestions = focused && (show_history || !suggestions.is_empty());
         let selected_range = self.ime_selected_range_for_target(target, cx);
         let marked_text = self.marked_text_for_target(target, cx);
         let active_offset = self.ime_active_offset_for_target(target, cx);
-        let ghost_text = (focused && !suggestions_open)
+        let ghost_text = (focused && !show_history && suggestion_highlighted.is_none())
             .then(|| self.terminal_command_sender_compact_ghost_text(snapshot, &draft, cx))
             .flatten();
         let quick_commands_enabled = self
@@ -276,11 +267,7 @@ impl WorkspaceApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    this.blur_terminal_quick_commands_input(cx);
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.set_compact_focused(true, cx);
-                    });
-                    window.focus(&this.focus_handle, cx);
+                    this.focus_compact_terminal_command_sender(window, cx);
                     this.ime_marked_text = None;
                     this.begin_ime_selection_from_mouse_down(target, event, window, cx);
                     cx.stop_propagation();
@@ -311,10 +298,11 @@ impl WorkspaceApp {
                     | TERMINAL_SENDER_COMPACT_BORDER_ALPHA,
             ))
             .bg(background)
-            .when(focused && suggestions_open, |row| {
+            .when(show_suggestions, |row| {
                 row.child(self.render_terminal_command_sender_suggestions(
                     &suggestions,
                     suggestion_highlighted,
+                    show_history,
                     cx,
                 ))
             })
@@ -331,10 +319,7 @@ impl WorkspaceApp {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            this.terminal_command_sender.update(cx, |sender, cx| {
-                                sender.set_compact_focused(true, cx);
-                            });
-                            window.focus(&this.focus_handle, cx);
+                            this.focus_compact_terminal_command_sender(window, cx);
                             this.ime_marked_text = None;
                             this.begin_ime_selection_from_mouse_down(target, event, window, cx);
                             cx.stop_propagation();
@@ -425,32 +410,52 @@ impl WorkspaceApp {
             })
     }
 
-    fn terminal_command_sender_compact_history_suggestions(
+    fn terminal_command_sender_supports_suggestions(
+        snapshot: &TerminalCommandSenderDocumentSnapshot,
+    ) -> bool {
+        snapshot.input_mode == TerminalSenderInputMode::Text
+            && snapshot.target_scope == TerminalCommandSenderTargetScope::Current
+            && snapshot.status != TerminalCommandSenderStatus::Running
+    }
+
+    fn terminal_command_sender_compact_suggestions(
         &self,
         snapshot: &TerminalCommandSenderDocumentSnapshot,
+        mode: CompactSuggestionMode,
         cx: &mut Context<Self>,
     ) -> Vec<TerminalCommandSuggestion> {
-        if snapshot.input_mode != TerminalSenderInputMode::Text
-            || snapshot.target_scope != TerminalCommandSenderTargetScope::Current
-            || snapshot.status == TerminalCommandSenderStatus::Running
-        {
+        if !Self::terminal_command_sender_supports_suggestions(snapshot) {
             return Vec::new();
         }
-        let draft = Zeroizing::new(
-            self.terminal_command_sender
-                .read(cx)
-                .active_compact_draft()
-                .unwrap_or_default()
-                .to_string(),
-        );
-        self.terminal_command_sender_visible_history_suggestions(&draft, cx)
+        let draft = self
+            .terminal_command_sender
+            .read(cx)
+            .active_compact_draft()
+            .unwrap_or_default();
+        match mode {
+            CompactSuggestionMode::Automatic => {
+                let target = WorkspaceImeTarget::TerminalCommandSenderCompact;
+                if self.marked_text_for_target(target, cx).is_some() {
+                    return Vec::new();
+                }
+                let cursor = self
+                    .ime_active_selection_offset(target)
+                    .map_or(draft.len(), |offset| byte_index_for_utf16(draft, offset));
+                self.terminal_command_sender_spec_suggestions(draft, cursor)
+            }
+            CompactSuggestionMode::History => {
+                let draft = Zeroizing::new(draft.to_string());
+                self.terminal_command_sender_visible_history_suggestions(&draft, cx)
+            }
+            CompactSuggestionMode::Dismissed => Vec::new(),
+        }
     }
 
     pub(in crate::workspace) fn accept_terminal_command_sender_suggestion(
         &mut self,
         suggestion: &TerminalCommandSuggestion,
         cx: &mut Context<Self>,
-    ) -> TerminalCommandSenderId {
+    ) {
         let mut draft = Zeroizing::new(
             self.terminal_command_sender
                 .read(cx)
@@ -458,818 +463,76 @@ impl WorkspaceApp {
                 .unwrap_or_default()
                 .to_string(),
         );
-        let start = suggestion.replacement.start.min(draft.len());
-        let end = suggestion.replacement.end.min(draft.len()).max(start);
-        draft.replace_range(start..end, &suggestion.insert_text);
-        let caret = draft.encode_utf16().count();
-        let sender_id = self.terminal_command_sender.update(cx, |sender, cx| {
-            sender.replace_active_compact_text(std::mem::take(&mut *draft), cx)
+        let replacement = suggestion.replacement.clone();
+        if draft.get(replacement.clone()).is_none() {
+            return;
+        }
+        let end = replacement.start + suggestion.insert_text.len();
+        draft.replace_range(replacement, &suggestion.insert_text);
+        let caret = draft[..end].encode_utf16().count();
+        self.terminal_command_sender.update(cx, |sender, cx| {
+            sender.replace_active_compact_text(std::mem::take(&mut *draft), cx);
         });
         let target = WorkspaceImeTarget::TerminalCommandSenderCompact;
         self.set_ime_selection_from_anchor(target, caret, caret);
         self.ime_marked_text = None;
         self.show_active_input_caret(cx);
         cx.notify();
-        sender_id
     }
 
-    fn render_terminal_command_sender_tabs(
+    fn expanded_sender(
         &self,
-        documents: &[TerminalCommandSenderDocumentSnapshot],
-        active_id: TerminalCommandSenderId,
-        _window: &mut Window,
+        entries: Vec<(TerminalCommandSenderTarget, String, TabKind)>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut tab_row = div().h_full().flex_none().flex().flex_row().items_stretch();
-        for document in documents {
-            let sender_id = document.id;
-            let active = sender_id == active_id;
-            let label = format!("{} {}", self.i18n.t("terminal.sender.task"), sender_id.0);
-            let status_icon = match document.status {
-                TerminalCommandSenderStatus::Running => LucideIcon::LoaderCircle,
-                TerminalCommandSenderStatus::Completed => LucideIcon::Check,
-                TerminalCommandSenderStatus::Stopped => LucideIcon::Square,
-                TerminalCommandSenderStatus::Failed => LucideIcon::AlertCircle,
-                TerminalCommandSenderStatus::Idle => LucideIcon::FileText,
-            };
-            let foreground = if active {
-                rgb(self.tokens.ui.accent)
-            } else {
-                rgb(self.tokens.ui.text_muted)
-            };
-            tab_row = tab_row.child(
-                div()
-                    .flex_none()
-                    .h_full()
-                    .max_w(px(180.0))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .border_b_1()
-                    .border_color(if active {
-                        rgb(self.tokens.ui.accent)
-                    } else {
-                        rgba(0x00000000)
-                    })
-                    .bg(rgba(0x00000000))
-                    .cursor_pointer()
-                    .text_size(px(11.0))
-                    .text_color(foreground)
-                    .hover(|tab| tab.bg(rgb(self.tokens.ui.bg_hover)))
-                    .child(Self::render_lucide_icon(status_icon, 12.0, foreground))
-                    .child(div().truncate().child(label))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, window, cx| {
-                            this.terminal_command_sender.update(cx, |sender, cx| {
-                                sender.set_active_document(sender_id, cx);
-                            });
-                            this.focus_terminal_command_sender_editor(sender_id, window, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
-            );
-        }
-        // Scrollable moves the viewport's own style onto an outer wrapper.
-        // Keep the tab flex row as a child so its horizontal layout survives
-        // that transfer and additional tasks cannot stack behind the editor.
-        let tab_list = div()
-            .h_full()
-            .flex_1()
-            .min_w(px(0.0))
-            .overflow_x_scrollbar()
-            .child(tab_row);
-
-        let task_actions = div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(2.0))
-            .child(self.terminal_command_action_button(
-                LucideIcon::Plus,
-                rgb(self.tokens.ui.text_muted),
-                false,
-                None,
-                "terminal-command-sender-add",
-                self.i18n.t("terminal.sender.add_task"),
-                |this, _event, window, cx| {
-                    let sender_id = this
-                        .terminal_command_sender
-                        .update(cx, |sender, cx| sender.add_document(cx));
-                    this.focus_terminal_command_sender_editor(sender_id, window, cx);
-                    cx.stop_propagation();
-                },
-                cx,
-            ))
-            .when(documents.len() > 1, |actions| {
-                actions.child(self.terminal_command_action_button(
-                    LucideIcon::X,
-                    rgb(self.tokens.ui.text_muted),
-                    false,
-                    None,
-                    "terminal-command-sender-remove",
-                    self.i18n.t("terminal.sender.remove_task"),
-                    move |this, _event, window, cx| {
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.remove_document(active_id, cx);
-                        });
-                        let next_id = this.terminal_command_sender.read(cx).active_document_id();
-                        this.focus_terminal_command_sender_editor(next_id, window, cx);
-                        cx.stop_propagation();
-                    },
-                    cx,
-                ))
-            });
-
-        div()
-            .h(px(36.0))
-            .flex_none()
-            .px(px(TERMINAL_SENDER_PANEL_PADDING))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .border_b_1()
-            .border_color(self.workspace_chrome_divider())
-            .when(self.window_background_preferences().is_none(), |strip| {
-                strip.bg(rgb(self.tokens.ui.bg))
-            })
-            .child(tab_list)
-            .child(task_actions)
-            .into_any_element()
-    }
-
-    fn render_terminal_command_sender_controls(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        targets: &[(TerminalCommandSenderTarget, String, TabKind)],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let interval_step = match snapshot.pacing {
-            TerminalSenderPacing::Line => TERMINAL_SENDER_INTERVAL_STEP_LINE_MS,
-            TerminalSenderPacing::Character => TERMINAL_SENDER_INTERVAL_STEP_CHARACTER_MS,
+        use oxideterm_gpui_command_sender::{ExpandedSender, SenderAction, SenderPanelFrame};
+        let owner = cx.weak_entity();
+        let frame = SenderPanelFrame {
+            tokens: self.tokens,
+            mono_font: settings_mono_font_family(self.settings_store.settings()),
+            divider: self.workspace_chrome_divider(),
+            has_background: self.window_background_preferences().is_some(),
+            current: self.terminal_command_active_target_label(cx),
+            targets: entries
+                .into_iter()
+                .map(|(target, label, _)| (target.pane_id, label))
+                .collect(),
+            groups: self
+                .terminal_broadcast_groups()
+                .iter()
+                .map(|group| (group.id, group.name.clone()))
+                .collect(),
         };
-        let status_label = self.terminal_command_sender_status_label(snapshot);
-        let progress_percent = if snapshot.total_units == 0 {
-            0.0
-        } else {
-            (snapshot.completed_units as f32 / snapshot.total_units as f32) * 100.0
-        };
-        let running = snapshot.status == TerminalCommandSenderStatus::Running;
-        let selected_target_count = targets
-            .iter()
-            .filter(|(target, _, _)| snapshot.selected_targets.contains(&target.pane_id))
-            .count();
-        let current_target_label = self.terminal_command_active_target_label(cx);
-        let status_color = match snapshot.status {
-            TerminalCommandSenderStatus::Completed => self.tokens.ui.success,
-            TerminalCommandSenderStatus::Failed => self.tokens.ui.error,
-            TerminalCommandSenderStatus::Running => self.tokens.ui.accent,
-            TerminalCommandSenderStatus::Stopped => self.tokens.ui.warning,
-            TerminalCommandSenderStatus::Idle => self.tokens.ui.text_muted,
-        };
-        let format_controls = div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .flex_wrap()
-            .child(self.render_terminal_sender_mode_control(snapshot, cx))
-            .child(self.render_terminal_sender_control_divider())
-            .child(self.render_terminal_sender_pacing_control(snapshot, cx))
-            .child(self.render_terminal_sender_control_divider())
-            .child(self.render_terminal_sender_stepper(
-                self.i18n.t("terminal.sender.interval"),
-                format!("{} ms", snapshot.interval_ms),
-                move |this, cx| {
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.adjust_interval(sender_id, -interval_step, cx);
-                    });
-                },
-                move |this, cx| {
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.adjust_interval(sender_id, interval_step, cx);
-                    });
-                },
-                cx,
-            ))
-            .child(self.render_terminal_sender_control_divider())
-            .child(self.render_terminal_sender_stepper(
-                self.i18n.t("terminal.sender.repeat"),
-                format!("{}×", snapshot.repeat_count),
-                move |this, cx| {
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.adjust_repeat_count(sender_id, -1, cx);
-                    });
-                },
-                move |this, cx| {
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.adjust_repeat_count(sender_id, 1, cx);
-                    });
-                },
-                cx,
-            ));
-
-        let target_context = (snapshot.target_scope == TerminalCommandSenderTargetScope::Current)
-            .then(|| {
-                div()
-                    .flex_none()
-                    .max_w(px(TERMINAL_SENDER_TARGET_CONTEXT_MAX_WIDTH))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(Self::render_lucide_icon(
-                        LucideIcon::Terminal,
-                        12.0,
-                        rgb(self.tokens.ui.text_muted),
-                    ))
-                    .child(div().truncate().child(current_target_label))
-                    .into_any_element()
-            });
-        let selected_targets = (snapshot.target_scope
-            == TerminalCommandSenderTargetScope::Selected)
-            .then(|| self.render_terminal_sender_target_list(snapshot, targets, cx));
-        let selected_group = (snapshot.target_scope == TerminalCommandSenderTargetScope::Group)
-            .then(|| self.render_terminal_sender_group_list(snapshot, cx));
-        let target_controls = div()
-            .w_full()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .flex_wrap()
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(self.i18n.t("terminal.sender.targets")),
-            )
-            .child(self.render_terminal_sender_scope_control(snapshot, selected_target_count, cx))
-            .when_some(target_context, |row, context| row.child(context))
-            .when_some(selected_targets, |row, target_list| {
-                row.child(
-                    div()
-                        .min_w(px(TERMINAL_SENDER_TARGET_LIST_MIN_WIDTH))
-                        .flex_1()
-                        .child(target_list),
-                )
-            })
-            .when_some(selected_group, |row, group_list| {
-                row.child(div().min_w(px(160.0)).flex_1().child(group_list))
-            })
-            .when(
-                !matches!(
-                    snapshot.target_scope,
-                    TerminalCommandSenderTargetScope::Selected
-                        | TerminalCommandSenderTargetScope::Group
-                ),
-                |row| row.child(div().flex_1().min_w(px(8.0))),
-            )
-            .when(
-                snapshot.status != TerminalCommandSenderStatus::Idle,
-                |row| {
-                    row.child(
-                        div()
-                            .flex_none()
-                            .text_size(px(11.0))
-                            .text_color(rgb(status_color))
-                            .child(status_label),
-                    )
-                    .child(
-                        monospace_datum(
-                            &self.tokens,
-                            format!(
-                                "{}/{} · {} {} · {} {}",
-                                snapshot.completed_units,
-                                snapshot.total_units,
-                                self.i18n.t("terminal.sender.accepted"),
-                                snapshot.accepted_writes,
-                                self.i18n.t("terminal.sender.skipped"),
-                                snapshot.skipped_writes
-                            ),
-                            Some(settings_mono_font_family(self.settings_store.settings())),
-                            MonospaceDatumOptions::new(MonospaceDatumTone::Muted).text_size(10.0),
-                        )
-                        .whitespace_nowrap(),
-                    )
-                },
-            )
-            .child(self.terminal_sender_run_button(sender_id, running, cx));
-
-        div()
-            .flex_none()
-            .border_t_1()
-            .border_color(self.workspace_chrome_divider())
-            .when(self.window_background_preferences().is_none(), |controls| {
-                controls.bg(rgb(self.tokens.ui.bg))
-            })
-            .when(snapshot.total_units > 0, |panel| {
-                panel.child(
-                    div()
-                        .h(px(TERMINAL_SENDER_PROGRESS_HEIGHT))
-                        .w_full()
-                        .bg(self.workspace_chrome_divider())
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative((progress_percent / 100.0).clamp(0.0, 1.0)))
-                                .bg(rgb(self.tokens.ui.accent)),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .min_h(px(40.0))
-                    .px(px(TERMINAL_SENDER_PANEL_PADDING))
-                    .py(px(4.0))
-                    .flex()
-                    .items_center()
-                    .child(format_controls),
-            )
-            .child(
-                div()
-                    .min_h(px(40.0))
-                    .px(px(TERMINAL_SENDER_PANEL_PADDING))
-                    .py(px(4.0))
-                    .border_t_1()
-                    .border_color(self.workspace_chrome_divider())
-                    .flex()
-                    .items_center()
-                    .child(target_controls),
-            )
-            .into_any_element()
-    }
-
-    fn render_terminal_sender_mode_control(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let active_index = usize::from(snapshot.input_mode == TerminalSenderInputMode::Hex);
-        let control_id = "terminal-sender-mode";
-        let previous_index = self
-            .segmented_control_user_previous_index(control_id, active_index)
-            .unwrap_or(active_index);
-        let transition_active =
-            self.segmented_control_user_transition_active(control_id, active_index);
-        let can_change = snapshot.status != TerminalCommandSenderStatus::Running;
-        let items = [TerminalSenderInputMode::Text, TerminalSenderInputMode::Hex]
-            .into_iter()
-            .enumerate()
-            .map(|(index, mode)| {
-                let label = self.i18n.t(match mode {
-                    TerminalSenderInputMode::Text => "terminal.sender.text",
-                    TerminalSenderInputMode::Hex => "terminal.sender.hex",
-                });
-                oxideterm_gpui_ui::segmented_control_item(
-                    &self.tokens,
-                    label,
-                    index == active_index,
-                )
-                .rounded_none()
-                .px(px(8.0))
-                .py(px(4.0))
-                .text_size(px(self.tokens.metrics.ui_text_xs))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        if can_change && index != active_index {
-                            this.begin_user_segmented_control_transition_from(
-                                control_id,
-                                active_index,
-                                index,
-                                cx,
-                            );
-                        }
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.set_input_mode(sender_id, mode, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-                )
-                .into_any_element()
-            })
-            .collect();
-        oxideterm_gpui_ui::segmented_control(
-            &self.tokens,
-            ("terminal-sender-mode", sender_id.0),
-            oxideterm_gpui_ui::SegmentedControlOptions::new(active_index, previous_index, 2)
-                .user_transition_active(transition_active)
-                .underline(TERMINAL_SENDER_MODE_CONTROL_WIDTH),
-            items,
-        )
-        .into_any_element()
-    }
-
-    fn render_terminal_sender_pacing_control(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let active_index = usize::from(snapshot.pacing == TerminalSenderPacing::Character);
-        let control_id = "terminal-sender-pacing";
-        let previous_index = self
-            .segmented_control_user_previous_index(control_id, active_index)
-            .unwrap_or(active_index);
-        let transition_active =
-            self.segmented_control_user_transition_active(control_id, active_index);
-        let can_change = snapshot.status != TerminalCommandSenderStatus::Running;
-        let items = [TerminalSenderPacing::Line, TerminalSenderPacing::Character]
-            .into_iter()
-            .enumerate()
-            .map(|(index, pacing)| {
-                let label = self.i18n.t(match pacing {
-                    TerminalSenderPacing::Line => "terminal.sender.by_line",
-                    TerminalSenderPacing::Character
-                        if snapshot.input_mode == TerminalSenderInputMode::Hex =>
-                    {
-                        "terminal.sender.by_byte"
+        ExpandedSender::new(
+            self.terminal_command_sender.clone(),
+            frame,
+            self.i18n.clone(),
+            move |action, w, cx| {
+                let _ = owner.update(cx, |app, cx| match action {
+                    SenderAction::Start(id) => {
+                        app.start_terminal_command_sender(id, cx);
                     }
-                    TerminalSenderPacing::Character => "terminal.sender.by_character",
+                    SenderAction::Group(id, group) => {
+                        let panes = app.resolve_terminal_broadcast_group(group, cx);
+                        app.terminal_command_sender
+                            .update(cx, |s, cx| s.set_target_group(id, group, &panes, cx));
+                    }
+                    SenderAction::FocusEditor(id) => {
+                        app.focus_terminal_command_sender_editor(id, w, cx)
+                    }
+                    SenderAction::FocusCompact => {
+                        app.clear_ime_selection();
+                        app.focus_compact_terminal_command_sender(w, cx);
+                    }
+                    SenderAction::BlurHostInput => {
+                        if app.blur_host_tools_input(cx) {
+                            cx.notify();
+                        }
+                    }
                 });
-                oxideterm_gpui_ui::segmented_control_item(
-                    &self.tokens,
-                    label,
-                    index == active_index,
-                )
-                .rounded_none()
-                .px(px(8.0))
-                .py(px(4.0))
-                .text_size(px(self.tokens.metrics.ui_text_xs))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        if can_change && index != active_index {
-                            this.begin_user_segmented_control_transition_from(
-                                control_id,
-                                active_index,
-                                index,
-                                cx,
-                            );
-                        }
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.set_pacing(sender_id, pacing, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-                )
-                .into_any_element()
-            })
-            .collect();
-        oxideterm_gpui_ui::segmented_control(
-            &self.tokens,
-            ("terminal-sender-pacing", sender_id.0),
-            oxideterm_gpui_ui::SegmentedControlOptions::new(active_index, previous_index, 2)
-                .user_transition_active(transition_active)
-                .underline(TERMINAL_SENDER_PACING_CONTROL_WIDTH),
-            items,
-        )
-        .into_any_element()
-    }
-
-    fn render_terminal_sender_scope_control(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        selected_target_count: usize,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let active_index = match snapshot.target_scope {
-            TerminalCommandSenderTargetScope::Current => 0,
-            TerminalCommandSenderTargetScope::All => 1,
-            TerminalCommandSenderTargetScope::Selected => 2,
-            TerminalCommandSenderTargetScope::Group => 3,
-        };
-        let control_id = "terminal-sender-scope";
-        let previous_index = self
-            .segmented_control_user_previous_index(control_id, active_index)
-            .unwrap_or(active_index);
-        let transition_active =
-            self.segmented_control_user_transition_active(control_id, active_index);
-        let can_change = snapshot.status != TerminalCommandSenderStatus::Running;
-        let items = [
-            TerminalCommandSenderTargetScope::Current,
-            TerminalCommandSenderTargetScope::All,
-            TerminalCommandSenderTargetScope::Selected,
-            TerminalCommandSenderTargetScope::Group,
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(index, scope)| {
-            let label = match scope {
-                TerminalCommandSenderTargetScope::Current => self.i18n.t("terminal.sender.current"),
-                TerminalCommandSenderTargetScope::All => self.i18n.t("terminal.sender.all"),
-                TerminalCommandSenderTargetScope::Selected => format!(
-                    "{} ({selected_target_count})",
-                    self.i18n.t("terminal.sender.selected")
-                ),
-                TerminalCommandSenderTargetScope::Group => format!(
-                    "{} ({selected_target_count})",
-                    self.i18n.t("terminal.sender.group")
-                ),
-            };
-            oxideterm_gpui_ui::segmented_control_item(&self.tokens, label, index == active_index)
-                .rounded_none()
-                .px(px(8.0))
-                .py(px(4.0))
-                .text_size(px(self.tokens.metrics.ui_text_xs))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        if can_change && index != active_index {
-                            this.begin_user_segmented_control_transition_from(
-                                control_id,
-                                active_index,
-                                index,
-                                cx,
-                            );
-                        }
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.set_target_scope(sender_id, scope, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-                )
-                .into_any_element()
-        })
-        .collect();
-        oxideterm_gpui_ui::segmented_control(
-            &self.tokens,
-            ("terminal-sender-scope", sender_id.0),
-            oxideterm_gpui_ui::SegmentedControlOptions::new(active_index, previous_index, 4)
-                .user_transition_active(transition_active)
-                .underline(TERMINAL_SENDER_SCOPE_CONTROL_WIDTH),
-            items,
-        )
-        .into_any_element()
-    }
-
-    fn render_terminal_sender_target_list(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        targets: &[(TerminalCommandSenderTarget, String, TabKind)],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let mut target_row = div().flex_none().flex().items_center().gap(px(4.0));
-        for (target, label, _kind) in targets {
-            let pane_id = target.pane_id;
-            let selected = snapshot.selected_targets.contains(&pane_id);
-            let options = ActionChipOptions::new()
-                .active(selected)
-                .height(24.0)
-                .radius(ButtonRadius::Sm)
-                .idle_text_tone(ActionChipTextTone::Muted);
-            target_row = target_row.child(
-                action_chip(
-                    &self.tokens,
-                    label.clone(),
-                    Some(Self::render_lucide_icon(
-                        if selected {
-                            LucideIcon::CheckSquare
-                        } else {
-                            LucideIcon::Square
-                        },
-                        12.0,
-                        action_chip_foreground(&self.tokens, options),
-                    )),
-                    options,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.toggle_selected_target(sender_id, pane_id, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-                ),
-            );
-        }
-        // The inner row retains content-sized target chips while the outer
-        // viewport owns horizontal overflow at narrow terminal widths.
-        div()
-            .w_full()
-            .overflow_x_scrollbar()
-            .child(target_row)
-            .into_any_element()
-    }
-
-    fn render_terminal_sender_group_list(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let sender_id = snapshot.id;
-        let groups = self.terminal_broadcast_groups();
-        if groups.is_empty() {
-            return div()
-                .text_size(px(self.tokens.metrics.ui_text_xs))
-                .text_color(rgb(self.tokens.ui.text_muted))
-                .child(self.i18n.t("terminal.sender.no_groups"))
-                .into_any_element();
-        }
-
-        let mut group_row = div().flex_none().flex().items_center().gap(px(4.0));
-        for group in groups {
-            let group_id = group.id;
-            let selected = snapshot.selected_group_id == Some(group_id);
-            let options = ActionChipOptions::new()
-                .active(selected)
-                .height(24.0)
-                .radius(ButtonRadius::Sm)
-                .idle_text_tone(ActionChipTextTone::Muted);
-            group_row = group_row.child(
-                action_chip(
-                    &self.tokens,
-                    group.name.clone(),
-                    Some(Self::render_lucide_icon(
-                        if selected {
-                            LucideIcon::CheckSquare
-                        } else {
-                            LucideIcon::Square
-                        },
-                        12.0,
-                        action_chip_foreground(&self.tokens, options),
-                    )),
-                    options,
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _event, _window, cx| {
-                        let targets = this.resolve_terminal_broadcast_group(group_id, cx);
-                        this.terminal_command_sender.update(cx, |sender, cx| {
-                            sender.set_target_group(sender_id, group_id, &targets, cx);
-                        });
-                        cx.stop_propagation();
-                    }),
-                ),
-            );
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(div().overflow_x_scrollbar().child(group_row))
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(self.i18n.t("terminal.sender.group_hint")),
-            )
-            .into_any_element()
-    }
-
-    fn render_terminal_sender_control_divider(&self) -> AnyElement {
-        div()
-            .w(px(1.0))
-            .h(px(18.0))
-            .flex_none()
-            .bg(self.workspace_chrome_divider())
-            .into_any_element()
-    }
-
-    fn render_terminal_sender_stepper(
-        &self,
-        label: String,
-        value: String,
-        decrement: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-        increment: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .h(px(TERMINAL_SENDER_CONTROL_HEIGHT))
-            .flex()
-            .items_center()
-            .overflow_hidden()
-            .child(
-                div()
-                    .h_full()
-                    .px(px(8.0))
-                    .flex()
-                    .items_center()
-                    .text_size(px(11.0))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(label),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .w(px(24.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|button| button.bg(rgb(self.tokens.ui.bg_hover)))
-                    .child("−")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
-                            decrement(this, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .min_w(px(56.0))
-                    .px(px(4.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(11.0))
-                    .font_family(settings_mono_font_family(self.settings_store.settings()))
-                    .child(value),
-            )
-            .child(
-                div()
-                    .h_full()
-                    .w(px(24.0))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|button| button.bg(rgb(self.tokens.ui.bg_hover)))
-                    .child("+")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _event, _window, cx| {
-                            increment(this, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
-            )
-            .into_any_element()
-    }
-
-    fn terminal_sender_run_button(
-        &self,
-        sender_id: TerminalCommandSenderId,
-        running: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let label = if running {
-            self.i18n.t("terminal.sender.stop")
-        } else {
-            self.i18n.t("terminal.sender.start")
-        };
-        oxideterm_gpui_ui::button::button_with(
-            &self.tokens,
-            label,
-            oxideterm_gpui_ui::button::ButtonOptions {
-                variant: if running {
-                    oxideterm_gpui_ui::button::ButtonVariant::Destructive
-                } else {
-                    oxideterm_gpui_ui::button::ButtonVariant::Default
-                },
-                size: oxideterm_gpui_ui::button::ButtonSize::Sm,
-                radius: oxideterm_gpui_ui::button::ButtonRadius::Md,
-                disabled: false,
             },
         )
-        .min_w(px(68.0))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _event, _window, cx| {
-                if running {
-                    this.terminal_command_sender.update(cx, |sender, cx| {
-                        sender.stop(sender_id, cx);
-                    });
-                } else {
-                    this.start_terminal_command_sender(sender_id, cx);
-                }
-                cx.stop_propagation();
-            }),
-        )
         .into_any_element()
-    }
-
-    fn terminal_command_sender_status_label(
-        &self,
-        snapshot: &TerminalCommandSenderDocumentSnapshot,
-    ) -> String {
-        if let Some(failure) = snapshot.failure {
-            return self.i18n.t(match failure {
-                TerminalCommandSenderFailure::EmptyInput => "terminal.sender.error_empty",
-                TerminalCommandSenderFailure::InvalidHex => "terminal.sender.error_hex",
-                TerminalCommandSenderFailure::NoTargets => "terminal.sender.error_targets",
-                TerminalCommandSenderFailure::TargetBusy => "terminal.sender.error_busy",
-            });
-        }
-        self.i18n.t(match snapshot.status {
-            TerminalCommandSenderStatus::Idle => "terminal.sender.idle",
-            TerminalCommandSenderStatus::Running => "terminal.sender.running",
-            TerminalCommandSenderStatus::Completed => "terminal.sender.completed",
-            TerminalCommandSenderStatus::Stopped => "terminal.sender.stopped",
-            TerminalCommandSenderStatus::Failed => "terminal.sender.failed",
-        })
     }
 
     fn terminal_command_sender_target_entries(
@@ -1281,10 +544,23 @@ impl WorkspaceApp {
             .into_iter()
             .filter_map(|entry| {
                 tab_host.panes().get(&entry.pane_id).map(|pane| {
+                    let pane = pane.downgrade();
                     (
                         TerminalCommandSenderTarget {
                             pane_id: entry.pane_id,
-                            pane: pane.downgrade(),
+                            write: std::rc::Rc::new(move |frame, cx| {
+                                use oxideterm_terminal::TerminalSenderFrame::*;
+                                pane.update(cx, |pane, cx| match frame {
+                                    TextLine(line) => pane.send_command_sender_line(line, cx),
+                                    TextChunk(text) => {
+                                        pane.send_command_sender_text_chunk(text, cx)
+                                    }
+                                    RawBytes(bytes) => {
+                                        pane.send_command_sender_raw_bytes(bytes, cx)
+                                    }
+                                })
+                                .ok()
+                            }),
                         },
                         format!("{} · #{}", entry.label, entry.pane_id.0),
                         entry.kind,
@@ -1344,8 +620,14 @@ impl WorkspaceApp {
         text: String,
         cx: &mut Context<Self>,
     ) -> TerminalCommandSenderId {
-        self.terminal_command_sender
-            .update(cx, |sender, cx| sender.replace_active_text(text, cx))
+        let was_expanded = self.terminal_command_sender.read(cx).is_expanded();
+        let sender_id = self
+            .terminal_command_sender
+            .update(cx, |sender, cx| sender.replace_active_text(text, cx));
+        if !was_expanded && self.terminal_command_sender.read(cx).is_expanded() {
+            self.cleanup_after_terminal_command_sender_expand(cx);
+        }
+        sender_id
     }
 
     pub(in crate::workspace) fn append_terminal_command_sender_text(
@@ -1354,9 +636,24 @@ impl WorkspaceApp {
         separate_with_space: bool,
         cx: &mut Context<Self>,
     ) -> TerminalCommandSenderId {
-        self.terminal_command_sender.update(cx, |sender, cx| {
+        let was_expanded = self.terminal_command_sender.read(cx).is_expanded();
+        let sender_id = self.terminal_command_sender.update(cx, |sender, cx| {
             sender.append_active_text(text, separate_with_space, cx)
-        })
+        });
+        if !was_expanded && self.terminal_command_sender.read(cx).is_expanded() {
+            self.cleanup_after_terminal_command_sender_expand(cx);
+        }
+        sender_id
+    }
+
+    pub(in crate::workspace) fn cleanup_after_terminal_command_sender_expand(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_terminal_quick_commands_panel(cx);
+        self.close_terminal_command_overlays(cx);
+        self.ime_marked_text = None;
+        self.clear_ime_selection();
     }
 
     pub(in crate::workspace) fn focus_terminal_command_sender_editor(
@@ -1365,13 +662,6 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        for control_id in [
-            "terminal-sender-mode",
-            "terminal-sender-pacing",
-            "terminal-sender-scope",
-        ] {
-            self.segmented_control_user_motion.clear(control_id);
-        }
         let editor = self
             .terminal_command_sender
             .read(cx)
@@ -1380,9 +670,28 @@ impl WorkspaceApp {
             .find(|document| document.id == sender_id)
             .map(|document| document.editor);
         if let Some(editor) = editor {
+            if self.blur_host_tools_input(cx) {
+                cx.notify();
+            }
             let focus_handle = editor.read(cx).focus_handle(cx);
             window.focus(&focus_handle, cx);
         }
+    }
+
+    pub(super) fn focus_compact_terminal_command_sender(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.blur_terminal_quick_commands_input(cx);
+        // Both inputs use the workspace FocusHandle, so GPUI cannot blur the sidebar for us.
+        if self.blur_host_tools_input(cx) {
+            cx.notify();
+        }
+        self.terminal_command_sender.update(cx, |sender, cx| {
+            sender.set_compact_focused(true, cx);
+        });
+        window.focus(&self.focus_handle, cx);
     }
 
     pub(in crate::workspace) fn focus_terminal_command_sender_input(
@@ -1391,9 +700,9 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.blur_terminal_quick_commands_input(cx);
         let expanded = self.terminal_command_sender.read(cx).is_expanded();
         if expanded {
+            self.blur_terminal_quick_commands_input(cx);
             self.focus_terminal_command_sender_editor(sender_id, window, cx);
             return;
         }
@@ -1401,10 +710,9 @@ impl WorkspaceApp {
             if !sender.is_visible() {
                 sender.toggle_visible(cx);
             }
-            sender.set_compact_focused(true, cx);
         });
         self.clear_ime_selection();
-        window.focus(&self.focus_handle, cx);
+        self.focus_compact_terminal_command_sender(window, cx);
     }
 
     pub(in crate::workspace) fn terminal_command_sender_editor_focused(
@@ -1435,17 +743,19 @@ impl WorkspaceApp {
         if !sender.compact_focused() {
             return false;
         }
-        let suggestions_open = sender.compact_suggestions_open();
+        let mode = sender.compact_suggestion_mode();
         let suggestion_highlighted = sender.compact_suggestion_highlighted();
 
         let modifiers = event.keystroke.modifiers;
         match event.keystroke.key.as_str() {
             "escape" if !modifiers.platform => {
-                if suggestions_open {
+                if mode == CompactSuggestionMode::History
+                    || !self
+                        .terminal_command_sender_compact_suggestions(&document, mode, cx)
+                        .is_empty()
+                {
                     self.terminal_command_sender.update(cx, |sender, cx| {
-                        if sender.dismiss_compact_suggestions() {
-                            cx.notify();
-                        }
+                        sender.hide_compact_suggestions(cx);
                     });
                     return true;
                 }
@@ -1457,15 +767,15 @@ impl WorkspaceApp {
                 true
             }
             "enter" if !modifiers.platform && !modifiers.shift && !modifiers.alt => {
-                if suggestions_open {
+                if let Some(index) = suggestion_highlighted {
                     let suggestions =
-                        self.terminal_command_sender_compact_history_suggestions(&document, cx);
-                    if let Some(suggestion) =
-                        suggestion_highlighted.and_then(|index| suggestions.get(index))
-                    {
+                        self.terminal_command_sender_compact_suggestions(&document, mode, cx);
+                    if let Some(suggestion) = suggestions.get(index) {
                         self.accept_terminal_command_sender_suggestion(suggestion, cx);
-                        return true;
                     }
+                    // The candidate list may have changed since it was highlighted.
+                    // Never send a command in place of the missing candidate.
+                    return true;
                 }
                 let sender_id = document.id;
                 if self.start_terminal_command_sender(sender_id, cx) {
@@ -1474,6 +784,27 @@ impl WorkspaceApp {
                     });
                     self.clear_ime_selection();
                 }
+                true
+            }
+            "enter"
+                if !modifiers.platform
+                    && !modifiers.control
+                    && !modifiers.alt
+                    && modifiers.shift =>
+            {
+                let target = WorkspaceImeTarget::TerminalCommandSenderCompact;
+                let mut draft = Zeroizing::new(
+                    self.terminal_command_sender
+                        .read(cx)
+                        .active_compact_draft()
+                        .unwrap_or_default()
+                        .to_string(),
+                );
+                let replacement_range = self.ime_selection_range_for_target(target, cx);
+                replace_utf16(&mut draft, replacement_range, "\n");
+                let sender_id =
+                    self.replace_terminal_command_sender_text(std::mem::take(&mut *draft), cx);
+                self.focus_terminal_command_sender_input(sender_id, window, cx);
                 true
             }
             "up" | "arrowup" | "down" | "arrowdown"
@@ -1488,14 +819,32 @@ impl WorkspaceApp {
                         )
                         .is_none() =>
             {
-                let suggestions =
-                    self.terminal_command_sender_compact_history_suggestions(&document, cx);
+                let move_down = matches!(event.keystroke.key.as_str(), "down" | "arrowdown");
+                // Up still opens history until the user selects a Spec candidate.
+                let mut mode = if mode == CompactSuggestionMode::Dismissed
+                    || (!move_down && suggestion_highlighted.is_none())
+                {
+                    CompactSuggestionMode::History
+                } else {
+                    mode
+                };
+                let mut suggestions =
+                    self.terminal_command_sender_compact_suggestions(&document, mode, cx);
+                if suggestions.is_empty() && mode == CompactSuggestionMode::Automatic {
+                    mode = CompactSuggestionMode::History;
+                    suggestions =
+                        self.terminal_command_sender_compact_suggestions(&document, mode, cx);
+                }
                 if suggestions.is_empty() {
                     return false;
                 }
-                let move_down = matches!(event.keystroke.key.as_str(), "down" | "arrowdown");
                 self.terminal_command_sender.update(cx, |sender, cx| {
-                    sender.move_compact_suggestion_selection(suggestions.len(), move_down, cx);
+                    sender.move_compact_suggestion_selection(
+                        suggestions.len(),
+                        move_down,
+                        mode,
+                        cx,
+                    );
                 });
                 true
             }
@@ -1505,17 +854,26 @@ impl WorkspaceApp {
                     && !modifiers.alt
                     && !modifiers.shift =>
             {
-                if suggestions_open {
-                    let suggestions =
-                        self.terminal_command_sender_compact_history_suggestions(&document, cx);
-                    if let Some(suggestion) =
-                        suggestion_highlighted.and_then(|index| suggestions.get(index))
-                    {
-                        self.accept_terminal_command_sender_suggestion(suggestion, cx);
-                        return true;
-                    }
+                if let Some(index) = suggestion_highlighted
+                    && let Some(suggestion) = self
+                        .terminal_command_sender_compact_suggestions(&document, mode, cx)
+                        .get(index)
+                {
+                    self.accept_terminal_command_sender_suggestion(suggestion, cx);
+                    return true;
                 }
-                self.accept_terminal_command_sender_ghost_text(&document, cx)
+                if self.accept_terminal_command_sender_ghost_text(&document, cx) {
+                    return true;
+                }
+                if mode == CompactSuggestionMode::Automatic
+                    && let Some(suggestion) = self
+                        .terminal_command_sender_compact_suggestions(&document, mode, cx)
+                        .first()
+                {
+                    self.accept_terminal_command_sender_suggestion(suggestion, cx);
+                    return true;
+                }
+                false
             }
             "right" | "arrowright"
                 if !modifiers.platform
@@ -1646,10 +1004,16 @@ impl WorkspaceApp {
             .map(|category| category.name.clone())
             .unwrap_or_else(|| self.i18n.t("terminal.quick_commands.all_groups"));
         let workspace = cx.entity().downgrade();
+        let selector_width = oxideterm_gpui_ui::select::estimate_select_trigger_width(
+            &self.tokens,
+            160.0,
+            260.0,
+            [label.as_str()],
+        );
         let selector =
             oxideterm_gpui_ui::select::select_trigger(&self.tokens, label.clone(), false, false)
                 .id("quick-bar-category")
-                .w(px(160.0))
+                .w(px(selector_width))
                 .h(px(28.0))
                 .flex_none()
                 .role(gpui::Role::Button)

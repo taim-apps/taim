@@ -9,17 +9,17 @@
 
 use std::path::Path;
 
-use oxideterm_ai::{
-    model_context_window_info, provider_id as ai_provider_id, provider_string as ai_provider_string,
-};
+#[cfg(not(target_family = "wasm"))]
+use oxideterm_ai::model_context_window_info;
 use oxideterm_settings::{
     DEFAULT_AI_TOOL_MAX_CALLS_PER_ROUND, DEFAULT_AI_TOOL_MAX_ROUNDS,
-    MAX_AI_TOOL_MAX_CALLS_PER_ROUND, MAX_AI_TOOL_MAX_ROUNDS, MAX_TERMINAL_FONT_WEIGHT,
-    MAX_TERMINAL_PADDING, MIN_AI_TOOL_MAX_CALLS_PER_ROUND, MIN_AI_TOOL_MAX_ROUNDS,
-    MIN_TERMINAL_FONT_WEIGHT, PersistedSettings, RECOMMENDED_FOCUS_HANDOFF_COMMANDS,
-    SettingsUpstreamProxyAuth, UpdateProxyMode, parse_terminal_session_log_content_template,
-    parse_terminal_session_log_directory_template, parse_terminal_session_log_file_name_template,
-    reindex_highlight_rules,
+    MAX_AI_TOOL_MAX_CALLS_PER_ROUND, MAX_AI_TOOL_MAX_ROUNDS, MAX_TERMINAL_CHARACTER_SPACING,
+    MAX_TERMINAL_FONT_WEIGHT, MAX_TERMINAL_PADDING, MIN_AI_TOOL_MAX_CALLS_PER_ROUND,
+    MIN_AI_TOOL_MAX_ROUNDS, MIN_TERMINAL_CHARACTER_SPACING, MIN_TERMINAL_FONT_WEIGHT,
+    MIN_TERMINAL_LINE_HEIGHT, PersistedSettings, RECOMMENDED_FOCUS_HANDOFF_COMMANDS,
+    SettingsUpstreamProxyAuth, TERMINAL_SCROLLBACK_MAX, TERMINAL_SCROLLBACK_MIN, UpdateProxyMode,
+    parse_terminal_session_log_content_template, parse_terminal_session_log_directory_template,
+    parse_terminal_session_log_file_name_template, reindex_highlight_rules,
 };
 use oxideterm_terminal_semantic::SEMANTIC_CLASSES;
 
@@ -50,6 +50,9 @@ pub fn persisted_settings_input_value(
             .autosuggest
             .history_retention_days
             .to_string(),
+        SettingsInput::TerminalCharacterSpacing => {
+            compact_decimal(settings.terminal.character_spacing)
+        }
         SettingsInput::TerminalLineHeight => compact_decimal(settings.terminal.line_height),
         SettingsInput::TerminalPaddingHorizontal => {
             settings.terminal.padding_horizontal.to_string()
@@ -116,7 +119,9 @@ pub fn persisted_settings_input_value(
             .unwrap_or_default(),
         SettingsInput::ConnectionDefaultUsername => settings.connection_defaults.username.clone(),
         SettingsInput::ConnectionDefaultPort => settings.connection_defaults.port.to_string(),
-        SettingsInput::ConnectionImportTargetGroup | SettingsInput::KnownHostsSearch => {
+        SettingsInput::ConnectionImportTargetGroup
+        | SettingsInput::ConnectionImportMasterPassword
+        | SettingsInput::KnownHostsSearch => {
             return None;
         }
         SettingsInput::NetworkProxyHost => settings
@@ -262,13 +267,15 @@ pub fn persisted_settings_input_value(
             .ai
             .providers
             .get(index)
-            .and_then(|provider| ai_provider_string(provider, "name"))
+            .and_then(|provider| provider.get("name")?.as_str())
+            .map(str::to_owned)
             .unwrap_or_default(),
         SettingsInput::AiProviderBaseUrl(index) => settings
             .ai
             .providers
             .get(index)
-            .and_then(|provider| ai_provider_string(provider, "baseUrl"))
+            .and_then(|provider| provider.get("baseUrl")?.as_str())
+            .map(str::to_owned)
             .unwrap_or_default(),
         SettingsInput::AiProviderNewModel(_) => String::new(),
         SettingsInput::AiProviderApiKey(_) => String::new(),
@@ -323,20 +330,17 @@ pub fn persisted_settings_input_value(
             .max_calls_per_round
             .unwrap_or(DEFAULT_AI_TOOL_MAX_CALLS_PER_ROUND)
             .to_string(),
-        SettingsInput::AiModelContextWindow(provider_index, model_index) => settings
-            .ai
-            .providers
-            .get(provider_index)
-            .and_then(ai_provider_id)
-            .and_then(|provider_id| {
-                let model = provider_model(settings, provider_index, model_index)?;
-                settings
-                    .ai
-                    .user_context_windows
-                    .get(&provider_id)
-                    .and_then(|windows| windows.get(&model))
-                    .and_then(serde_json::Value::as_i64)
-                    .or_else(|| {
+        SettingsInput::AiModelContextWindow(provider_index, model_index) => {
+            provider_model(settings, provider_index, model_index)
+                .and_then(|(provider_id, model)| {
+                    let value = settings
+                        .ai
+                        .user_context_windows
+                        .get(&provider_id)
+                        .and_then(|windows| windows.get(&model))
+                        .and_then(serde_json::Value::as_i64);
+                    #[cfg(not(target_family = "wasm"))]
+                    let value = value.or_else(|| {
                         Some(
                             model_context_window_info(
                                 &model,
@@ -346,10 +350,12 @@ pub fn persisted_settings_input_value(
                             )
                             .value,
                         )
-                    })
-                    .map(|value| value.to_string())
-            })
-            .unwrap_or_default(),
+                    });
+                    value
+                })
+                .map(|value| value.to_string())
+                .unwrap_or_default()
+        }
         SettingsInput::AiEmbeddingModel => settings
             .ai
             .embedding_config
@@ -447,7 +453,10 @@ pub fn apply_persisted_settings_input_draft(
             })
             .into(),
         SettingsInput::TerminalScrollback => parse_i64(draft)
-            .map(|value| settings.terminal.scrollback = value.clamp(500, 20_000))
+            .map(|value| {
+                settings.terminal.scrollback =
+                    value.clamp(TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX)
+            })
             .into(),
         SettingsInput::CommandHistoryRetention => parse_i64(draft)
             .map(|value| {
@@ -455,8 +464,16 @@ pub fn apply_persisted_settings_input_draft(
                     value.clamp(0, u32::MAX as i64) as u32
             })
             .into(),
+        SettingsInput::TerminalCharacterSpacing => parse_f64(draft)
+            .map(|value| {
+                settings.terminal.character_spacing = value.clamp(
+                    MIN_TERMINAL_CHARACTER_SPACING,
+                    MAX_TERMINAL_CHARACTER_SPACING,
+                )
+            })
+            .into(),
         SettingsInput::TerminalLineHeight => parse_f64(draft)
-            .map(|value| settings.terminal.line_height = value.clamp(0.8, 2.0))
+            .map(|value| settings.terminal.line_height = value.clamp(MIN_TERMINAL_LINE_HEIGHT, 2.0))
             .into(),
         SettingsInput::TerminalPaddingHorizontal => parse_i64(draft)
             .map(|value| {
@@ -526,9 +543,9 @@ pub fn apply_persisted_settings_input_draft(
         SettingsInput::ConnectionDefaultPort => parse_i64(draft)
             .map(|value| settings.connection_defaults.port = value.clamp(1, 65_535))
             .into(),
-        SettingsInput::ConnectionImportTargetGroup | SettingsInput::KnownHostsSearch => {
-            SettingsInputDraftApply::Unhandled
-        }
+        SettingsInput::ConnectionImportTargetGroup
+        | SettingsInput::ConnectionImportMasterPassword
+        | SettingsInput::KnownHostsSearch => SettingsInputDraftApply::Unhandled,
         SettingsInput::NetworkProxyHost => {
             edit_upstream_proxy(settings, |proxy| proxy.host = draft.trim().to_string())
         }
@@ -793,15 +810,8 @@ pub fn apply_persisted_settings_input_draft(
             })
             .into(),
         SettingsInput::AiModelContextWindow(provider_index, model_index) => {
-            let Some(provider_id) = settings
-                .ai
-                .providers
-                .get(provider_index)
-                .and_then(ai_provider_id)
+            let Some((provider_id, model)) = provider_model(settings, provider_index, model_index)
             else {
-                return SettingsInputDraftApply::Applied;
-            };
-            let Some(model) = provider_model(settings, provider_index, model_index) else {
                 return SettingsInputDraftApply::Applied;
             };
             set_ai_user_context_window(settings, &provider_id, &model, draft.trim().parse().ok());
@@ -828,16 +838,15 @@ fn provider_model(
     settings: &PersistedSettings,
     provider_index: usize,
     model_index: usize,
-) -> Option<String> {
-    settings
-        .ai
-        .providers
-        .get(provider_index)
-        .and_then(|provider| provider.get("models"))
-        .and_then(serde_json::Value::as_array)
-        .and_then(|models| models.get(model_index))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+) -> Option<(String, String)> {
+    let provider = settings.ai.providers.get(provider_index)?;
+    let id = provider.get("id")?.as_str()?;
+    let model = provider
+        .get("models")?
+        .as_array()?
+        .get(model_index)?
+        .as_str()?;
+    Some((id.to_owned(), model.to_owned()))
 }
 
 fn set_ai_provider_string(
@@ -1134,12 +1143,45 @@ mod tests {
         assert_eq!(
             apply_persisted_settings_input_draft(
                 &mut settings,
+                SettingsInput::TerminalCharacterSpacing,
+                "1.08",
+            ),
+            SettingsInputDraftApply::Applied
+        );
+        assert_eq!(settings.terminal.character_spacing, 1.08);
+        assert_eq!(
+            persisted_settings_input_value(&settings, SettingsInput::TerminalCharacterSpacing)
+                .as_deref(),
+            Some("1.08")
+        );
+
+        assert_eq!(
+            apply_persisted_settings_input_draft(
+                &mut settings,
                 SettingsInput::TerminalScrollback,
                 "99999",
             ),
             SettingsInputDraftApply::Applied
         );
-        assert_eq!(settings.terminal.scrollback, 20_000);
+        assert_eq!(settings.terminal.scrollback, 99_999);
+        assert_eq!(
+            apply_persisted_settings_input_draft(
+                &mut settings,
+                SettingsInput::TerminalScrollback,
+                "50",
+            ),
+            SettingsInputDraftApply::Applied
+        );
+        assert_eq!(settings.terminal.scrollback, TERMINAL_SCROLLBACK_MIN);
+        assert_eq!(
+            apply_persisted_settings_input_draft(
+                &mut settings,
+                SettingsInput::TerminalScrollback,
+                "999999999",
+            ),
+            SettingsInputDraftApply::Applied
+        );
+        assert_eq!(settings.terminal.scrollback, TERMINAL_SCROLLBACK_MAX);
         let original_port = settings.connection_defaults.port;
         assert_eq!(
             apply_persisted_settings_input_draft(

@@ -30,6 +30,17 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Panoramica delle funzioni di Taim" width="920">
 </p>
 
+[![Download](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
+
+[**Scarica**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
+[**Documentazione**](https://oxideterm.app) ·
+[**Registro delle modifiche**](../../.github/release-notes/stable-changelog.md) ·
+[**Segnala un problema**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
+[**Gruppo WeChat**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**Community LINUX DO**](https://linux.do/)
+
+> **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
+
 ---
 
 ## Cos’è Taim
@@ -46,6 +57,22 @@ Connessioni e dati operativi rimangono sotto il tuo controllo. Taim Copilot usa 
 
 ---
 
+<details>
+<summary><b>Memoria a confronto con Taim 1.x</b></summary>
+
+Memoria a riposo prima e dopo il passaggio da Tauri (1.x) a GPUI nativo (2.0). I dati di 1.x includono i processi WebView.
+
+| Piattaforma | 1.x (Tauri) | 2.0 (nativo) | Riduzione |
+|---|---:|---:|---:|
+| macOS | 318.7 MB | 81.3 MB | 74% |
+| Windows | 182.4 MB | 23.5 MB | 87% |
+
+![Memoria a riposo di Taim 1.x e 2.0 nei monitor dei processi](../../docs/screenshots/oxideterm-memory-comparison.png)
+
+</details>
+
+---
+
 ## Perché Taim?
 
 | Se per te conta… | Taim offre… |
@@ -57,22 +84,82 @@ Connessioni e dati operativi rimangono sotto il tuo controllo. Taim Copilot usa 
 | Stabilità della riconnessione | Grace Period verifica la vecchia connessione per 30 s prima di sostituirla, così le applicazioni TUI resistono a brevi cadute di rete |
 | SSH Rust puro e sicurezza delle credenziali | Lo stack SSH usa `russh` + `ring` senza OpenSSL/libssh2; le credenziali salvate usano il portachiavi di sistema e i pacchetti `.taim` usano ChaCha20-Poly1305 + Argon2id |
 
+
 ---
 
 ## Screenshot
 
 Le schermate mostrano i flussi di terminale, file, modifica e forwarding di Taim.
 
-<table>
-<tr>
-<td align="center"><strong>Terminale SSH + Taim Copilot AI</strong><br/><br/><img src="../../docs/screenshots/terminal/SSHTERMINAL.png" alt="Terminale SSH con Taim Copilot AI" /></td>
-<td align="center"><strong>Gestore file SFTP</strong><br/><br/><img src="../../docs/screenshots/sftp/sftp.png" alt="Gestore file SFTP a doppio pannello con coda di trasferimento" /></td>
-</tr>
-<tr>
-<td align="center"><strong>IDE integrato</strong><br/><br/><img src="../../docs/screenshots/miniIDE/miniide.png" alt="Modalità IDE integrata" /></td>
-<td align="center"><strong>Port forwarding intelligente</strong><br/><br/><img src="../../docs/screenshots/PORTFORWARD/PORTFORWARD.png" alt="Port forwarding intelligente con rilevamento automatico" /></td>
-</tr>
-</table>
+Le schermate mostrano connessioni, porte in ascolto, file e contenuti dell’editor di esempio.
+
+### Schermata iniziale
+
+Riapri una connessione salvata, apri un terminale locale o importa connessioni dalla schermata iniziale.
+
+![Schermata iniziale di Taim con connessioni salvate e azioni rapide](../../docs/screenshots/welcome.png)
+
+### Area di lavoro mista
+
+Un terminale SSH, un terminale locale, note Markdown e SFTP nella stessa scheda. Combina pagine di server diversi e del tuo computer in un massimo di 16 pannelli.
+
+![Area di lavoro a quattro pannelli con SSH, un terminale locale, note e SFTP](../../docs/screenshots/mixed-workspace.png)
+
+### Gestore delle sessioni
+
+Organizza le connessioni salvate in gruppi e importale dalla configurazione SSH o da altri client.
+
+![Gestore delle sessioni con connessioni dimostrative raggruppate](../../docs/screenshots/session-manager.png)
+
+### Terminale
+
+Una sessione SSH. La barra laterale elenca gli strumenti del server: altri terminali, SFTP, IDE e inoltro porte.
+
+![Terminale SSH con output a colori e azioni di connessione nella barra laterale](../../docs/screenshots/terminal/SSHTERMINAL.png)
+
+### File
+
+Cartelle locali e remote affiancate, con la coda dei trasferimenti sotto.
+
+![Gestore SFTP a due pannelli con coda dei trasferimenti](../../docs/screenshots/sftp/sftp.png)
+
+### IDE
+
+Apri un progetto remoto e modificane i file nelle schede.
+
+![Progetto remoto nell’IDE integrato](../../docs/screenshots/miniIDE/miniide.png)
+
+### Inoltro porte
+
+Taim elenca le porte in ascolto sul server. Inoltrale con un clic o usa un inoltro rapido per strumenti come Jupyter.
+
+![Schermata di inoltro con opzioni rapide e l’elenco delle porte in ascolto sul server](../../docs/screenshots/PORTFORWARD/PORTFORWARD.png)
+
+### Desktop remoto
+
+Apri un desktop RDP in una scheda. I controlli in basso permettono di regolare le dimensioni dello schermo o riconnettersi.
+
+![Desktop RDP nell’area di lavoro di Taim](../../docs/screenshots/rdp-desktop.png)
+
+### Gestore dei plugin
+
+Gestisci i plugin installati e sfoglia il catalogo.
+
+![Gestore dei plugin con elenco di quelli installati e filtri per categoria](../../docs/screenshots/plugin-manager.png)
+
+### Sincronizzazione cloud
+
+Controlla lo stato e la cronologia della sincronizzazione cifrata sul tuo server.
+
+![Panoramica della sincronizzazione con versioni e attività recenti di esempio](../../docs/screenshots/cloud-sync.png)
+
+<details>
+<summary><b>Guarda come modificare un file in un container Docker</b></summary>
+
+![Modifica e salvataggio di un file in un container Docker con Taim](../../docs/media/container-file-edit.gif)
+
+</details>
+
 
 ---
 
@@ -90,18 +177,186 @@ Taim mantiene connessioni, file, forwarding, strumenti host, automazione e conte
 | **CLI** | Richiede l’app desktop in esecuzione | Binario autonomo con collegamento diretto ai crate |
 | **Confine di runtime** | Wrapper desktop più runtime browser | Processo nativo senza runtime browser incorporato |
 
+
 ---
 
 ## Funzioni
 
 | Categoria | Funzioni |
 |---|---|
+| **Gestore delle sessioni e importazioni** | Cerca, ordina, raggruppa e annida le connessioni salvate con tag, colori, icone e note; importa da `~/.ssh/config` (inclusi `Match`, `ProxyJump` e `RemoteCommand`) o da SecureCRT, Xshell, Termius, MobaXterm, WindTerm, Electerm, FinalShell e XTerminal con anteprima prima del salvataggio; gli host importati restano allineati al file di configurazione, e le connessioni salvate possono essere esportate di nuovo |
+| **Versione portatile e canali di installazione** | Installer Windows per x64/ARM64 e archivi portatili `.zip`, DMG e archivi `.app` per macOS, AppImage, `.deb` e `.rpm` per Linux; le risorse della release includono firme e un `sha256sums.txt` di verifica, e le build Nix sono disponibili con `nix build .#taim` |
+| **Barra dei comandi e completamento** | Barra inferiore con input multilinea, cronologia, completamento integrato e personalizzato, comandi rapidi raggruppati e fissabili, e piegamento dei comandi che conserva il codice di uscita |
 | **Terminale e connessioni** | Shell locali, SSH, Mosh, Telnet, seriale, pannelli, modalità di input libero, registri di sessione configurabili, modalità di controllo nativa tmux -CC con layout dei pannelli e separatori trascinabili, gruppi di broadcast con nome, invio avanzato a più destinazioni, percorsi multi-hop e riconnessione stabile |
 | **File e modifica remota** | SFTP, code di trasferimento, preferiti, scritture sicure, alberi di progetto e modifica a schede |
 | **Forwarding e rete** | Forwarding locale, remoto e SOCKS5 dinamico, regole salvate e debug dei socket |
 | **Operazioni host e desktop remoto** | Monitoraggio, processi, servizi, log, porte, attività, dischi, pacchetti, container, tmux, RDP e VNC |
 | **Taim Copilot e automazione** | Provider AI propri, MCP, RAG locale, Agent Skills, azioni approvate, sincronizzazione cifrata e CLI |
 | **Estensioni e personalizzazione** | Plugin manifest-only, WASM e di processo, schede personalizzate, comandi rapidi, temi, sfondi, scorciatoie e 11 lingue |
+
+---
+
+## Dettaglio delle funzionalità
+
+Le voci segnate *(plugin)* si installano dal marketplace dei plugin nell’app.
+
+### Spazio di lavoro
+
+- Gestore sessioni con ricerca, ordinamento, gruppi, importazione/esportazione, gruppi annidati, etichette, colori, icone e note
+- Importazione da `~/.ssh/config` con blocchi `Match`, catene `ProxyJump` e `RemoteCommand`; host importati mantenuti aggiornati
+- Importazione da SecureCRT, Xshell, Termius, MobaXterm, WindTerm, Electerm, FinalShell e XTerminal (SSH), con anteprima prima del salvataggio
+- Filtri delle schede: tutte, pagine globali, terminali locali o un server; le sessioni nascoste restano attive
+- Fino a 16 pannelli per scheda combinando terminali, SFTP, IDE, inoltri, note, impostazioni e desktop remoti
+- Finestre separate: sposta una scheda in una finestra propria e riportala indietro senza interrompere le sessioni
+- Disponi 2–16 terminali aperti in una griglia senza riconnetterli
+- Tavolozza comandi per azioni e connessioni salvate, e modalità Zen per concentrarsi su una pagina
+- Profili di terminale locale con shell, cartella iniziale e icona proprie
+- Ripristino di spazio di lavoro, dimensioni, schermo intero e posizione sui monitor all’avvio
+
+### Terminale
+
+- Rilevamento delle shell locali: Unix, Prompt dei comandi, Windows PowerShell, PowerShell Core, Git Bash e Nushell
+- Pannelli con separatori trascinabili; quelli locali nuovi ereditano la cartella di lavoro
+- Ricerca con regex, maiuscole/minuscole e query multilinea, indipendente per pannello
+- Integrazione Bash, Zsh, Fish, Nushell e PowerShell: cartelle, codici di uscita e marcatori comandi, installabile sui server dall’app
+- Comprimi l’output dei comandi terminati conservandone lo stato di uscita
+- Barra comandi con inserimento su più righe, cronologia, completamento dei comandi integrato e personalizzato e comandi rapidi
+- Suggerimenti approssimati dalla cronologia e cronologia persistente per connessione opzionale
+- Modalità di digitazione libera per modificare il comando attuale con il mouse
+- Modifica gli incolli multilinea prima dell’invio, con annullamento e rimozione dei delimitatori dei blocchi di codice
+- Trigger su testo o regex: invia input, esegui comandi rapidi, avvia programmi o crea azioni cliccabili dai risultati
+- Colori semantici per output senza stile: errori, stati Git, permessi, indirizzi e date; evidenziazione per parole e regex
+- URL e percorsi cliccabili, timestamp per riga al millisecondo e indicatori di output non letto nelle schede
+- Grafica Sixel e Kitty, incluse animazioni Kitty
+- Controllo nativo `tmux -CC` con disposizione dei pannelli e separatori trascinabili
+- Gruppi di input sincronizzato e invio di testo o esadecimale con ritmo, intervalli e ripetizioni
+- Comandi rapidi con gruppi, elementi fissati, parametri testuali, a scelta o segreti e regole di visibilità per host
+- Log di sessione con modelli di nomi, limiti di dimensione e conservazione, ANSI opzionale; registrazioni `.cast` con lettore integrato
+- Copia, taglia e incolla sulle selezioni di Vim, Neovim o Emacs, localmente e nelle sessioni SSH supportate
+- Sequenze Backspace/Delete e codifiche del testo per connessione
+
+### Connessioni
+
+- Accesso SSH con password, chiavi private, certificati OpenSSH, chiavi gestite, agente SSH, richieste interattive da tastiera o Kerberos
+- Agente SSH rilevato o endpoint personalizzato (`SSH_AUTH_SOCK` su macOS/Linux, `\\.\pipe\openssh-ssh-agent` su Windows), e inoltro agente
+- Chiavi Ed25519, RSA ed ECDSA, cifratura ChaCha20-Poly1305 e AES-GCM, ordine algoritmi regolabile e compatibilità con server datati
+- Codici TOTP generati e inseriti a richieste corrispondenti, sul server o su qualsiasi host di salto
+- Chiavi FIDO (`ed25519-sk`, `ecdsa-sk`) con richieste di PIN e tocco *(plugin)*
+- Catene di host di salto con accessi separati, proxy HTTP CONNECT/SOCKS5 e ProxyCommand
+- Riconnessione con periodo di tolleranza: ripristina inoltri, riprende trasferimenti e riapre file dell’editor sulla nuova connessione
+- Connessione condivisa per server o autenticazione separata per ogni nuovo terminale
+- Inoltro X11 attendibile o non attendibile
+- Connessioni temporanee senza salvataggio e link `ssh://`, `telnet://`, `mosh://`, `rdp://` e `vnc://` che aprono l’app
+- Mosh con previsione adattiva dell’eco locale *(plugin)*
+- Telnet con negoziazione opzioni, proxy e fine riga configurabile
+- Seriale: baud, bit dati, parità, bit di stop, controllo flusso, input/output esadecimale e controlli Break, DTR e RTS
+- Terminali Bluetooth LE tramite Nordic UART Service o caratteristiche GATT personalizzate
+
+### File e trasferimenti
+
+- Gestore locale/remoto a due pannelli con preferiti, completamento percorsi e viste elenco o albero
+- Segnalibri abbinati locali/remoti per connessione
+- Coda parallela con limiti di velocità, tempo residuo, pausa, ripresa e nuovi tentativi; SFTP interrotti ripristinati in pausa dopo riavvio
+- Sovrascrivi, salta o rinomina nei conflitti, per un file o tutti
+- SFTP con ripiego automatico su SCP se manca il sottosistema SFTP
+- Connessioni SFTP autonome e trasferimenti server-server tramite l’app
+- FTP e FTPS esplicito
+- Trascina file nel terminale SSH per caricarli nella sua cartella corrente
+- `trz`/`tsz` (trzsz) e `rz`/`sz` (ZMODEM) dalla shell remota; XMODEM, YMODEM e ZMODEM sulle connessioni seriali
+- Anteprime di testo, codice, Markdown, immagini, audio, video, esadecimale e font
+- Visualizzatori PDF, SQLite, certificati e binari *(plugin)*
+- Dal terminale alla stessa cartella SFTP e invio della cartella SFTP al terminale
+
+### Editor e IDE
+
+- IDE remoto via SFTP, semplici comandi shell o agente remoto con indice simboli, completamento e controllo modifiche dei file
+- Converti un terminale inattivo in IDE con lo stesso utente, contenitore e cartella
+- Schede, albero con selezione multipla, ricerca nel progetto e sostituzione con regex e gruppi di cattura
+- File fino a 100 MiB conservando codifica, BOM e fine riga
+- Salvataggi sicuri con conflitti e salvataggio automatico opzionale al cambio scheda
+- Ripristino dei file aperti e modifiche non salvate dopo riavvio
+- Viste Git per rami, worktree, staging, cronologia, commit avanti/indietro e stati merge/rebase
+- Rilevamento ed esecuzione delle attività del progetto
+- Evidenziazione integrata per 15 linguaggi e oltre 20 aggiuntivi via plugin *(plugin)*
+- Anteprima Markdown con tabelle, formule e note a piè di pagina
+
+### Inoltro porte e rete
+
+- Inoltri locali, remoti e dinamici SOCKS5, con regole salvate avviabili con la connessione
+- Rilevamento delle porte in ascolto e inoltro con un clic
+- Tunnel SSH autonomi senza terminale, avviabili anche con l’app
+- Ripristino degli inoltri alla riconnessione; le regole fermate manualmente restano ferme
+- Proxy globale e certificati fidati del sistema, incluse CA aziendali, per le richieste dell’app
+- Topologia delle connessioni e debug occasionale dei socket
+
+### Desktop remoto
+
+- RDP e VNC con tastiera, mouse, appunti, scala e riconnessione *(plugin)*
+- RDP su più monitor con profili di qualità rete *(plugin)*
+- VNC tramite VeNCrypt TLS *(plugin)*
+- RDP e VNC tramite host di salto SSH *(plugin)*
+- Applicazioni WSLg nel visualizzatore integrato (Windows)
+
+### Strumenti host
+
+- Su macchina locale e qualsiasi server SSH
+- CPU, memoria, swap, dischi, rete, carico e latenza con grafici storici
+- Processi (segnali, pausa/ripresa, nice), servizi (systemd, launchd, BSD, Windows), attività pianificate e pacchetti; aggiornamenti e disinstallazioni winget su Windows
+- Log con preset e monitoraggio continuo, porte in ascolto con avvisi di esposizione e filesystem con avvisi di spazio insufficiente
+- Container Docker: stato, porte, avvio, arresto, riavvio e log
+- Monitoraggio GPU/NPU per NVIDIA, AMD ROCm, Hygon DCU, Huawei Ascend, Intel XPU, Moore Threads MUSA e Cambricon
+- Sessioni tmux, Zellij e Herdr: collega, crea, dividi e rinomina
+- Dashboard del pool e della matrice connessioni; latenza SSH nella barra del terminale
+
+### IA Taim Copilot
+
+- OpenAI (Responses API inclusa), Anthropic, Gemini, DeepSeek, xAI Grok, Xiaomi MiMo, Ollama o endpoint compatibili OpenAI, con regolazione dello sforzo di ragionamento
+- Contesto da terminali, file e impostazioni selezionati; strumenti per comandi, programmi interattivi, modifica file e trasferimento dati
+- Modalità sola lettura, predefinita o senza approvazione, permessi per categoria, politiche comandi e revisione aggiuntiva per azioni distruttive o credenziali
+- Immagini allegate, ramificazioni delle conversazioni, modifica messaggi e richieste successive in coda
+- Sottoagenti paralleli, attività in background e ripresa dopo interruzioni
+- Codex e Claude Code via ACP; avvio di OpenCode, Antigravity, Cursor, Grok Build, GitHub Copilot CLI, Qwen Code e Kimi CLI *(plugin)*
+- Server MCP via stdio, Streamable HTTP o SSE precedente
+- Controllo MCP esterno per usare connessioni salvate da editor e altri strumenti IA, con permessi revocabili per gruppo
+- [Agent Skills](../../docs/agent-skills.md) (`SKILL.md`) con completamento `/skill-name`
+- Note Markdown con ricerca BM25 e vettoriale HNSW, tokenizzazione CJK e diagrammi Mermaid nelle anteprime
+
+### Sicurezza
+
+- Blocco con Touch ID (macOS) o Windows Hello (Windows), mantenendo le connessioni attive
+- Password sudo/su salvate proposte alle richieste, limitate a macchina locale, connessione o schema host; TOTP opzionale per richieste in due passaggi
+- Audit con filtri, conservazione ed esportazione JSON o CSV
+- Registrazioni cifrate con riproduzione, ricerca temporale e velocità regolabile
+- Revisione dei permessi prima di attivare ogni plugin
+
+### Sincronizzazione e backup
+
+- WebDAV, archiviazione compatibile S3 (Alibaba Cloud OSS incluso), repository Git, GitHub Gist, Dropbox, OneDrive, Google Drive o HTTP JSON
+- Scegli cosa sincronizzare, unisci modifiche tra dispositivi e risolvi ogni conflitto
+- Backup per ripristino e recupero da sincronizzazioni interrotte
+- Pacchetti `.taim` cifrati per connessioni, inoltri, impostazioni, comandi rapidi e chiavi; salta, rinomina, sostituisci o unisci all’importazione
+- Modalità portatile da una cartella con archivio chiavi cifrato proprio
+- Aggiornamenti nell’app tramite canali stabile o beta
+
+### Personalizzazione
+
+- Aspetto chiaro, scuro o di sistema, temi separati per app e terminale ed editor di temi
+- Sfondi con immagini, animazioni e video; effetti di nebbia, particelle, meteore e caustiche acquatiche e pacchetti multimediali aggiuntivi *(plugin)*
+- Opacità e stili degli angoli delle finestre
+- Liste di font con caratteri CJK dedicati, legature e pesi, e tipografia separata per l’editor
+- Scala interfaccia, stile cursore, spazi interni e animazioni
+- Scorciatoie personalizzate e impostazioni ricercabili e riordinabili
+- 11 lingue di interfaccia, input IME e testo bidirezionale
+
+### Plugin
+
+| Tipo | Esecuzione | Accesso |
+|---|---|---|
+| **Manifesto** | Estensione dichiarativa | Nessuno; non esegue codice |
+| **WASM** | Wasmtime/WASI o processo ausiliario | Solo capacità autorizzate dall’host |
+| **Processo** | Normale programma locale | Accesso di un programma locale; nessuna sandbox del sistema operativo |
+
+Installa plugin di processo solo da fonti fidate. Quelli per Taim 1.x possono comparire nell’elenco, ma 2.x non li esegue.
 
 ---
 
@@ -121,10 +376,52 @@ Taim mantiene connessioni, file, forwarding, strumenti host, automazione e conte
 
 [Scarica l’ultima versione](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
 
-- macOS: scegli il file `.dmg` per Apple Silicon o Intel.
-- Windows: usa il programma di installazione x64 o ARM64.
-- Linux: scegli AppImage, `.deb` o `.rpm`.
-- Verifica i download con il file `sha256sums.txt` nella pagina della release.
+| Sistema operativo | x64 | ARM64 |
+|---|---|---|
+| **macOS** | DMG (Intel) | DMG (Apple Silicon) |
+| **Windows** | Programma di installazione (`.exe`) · Portatile (`.zip`) | Programma di installazione (`.exe`) · Portatile (`.zip`) |
+| **Linux** | AppImage · `.deb` · `.rpm` | AppImage · `.deb` · `.rpm` |
+
+La pagina della versione include archivi portatili, firme e `sha256sums.txt` per verificare il download.
+
+### macOS
+
+Se installi il DMG manualmente e Gatekeeper blocca l'app, rimuovi il flag di quarantena:
+
+```bash
+xattr -cr /Applications/Taim.app
+```
+
+### Windows
+
+Se avvii manualmente il programma di installazione `.exe` e SmartScreen mostra un avviso, scegli **Ulteriori informazioni → Esegui comunque**.
+
+### Linux
+
+```bash
+# AppImage
+chmod +x Taim_*_linux_*.AppImage && ./Taim_*_linux_*.AppImage
+
+# Debian / Ubuntu
+sudo dpkg -i Taim_*_linux_*.deb && sudo apt-get install -f
+
+# Fedora / RHEL-compatible
+sudo dnf install ./Taim_*_linux_*.rpm
+
+```
+
+### Se la finestra non viene disegnata
+
+Imposta `TAIM_RENDER_PROFILE=compatibility` nell’ambiente e riavvia Taim.
+
+### Primi passi
+
+1. Apri il **gestore sessioni** e aggiungi un server, o importa host da `~/.ssh/config`.
+2. Connettiti per aprire un terminale.
+3. Dallo stesso server, apri SFTP, inoltri o IDE.
+4. Per Taim Copilot, aggiungi un fornitore IA nelle **Impostazioni**.
+
+---
 
 Per compilare dal codice sorgente, consulta la sezione « Esegui dal codice sorgente » qui sotto.
 
@@ -247,6 +544,7 @@ trzsz continua a usare lo stream del terminale, senza porta extra o agent remoto
 
 </details>
 
+
 ---
 
 ## Eseguire dal sorgente
@@ -260,9 +558,42 @@ TAIM_RENDER_PROFILE=compatibility cargo run
 ./scripts/build/build-agent.sh
 ```
 
+### Architettura
+
+Sul desktop, interfaccia, sessioni di terminale e SSH condividono un processo Rust. L’agente remoto opzionale e i programmi ausiliari della piattaforma vengono eseguiti separatamente. L’emulatore elabora l’output del PTY o del canale SSH e GPUI lo visualizza. La versione per browser riutilizza l’emulatore, la superficie di disegno e l’interfaccia dello spazio di lavoro, ma gestisce le connessioni in modo indipendente.
+
+`NodeRouter` distribuisce connessioni dal pool DashMap `SshConnectionRegistry`. Terminali, SFTP, inoltri ed editor condividono una connessione per server salvo un terminale configurato per usarne una propria. Stati: `connecting → active → idle → link_down → reconnecting`. Se un host di salto fallisce, i server a valle passano a `link_down`. Ogni regola di inoltro ha il proprio listener. Dopo la riconnessione, le sessioni SFTP vengono riacquisite; le operazioni della vecchia connessione non vengono trasferite silenziosamente.
+
+```text
+crates/
+├── oxideterm-gpui-app/        # Desktop windows and runtime integration
+├── oxideterm-gpui-web/        # Browser workspace and transports
+├── oxideterm-gpui-shell/      # Shared workspace frame, tabs and pane layout
+├── oxideterm-gpui-terminal/   # Desktop terminal panes and session integration
+├── oxideterm-gpui-terminal-view/ # Shared canvas, input and standalone TerminalView
+├── oxideterm-terminal-emulator/  # Grid, escape-sequence parsing and snapshots
+├── oxideterm-terminal/        # Native sessions and transport I/O
+├── oxideterm-ssh/             # SSH connections, NodeRouter, jump hosts
+├── oxideterm-sftp/            # SFTP sessions and transfers
+├── oxideterm-forwarding/      # Port forwarding runtime
+├── oxideterm-gpui-ide/        # Remote IDE
+├── oxideterm-ai/              # Taim Copilot: providers, MCP, RAG
+├── oxideterm-cli/             # The taim command
+├── oxideterm-i18n/            # Locale catalogs for the 11 interface languages
+└── gpui-pre/                   # Patched copy of GPUI
+```
+
+Approfondimenti (inglese): [sviluppo](../../docs/development/README.md), [mappa dei crate](../../docs/development/crate-map.md) e [architettura](../../docs/user-guide/en/architecture.md).
+
+---
+
+Con Nix usa `nix build .#taim`, `nix run .` o `nix develop`.
+
+---
+
 ## CLI
 
-La CLI senza interfaccia `oxideterm` funziona senza avviare l’app ed è utile per automazione, CI e diagnostica.
+La CLI senza interfaccia `taim` funziona senza avviare l’app ed è utile per automazione, CI e diagnostica.
 
 ```sh
 cargo run -p oxideterm-cli -- doctor --strict
@@ -274,6 +605,26 @@ cargo run -p oxideterm-cli -- oxide export ./profile.taim --connection prod --pa
 cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 cargo run -p oxideterm-cli -- completion install zsh --force
 ```
+
+### Strumento a riga di comando
+
+Installa `taim` da **Impostazioni → Generale → CLI Companion**. Condivide la configurazione dell’app per verifiche, script e backup senza finestra, o per aprire schede da una shell. Le modifiche si pianificano con `--dry-run`, si applicano solo con `--yes` e conservano un backup reversibile.
+
+```bash
+taim terminal --cwd ~/project
+taim doctor --strict
+taim connections search prod
+taim forwards list --format json
+taim oxide export ./profile.taim --connection prod --password-stdin
+```
+
+Completamento per Bash, Zsh, Fish, PowerShell ed Elvish. La [guida CLI (inglese)](../../docs/user-guide/en/cli.md) elenca tutti i comandi.
+
+---
+
+<a id="install"></a>
+
+---
 
 ## Tecnologie
 
@@ -289,6 +640,8 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | Crittografia | ChaCha20-Poly1305 + Argon2id | AEAD + KDF ad alta intensità di memoria (256 MB) |
 | i18n | oxideterm-i18n | Caricatore integrato, 11 lingue distribuite |
 
+---
+
 ## Sicurezza
 
 | Tema | Implementazione |
@@ -302,9 +655,27 @@ cargo run -p oxideterm-cli -- completion install zsh --force
 | Chiavi host | TOFU con `~/.ssh/known_hosts`, rifiuta modifiche inattese |
 | Plugins | manifest-only, API host WASM controllata e processi locali che richiedono fiducia esplicita |
 
+## Privacy e sicurezza
+
+- Password e chiavi salvate nel portachiavi di sistema (macOS Keychain, Windows Credential Manager o libsecret su Linux). Le chiavi IA non entrano nei log.
+- I segreti in memoria vengono azzerati con zeroize al rilascio.
+- Chiavi host accettate al primo uso e confrontate con `~/.ssh/known_hosts`; i cambiamenti vengono rifiutati.
+- Il testo per i fornitori IA passa prima attraverso il mascheramento delle credenziali.
+- Registrazione disattivata per default, cifrata sul dispositivo, esclusa dal cloud e senza acquisizione di ciò che digiti.
+- Notifiche e audit disattivati per default. Attivandoli, i dati restano sul dispositivo con dettagli sensibili cifrati e coprono solo operazioni interne a Taim.
+- Pacchetti `.taim` cifrati con ChaCha20-Poly1305 e chiave Argon2id (256 MB di memoria, 4 iterazioni).
+
+---
+
+<a id="build-from-source"></a>
+
+---
+
 ## Avviso sull’uso legittimo
 
 Taim è distribuito con licenza GPL-3.0-only senza ulteriori restrizioni di licenza. Durante l’utilizzo, accedere esclusivamente a sistemi, reti e dispositivi di proprietà dell’utente o per i quali si dispone di un’autorizzazione esplicita, nel rispetto delle leggi applicabili. Non utilizzare Taim per accessi non autorizzati, interruzioni di servizi o per aggirare i controlli di accesso.
+
+---
 
 ## Contribuire
 
@@ -313,6 +684,7 @@ Sono benvenuti contributi a codice, documentazione, traduzioni, plugin, test e s
 ```sh
 cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 ```
+
 
 ---
 
@@ -328,11 +700,21 @@ Le segnalazioni di bug e le regressioni riproducibili con diagnostica oscurata h
 
 Se Taim aiuta il tuo workflow, una star GitHub, una riproduzione issue, una correzione di traduzione o un plugin aiutano il progetto a proseguire.
 
+
+---
+
+## Collegamenti
+
+- [LINUX DO](https://linux.do/)
+
+
 ---
 
 ## Licenza
 
 **GPL-3.0-only**. Le informazioni dettagliate sui componenti di terze parti sono in [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md), con ulteriori avvisi in [`NOTICE`](../../NOTICE).
+
+---
 
 ## Ringraziamenti
 

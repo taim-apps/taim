@@ -1014,7 +1014,7 @@ impl WorkspaceApp {
             cx.notify();
             return;
         };
-        let config = match self.resolve_terminal_ai_inline_config(cx) {
+        let config = match self.resolve_terminal_ai_inline_config() {
             Ok(config) => config,
             Err(message) => {
                 self.terminal.update(cx, |terminal, _cx| {
@@ -1032,7 +1032,7 @@ impl WorkspaceApp {
             requires_key: config.execution_backend != AiExecutionBackend::Backend
                 && ai_provider_chat_requires_key(&config.provider_type),
             config,
-            key_store: self.ai_entity.read(cx).key_store().clone(),
+            key_store: self.ai.state.read(cx).key_store().clone(),
             api_key_not_found: self.i18n.t("ai.model_selector.api_key_not_found"),
             failed_to_get_key: self.i18n.t("ai.model_selector.failed_to_get_api_key"),
             max_context_chars: context_max_chars.clamp(4_000, TERMINAL_GIT_AI_DIFF_MAX_CHARS),
@@ -1653,14 +1653,14 @@ mod tests {
     #[test]
     fn a_managed_not_logged_in_git_failure_keeps_its_category_for_the_workspace() {
         // 终端实体够不到登录引导入口，原始错误串必须上报给工作区判定类别。
-        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+        let outcome = oxideterm_ai::ai_failure_outcome(
             "cloud_gateway:401",
             "terminal.git.ai_commit_failed",
         );
         assert_eq!(outcome.label_key, "settings_view.ai.cloud_not_logged_in");
         assert_eq!(
             outcome.action,
-            crate::workspace::ai_failure::AiFailureAction::SignIn,
+            oxideterm_ai::AiFailureAction::SignIn,
             "Git 路径的未登录必须能驱动登录引导"
         );
     }
@@ -1669,7 +1669,7 @@ mod tests {
     fn a_git_provider_failure_never_renders_provider_text() {
         // 这条路径不走投递层，缺了投递层的脱敏，必须自己挡住 provider 原文。
         let secret = "sk-live-0123456789";
-        let outcome = crate::workspace::ai_failure::ai_failure_outcome(
+        let outcome = oxideterm_ai::ai_failure_outcome(
             &format!("upstream rejected: {secret}"),
             "terminal.git.ai_commit_failed",
         );

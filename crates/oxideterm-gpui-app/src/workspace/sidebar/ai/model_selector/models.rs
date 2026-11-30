@@ -10,7 +10,7 @@ impl WorkspaceApp {
         let settings = self.settings_store.settings();
         let model = active_model_selection(settings.ai.active_model.as_deref())?;
         if settings.ai.active_backend == AiActiveBackend::Backend {
-            let catalog = self.ai_entity.read(cx).backend_catalog()?;
+            let catalog = self.ai.state.read(cx).backend_catalog()?;
             let entry = catalog.entries().iter().find(|entry| entry.id == model)?;
             return Some((
                 cloud_ai::managed_provider_dimension(&entry.taim_platform),
@@ -35,7 +35,7 @@ impl WorkspaceApp {
         cx: &App,
     ) -> AiReasoningLevel {
         if let Some(value) = self
-            .ai_entity
+            .ai.state
             .read(cx)
             .conversation_state()
             .active_conversation()
@@ -70,7 +70,7 @@ impl WorkspaceApp {
             return None;
         }
         let selected = self.active_ai_reasoning_level(&provider_id, &provider_type, &model, cx);
-        let open = self.ai_entity.read(cx).chat_ui().reasoning_menu_open;
+        let open = self.ai.state.read(cx).chat_ui().reasoning_menu_open;
         let trigger = div()
             .flex()
             .flex_none()
@@ -101,9 +101,9 @@ impl WorkspaceApp {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _event, _window, cx| {
-                    let next_open = !this.ai_entity.read(cx).chat_ui().reasoning_menu_open;
+                    let next_open = !this.ai.state.read(cx).chat_ui().reasoning_menu_open;
                     this.close_ai_sidebar_popovers(cx);
-                    this.ai_entity.update(cx, |ai, _cx| {
+                    this.ai.state.update(cx, |ai, _cx| {
                         ai.set_chat_popover_open(AiChatPopover::Reasoning, next_open);
                     });
                     cx.stop_propagation();
@@ -296,7 +296,7 @@ impl WorkspaceApp {
             let model_for_click = model.clone();
             let provider_id = provider.id.clone();
             let highlighted = self
-                .ai_entity
+                .ai.state
                 .read(cx)
                 .model_selector_highlight()
                 .as_ref()
@@ -323,7 +323,7 @@ impl WorkspaceApp {
                     cx.listener(move |this, _event: &MouseMoveEvent, _window, cx| {
                         let next = Some((provider_id.clone(), model_for_hover.clone()));
                         if this
-                            .ai_entity
+                            .ai.state
                             .update(cx, |ai, _cx| ai.set_model_selector_highlight(next))
                         {
                             // Pointer hover and keyboard navigation share the
@@ -340,7 +340,7 @@ impl WorkspaceApp {
                             model_for_click.clone(),
                             cx,
                         );
-                        this.ai_entity.update(cx, |ai, _cx| {
+                        this.ai.state.update(cx, |ai, _cx| {
                             ai.set_model_selector_highlight(None);
                         });
                         cx.stop_propagation();
@@ -422,7 +422,7 @@ impl WorkspaceApp {
         {
             let active = Some(choice.value_id.as_str()) == selected_value_id;
             let highlighted = self
-                .ai_entity
+                .ai.state
                 .read(cx)
                 .model_selector_highlight()
                 .as_ref()
@@ -453,7 +453,7 @@ impl WorkspaceApp {
                     cx.listener(move |this, _event: &MouseMoveEvent, _window, cx| {
                         let next = Some((provider_id.clone(), choice_label.clone()));
                         if this
-                            .ai_entity
+                            .ai.state
                             .update(cx, |ai, _cx| ai.set_model_selector_highlight(next))
                         {
                             cx.notify();
@@ -469,7 +469,7 @@ impl WorkspaceApp {
                             choice_value_id.clone(),
                             cx,
                         );
-                        this.ai_entity.update(cx, |ai, _cx| {
+                        this.ai.state.update(cx, |ai, _cx| {
                             ai.set_model_selector_highlight(None);
                         });
                         cx.stop_propagation();

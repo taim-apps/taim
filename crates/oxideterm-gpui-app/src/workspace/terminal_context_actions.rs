@@ -9,12 +9,21 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn request_ssh_terminal_reconnect(
         &mut self,
         pane_id: PaneId,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(pane) = self.tab_host.read(cx).panes().get(&pane_id).cloned() else {
             return;
         };
         if !pane.read(cx).can_reconnect_ssh() {
+            return;
+        }
+        if let Some((source, target)) = self
+            .plugin_entity
+            .read(cx)
+            .discovery_terminal_target(&pane.read(cx).shared_session())
+        {
+            self.reopen_discovery_target(&source, target, window, cx);
             return;
         }
         let Some(session_id) = self
@@ -31,10 +40,27 @@ impl WorkspaceApp {
         else {
             return;
         };
-        if self.node_is_ready_for_terminal(&node_id) {
-            self.reconnect_ssh_terminal_session(session_id, &node_id, cx);
+        if !self.node_is_ready_for_terminal(&node_id)
+            && self
+                .node_router
+                .runtime_store()
+                .discovery_origin(&node_id)
+                .is_some()
+        {
+            self.reconnect_discovered_node(&node_id, window, cx);
             return;
         }
+        if self.node_is_ready_for_terminal(&node_id) {
+            if !self.allow_discovery_channel_request(&node_id, window, cx) {
+                return;
+            }
+            self.reconnect_ssh_terminal_session(session_id, &node_id, false, cx);
+            return;
+        }
+        let already_connecting = self
+            .workspace_runtime
+            .read(cx)
+            .node_has_in_flight_connection(&node_id);
         pane.update(cx, |pane, cx| pane.set_ssh_reconnect_pending(true, cx));
         self.workspace_runtime.update(cx, |runtime, cx| {
             runtime.queue_ssh_terminal_open(
@@ -51,7 +77,10 @@ impl WorkspaceApp {
                 cx,
             )
         });
-        if !self.ensure_node_connection_started(&node_id, cx) {
+        if !already_connecting && !self.ensure_node_connection_started(&node_id, cx) {
+            self.workspace_runtime.update(cx, |runtime, _cx| {
+                runtime.remove_pending_ssh_terminal_reconnect(&node_id, session_id);
+            });
             pane.update(cx, |pane, cx| pane.set_ssh_reconnect_pending(false, cx));
         }
     }
@@ -60,6 +89,7 @@ impl WorkspaceApp {
         &mut self,
         session_id: TerminalSessionId,
         node_id: &NodeId,
+        initial_discovery_channel: bool,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self
@@ -80,6 +110,10 @@ impl WorkspaceApp {
         else {
             return false;
         };
+        let active_node_connection_id = self.node_router.connection_id_for_node(node_id);
+        // Only reuse the pane's previous transport when its physical socket is still open
+        // and, for shared connections, still matches the node's current binding. Otherwise
+        // fall through to the node's freshly reconnected transport or a new dedicated one.
         let reuse_connection_id = pane
             .read(cx)
             .ssh_connection_handle()
@@ -87,14 +121,23 @@ impl WorkspaceApp {
                 matches!(
                     connection.state(),
                     ConnectionState::Active | ConnectionState::Idle
-                )
+                ) && connection.has_open_transport()
+                    && (connection.is_dedicated()
+                        || active_node_connection_id.as_deref() == Some(connection.connection_id()))
             })
             .map(|connection| connection.connection_id().to_string());
         if reuse_connection_id.is_some() && pane.read(cx).lifecycle().is_running() {
             return false;
         }
         let result = self
-            .ssh_terminal_session_config(node_id, session_id, reuse_connection_id, None, true, cx)
+            .ssh_terminal_session_config(
+                node_id,
+                session_id,
+                reuse_connection_id,
+                None,
+                !initial_discovery_channel,
+                cx,
+            )
             .and_then(|config| pane.update(cx, |pane, cx| pane.reconnect_ssh(config, cx)));
         if let Err(error) = result {
             pane.update(cx, |pane, cx| pane.set_ssh_reconnect_pending(false, cx));
@@ -106,6 +149,12 @@ impl WorkspaceApp {
             );
             return false;
         }
+        self.register_terminal_endpoint_session(
+            node_id,
+            session_id,
+            pane.read(cx).shared_session(),
+            cx,
+        );
         self.terminal.update(cx, |terminal, _| {
             terminal
                 .sync_groups_mut()
@@ -135,7 +184,7 @@ impl WorkspaceApp {
                 true
             }
             TerminalContextAction::Reconnect => {
-                self.request_ssh_terminal_reconnect(pane_id, cx);
+                self.request_ssh_terminal_reconnect(pane_id, window, cx);
                 true
             }
             TerminalContextAction::PluginTextTool => {
@@ -175,7 +224,7 @@ impl WorkspaceApp {
                 if let Some(id) = self.active_pane_id(cx) {
                     self.hide_search(id, cx);
                 }
-                if self.ai_entity.read(cx).terminal_inline_panel().open {
+                if self.ai.state.read(cx).terminal_inline_panel().open {
                     self.close_terminal_ai_inline_panel(window, cx);
                 }
                 self.close_terminal_command_overlays(cx);

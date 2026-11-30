@@ -2,11 +2,14 @@ use std::path::{Path, PathBuf};
 
 use app_store_distribution::dirs_compat as dirs;
 
-use crate::{LocalPathSegment, LocalSidebarLocation, LocalSidebarLocationKind};
+use crate::LocalPathSegment;
+#[cfg(not(target_family = "wasm"))]
+use crate::{LocalSidebarLocation, LocalSidebarLocationKind};
 
 #[cfg(target_os = "macos")]
 const MACOS_APPLICATIONS_PATH: &str = "/Applications";
 
+#[cfg(not(target_family = "wasm"))]
 pub fn home_path() -> String {
     dirs::home_dir()
         .map(|home| home.to_string_lossy().into_owned())
@@ -22,6 +25,7 @@ pub fn home_path() -> String {
         })
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn default_download_path() -> String {
     // Sandbox-aware resolution lives entirely in `dirs_compat::download_dir`:
     // - macOS + `app-store-distribution` resolves to `<host home>/Downloads`,
@@ -39,6 +43,7 @@ pub fn default_download_path() -> String {
     .into_owned()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn select_default_download_path(
     download_directory: Option<PathBuf>,
     fallback_directory: PathBuf,
@@ -51,6 +56,7 @@ fn select_default_download_path(
         .unwrap_or(fallback_directory)
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn local_sidebar_locations() -> Vec<LocalSidebarLocation> {
     let candidates = [
         (
@@ -68,6 +74,7 @@ pub fn local_sidebar_locations() -> Vec<LocalSidebarLocation> {
     sidebar_locations_from_candidates(candidates, Path::is_dir)
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn sidebar_locations_from_candidates<const N: usize>(
     candidates: [(LocalSidebarLocationKind, Option<PathBuf>); N],
     is_directory: impl Fn(&Path) -> bool,
@@ -84,6 +91,7 @@ fn sidebar_locations_from_candidates<const N: usize>(
         .collect()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn platform_applications_path() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -99,6 +107,13 @@ fn platform_applications_path() -> Option<PathBuf> {
     }
 }
 
+#[cfg(target_family = "wasm")]
+pub fn normalize_local_path(path: &str) -> String {
+    // Browser paths have no host home directory to expand.
+    path.trim().to_string()
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub fn normalize_local_path(path: &str) -> String {
     let trimmed = path.trim();
     if trimmed == "~" || trimmed == "$HOME" {
@@ -220,8 +235,13 @@ pub fn validate_local_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn unique_copy_path(path: &Path) -> PathBuf {
-    if !path.exists() {
+    unique_copy_path_with(path, Path::exists)
+}
+
+pub fn unique_copy_path_with(path: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    if !exists(path) {
         return path.to_path_buf();
     }
     let parent = path.parent().unwrap_or_else(|| Path::new(""));
@@ -233,15 +253,20 @@ pub fn unique_copy_path(path: &Path) -> PathBuf {
         .extension()
         .map(|ext| format!(".{}", ext.to_string_lossy()))
         .unwrap_or_default();
-    for index in 1..=100 {
-        let candidate = parent.join(format!("{stem} ({index}){ext}"));
-        if !candidate.exists() {
+    for index in 1usize.. {
+        let candidate = if index == 101 {
+            parent.join(format!("{stem} (copy){ext}"))
+        } else {
+            parent.join(format!("{stem} ({index}){ext}"))
+        };
+        if !exists(&candidate) {
             return candidate;
         }
     }
-    parent.join(format!("{stem} (copy){ext}"))
+    unreachable!("a finite directory always has a free suffix")
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub fn would_move_directory_into_itself(source: &Path, target: &Path) -> bool {
     let Ok(source) = source.canonicalize() else {
         return false;
@@ -257,6 +282,7 @@ pub fn would_move_directory_into_itself(source: &Path, target: &Path) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn default_download_path_uses_downloads_when_available_and_temp_otherwise() {
         for (available, expected) in [(true, "/home/alice/Downloads"), (false, "/tmp")] {
@@ -270,6 +296,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn sidebar_locations_keep_only_available_directories_in_semantic_order() {
         let existing = [
@@ -319,6 +346,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(target_family = "wasm"))]
     #[test]
     fn sidebar_locations_preserve_redirected_system_paths() {
         let redirected_desktop = PathBuf::from(r"C:\Users\alice\OneDrive\Desktop");

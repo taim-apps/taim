@@ -2,6 +2,7 @@ mod catalog;
 mod client;
 mod config;
 mod error;
+mod managed_embedding;
 #[cfg(test)]
 mod tests;
 
@@ -21,3 +22,4 @@ pub use error::{
     classify_backend_error, gateway_error_code, gateway_error_label, is_balance_insufficient,
     is_gateway_error, is_not_logged_in,
 };
+pub use managed_embedding::ManagedEmbeddingRuntime;

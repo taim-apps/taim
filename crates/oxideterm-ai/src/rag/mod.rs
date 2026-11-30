@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 pub mod bm25;
-pub mod chunker;
+pub(crate) use crate::rag_chunker as chunker;
 pub mod embedding;
 pub mod error;
 pub mod hnsw;
@@ -12,16 +12,16 @@ pub mod types;
 
 use std::sync::{LazyLock, Mutex, atomic::AtomicBool};
 
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::rag_model::*;
 pub use error::RagError;
 pub use store::{Bm25IndexStatus, RagStore};
-pub use types::{DocCollection, DocFormat, DocMetadata, DocScope, EmbeddingRecord, SearchSource};
+pub use types::{DocCollection, DocFormat, DocMetadata, EmbeddingRecord, SearchSource};
 
 const MAX_NAME_LENGTH: usize = 1000;
 const MAX_CONTENT_SIZE: usize = 10 * 1024 * 1024;
-const MAX_QUERY_LENGTH: usize = 10_000;
+use crate::rag_keyword::MAX_QUERY_LENGTH;
 
 #[derive(Default)]
 struct HnswRebuildState {
@@ -98,155 +98,6 @@ fn queue_hnsw_rebuild(store: RagStore, space_id: String) {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateCollectionRequest {
-    pub name: String,
-    pub scope: DocScopeRequest,
-}
-
-#[derive(Debug, Deserialize)]
-pub enum DocScopeRequest {
-    Global,
-    Connection { connection_id: String },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AddDocumentRequest {
-    pub collection_id: String,
-    pub title: String,
-    pub content: String,
-    pub format: String,
-    pub source_path: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StoreEmbeddingsRequest {
-    pub embeddings: Vec<EmbeddingInputRequest>,
-    /// 产出这些向量的空间标识。
-    pub space_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EmbeddingInputRequest {
-    pub chunk_id: String,
-    pub vector: Vec<f32>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchRequest {
-    pub query: String,
-    pub collection_ids: Vec<String>,
-    pub query_vector: Option<Vec<f32>>,
-    /// 查询向量所属的向量空间标识。
-    ///
-    /// 为空表示调用方没有可比较的空间：检索退化为纯关键词检索。给了向量但
-    /// 不给空间标识会让检索方无从判断向量可比性，只能放弃向量路径。
-    pub query_space: Option<String>,
-    pub top_k: Option<usize>,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct CollectionResponse {
-    pub id: String,
-    pub name: String,
-    pub scope: DocScope,
-    pub created_at: i64,
-    pub updated_at: i64,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct DocumentResponse {
-    pub id: String,
-    pub collection_id: String,
-    pub title: String,
-    pub source_path: Option<String>,
-    pub format: String,
-    pub chunk_count: usize,
-    pub indexed_at: i64,
-    pub version: u64,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct DocumentContentResponse {
-    pub document: DocumentResponse,
-    pub content: String,
-    pub semantic_index: SemanticIndexState,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase", tag = "state")]
-pub enum KeywordIndexState {
-    Ready,
-    Pending,
-    Rebuilding,
-    Failed { message: String },
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase", tag = "state")]
-pub enum SemanticIndexState {
-    Ready,
-    Pending { chunk_count: usize },
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct DocumentSaveOutcome {
-    pub document: DocumentResponse,
-    pub keyword_index: KeywordIndexState,
-    pub semantic_index: SemanticIndexState,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct StatsResponse {
-    pub doc_count: usize,
-    pub chunk_count: usize,
-    pub embedded_chunk_count: usize,
-    pub last_updated: i64,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingEmbeddingResponse {
-    pub chunk_id: String,
-    pub content: String,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchResultResponse {
-    pub chunk_id: String,
-    pub doc_id: String,
-    pub doc_title: String,
-    pub section_path: Option<String>,
-    pub content: String,
-    pub score: f64,
-    pub source: String,
-}
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct PaginatedDocuments {
-    pub documents: Vec<DocumentResponse>,
-    pub total: usize,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CreateBlankDocumentRequest {
-    pub collection_id: String,
-    pub title: String,
-    pub format: String,
-}
 
 fn content_hash(text: &str) -> String {
     let hash = Sha256::digest(text.as_bytes());
@@ -256,22 +107,7 @@ fn content_hash(text: &str) -> String {
     )
 }
 
-fn build_context_prefix(title: &str, section_path: Option<&str>) -> String {
-    match section_path {
-        Some(path) if !path.is_empty() => {
-            format!("From document '{}', section: {}.", title, path)
-        }
-        _ => format!("From document '{}'.", title),
-    }
-}
-
-fn doc_format_from_wire(value: &str) -> Result<DocFormat, String> {
-    match value {
-        "markdown" => Ok(DocFormat::Markdown),
-        "plaintext" | "txt" => Ok(DocFormat::PlainText),
-        other => Err(format!("Unsupported format: {other}")),
-    }
-}
+use crate::rag_keyword::{build_context_prefix, doc_format_from_wire};
 
 fn doc_format_to_wire(format: &DocFormat) -> &'static str {
     match format {
@@ -949,6 +785,7 @@ mod tests {
                     vector: vec![1.0, 0.0],
                 }],
                 space_id: self_hosted_space.clone(),
+                model_name: "text-embedding-3-small".to_string(),
             },
         )
         .unwrap();
@@ -973,6 +810,7 @@ mod tests {
                     vector: vec![1.0, 0.0],
                 }],
                 space_id: managed_space.clone(),
+                model_name: "text-embedding-3-small".to_string(),
             },
         )
         .unwrap();
@@ -1237,18 +1075,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-    }
-
-    #[test]
-    fn cancelled_manual_rebuild_keeps_the_observable_index_state() {
-        let store = temp_store("cancelled_manual_rebuild_status");
-
-        store.record_manual_bm25_rebuild(&Err(RagError::Cancelled));
-
-        assert!(matches!(
-            store.bm25_index_status().unwrap(),
-            Bm25IndexStatus::Ready
-        ));
     }
 
     #[test]

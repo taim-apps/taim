@@ -12,12 +12,14 @@ mod trzsz_worker;
 #[cfg(feature = "bench")]
 pub use app::TerminalPlaybackUpdateTimings;
 pub use app::{
-    SharedTerminalSession, TerminalBroadcastInputKind, TerminalContextAction, TerminalCursorAnchor,
-    TerminalCwdShellIntegrationStatus, TerminalInputBroadcaster, TerminalInputInterceptor,
-    TerminalInputInterceptorResult, TerminalKeybindings, TerminalPane, TerminalPaneEvent,
-    TerminalPluginTextAction, TerminalSearchStatus, TerminalSerialAction, TerminalSerialStatus,
-    TerminalShortcut, TerminalTelnetAction, TerminalWorkingDirectorySource,
+    LinePasteBroadcast, LinePasteBroadcastFactory, SharedTerminalSession,
+    TerminalBroadcastInputKind, TerminalClipboardImage, TerminalContextAction,
+    TerminalCursorAnchor, TerminalCwdShellIntegrationStatus, TerminalInputBroadcaster,
+    TerminalInputInterceptor, TerminalInputInterceptorResult, TerminalKeybindings, TerminalPane,
+    TerminalPaneEvent, TerminalPluginTextAction, TerminalSearchStatus, TerminalSerialAction,
+    TerminalSerialStatus, TerminalShortcut, TerminalTelnetAction, TerminalWorkingDirectorySource,
 };
+pub use app::{TerminalRenderedImage, TerminalRowTimestamp, TerminalRowTimestampStore};
 pub use background_cache::{
     BackgroundImageRenderCache, BackgroundImageTargetSize, background_display_target,
 };
@@ -26,6 +28,7 @@ pub use command_facts::{
     TerminalAutosuggestInputState, TerminalCommandFact, TerminalCommandFactStatus,
     TerminalHistoryStore,
 };
+pub use oxideterm_gpui_terminal_view::{CommandMarkAnnotation, TransientCommandHighlight};
 pub use oxideterm_terminal::TerminalOutputProcessor;
 pub use oxideterm_terminal_recording::{TerminalRecordingState, TerminalRecordingStatus};
 pub use oxideterm_terminal_semantic::SemanticShellDialect;
@@ -39,11 +42,12 @@ pub use session_log::{
 };
 pub use terminal_ui::{
     TerminalAutosuggestLabels, TerminalBackgroundFit, TerminalBackgroundPreferences,
-    TerminalCommandSelectionLabels, TerminalHighlightMatchScope, TerminalHighlightRenderMode,
-    TerminalHighlightRule, TerminalHighlightRuleSetOverride, TerminalKittyFileTransmissionLabels,
-    TerminalModemLabels, TerminalNotice, TerminalNoticeVariant, TerminalPasteLabels,
-    TerminalSerialControlLabels, TerminalSessionLogLabels, TerminalTmuxLabels,
-    TerminalToolbarActionSpec, TerminalTrzszLabels, TerminalUiPreferenceOverrides,
-    TerminalUiPreferences, TerminalUiTheme, resolved_terminal_semantic_scheme,
-    terminal_semantic_color, terminal_semantic_line_band, terminal_semantic_variant_color,
+    TerminalBellPolicy, TerminalBellStyle, TerminalCommandSelectionLabels,
+    TerminalHighlightMatchScope, TerminalHighlightRenderMode, TerminalHighlightRule,
+    TerminalHighlightRuleSetOverride, TerminalKittyFileTransmissionLabels, TerminalModemLabels,
+    TerminalNotice, TerminalNoticeVariant, TerminalPasteLabels, TerminalSerialControlLabels,
+    TerminalSessionLogLabels, TerminalTmuxLabels, TerminalToolbarActionSpec, TerminalTrzszLabels,
+    TerminalUiPreferenceOverrides, TerminalUiPreferences, TerminalUiTheme,
+    resolved_terminal_semantic_scheme, terminal_semantic_color, terminal_semantic_line_band,
+    terminal_semantic_variant_color,
 };

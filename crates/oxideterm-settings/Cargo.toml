@@ -15,16 +15,25 @@ version.workspace = true
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
-oxideterm-audit = { path = "../oxideterm-audit" }
 anyhow.workspace = true
 app-store-distribution = { path = "../app-store-distribution" }
-oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-plugin-manifest = { path = "../oxideterm-plugin-manifest" }
 oxideterm-render-policy = { path = "../oxideterm-render-policy" }
 oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+sys-locale.workspace = true
 uuid.workspace = true
+web-time.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+zeroize.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+uuid = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
 tempfile = "3.23"

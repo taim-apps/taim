@@ -33,19 +33,20 @@ const ACCOUNT_VALUE_COLUMN_MIN_WIDTH: f32 = 96.0;
 const ACCOUNT_COPY_HINT_DURATION: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl WorkspaceApp {
-    pub(in crate::workspace) fn settings_account_section(
+    /// 按 section 标识把帐号页的四张卡片路由到应用层的宿主渲染。
+    ///
+    /// 卡片需要读取登录态、订阅和额度等只有应用层持有的状态；设置视图
+    /// 只负责按页签顺序给每个 section 分派标识。
+    pub(in crate::workspace) fn render_account_section(
         &mut self,
-        section_index: usize,
+        section: SettingsSectionId,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        // 账号卡片(section 0)、订阅卡片(section 1)、AI 用量卡片(section 2)
-        // 与端到端加密卡片(section 3);越界索引直接落空,
-        // 避免 `for` 循环里渲染尾部空元素。
-        match section_index {
-            0 => self.account_card(cx),
-            1 => self.subscription_card(cx),
-            2 => self.balance_card(cx),
-            3 => self.vault_card(cx),
+        match section {
+            SettingsSectionId::AccountProfile => self.account_card(cx),
+            SettingsSectionId::AccountSubscription => self.subscription_card(cx),
+            SettingsSectionId::AccountUsage => self.balance_card(cx),
+            SettingsSectionId::AccountVault => self.vault_card(cx),
             _ => div().into_any_element(),
         }
     }

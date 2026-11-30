@@ -59,17 +59,12 @@ impl<T: TerminalSessionBackend> Fixture<T> {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_graphics(GraphicsOptions::default())
+    }
+
+    fn with_graphics(graphics: GraphicsOptions) -> Self {
         Self::with_backend(
-            |config| {
-                SshPtySession::new(
-                    config,
-                    80,
-                    24,
-                    Default::default(),
-                    TerminalEncoding::Utf8,
-                    1000,
-                )
-            },
+            |config| SshPtySession::new(config, 80, 24, graphics, TerminalEncoding::Utf8, 1000),
             |terminal| wait_until(|| terminal.shared.finished.load(Ordering::Acquire)),
         )
     }
@@ -103,7 +98,11 @@ fn wait_until(mut ready: impl FnMut() -> bool) {
 
 #[test]
 fn closed_shell_reconnect_preserves_output_and_shared_transport_after_failure() {
-    let mut fixture = Fixture::new();
+    let graphics = GraphicsOptions::default();
+    let control = graphics.kitty_file_transmission.clone();
+    let mut fixture = Fixture::with_graphics(graphics);
+    let old_prompt = control.authorization_prompt().unwrap();
+    assert!(old_prompt.resolve(true).unwrap());
     let connection = fixture.terminal.ssh_connection_handle().unwrap();
     let connection_id = connection.connection_id().to_string();
     let _runtime_guard = fixture.runtime.enter();
@@ -122,6 +121,7 @@ fn closed_shell_reconnect_preserves_output_and_shared_transport_after_failure() 
         .block_on(fixture.peer.close(fixture.channel))
         .unwrap();
     wait_until(|| !fixture.terminal.lifecycle().is_running());
+    assert!(control.authorization_prompt().is_none());
     fixture
         .terminal
         .reconnect_ssh(
@@ -177,6 +177,9 @@ fn closed_shell_reconnect_preserves_output_and_shared_transport_after_failure() 
     fixture.peer = peer;
     fixture.channel = channel;
     wait_until(|| fixture.terminal.is_interactive());
+    control.request_authorization();
+    assert!(!old_prompt.resolve(true).unwrap());
+    assert!(control.pending_authorization_prompt().is_some());
     fixture.send(b"\x1b[Hnew output\r\n");
     wait_until(|| fixture.terminal.buffer_text().contains("new output"));
     assert!(fixture.terminal.buffer_text().contains("previous output"));
@@ -248,10 +251,10 @@ fn ssh_palette_changes_rebuild_rows_and_answer_color_and_size_queries() {
     let settled = fixture.terminal.snapshot_incremental(&settled);
     assert_eq!(
         settled.lines[0].cells[0].bg,
-        crate::color::TAIM_DARK_THEME.ansi[1]
+        TerminalColor::rgb(0xff, 0x5c, 0x5c)
     );
 
-    let mut ansi = crate::color::TAIM_DARK_THEME.ansi;
+    let mut ansi = [TerminalColor::rgb(0, 0, 0); 16];
     ansi[1] = TerminalColor::rgb(0xdc, 0x32, 0x2f);
     let light = TerminalPalette::new(
         TerminalColor::rgb(0x65, 0x7b, 0x83),
@@ -327,14 +330,12 @@ fn ssh_color_scheme_reports_follow_theme_changes_only_while_subscribed() {
 
     fixture.send(b"\x1b[?2031h\x1b[?2031$p");
     expect_reply(b"\x1b[?2031;1$y");
-    let mut light = crate::color::TAIM_DARK_THEME;
+    let mut light = TerminalPalette::default();
     light.background = TerminalColor::rgb(0xfd, 0xf6, 0xe3);
     fixture.terminal.set_palette(light);
     expect_reply(b"\x1b[?997;2n");
 
-    fixture
-        .terminal
-        .set_palette(crate::color::TAIM_DARK_THEME);
+    fixture.terminal.set_palette(TerminalPalette::default());
     expect_reply(b"\x1b[?997;1n");
     // An application-owned OSC change must not masquerade as a host theme change.
     fixture.send(b"\x1b]11;#ffffff\x07\x1b[?996n\x1b[5n");
@@ -505,6 +506,7 @@ fn ssh_recording_pressure_preserves_output_and_services_input_and_close() {
                     Default::default(),
                     TerminalEncoding::Utf8,
                     100,
+                    TerminalPalette::default(),
                 )
             },
             |terminal| wait_until(|| terminal.shared.finished.load(Ordering::Acquire)),
@@ -1189,6 +1191,68 @@ fn ssh_deferred_shell_starts_after_layout_and_closes_without_stale_events() {
     terminal.shutdown();
     wait_until(|| terminal.shared.finished.load(Ordering::Acquire));
     assert!(terminal.take_events().is_empty());
+    reap_workers();
+}
+
+#[test]
+fn discovery_target_runs_its_startup_command_without_lending_a_single_terminal_to_the_ide() {
+    let mut peer = ssh_peer::SshPeer::new();
+    let mut config = peer.config.take().unwrap();
+    config.post_connect_command = Some("only-on-target".into());
+    config.discovery_origin = Some(
+        oxideterm_discovery::DiscoveryOrigin::new(
+            "inventory".into(),
+            "asset".into(),
+            uuid::Uuid::new_v4(),
+        )
+        .with_instance(
+            "prepared-asset".into(),
+            Default::default(),
+            std::sync::Arc::new(()),
+        ),
+    );
+    let config = SshSessionConfig::from(config)
+        .with_registry(
+            peer.registry.clone(),
+            ConnectionConsumer::Terminal("asset".into()),
+        )
+        .with_runtime(peer.runtime.clone())
+        .with_deferred_pty(true);
+    let mut terminal = SshPtySession::new(
+        config,
+        80,
+        24,
+        Default::default(),
+        TerminalEncoding::Utf8,
+        100,
+    );
+    wait_until(|| terminal.is_interactive());
+    terminal
+        .resize_with_cell_size(TerminalResize::new(100, 30, 8, 16))
+        .unwrap();
+    peer.ready.recv_timeout(Duration::from_secs(5)).unwrap();
+    let acquisition = terminal.acquire_shell_channel().unwrap();
+    let denied = peer
+        .runtime
+        .block_on(acquisition)
+        .unwrap()
+        .err()
+        .expect("single-terminal instance lent the IDE a shell");
+    assert_eq!(
+        denied.to_string(),
+        oxideterm_ssh::SshTransportError::CommandChannelUnavailable.to_string()
+    );
+    assert_eq!(
+        peer.input.recv_timeout(Duration::from_secs(5)).unwrap().0,
+        b"only-on-target\r"
+    );
+    terminal.write_text("manual-input").unwrap();
+    assert_eq!(
+        peer.input.recv_timeout(Duration::from_secs(5)).unwrap().0,
+        b"manual-input"
+    );
+    terminal.shutdown();
+    wait_until(|| terminal.shared.finished.load(Ordering::Acquire));
     reap_workers();
 }
 

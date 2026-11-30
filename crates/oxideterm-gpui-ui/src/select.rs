@@ -9,8 +9,61 @@ use oxideterm_theme::ThemeTokens;
 
 use crate::{
     button::tauri_focus_visible_ring,
-    menu::{menu_item_chrome, menu_surface_chrome},
+    menu::{menu_item_chrome, menu_separator, menu_surface_chrome},
 };
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BrowserFocusOrigin {
+    Keyboard,
+    Pointer,
+}
+
+impl BrowserFocusOrigin {
+    pub fn is_focus_visible(self) -> bool {
+        matches!(self, Self::Keyboard)
+    }
+}
+
+pub fn browser_focus_visible(focused: bool, origin: Option<BrowserFocusOrigin>) -> bool {
+    // Browser :focus-visible depends on both ownership and input modality:
+    // keyboard focus gets the ring, mouse focus does not.
+    focused && origin.is_some_and(BrowserFocusOrigin::is_focus_visible)
+}
+
+pub fn close_browser_trigger_select<T>(
+    open_select: &mut Option<T>,
+    focus_origin: &mut Option<BrowserFocusOrigin>,
+) -> bool {
+    let had_open_select = open_select.take().is_some();
+    if had_open_select {
+        // Release the transient input modality before the next trigger opens.
+        *focus_origin = None;
+    }
+    had_open_select
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BrowserSelectKeyDirection {
+    Previous,
+    Next,
+}
+
+pub fn browser_select_next_index(
+    current: usize,
+    option_count: usize,
+    direction: BrowserSelectKeyDirection,
+) -> usize {
+    // Radix Select clamps keyboard highlight movement at the first/last item.
+    // Keep the clamp shared so Cloud Sync, new connection, and future native
+    // selects do not each define their own arrow-key boundary behavior.
+    if option_count == 0 {
+        return 0;
+    }
+    match direction {
+        BrowserSelectKeyDirection::Previous => current.saturating_sub(1),
+        BrowserSelectKeyDirection::Next => (current + 1).min(option_count - 1),
+    }
+}
 
 const TAURI_SELECT_TRIGGER_BG_ALPHA: u32 = 0x80;
 const TAURI_INLINE_SELECT_SELECTED_BG_ALPHA: u32 = 0x1f;
@@ -80,6 +133,7 @@ pub enum SelectAnchorId {
     SettingsAppearanceFrostedGlass,
     SettingsAppearanceBackgroundOpacitySlider,
     SettingsAppearanceBackgroundBlurSlider,
+    SettingsBackgroundSurfaceOpacity,
     SettingsBackgroundReadability,
     SettingsBackgroundEffectStrength,
     SettingsBackgroundEffectSheen,
@@ -104,8 +158,10 @@ pub enum SelectAnchorId {
     SettingsSshLatencyInterval,
     SettingsTerminalBackspaceSequence,
     SettingsTerminalDeleteSequence,
+    SettingsTerminalRightClickAction,
     SettingsTerminalSessionLogFileMode,
     SettingsTerminalCursorStyle,
+    SettingsTerminalBellStyle,
     SettingsRemoteShellIntegrationMode,
     SettingsXmodemBlockSize,
     SettingsTerminalTriggerMatchMode,
@@ -123,6 +179,7 @@ pub enum SelectAnchorId {
     SettingsLocalPrivilegeTotpCredential,
     SettingsLocalPrivilegeKind,
     SettingsConnectionIdleTimeout,
+    SettingsClosedSessionRetention,
     SettingsReconnectMaxAttempts,
     SettingsReconnectBaseDelay,
     SettingsReconnectMaxDelay,
@@ -178,6 +235,8 @@ pub enum SelectAnchorId {
     NewConnectionStandaloneSftpSecondaryUpstreamProxyAuth,
     NewConnectionLocalShell,
     NewConnectionSerialPort,
+    NewConnectionContainerEngine,
+    NewConnectionContainerPodContainer,
     NewConnectionBleAdapter,
     NewConnectionSerialDataBits,
     NewConnectionSerialStopBits,
@@ -195,6 +254,12 @@ pub enum SelectAnchorId {
     NewConnectionTerminalSemanticScheme,
     NewConnectionTerminalHighlightRuleSet,
     NewConnectionTerminalSessionLogPolicy,
+    NewConnectionTerminalBellPolicy,
+    NewConnectionX11Mode,
+    NewConnectionX11Timeout,
+    NewConnectionPrimaryAction,
+    SettingsDiscoveryProvider,
+    SettingsDiscoveryChoice(usize),
     SettingsConnectionImportSource,
     SettingsConnectionImportDuplicateStrategy,
     CloudSyncBackend,
@@ -213,6 +278,7 @@ pub enum SelectAnchorId {
     RemoteDesktopResizeMenu(u64),
     SessionManagerViewMode,
     SessionManagerSort,
+    SessionManagerSidebarSort,
     SessionManagerBatchMove,
 }
 
@@ -265,6 +331,7 @@ impl SelectAnchorId {
                 | Self::SettingsLocalPrivilegeResponseMode
                 | Self::SettingsLocalPrivilegeKind
                 | Self::SettingsConnectionIdleTimeout
+                | Self::SettingsClosedSessionRetention
                 | Self::SettingsReconnectMaxAttempts
                 | Self::SettingsReconnectBaseDelay
                 | Self::SettingsReconnectMaxDelay
@@ -291,6 +358,8 @@ impl SelectAnchorId {
                 | Self::SettingsHighlightPreset
                 | Self::SettingsHighlightRenderMode(_)
                 | Self::SettingsHighlightMatchScope(_)
+                | Self::SettingsDiscoveryProvider
+                | Self::SettingsDiscoveryChoice(_)
                 | Self::SettingsConnectionImportSource
                 | Self::SettingsConnectionImportDuplicateStrategy
         )
@@ -321,6 +390,8 @@ impl SelectAnchorId {
                 | Self::NewConnectionStandaloneSftpSecondaryUpstreamProxyAuth
                 | Self::NewConnectionLocalShell
                 | Self::NewConnectionSerialPort
+                | Self::NewConnectionContainerEngine
+                | Self::NewConnectionContainerPodContainer
                 | Self::NewConnectionBleAdapter
                 | Self::NewConnectionSerialDataBits
                 | Self::NewConnectionSerialStopBits
@@ -451,6 +522,27 @@ impl Element for SelectAnchorProbe {
     }
 }
 
+/// Computes a select trigger width that respects `min_width` while expanding
+/// up to `max_width` so longer localized option labels do not truncate.
+pub fn estimate_select_trigger_width<'a>(
+    tokens: &ThemeTokens,
+    min_width: f32,
+    max_width: f32,
+    labels: impl IntoIterator<Item = &'a str>,
+) -> f32 {
+    let chrome = tokens.metrics.ui_control_padding_x * 2.0
+        + tokens.spacing.two
+        + tokens.metrics.ui_select_check_size
+        + 12.0;
+    let widest = labels
+        .into_iter()
+        .map(|label| crate::menu::estimate_text_width(label, tokens.metrics.ui_text_sm))
+        .fold(0.0_f32, f32::max);
+    (widest + chrome)
+        .ceil()
+        .clamp(min_width, max_width.max(min_width))
+}
+
 pub fn select_trigger(
     tokens: &ThemeTokens,
     value: impl Into<String>,
@@ -520,7 +612,7 @@ pub fn select_inline_trigger_chrome(
         } else {
             rgba((tokens.ui.border << 8) | TAURI_SELECT_TRIGGER_BG_ALPHA)
         })
-        .bg(rgba((tokens.ui.bg << 8) | TAURI_SELECT_TRIGGER_BG_ALPHA))
+        .bg(rgba((tokens.ui.bg_sunken << 8) | 0xd9))
         .px(px(tokens.metrics.ui_control_padding_x))
         .flex()
         .items_center()
@@ -595,7 +687,7 @@ fn select_trigger_chrome(
         .border_color(rgba(
             (tokens.ui.border << 8) | TAURI_SELECT_TRIGGER_BG_ALPHA,
         ))
-        .bg(rgba((tokens.ui.bg << 8) | TAURI_SELECT_TRIGGER_BG_ALPHA))
+        .bg(rgba((tokens.ui.bg_sunken << 8) | 0xd9))
         .px(px(tokens.metrics.ui_control_padding_x))
         .text_size(px(tokens.metrics.ui_text_sm))
         .text_color(rgb(if placeholder {
@@ -708,7 +800,18 @@ pub fn select_panel_overlay_popup_with_max_height(
 }
 
 pub fn select_option(tokens: &ThemeTokens, label: impl Into<String>, selected: bool) -> Div {
-    select_item_with_state(tokens, label, selected, false, true).cursor_pointer()
+    select_item_with_state(tokens, label.into(), selected, false, true).cursor_pointer()
+}
+
+/// Same chrome as `select_option` for rows that carry more than one text
+/// column (for example container name + image + state); the element fills the
+/// row ahead of the trailing check slot.
+pub fn select_option_element(
+    tokens: &ThemeTokens,
+    content: impl IntoElement,
+    selected: bool,
+) -> Div {
+    select_item_with_state(tokens, content, selected, false, true).cursor_pointer()
 }
 
 pub fn select_option_highlighted(
@@ -720,7 +823,7 @@ pub fn select_option_highlighted(
     // Radix SelectItem keeps keyboard highlight separate from the selected
     // checkmark. Expose that state for portal/select popups that are not using
     // the inline select row primitive.
-    select_item_with_state(tokens, label, selected, highlighted, true).cursor_pointer()
+    select_item_with_state(tokens, label.into(), selected, highlighted, true).cursor_pointer()
 }
 
 pub fn select_option_is_actionable(disabled: bool, loading: bool) -> bool {
@@ -752,12 +855,12 @@ pub fn select_content(tokens: &ThemeTokens) -> Div {
 }
 
 pub fn select_item(tokens: &ThemeTokens, label: impl Into<String>, selected: bool) -> Div {
-    select_item_with_state(tokens, label, selected, false, false)
+    select_item_with_state(tokens, label.into(), selected, false, false)
 }
 
 fn select_item_with_state(
     tokens: &ThemeTokens,
-    label: impl Into<String>,
+    content: impl IntoElement,
     selected: bool,
     highlighted: bool,
     interactive: bool,
@@ -767,7 +870,7 @@ fn select_item_with_state(
         .absolute()
         .inset_0()
         .m(px(surface_inset))
-        .rounded(px(tokens.radii.xs))
+        .rounded(px(tokens.radii.md))
         .bg(if highlighted && !selected {
             rgba((tokens.ui.bg_hover << 8) | TAURI_INLINE_SELECT_HIGHLIGHT_BG_ALPHA)
         } else if selected {
@@ -790,6 +893,7 @@ fn select_item_with_state(
     .w_full()
     .h(px(tokens.metrics.ui_control_height))
     .min_w(px(0.0))
+    .text_size(px(tokens.metrics.ui_text_sm))
     .overflow_hidden()
     .child(option_surface)
     .child(
@@ -800,9 +904,16 @@ fn select_item_with_state(
             .flex()
             .items_center()
             .justify_center()
-            .child(if selected { "✓" } else { "" }),
+            .when(selected, |slot| {
+                slot.child(
+                    svg()
+                        .path("lucide/check.svg")
+                        .size(px(tokens.metrics.ui_select_check_size - 1.0))
+                        .text_color(rgb(tokens.ui.accent)),
+                )
+            }),
     )
-    .child(label.into())
+    .child(content)
 }
 
 pub fn select_label(tokens: &ThemeTokens, label: impl Into<String>) -> Div {
@@ -817,11 +928,7 @@ pub fn select_label(tokens: &ThemeTokens, label: impl Into<String>) -> Div {
 }
 
 pub fn select_separator(tokens: &ThemeTokens) -> Div {
-    div()
-        .mx(px(-tokens.metrics.ui_menu_padding))
-        .my(px(tokens.metrics.ui_menu_padding))
-        .h(px(1.0))
-        .bg(rgb(tokens.ui.border))
+    menu_separator(tokens)
 }
 
 #[cfg(test)]

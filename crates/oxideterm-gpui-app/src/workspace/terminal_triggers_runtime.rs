@@ -165,6 +165,8 @@ impl WorkspaceApp {
             return;
         }
         let Some(trigger) = self
+            .settings_workspace
+            .read(cx)
             .terminal_triggers
             .snapshot
             .triggers
@@ -316,6 +318,8 @@ impl WorkspaceApp {
         cx: &App,
     ) -> bool {
         let globally_enabled = self
+            .settings_workspace
+            .read(cx)
             .terminal_triggers
             .snapshot
             .triggers
@@ -337,12 +341,22 @@ impl WorkspaceApp {
         trigger: &TerminalTrigger,
         cx: &App,
     ) -> bool {
+        if !self.discovery_pane_allows_target(pane_id, cx) {
+            return false;
+        }
         let is_local = self
             .tab_host
             .read(cx)
             .panes()
             .get(&pane_id)
-            .is_some_and(|pane| pane.read(cx).session_kind() == TerminalSessionKind::LocalPty);
+            .is_some_and(|pane| {
+                let pane = pane.read(cx);
+                pane.session_kind() == TerminalSessionKind::LocalPty
+                    && !self
+                        .plugin_entity
+                        .read(cx)
+                        .discovery_terminal(&pane.shared_session())
+            });
         let saved_connection = self
             .session_id_for_pane(pane_id, cx)
             .and_then(|session_id| self.terminal_saved_connection_refs.get(&session_id));
@@ -422,8 +436,15 @@ impl WorkspaceApp {
             return;
         };
         let mut snapshot = TerminalTriggersSnapshot {
-            version: self.terminal_triggers.snapshot.version,
+            version: self
+                .settings_workspace
+                .read(cx)
+                .terminal_triggers
+                .snapshot
+                .version,
             triggers: self
+                .settings_workspace
+                .read(cx)
                 .terminal_triggers
                 .snapshot
                 .triggers
@@ -435,7 +456,12 @@ impl WorkspaceApp {
                 })
                 .cloned()
                 .collect(),
-            updated_at: self.terminal_triggers.snapshot.updated_at,
+            updated_at: self
+                .settings_workspace
+                .read(cx)
+                .terminal_triggers
+                .snapshot
+                .updated_at,
         };
         // Session overrides only filter validated global rules; they never mutate persistence.
         for trigger in &mut snapshot.triggers {
@@ -604,6 +630,8 @@ impl WorkspaceApp {
                     && command.updated_at == pending.quick_command_updated_at
             });
         let current_trigger = self
+            .settings_workspace
+            .read(cx)
             .terminal_triggers
             .snapshot
             .triggers

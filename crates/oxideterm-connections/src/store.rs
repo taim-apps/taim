@@ -34,7 +34,10 @@ include!("store/privilege_sync.rs");
 include!("store/tests.rs");
 
 mod credential_sync;
+mod saved_identity;
+pub use saved_identity::SavedSshIdentity;
 mod totp;
+mod write_coordination;
 pub use credential_sync::{
     CLEARED_PROFILE_CREDENTIAL_KIND, CredentialOwner, CredentialSlot, CredentialSyncSelection,
     CredentialTarget, PROFILE_CREDENTIAL_KIND, PreparedProfileCredentials,
@@ -42,7 +45,6 @@ pub use credential_sync::{
 };
 pub use totp::{TotpBinding, TotpResolver};
 
-mod backend_local;
 mod backend_vault;
 mod migration;
 mod vault_codec;
@@ -55,7 +57,6 @@ mod vault_persistence;
 mod vault_record;
 pub mod vault_sync;
 
-pub use backend_local::LocalBackend;
 pub use backend_vault::{RawVaultRecord, VaultBackend};
 pub use migration::{MigrationOutcome, migrate_to_vault};
 pub use vault_credentials::CredentialPlacement;

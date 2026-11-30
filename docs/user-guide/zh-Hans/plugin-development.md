@@ -691,6 +691,61 @@ flowchart TB
 
 支持的设置类型是 `string`、`number`、`boolean` 和 `select`。`select` 设置必须提供 `options`，选项值必须是字符串或数字。
 
+## 背景素材包
+
+背景素材包复用现有安装器，只声明 `contributes.backgrounds`，列出素材相对于包根目录的路径：
+
+```json
+{
+  "id": "com.example.backgrounds",
+  "name": "背景素材",
+  "version": "1.0.0",
+  "engines": { "oxideterm": ">2.2.2" },
+  "tags": ["backgrounds"],
+  "contributes": { "backgrounds": ["assets/day.mp4", "assets/night.mp4"] }
+}
+```
+
+素材包不声明运行入口、权限或其他插件功能。请用 `engines.oxideterm` 排除不支持素材包的 2.2.2 宿主。
+安装时，素材复制到当前设置文件旁的 `backgrounds` 目录，便携版跟随自己的配置目录。
+安装不改变浅色或深色外观当前选择的背景；同版本重装复用已有副本，新版本添加独立素材。
+卸载素材包会保留已导入的文件，用户可以在外观素材库中删除。
+
+## 编辑器语言插件
+
+主程序保留 15 个内置语法条目：Bash、Zsh、Fish、PowerShell、JSON、YAML、TOML、Markdown、
+Dockerfile、Make、CMake、Diff、Python、Lua 和 SQL。
+另有 24 个语法条目通过语言插件提供：C、C++、C#、CSS、Common Lisp、Elixir、Go、HTML、Java、
+JavaScript、Objective-C、Perl、PHP、R、Ruby、Rust、Scala、Swift、TypeScript、TSX、Zig、Nginx、Terraform/HCL 和 Protobuf。
+Nginx 根据 `nginx.conf` 等专用文件名或 `.nginx` 扩展名识别，不覆盖通用 `.conf`。
+HCL 识别 `.tf`、`.tfvars` 和 `.hcl`，JSON 变体仍按 JSON 处理；Protobuf 识别 `.proto`。
+TypeScript 与 TSX 分别打包为独立插件。
+主程序结合内置关联与语言包声明解析文件类型。从宿主 2.2.2 起，包可为动态语言 ID 声明
+`displayName`、`grammarName`、`extensions` 和字面文件名 `fileNames`。精确文件名优先，
+扩展名选择最长匹配后缀；已有内置核心语言关联仍作为默认。已安装声明优先于兼容的市场提示。
+未安装或已禁用时，文档仍可编辑，并提供插件管理器入口。
+安装或启用后按需加载解析器；更新与禁用会刷新已打开文档的语法状态，保留文本和撤销历史。
+没有适用语言包声明覆盖时，已有 `.h` 回退关联仍选择 C++。
+
+语言包声明 `runtime.kind: "language"` 和 `contributes.language`，包含 Tree-sitter
+WebAssembly 解析器、高亮查询、各自的 SHA-256 校验值、宿主版本范围及上游许可证。
+它不使用通用 WASI 插件的宿主接口。市场仓库维护
+[固定版本的构建配方与发布流程](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/language-plugins.md)。
+每种语言在 `plugins/` 下有独立目录、版本和发布资产。
+语言插件自身采用 Apache-2.0，上游许可证单独保留；安装需要严格高于 2.2.0 且包含语言加载能力的主程序。
+
+动态声明字段与打包的嵌入语法要求宿主 2.2.2 或更高版本，使用时应在 `engines.oxideterm` 中声明该最低版本。此前已发布的语言包保留已有回退关联。
+
+`contributes.language.injections` 可在父包内打包最多八个嵌入语法。每项声明 `id`、可选的
+`grammarName`、解析器、高亮查询和父语法选择查询，并为三个文件分别提供 SHA-256。选择查询
+必须捕获 `injection.content`。子解析与高亮限定在所选区域内，编辑后仍使用原文档字节坐标。
+嵌入语法不注册独立文件关联，也不要求单独安装子语言包。每份文档管理自己的嵌入解析状态与取消。
+
+实现参考：[清单类型](../../../crates/oxideterm-plugin-manifest/src/manifest.rs)、
+[文件匹配](../../../crates/oxideterm-gpui-editor/src/languages.rs)与
+[校验后的语法加载](../../../crates/oxideterm-editor-syntax/src/plugin.rs)。
+
+
 ## 进程运行时插件
 
 进程插件是插件目录内的可执行文件。宿主通过 stdin/stdout 启动它，并交换换行分隔的 JSON 协议帧。
@@ -1090,6 +1145,17 @@ com.example.native-dashboard/
 - 使用类似 semver 的版本，便于更新检查比较。
 - 除非入口本身可移植，否则运行时二进制应按平台分发。
 
+插件市场保留每个发布版本的宿主范围和各平台安装包，选择当前可用的最高版本。
+更高版本不兼容时单独说明要求，保留当前插件。安装和启动都会检查清单中的兼容范围，
+应用升级和降级后同样生效。不兼容插件保留文件与设置，但停止加载。
+启动激活前会刷新官方目录并缓存，离线时读取缓存；有记录的兼容性纠错优先于包内声明，
+但不会改写安装包。未收录且未声明范围的旧安装包仍允许使用；旧版主应用不会因此自动获得兼容检查。
+目录格式和发布流程见[发布指南](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/PUBLISHING.md)。
+
+如果宿主范围只写了稳定版本，预发行版按主版本号、次版本号和修订号判断。
+例如，`2.3.4-beta.1` 满足 `>2.2.0`，但不满足 `<2.3.4`。
+如果范围明确写了预发行版本，就按语义化版本的预发行匹配规则比较完整版本号。
+
 开发时：
 
 1. 将插件目录复制到 `<config-dir>/plugins/`。
@@ -1408,6 +1474,19 @@ interface NativePluginDeclarativeUiControl {
 `componentVersion` 省略时默认为 `1`，但插件应明确声明它，以便将来协商组件变化。
 
 ## 宿主 API 参考
+
+只选完成任务需要的接口。只展示数量的面板，不必读取底层记录。
+
+| 宿主接口 | 权限 | 结果 |
+|---|---|---|
+| `app.getSettingsSummary` | 基础读取 | 仅返回允许公开的设置摘要。 |
+| `eventLog.getSummary` | 基础读取 | 返回事件数量，不含事件内容或来源。 |
+| `forward.getSummary` / `transfers.getSummary` | 基础读取 | 返回规则或传输状态的数量，不含网络端点、文件路径或错误详情。 |
+| `ui.notify` | `ui.write` | 显示通知，不向会话发送输入。 |
+| `terminal.writeLocal` | `terminal.write` | 将 `text` 显示在指定的 `terminalId` 中；省略时用当前终端。不发送到传输通道，也不写入会话日志。 |
+| `toolbar.reportActionState` | `ui.write` | 对指定的 `actionId` 和数字 `paneId` 报告解析后的 `stateId`。 |
+
+[宿主接口目录](../../../crates/oxideterm-plugin-host-api/src/catalog.rs)列出了每个直接调用的访问级别与所需权限。
 
 所有宿主 API 使用同一种调用结构：
 

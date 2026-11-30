@@ -153,82 +153,16 @@ pub struct BackendPlatformGroup {
 
 /// 网关错误码；码值与 `ruoyi-pro` 的 `module/ai/enums/ErrorCodeConstants.java` 逐条对齐，
 /// 改一侧必须同步另一侧。
-pub mod backend_error_code {
-    /// `MODEL_NOT_EXISTS`：模型不存在、协议族与端点不符，或缺少 `taim_model_id`。
-    pub const MODEL_NOT_EXISTS: i64 = 1_040_001_000;
-    /// `API_KEY_DISABLE`：模型的密钥缺失或已禁用。
-    pub const API_KEY_DISABLE: i64 = 1_040_000_001;
-    /// `CLOUD_API_KEY_URL_MISSING`：密钥未配置服务地址。
-    pub const CLOUD_API_KEY_URL_MISSING: i64 = 1_040_012_000;
-    /// `CLOUD_API_KEY_URL_INVALID`：密钥服务地址不合法，已拒绝转发。
-    pub const CLOUD_API_KEY_URL_INVALID: i64 = 1_040_012_001;
-    /// `CLOUD_UPSTREAM_ERROR`：provider 建连失败或中断。
-    pub const CLOUD_UPSTREAM_ERROR: i64 = 1_040_012_002;
-    /// `CLOUD_PROVIDER_UNAUTHORIZED`：provider 回 401，由网关封装为后端信封。
-    /// 不是会话失效：provider 密钥问题不能引导用户重新登录。
-    pub const CLOUD_PROVIDER_UNAUTHORIZED: i64 = 1_040_012_003;
-    /// `CLOUD_PROVIDER_FORBIDDEN`：provider 回 403，由网关封装。
-    pub const CLOUD_PROVIDER_FORBIDDEN: i64 = 1_040_012_004;
-    /// `CLOUD_PROVIDER_RATE_LIMITED`：provider 回 429，由网关封装。
-    pub const CLOUD_PROVIDER_RATE_LIMITED: i64 = 1_040_012_005;
-    /// `CLOUD_PROVIDER_BAD_REQUEST`：provider 回其它 4xx，由网关封装。
-    pub const CLOUD_PROVIDER_BAD_REQUEST: i64 = 1_040_012_006;
-    /// `CLOUD_PROVIDER_ERROR`：provider 回 5xx，由网关封装。
-    pub const CLOUD_PROVIDER_ERROR: i64 = 1_040_012_007;
-    /// `BALANCE_INSUFFICIENT`：任一币种账户的可用余额为 0，请求被拒绝、未转发给 provider。
-    pub const BALANCE_INSUFFICIENT: i64 = 1_040_016_003;
-    /// `BALANCE_PRICING_RATE_MISSING`：计价币种缺少可用汇率，请求被拒绝、未转发给 provider。
-    pub const BALANCE_PRICING_RATE_MISSING: i64 = 1_040_016_004;
-    /// `UNAUTHORIZED`：全局错误码（`yudao-framework/yudao-common/.../GlobalErrorCodeConstants.java`）。
-    /// 流式路径（对话透传、向量透传）未登录时后端回此码且 HTTP 状态仍是 200。
-    /// 目录端点已免登录，不会再回此码。
-    pub const UNAUTHORIZED: i64 = 401;
-}
+///
+/// 错误码与文案映射已下沉到 `oxideterm-ai`：agent 运行记录由该 crate 写入，
+/// 脱敏必须发生在写入点上，这里只做转发。
+pub use oxideterm_ai::backend_error_code;
 
 /// 已知网关错误码对应的固定文案键；未登记的码由调用方给兜底键。
 ///
-/// 映射表放在 `cloud-ai` 侧，因为错误分类属于网关协议的一部分；前端只认键不认后端 `msg`。
-pub fn backend_error_label(code: i64) -> Option<&'static str> {
-    match code {
-        backend_error_code::MODEL_NOT_EXISTS => Some("settings_view.ai.cloud_model_not_found"),
-        backend_error_code::API_KEY_DISABLE => Some("settings_view.ai.cloud_api_key_disabled"),
-        backend_error_code::CLOUD_API_KEY_URL_MISSING => {
-            Some("settings_view.ai.cloud_api_key_url_missing")
-        }
-        backend_error_code::CLOUD_API_KEY_URL_INVALID => {
-            Some("settings_view.ai.cloud_api_key_url_invalid")
-        }
-        backend_error_code::CLOUD_UPSTREAM_ERROR => Some("settings_view.ai.cloud_upstream_error"),
-        // provider 失败由网关封装为后端信封：只展示固定文案，不引导登录。
-        // provider 的 401 是 provider 侧密钥问题，与用户会话无关。
-        backend_error_code::CLOUD_PROVIDER_UNAUTHORIZED => {
-            Some("settings_view.ai.cloud_provider_unauthorized")
-        }
-        backend_error_code::CLOUD_PROVIDER_FORBIDDEN => {
-            Some("settings_view.ai.cloud_provider_forbidden")
-        }
-        backend_error_code::CLOUD_PROVIDER_RATE_LIMITED => {
-            Some("settings_view.ai.cloud_provider_rate_limited")
-        }
-        backend_error_code::CLOUD_PROVIDER_BAD_REQUEST => {
-            Some("settings_view.ai.cloud_provider_bad_request")
-        }
-        backend_error_code::CLOUD_PROVIDER_ERROR => {
-            Some("settings_view.ai.cloud_provider_error")
-        }
-        // 余额不足的文案要指向充值动作：被拒绝的只是当次请求，会话没有被终结。
-        backend_error_code::BALANCE_INSUFFICIENT => {
-            Some("settings_view.ai.cloud_balance_insufficient")
-        }
-        backend_error_code::BALANCE_PRICING_RATE_MISSING => {
-            Some("settings_view.ai.cloud_balance_rate_missing")
-        }
-        // 未登录是流式路径的会话失效：透传与向量透传未登录时后端回全局 401
-        // 且 HTTP 状态仍是 200。目录端点已免登录，不会再回此码。
-        backend_error_code::UNAUTHORIZED => Some("settings_view.ai.cloud_not_logged_in"),
-        _ => None,
-    }
-}
+/// 映射表放在 `oxideterm-ai` 侧，因为错误分类属于网关协议的一部分；前端只认键不认后端 `msg`。
+pub use oxideterm_ai::backend_error_label;
+
 
 #[derive(Debug, thiserror::Error)]
 pub enum CloudAiError {

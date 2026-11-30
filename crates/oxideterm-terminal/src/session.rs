@@ -247,6 +247,7 @@ include!("session/mosh.rs");
 include!("session/raw_stream.rs");
 include!("session/serial.rs");
 include!("session/ble.rs");
+include!("session/docker_exec.rs");
 
 #[cfg(test)]
 mod tests {
@@ -269,6 +270,7 @@ mod tests {
         let (worker_tx, events) = crate::backpressure::byte_bounded_channel(1024);
         let worker = run_telnet_worker(
             TelnetSessionConfig {
+                pre_connect_command: None,
                 line_endings: Default::default(),
                 host: "telnet.invalid".into(),
                 port: 2323,

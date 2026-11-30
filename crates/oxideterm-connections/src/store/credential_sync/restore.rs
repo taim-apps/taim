@@ -315,6 +315,17 @@ impl ConnectionStore {
                 prepared.summary.skipped += 1;
                 continue;
             }
+            // Configuration takes precedence over an older password in a separate secret bundle.
+            if secret.kind != CLEARED_PROFILE_CREDENTIAL_KIND
+                && target.slot == CredentialSlot::Primary
+                && let CredentialOwner::RemoteDesktop(id) = &target.owner
+                && self
+                    .get_remote_desktop_profile(id)
+                    .is_some_and(|profile| profile.empty_password)
+            {
+                prepared.summary.skipped += 1;
+                continue;
+            }
             if secret.kind == CLEARED_PROFILE_CREDENTIAL_KIND && !secret.secret.is_empty() {
                 bail!("Credential deletion must not contain a value");
             }
@@ -370,6 +381,9 @@ impl ConnectionStore {
                     prepared.stale.push(old);
                 }
                 update_reference(&mut next_data, &target, reference, &mut next_global)?;
+                if let CredentialOwner::Connection(id) = &target.owner {
+                    next_data.rotate_ssh_identity(id);
+                }
                 next_data
                     .cleared_credentials
                     .retain(|entry| entry != &target);
@@ -415,13 +429,10 @@ impl ConnectionStore {
         &mut self,
         prepared: &mut PreparedProfileCredentials,
     ) -> Result<()> {
+        let active = self.credential_reference_ids();
         for reference in &prepared.stale {
             // Retain a shared slot if another profile still owns it.
-            if !self
-                .credential_bindings(None)
-                .iter()
-                .any(|binding| binding.reference == Some(reference.as_str()))
-            {
+            if !active.contains(reference) {
                 self.delete_or_queue_connection_keychain_entry(reference.clone())?;
             }
         }

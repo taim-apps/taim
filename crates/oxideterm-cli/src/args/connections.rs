@@ -10,7 +10,7 @@ use super::{JsonArgs, WriteArgs};
     long_about = "Inspect and manage saved SSH connections and groups. Export and diagnostics output omit credential values; write commands default to dry-run unless confirmed with --yes."
 )]
 #[command(
-    after_help = "Examples:\n  taim connections list\n  taim connections search prod --json\n  taim connections open prod\n  taim connections create --spec ./connection.json --dry-run\n  taim connections rename prod production --yes\n  taim connections export --format raw-safe --json"
+    after_help = "Examples:\n  taim connections list\n  taim connections search prod --json\n  taim connections open prod\n  taim connections create --spec ./connection.json --dry-run\n  taim connections rename prod production --yes\n  taim connections export --format raw-safe --json\n  taim connections export --format ssh-config --output ./oxideterm_ssh_config"
 )]
 pub struct ConnectionsCommand {
     #[command(subcommand)]
@@ -179,6 +179,8 @@ pub struct ConnectionDirectArgs {
     pub legacy_ssh_compatibility: Option<bool>,
     #[arg(long, help = "Command to run after connecting")]
     pub post_connect_command: Option<String>,
+    #[arg(long, help = "Local command to run before connecting")]
+    pub pre_connect_command: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, ValueEnum)]
@@ -333,6 +335,13 @@ pub struct ConnectionsGroupRenameArgs {
 pub struct ConnectionsExportArgs {
     #[arg(long, value_enum, default_value_t = ConnectionsExportFormat::Sync, help = "Export format")]
     pub format: ConnectionsExportFormat,
+    #[arg(
+        short = 'o',
+        long = "output",
+        value_name = "PATH",
+        help = "Write exported output to a standalone file instead of stdout"
+    )]
+    pub output: Option<String>,
     #[arg(long, help = "Print machine-readable JSON output")]
     pub json: bool,
 }
@@ -350,6 +359,7 @@ pub struct ConnectionsDiffArgs {
 pub enum ConnectionsExportFormat {
     Sync,
     RawSafe,
+    SshConfig,
 }
 
 #[derive(Debug, Args)]

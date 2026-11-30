@@ -3,7 +3,7 @@
 
 use crate::text::{check_size, decode_file};
 use oxideterm_ide_core::{MAX_EDITABLE_FILE_SIZE, TextFileFormat};
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, pin::Pin};
 
 use futures_util::future::join_all;
 use oxideterm_backend_classification::{
@@ -15,10 +15,8 @@ use oxideterm_ide_core::{
     IdeProjectInfo, SavedFileVersion, WriteMode,
 };
 use oxideterm_sftp::{FileInfo, FileType, ListFilter, PreviewContent, SftpError, SftpSession};
-use oxideterm_ssh::{NodeId, NodeRouter, RouteError};
-use tokio::sync::Mutex;
+use oxideterm_ssh::{NodeId, NodeRouter, RouteError, RoutedSftpSession as SharedSftp};
 
-type SharedSftp = Arc<Mutex<SftpSession>>;
 type IdeOperationFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, IdeFileError>> + Send + 'a>>;
 
 #[derive(Clone, Debug)]
@@ -544,6 +542,7 @@ fn file_tree_entry(node_id: &NodeId, entry: FileInfo) -> FileTreeEntry {
     let version = version_from_remote(&entry);
     FileTreeEntry {
         location: IdeLocation::remote(node_id.0.clone(), entry.path.clone()),
+        is_symlink: entry.is_symlink,
         kind: match entry.file_type {
             FileType::File => FileKind::File,
             FileType::Directory => FileKind::Directory,
@@ -607,7 +606,7 @@ pub(crate) fn map_route_error(error: RouteError) -> IdeFileError {
     IdeFileError::new(kind, message)
 }
 
-fn map_sftp_error(error: SftpError) -> IdeFileError {
+pub(crate) fn map_sftp_error(error: SftpError) -> IdeFileError {
     let recoverable = error.is_channel_recoverable();
     let message = error.to_string();
     let kind = match &error {
@@ -630,7 +629,8 @@ fn map_sftp_error(error: SftpError) -> IdeFileError {
         }
         SftpError::SubsystemNotAvailable(_) => IdeFileErrorKind::Unsupported,
         SftpError::InvalidPath(_) => IdeFileErrorKind::NotFound,
-        SftpError::TransferCancelled | SftpError::TransferShutdown => IdeFileErrorKind::Other,
+        SftpError::TransferCancelled => IdeFileErrorKind::Cancelled,
+        SftpError::TransferShutdown => IdeFileErrorKind::Disconnected,
         SftpError::TransferInterrupted(_) => IdeFileErrorKind::Disconnected,
         SftpError::NotInitialized(_) => IdeFileErrorKind::Disconnected,
         SftpError::TransferError(_) | SftpError::WriteError(_) | SftpError::StorageError(_) => {

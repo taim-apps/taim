@@ -1,9 +1,10 @@
-use anyhow::{Context, Result, bail};
-use eventsource_stream::Eventsource;
+use anyhow::{Result, bail};
+use eventsource_stream::{EventStreamError, Eventsource};
 use futures_util::StreamExt;
 
-use super::{responses_parse::ResponsesStream, responses_payload::responses_body};
-use super::managed::{apply_extra_headers, managed_http_client};
+use super::{
+    responses_error, responses_parse::ResponsesStream, responses_payload::responses_body,
+};
 use crate::{AiChatMessage, AiChatStreamConfig, AiStreamEvent};
 
 pub(super) async fn stream_responses(
@@ -11,8 +12,8 @@ pub(super) async fn stream_responses(
     messages: Vec<AiChatMessage>,
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> Result<()> {
-    // 托管路径的认证由 `http_client` 中间件注入，`api_key` 为空即不调 bearer_auth。
-    let client = managed_http_client(&config, "AI client")?;
+    // 托管路径的认证由 `http_client` 中间件注入，自管路径走应用级连接池。
+    let client = super::managed::managed_http_client(&config, "responses_network")?;
     // The serialized request is scoped to this cancellable future and cleared on drop.
     let body = bytes::Bytes::from_owner(zeroize::Zeroizing::new(serde_json::to_vec(
         &responses_body(&config, &messages),
@@ -20,7 +21,7 @@ pub(super) async fn stream_responses(
     let urls = crate::providers::openai_compatible_candidates(&config.base_url, "/responses");
     let scope = config.response_state_key();
     for (index, url) in urls.iter().enumerate() {
-        let mut request = apply_extra_headers(
+        let mut request = super::managed::apply_extra_headers(
             client
                 .post(url)
                 // 托管路径用长超时（推理模型可能跑很久）；自管路径沿用既有取值。
@@ -43,7 +44,7 @@ pub(super) async fn stream_responses(
             if matches!(status.as_u16(), 404 | 405) && index + 1 < urls.len() {
                 continue;
             }
-            bail!("Responses request failed (HTTP {})", status.as_u16());
+            bail!("{}", responses_error::rejected_request(response).await);
         }
         let mut parser = ResponsesStream::default();
         if response
@@ -52,10 +53,13 @@ pub(super) async fn stream_responses(
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("application/json"))
         {
-            let response: serde_json::Value = response
-                .json()
-                .await
-                .context("Responses provider returned invalid JSON")?;
+            let response: serde_json::Value = response.json().await.map_err(|error| {
+                if error.is_decode() {
+                    anyhow::anyhow!("responses_invalid_stream")
+                } else {
+                    anyhow::Error::new(error.without_url())
+                }
+            })?;
             let kind = match response["status"].as_str() {
                 Some("completed") => "response.completed",
                 Some("incomplete") => "response.incomplete",
@@ -73,11 +77,15 @@ pub(super) async fn stream_responses(
         let source = response.bytes_stream().eventsource();
         futures_util::pin_mut!(source);
         while let Some(frame) = source.next().await {
-            let frame = frame.map_err(|_| {
-                anyhow::anyhow!("Responses stream transport or SSE decoding failed")
+            let frame = frame.map_err(|error| match error {
+                EventStreamError::Transport(error) if error.is_timeout() => {
+                    anyhow::anyhow!("responses_timeout")
+                }
+                EventStreamError::Transport(_) => anyhow::anyhow!("responses_disconnected"),
+                _ => anyhow::anyhow!("responses_invalid_stream"),
             })?;
             let value = serde_json::from_str(&frame.data)
-                .map_err(|_| anyhow::anyhow!("Responses provider returned invalid event JSON"))?;
+                .map_err(|_| anyhow::anyhow!("responses_invalid_stream"))?;
             for event in parser.event(value, &scope)? {
                 let done = matches!(event, AiStreamEvent::Done | AiStreamEvent::Error(_));
                 if events.send(event).is_err() || done {
@@ -87,5 +95,5 @@ pub(super) async fn stream_responses(
         }
         bail!("responses_disconnected");
     }
-    bail!("No Responses endpoint configured")
+    bail!("responses_endpoint")
 }

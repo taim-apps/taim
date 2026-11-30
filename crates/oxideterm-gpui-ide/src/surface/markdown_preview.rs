@@ -85,6 +85,7 @@ impl IdeSurface {
     }
 
     fn remove_editor(&mut self, tab_id: EditorTabId) {
+        self.pending_search_queries.remove(&tab_id);
         self.editors.remove(&tab_id);
         self.markdown_previews.remove(&tab_id);
     }
@@ -330,7 +331,7 @@ impl IdeSurface {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_family = "wasm")))]
 mod markdown_preview_tests {
     use super::*;
     use gpui::TestAppContext;
@@ -697,10 +698,15 @@ mod markdown_preview_tests {
             );
             assert!(!surface.is_tab_dirty(tab, cx));
             let location = surface.workspace.tabs()[0].location.clone();
-            surface
-                .pending_search_queries
-                .insert("/repo/README.MD".into(), "Unsaved".into());
-            surface.apply_pending_search_query_for_location(&location, cx);
+            surface.active_editor().unwrap().update(cx, |editor, cx| {
+                editor.replace_text_external("# Unsaved\n中文 Unsaved", cx);
+            });
+            surface.search.query = "Unsaved".into();
+            surface.open_search_match(IdeSearchMatch {
+                path: "/repo/README.MD".into(), line: 2, column: 8, preview: "中文 Unsaved".into(),
+                match_start: 7, match_end: 14,
+            }, cx);
+            assert_eq!(surface.active_editor().unwrap().read(cx).active_find_position(), Some((2, 2)));
             assert!(!surface.is_markdown_preview());
             assert_eq!(
                 surface.active_editor().unwrap().read(cx).find_query(),
@@ -838,7 +844,10 @@ mod markdown_preview_tests {
             drop(surface);
             cx.cx.update(|_| {});
             cx.run_until_parked();
-            eprintln!("IDE_TAB_MEMORY markdown={markdown} baseline={baseline} active={active} background={background} restored={restored} closed={} restore_ms={restore_ms:.3}", allocated());
+            eprintln!(
+                "IDE_TAB_MEMORY markdown={markdown} baseline={baseline} active={active} background={background} restored={restored} closed={} restore_ms={restore_ms:.3}",
+                allocated()
+            );
         }
     }
 }

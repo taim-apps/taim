@@ -14,13 +14,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    model::{PersistedSettings, SETTINGS_SCHEMA_VERSION},
+    model::{DiscoverySource, PersistedSettings, SETTINGS_SCHEMA_VERSION},
     normalize::sanitize_settings_value,
 };
+
+mod discovery_secrets;
+pub use discovery_secrets::{DiscoverySaveOutcome, DiscoverySecretBinding};
 
 pub const SETTINGS_FILENAME: &str = "settings.json";
 const MAX_SETTINGS_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const BOOTSTRAP_FILENAME: &str = "bootstrap.json";
+// Serialize read-modify-write operations from independent windows and background writers.
+static SETTINGS_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[cfg(test)]
 thread_local! {
@@ -291,6 +296,16 @@ pub fn save_settings_to_path(
     path: &Path,
     settings: PersistedSettings,
 ) -> Result<SettingsSaveResult> {
+    write_settings(path, SettingsUpdate::Preferences(&settings))
+}
+
+enum SettingsUpdate<'a> {
+    Preferences(&'a PersistedSettings),
+    DiscoverySources(&'a [DiscoverySource]),
+    DiscoveryEnabled(&'a str, bool),
+}
+
+fn write_settings(path: &Path, update: SettingsUpdate<'_>) -> Result<SettingsSaveResult> {
     let mut audit = if oxideterm_audit::AuditContext::current_request()
         .as_ref()
         .is_some_and(|context| context.protocol.as_deref() == Some("cloud_sync_apply"))
@@ -311,9 +326,50 @@ pub fn save_settings_to_path(
         )
     };
     let audit_result = (|| {
-        // Non-GPUI writers share the same sanitize-and-envelope path as SettingsStore::save.
-        let sanitized = sanitize_settings_value(settings.to_value())?;
-        let previous = read_envelope(path).ok().flatten().map(|(value, _)| value);
+        let _guard = SETTINGS_WRITE_LOCK
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        let previous = read_envelope(path)?.map(|(value, _)| value);
+        let proposed = match update {
+            SettingsUpdate::Preferences(settings) => {
+                let mut proposed = settings.to_value();
+                // An ordinary save may have started before a different window deleted a source.
+                if let Some(sources) = previous
+                    .as_ref()
+                    .and_then(|raw| raw.get("discoverySources"))
+                {
+                    proposed["discoverySources"] = sources.clone();
+                } else if let Some(fields) = proposed.as_object_mut() {
+                    fields.remove("discoverySources");
+                }
+                proposed
+            }
+            SettingsUpdate::DiscoveryEnabled(id, enabled) => {
+                let mut proposed = previous
+                    .clone()
+                    .context("Discovery source no longer exists")?;
+                let source = proposed["discoverySources"]
+                    .as_array_mut()
+                    .and_then(|sources| {
+                        sources
+                            .iter_mut()
+                            .find(|source| source["id"].as_str() == Some(id))
+                    })
+                    .context("Discovery source no longer exists")?;
+                anyhow::ensure!(
+                    source["removalPending"] != true,
+                    "Discovery source is being removed"
+                );
+                source["enabled"] = Value::Bool(enabled);
+                proposed
+            }
+            SettingsUpdate::DiscoverySources(sources) => {
+                let mut proposed = previous.clone().unwrap_or_else(|| serde_json::json!({}));
+                proposed["discoverySources"] = serde_json::to_value(sources)?;
+                proposed
+            }
+        };
+        let sanitized = sanitize_settings_value(proposed)?;
         let changed_sections = changed_settings_sections(previous.as_ref(), &sanitized.settings);
         audit.summary(&changed_sections.join(","));
         let updated_at = now_ms();
@@ -573,25 +629,36 @@ impl SettingsStore {
     }
 
     pub fn save(&mut self) -> Result<SettingsSaveResult> {
-        if self.writes_blocked {
-            return Err(anyhow!(
-                "refusing to overwrite an unreadable or newer settings file"
-            ));
-        }
-        let saved = save_settings_to_path(&self.path, self.settings.clone())?;
-        self.settings = saved.settings.clone();
-        self.updated_at = saved.updated_at;
-        Ok(saved)
+        self.replace_and_save(self.settings.clone())
     }
 
     pub fn replace_and_save(&mut self, settings: PersistedSettings) -> Result<SettingsSaveResult> {
+        self.persist(SettingsUpdate::Preferences(&settings))
+    }
+
+    pub fn set_discovery_source_enabled(
+        &mut self,
+        id: &str,
+        enabled: bool,
+    ) -> Result<SettingsSaveResult> {
+        self.persist(SettingsUpdate::DiscoveryEnabled(id, enabled))
+    }
+
+    pub fn replace_discovery_sources(
+        &mut self,
+        sources: Vec<DiscoverySource>,
+    ) -> Result<SettingsSaveResult> {
+        self.persist(SettingsUpdate::DiscoverySources(&sources))
+    }
+
+    fn persist(&mut self, update: SettingsUpdate<'_>) -> Result<SettingsSaveResult> {
         if self.writes_blocked {
             return Err(anyhow!(
                 "refusing to overwrite an unreadable or newer settings file"
             ));
         }
         // Commit the in-memory replacement only after the durable file swap succeeds.
-        let saved = save_settings_to_path(&self.path, settings)?;
+        let saved = write_settings(&self.path, update)?;
         self.settings = saved.settings.clone();
         self.updated_at = saved.updated_at;
         Ok(saved)
@@ -603,9 +670,19 @@ pub fn load_settings_from_path(path: &Path) -> Result<SettingsLoadResult> {
     let mut migration_warnings = Vec::new();
     let mut validation_warnings = Vec::new();
 
+    // Loading can also persist a normalized envelope.
+    let _guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let (raw, updated_at, should_persist) = match read_envelope(path) {
         Ok(Some((raw, updated_at))) => (raw, updated_at, true),
-        Ok(None) => (PersistedSettings::default().to_value(), now_ms(), true),
+        Ok(None) => {
+            let mut settings = PersistedSettings::default();
+            // Only a new profile starts in system mode; older files may omit the preference.
+            settings.appearance.follow_system_appearance = true;
+            settings.general.language = crate::detect_system_language();
+            (settings.to_value(), now_ms(), true)
+        }
         Err(err) => {
             recovered_from_corrupt_file = true;
             migration_warnings.push(format!("Recovered from unreadable settings file: {}", err));
@@ -747,7 +824,7 @@ mod tests {
             "connectionPool": { "idleTimeoutSecs": 1 }
         });
         let sanitized = sanitize_settings_value(raw).unwrap();
-        assert_eq!(sanitized.settings.terminal.scrollback, 500);
+        assert_eq!(sanitized.settings.terminal.scrollback, 100);
         assert_eq!(sanitized.settings.terminal.font_size, 32);
         assert_eq!(sanitized.settings.terminal.line_height, 3.0);
         assert_eq!(sanitized.settings.terminal.session_log.retention_days, 0);
@@ -759,6 +836,44 @@ mod tests {
         assert!(sanitized.settings.sidebar_ui.show_app_lock_icon);
         assert_eq!(sanitized.settings.connection_pool.idle_timeout_secs, 1);
         assert!(!sanitized.validation_warnings.is_empty());
+    }
+
+    #[test]
+    fn immediate_timeout_requires_an_explicit_persisted_value() {
+        use std::time::Duration;
+
+        let defaults = sanitize_settings_value(json!({})).unwrap().settings;
+        assert_eq!(defaults.sidebar_ui.closed_session_retention_secs, -1);
+        assert_eq!(defaults.connection_pool.idle_timeout_secs, 1800);
+
+        for (stored, retained_for, disconnect_after) in [
+            (json!(0), Some(Duration::ZERO), None),
+            (json!(-1), None, Some(Duration::ZERO)),
+            (json!(-2), None, None),
+            (json!(-1.2), None, None),
+            (
+                json!(60),
+                Some(Duration::from_secs(60)),
+                Some(Duration::from_secs(60)),
+            ),
+        ] {
+            let settings = sanitize_settings_value(json!({
+                "sidebarUI": { "closedSessionRetentionSecs": &stored },
+                "connectionPool": { "idleTimeoutSecs": &stored },
+            }))
+            .unwrap()
+            .settings;
+            assert_eq!(
+                crate::configured_timeout(settings.sidebar_ui.closed_session_retention_secs),
+                retained_for,
+                "sidebar retention {stored}"
+            );
+            assert_eq!(
+                settings.connection_pool.idle_timeout(),
+                disconnect_after,
+                "SSH idle timeout {stored}"
+            );
+        }
     }
 
     #[test]
@@ -809,6 +924,65 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(raw["version"], SETTINGS_SCHEMA_VERSION);
         assert!(raw.get("settings").is_some());
+    }
+
+    #[test]
+    fn new_profile_saves_system_theme_defaults() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(SETTINGS_FILENAME);
+        let store = SettingsStore::load_from_path(&path).unwrap();
+        let reloaded = SettingsStore::load_from_path(&path).unwrap();
+        for settings in [store.settings(), reloaded.settings()] {
+            let appearance = &settings.appearance;
+            assert_eq!(
+                appearance.active_scheme(false),
+                Some(crate::AppearanceScheme::Light)
+            );
+            assert_eq!(
+                appearance.active_scheme(true),
+                Some(crate::AppearanceScheme::Dark)
+            );
+            for themes in [&appearance.system_themes, &settings.terminal.system_themes] {
+                assert_eq!(
+                    (themes.light.as_str(), themes.dark.as_str()),
+                    ("code-light", "github-dark")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn existing_profile_keeps_saved_appearance_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(SETTINGS_FILENAME);
+        fs::write(
+            &path,
+            br#"{
+                "appearance": {
+                    "theme": "monokai",
+                    "systemThemes": {"light": "paper-oxide", "dark": "magnetite"}
+                },
+                "terminal": {
+                    "theme": "dracula",
+                    "systemThemes": {"light": "solarized-light", "dark": "tokyo-night"}
+                }
+            }"#,
+        )
+        .unwrap();
+        let store = SettingsStore::load_from_path(&path).unwrap();
+        let settings = store.settings();
+        assert_eq!(settings.appearance.active_scheme(true), None);
+        let stored = settings.to_value();
+        assert_eq!(
+            stored["appearance"]["systemThemes"],
+            json!({"light": "paper-oxide", "dark": "magnetite"})
+        );
+        assert_eq!(
+            stored["terminal"]["systemThemes"],
+            json!({"light": "solarized-light", "dark": "tokyo-night"})
+        );
+        assert_eq!(settings.appearance.theme, "monokai");
+        assert_eq!(settings.terminal.theme, "dracula");
     }
 
     #[test]

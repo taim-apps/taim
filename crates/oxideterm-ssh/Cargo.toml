@@ -19,6 +19,7 @@ app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
 oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-local-command = { path = "../oxideterm-local-command" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
 oxideterm-network-proxy = { path = "../oxideterm-network-proxy" }
 app-store-distribution = { path = "../app-store-distribution" }
@@ -28,6 +29,7 @@ dirs.workspace = true
 oxideterm-backend-classification = { path = "../oxideterm-backend-classification" }
 oxideterm-connection-monitor = { path = "../oxideterm-connection-monitor" }
 oxideterm-connections = { path = "../oxideterm-connections" }
+oxideterm-discovery = { path = "../oxideterm-discovery" }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }
 oxideterm-security-key = { path = "../oxideterm-security-key" }
@@ -39,6 +41,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 signature.workspace = true
+socket2 = "0.6"
 ssh-encoding.workspace = true
 tempfile = "3.23"
 thiserror.workspace = true

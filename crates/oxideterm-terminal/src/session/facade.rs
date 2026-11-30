@@ -9,7 +9,7 @@ pub struct TerminalSession {
 impl Drop for TerminalSession {
     fn drop(&mut self) {
         if let Some(control) = &self.kitty_file_transmission {
-            control.revoke();
+            control.close_session();
         }
     }
 }
@@ -18,6 +18,9 @@ impl Drop for TerminalSession {
 pub struct TelnetSessionConfig {
     pub host: String,
     pub port: u16,
+    /// Local gate that must succeed before the Telnet dial starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
     #[serde(default)]
     pub line_endings: TelnetLineEndings,
 }
@@ -203,6 +206,7 @@ impl TerminalSession {
             graphics_options,
             TerminalEncoding::Utf8,
             1000,
+            TerminalPalette::default(),
         )
     }
 
@@ -213,6 +217,7 @@ impl TerminalSession {
         graphics_options: GraphicsOptions,
         encoding: TerminalEncoding,
         scrollback_lines: usize,
+        initial_palette: TerminalPalette,
     ) -> Self {
         let kitty_file_transmission = Some(graphics_options.kitty_file_transmission.clone());
         let audit = config.audit_context().map(|context| context.consumer());
@@ -226,6 +231,7 @@ impl TerminalSession {
                 graphics_options,
                 encoding,
                 scrollback_lines,
+                initial_palette,
             )),
             kitty_file_transmission,
         }
@@ -386,6 +392,31 @@ impl TerminalSession {
         }
     }
 
+    pub fn container_exec_with_graphics_and_encoding(
+        config: DockerExecSessionConfig,
+        cols: usize,
+        rows: usize,
+        graphics_options: GraphicsOptions,
+        encoding: TerminalEncoding,
+        scrollback_lines: usize,
+    ) -> Self {
+        let kitty_file_transmission = Some(graphics_options.kitty_file_transmission.clone());
+        let audit = terminal_audit_context("container-exec", &config.endpoint_label());
+        Self {
+            audit: audit.clone(),
+            backend: Box::new(DockerExecSession::new_with_encoding(
+                config,
+                audit,
+                cols,
+                rows,
+                graphics_options,
+                encoding,
+                scrollback_lines,
+            )),
+            kitty_file_transmission,
+        }
+    }
+
     pub fn audit_context(&self) -> Option<oxideterm_audit::AuditContext> {
         if let Some(mut context) = self.backend.audit_context() {
             // The connection owns the transport identity; the terminal keeps
@@ -402,6 +433,10 @@ impl TerminalSession {
 
     pub fn kind(&self) -> TerminalSessionKind {
         self.backend.kind()
+    }
+
+    pub fn container_connection(&self) -> Option<&oxideterm_docker::ContainerConnectionConfig> {
+        self.backend.container_connection()
     }
 
     pub fn kitty_file_transmission_control(&self) -> Option<KittyFileTransmissionControl> {
@@ -458,6 +493,10 @@ impl TerminalSession {
         self.backend.paste_text(text)
     }
 
+    pub fn paste_line(&mut self, text: &str) -> Result<()> {
+        self.backend.paste_line(text)
+    }
+
     pub fn set_encoding(&mut self, encoding: TerminalEncoding) {
         self.backend.set_encoding(encoding);
     }
@@ -505,7 +544,7 @@ impl TerminalSession {
         &mut self,
         rules: Option<Arc<oxideterm_terminal_triggers::CompiledTriggerSet>>,
     ) {
-        self.backend.set_trigger_rules(rules);
+        self.backend.set_trigger_rules(rules.filter(|rules| rules.has_output_triggers()));
     }
 
     pub fn serial_runtime_options(&self) -> Option<SerialRuntimeOptions> {
@@ -705,6 +744,10 @@ impl TerminalSession {
         self.backend.launch_shell()
     }
 
+    pub fn take_local_history_file(&mut self) -> Option<crate::LocalShellHistoryFile> {
+        self.backend.take_local_history_file()
+    }
+
     pub fn process_info_probe(&self) -> Option<TerminalProcessProbe> {
         self.backend.process_info_probe()
     }
@@ -899,14 +942,15 @@ impl TerminalSession {
         &self,
         display_offset: usize,
         rows: usize,
+        previous: Option<&TerminalSnapshot>,
     ) -> TerminalSnapshot {
         self.backend
-            .snapshot_with_display_offset(display_offset, rows)
+            .snapshot_with_display_offset(display_offset, rows, previous)
     }
 
     pub fn shutdown(&mut self) {
         if let Some(control) = &self.kitty_file_transmission {
-            control.revoke();
+            control.close_session();
         }
         self.backend.shutdown();
     }

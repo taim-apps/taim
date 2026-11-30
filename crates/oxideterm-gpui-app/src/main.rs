@@ -25,75 +25,8 @@ use crate::assets::NativeAssets;
 use crate::window_placement::{default_window_bounds, initial_window_bounds};
 use crate::workspace::{WorkspaceApp, WorkspaceWindowShell, locale_from_settings};
 
-    actions!(
-        taim,
-        [
-            Quit,
-            NewTerminal,
-        ShellLauncher,
-            CloseTab,
-        CloseOtherTabs,
-        NewConnection,
-        ToggleSidebar,
-        CommandPalette,
-        ZenMode,
-        ToggleFullscreen,
-        NextTab,
-        PrevTab,
-        GoToTab1,
-        GoToTab2,
-        GoToTab3,
-        GoToTab4,
-        GoToTab5,
-        GoToTab6,
-        GoToTab7,
-        GoToTab8,
-        GoToTab9,
-        FontIncrease,
-        FontDecrease,
-        FontReset,
-        ShowShortcuts,
-        ShowMainWindow,
-        Copy,
-        Cut,
-        Paste,
-        Find,
-        FindNext,
-        FindPrev,
-        CloseSearch,
-        OpenSettings,
-        SwitchLocaleEnglish,
-        SwitchLocaleChinese,
-        SwitchLocaleTraditionalChinese,
-        SwitchLocaleGerman,
-        SwitchLocaleSpanish,
-        SwitchLocaleFrench,
-        SwitchLocaleItalian,
-        SwitchLocaleJapanese,
-        SwitchLocaleKorean,
-        SwitchLocalePortugueseBrazil,
-        SwitchLocaleVietnamese,
-        SplitHorizontal,
-        SplitVertical,
-        ClosePane,
-        SplitNavLeft,
-        SplitNavRight,
-        TerminalAiPanel,
-        TerminalClearScreen,
-        TerminalRecording,
-        TerminalFreeTypeMode,
-        PaletteEventLog,
-        PaletteAiSidebar,
-        PaletteBroadcast,
-        PaletteDisconnectAll,
-        PaletteReconnectAll,
-        PaletteCancelReconnect,
-        PaletteHealthCheck,
-        PaletteResetPanes,
-        PaletteDetachTerminal,
-        PaletteCleanupDead,
-    ]
-);
+actions!(oxideterm, [Quit]);
+pub use oxideterm_gpui_shell::shortcuts::*;
 
 fn main() {
     // Initialize the global Tokio runtime before any HTTP-using code runs.
@@ -201,13 +134,12 @@ fn main() {
             })
             .map(Into::into)
     });
-    let _log_guard = match logging::init_file_logging(
-        &startup_settings,
-        startup_settings_store
-            .as_ref()
-            .ok()
-            .map(SettingsStore::path),
-    ) {
+    let settings_path = startup_settings_store
+        .as_ref()
+        .ok()
+        .map(SettingsStore::path);
+    logging::install_panic_hook(settings_path);
+    let _log_guard = match logging::init_file_logging(&startup_settings, settings_path) {
         Ok(guard) => guard,
         Err(error) => {
             eprintln!("failed to initialize Taim file logging: {error:#}");
@@ -300,7 +232,6 @@ fn main() {
         cx.activate(true);
         cx.on_action(quit);
         cx.on_action(show_main_window);
-
         #[cfg(target_os = "macos")]
         platform::install_window_actions(cx);
         cx.bind_keys(platform::app_key_bindings(&startup_settings));
@@ -330,18 +261,12 @@ fn main() {
             }
         };
 
-        if workspace_opened {
-            #[cfg(not(feature = "app-store-distribution"))]
-            {
-                if let Err(error) = confirm_update_after_initial_workspace() {
-                    eprintln!("failed to confirm the applied update: {error}");
-                }
-            }
+        if workspace_opened && let Err(error) = confirm_update_after_initial_workspace() {
+            eprintln!("failed to confirm the applied update: {error}");
         }
     });
 }
 
-#[cfg(not(feature = "app-store-distribution"))]
 fn confirm_update_after_initial_workspace() -> std::io::Result<()> {
     // Reaching this point confirms window and workspace construction. The old
     // files are recovery artifacts only and can now be removed without rollback.

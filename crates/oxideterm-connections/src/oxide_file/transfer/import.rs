@@ -100,6 +100,7 @@ fn apply_oxide_import_with_options_inner(
         app_settings_json,
         quick_commands_json,
         serial_profiles_json,
+        container_profiles_json,
         telnet_profiles_json,
         mosh_profiles_json,
         standalone_sftp_profiles_json,
@@ -128,6 +129,18 @@ fn apply_oxide_import_with_options_inner(
                     "Invalid serial profiles snapshot in .taim payload: {error}"
                 ))
             })
+        })
+        .transpose()?;
+    let container_profiles_snapshot = container_profiles_json
+        .as_deref()
+        .map(|snapshot_json| {
+            serde_json::from_str::<ContainerProfilesSyncSnapshot>(snapshot_json).map_err(
+                |error| {
+                    OxideFileError::InvalidFormat(format!(
+                        "Invalid container profiles snapshot in .taim payload: {error}"
+                    ))
+                },
+            )
         })
         .transpose()?;
     if options.import_serial_profiles {
@@ -293,6 +306,7 @@ fn apply_oxide_import_with_options_inner(
         app_settings_json,
         quick_commands_json,
         serial_profiles_json,
+        container_profiles_json,
         telnet_profiles_json,
         mosh_profiles_json,
         standalone_sftp_profiles_json,
@@ -390,7 +404,7 @@ fn apply_oxide_import_with_options_inner(
                 Some(imported_id)
             }
             PlannedImportAction::Replace(existing_id) => {
-                let saved = encrypted_connection_to_saved(
+                let mut saved = encrypted_connection_to_saved(
                     store,
                     conn,
                     None,
@@ -404,6 +418,9 @@ fn apply_oxide_import_with_options_inner(
                     result.forward_records.extend(saved.1);
                     result.forward_replace_owner_ids.push(existing_id.clone());
                 }
+                saved.0.options.pre_connect_command = store
+                    .get(&existing_id)
+                    .and_then(|local| local.options.pre_connect_command.clone());
                 connections_to_save.push(saved.0);
                 result.imported += 1;
                 result.replaced += 1;
@@ -531,6 +548,22 @@ fn apply_oxide_import_with_options_inner(
                     serial_profiles_count.saturating_sub(result.imported_serial_profiles);
             } else {
                 result.skipped_serial_profiles = serial_profiles_count;
+            }
+        }
+        if let Some(container_profiles_snapshot) = container_profiles_snapshot {
+            let container_profiles_count = container_profiles_snapshot.records.len();
+            if options.import_container_profiles {
+                result.imported_container_profiles = store
+                    .apply_container_profiles_snapshot(container_profiles_snapshot)
+                    .map_err(|error| {
+                        OxideFileError::InvalidFormat(format!(
+                            "Failed to import container profiles from .taim payload: {error}"
+                        ))
+                    })?;
+                result.skipped_container_profiles = container_profiles_count
+                    .saturating_sub(result.imported_container_profiles);
+            } else {
+                result.skipped_container_profiles = container_profiles_count;
             }
         }
         if let Some(telnet_profiles_snapshot) = telnet_profiles_snapshot {
@@ -891,6 +924,8 @@ fn encrypted_connection_to_saved(
     let credential_connection_id = id.clone();
     let forward_records = import_forwards(&id, conn.forwards);
     let mut options = conn.options;
+    // Imported files cannot opt in to local command execution.
+    options.pre_connect_command = None;
     options.jump_host = None;
     let now = Utc::now();
     Ok((
@@ -1380,6 +1415,9 @@ fn merge_options(
     }
     if imported.keep_alive_interval != 0 {
         existing.keep_alive_interval = imported.keep_alive_interval;
+    }
+    if imported.keep_alive_count_max.is_some() {
+        existing.keep_alive_count_max = imported.keep_alive_count_max;
     }
     existing.compression |= imported.compression;
     if imported.term_type.is_some() {

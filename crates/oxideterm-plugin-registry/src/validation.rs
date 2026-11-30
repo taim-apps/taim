@@ -321,6 +321,12 @@ pub(crate) fn validate_native_plugin_manifest(
             &manifest.runtime.as_ref().unwrap().entry,
             &language.parser_sha256,
         )?;
+        validate_language_icon_fields(
+            language.icon.as_deref(),
+            language.icon_sha256.as_deref(),
+            language.icon_light.as_deref(),
+            language.icon_light_sha256.as_deref(),
+        )?;
         if language.injections.len() > 8 {
             return Err("Too many embedded language grammars".into());
         }
@@ -355,7 +361,7 @@ pub(crate) fn validate_native_plugin_manifest(
     Ok(())
 }
 
-fn validate_language_asset(path: &str, checksum: &str) -> Result<(), String> {
+pub(crate) fn validate_language_asset(path: &str, checksum: &str) -> Result<(), String> {
     validate_plugin_relative_path(path)?;
     if checksum.len() != 64
         || !checksum
@@ -363,6 +369,40 @@ fn validate_language_asset(path: &str, checksum: &str) -> Result<(), String> {
             .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
     {
         return Err("Language assets require lowercase SHA-256 checksums".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_language_icon_asset(path: &str, checksum: &str) -> Result<(), String> {
+    validate_language_asset(path, checksum)?;
+    if !path.to_ascii_lowercase().ends_with(".svg") {
+        return Err("Language icon assets must be SVG files".into());
+    }
+    Ok(())
+}
+
+fn validate_language_icon_fields(
+    icon: Option<&str>,
+    icon_sha256: Option<&str>,
+    icon_light: Option<&str>,
+    icon_light_sha256: Option<&str>,
+) -> Result<(), String> {
+    match (icon, icon_sha256) {
+        (Some(path), Some(checksum)) => validate_language_icon_asset(path, checksum)?,
+        (None, None) => {}
+        _ => return Err("Language icon and iconSha256 must be declared together".into()),
+    }
+    match (icon_light, icon_light_sha256) {
+        (Some(path), Some(checksum)) => {
+            if icon.is_none() {
+                return Err("Language iconLight requires icon to be declared".into());
+            }
+            validate_language_icon_asset(path, checksum)?;
+        }
+        (None, None) => {}
+        _ => {
+            return Err("Language iconLight and iconLightSha256 must be declared together".into());
+        }
     }
     Ok(())
 }
@@ -981,6 +1021,13 @@ pub(crate) fn runtime_declarative_ui_schema(
 pub fn validate_native_plugin_declarative_ui_schema(
     schema: &NativePluginDeclarativeUiSchema,
 ) -> Result<(), String> {
+    validate_declarative_form(schema, false)
+}
+
+pub(crate) fn validate_declarative_form(
+    schema: &NativePluginDeclarativeUiSchema,
+    allow_empty: bool,
+) -> Result<(), String> {
     let encoded_size = serde_json::to_vec(schema)
         .map_err(|error| format!("Runtime declarative UI schema cannot be encoded: {error}"))?
         .len();
@@ -999,7 +1046,7 @@ pub fn validate_native_plugin_declarative_ui_schema(
         &schema.kind,
         &[NATIVE_PLUGIN_DECLARATIVE_UI_FORM_KIND],
     )?;
-    if schema.sections.is_empty() && schema.controls.is_empty() {
+    if !allow_empty && schema.sections.is_empty() && schema.controls.is_empty() {
         return Err("Runtime declarative UI schema requires sections or controls".to_string());
     }
     let mut section_ids = HashSet::new();

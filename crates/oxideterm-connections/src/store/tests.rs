@@ -16,6 +16,7 @@ mod tests {
 
     fn request(id: &str, auth: SavedAuth) -> SaveConnectionRequest {
         SaveConnectionRequest {
+            pre_connect_command: None,
             totp_credential_id: None,
             id: Some(id.to_string()),
             name: "Home".to_string(),
@@ -33,6 +34,8 @@ mod tests {
             icon: None,
             tags: Vec::new(),
             connect_timeout_seconds: DEFAULT_SSH_CONNECT_TIMEOUT_SECONDS,
+            keep_alive_interval_seconds: DEFAULT_SSH_KEEP_ALIVE_INTERVAL_SECONDS,
+            keep_alive_count_max: DEFAULT_SSH_KEEP_ALIVE_COUNT_MAX,
             agent_forwarding: false,
             identity_agent: None,
             agent_forwarding_socket: None,
@@ -45,6 +48,35 @@ mod tests {
             post_connect_command: None,
             terminal: ConnectionTerminalOptions::default(),
         }
+    }
+
+    #[test]
+    fn saved_ssh_identity_rejects_stale_edits_after_a_gateway_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("connections.json");
+        let mut editor = ConnectionStore::load(&path).unwrap();
+        editor.upsert(request("gateway", SavedAuth::Agent)).unwrap();
+        editor.upsert(request("target", SavedAuth::Agent)).unwrap();
+        let mut target = editor.get("target").unwrap().clone();
+        target.options.jump_host = Some("gateway".into());
+        editor.upsert_imported_connection(target).unwrap();
+        let original = editor.saved_ssh_identity("target").unwrap();
+        let mut other = ConnectionStore::load(&path).unwrap();
+        let mut gateway = request("gateway", SavedAuth::Agent);
+        gateway.host = "replacement.example".into();
+        other.upsert(gateway).unwrap();
+
+        let mut stale = request("target", SavedAuth::Agent);
+        stale.host = "stale.example".into();
+        assert!(editor.upsert_confirmed_profile_edit(stale, Some(original)).is_err());
+        assert!(editor.with_confirmed_ssh_identity::<()>("target", original, |_| {
+            panic!("stale SSH identity reached the credential writer");
+        }).is_err());
+        let persisted = ConnectionStore::load_read_only(&path).unwrap();
+        let actual = persisted.get("target").unwrap();
+        assert_eq!(actual.host, "192.168.1.2");
+        assert_eq!(actual.options.jump_host.as_deref(), Some("gateway"));
+        assert_eq!(editor.get("gateway").unwrap().host, "replacement.example");
     }
 
     #[test]
@@ -154,6 +186,7 @@ mod tests {
 
     fn mosh_request(id: &str, auth: SavedAuth) -> SaveMoshProfileRequest {
         SaveMoshProfileRequest {
+            pre_connect_command: None,
             id: Some(id.to_string()),
             name: "Mobile shell".to_string(),
             group: None,
@@ -184,6 +217,7 @@ mod tests {
         auth: SavedAuth,
     ) -> SaveStandaloneSftpProfileRequest {
         SaveStandaloneSftpProfileRequest {
+            pre_connect_command: None,
             id: Some(id.to_string()),
             name: "Archive SFTP".to_string(),
             group: Some("Storage".to_string()),
@@ -737,6 +771,7 @@ mod tests {
                 semantic_scheme: Some("conservative".to_string()),
                 highlight_rule_set: Some("network-devices".to_string()),
                 session_log_policy: ConnectionTerminalSessionLogPolicy::Automatic,
+                ..ConnectionTerminalOptions::default()
             },
             ..ConnectionOptions::default()
         };
@@ -860,6 +895,29 @@ mod tests {
 
         let decoded: ConnectionOptions = serde_json::from_value(serialized).unwrap();
         assert_eq!(decoded.x11_forwarding, options.x11_forwarding);
+    }
+
+    #[test]
+    fn duplicate_store_notifications_allow_group_edits_but_stale_windows_cannot_overwrite() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let mut first = ConnectionStore::load(&path).unwrap();
+        first.create_group("Original".into()).unwrap();
+        let mut second = ConnectionStore::load(&path).unwrap();
+
+        // An external writer bypasses both windows' in-process writer gate.
+        fs::write(&path, br#"{"groups":["External"]}"#).unwrap();
+        first = first.reload_after_external_change().unwrap();
+        assert!(second.create_group("Stale".into()).is_err());
+        second = second.reload_after_external_change().unwrap();
+
+        first.create_group("First".into()).unwrap();
+        first = first.reload_after_external_change().unwrap();
+        second = second.reload_after_external_change().unwrap();
+        first.create_group("Second".into()).unwrap();
+        assert!(second.create_group("Would overwrite".into()).is_err());
+        let persisted = ConnectionStore::load_read_only(&path).unwrap();
+        assert_eq!(persisted.groups(), ["External", "First", "Second"]);
     }
 
     #[test]
@@ -3322,6 +3380,7 @@ mod tests {
             totp_credential_id: None,
             connect_timeout_seconds: Some(180),
             keep_alive_interval: 37,
+            keep_alive_count_max: Some(6),
             compression: true,
             jump_host: Some("legacy-jump".to_string()),
             term_type: Some("xterm-direct".to_string()),
@@ -3339,6 +3398,7 @@ mod tests {
             open_sftp_on_connect: false,
             ssh_channel_strategy: SshChannelStrategy::DedicatedPerConsumer,
             post_connect_command: Some("uname -a".to_string()),
+            pre_connect_command: None,
             terminal: ConnectionTerminalOptions::default(),
         };
         source.save().unwrap();
@@ -3476,6 +3536,7 @@ mod tests {
             input_line_ending: SerialLineEnding::CrLf,
             output_line_ending: SerialLineEnding::Lf,
             terminal: ConnectionTerminalOptions::default(),
+            pre_connect_command: None,
             connect_on_open: true,
             created_at: now,
             updated_at: now,
@@ -3549,7 +3610,9 @@ mod tests {
                 semantic_scheme: None,
                 highlight_rule_set: None,
                 session_log_policy: ConnectionTerminalSessionLogPolicy::Disabled,
+                ..ConnectionTerminalOptions::default()
             },
+            pre_connect_command: None,
             connect_on_open: true,
             created_at: now,
             updated_at: now,
@@ -3626,10 +3689,43 @@ mod tests {
     }
 
     #[test]
+    fn pre_connect_commands_are_trimmed_and_survive_reload() {
+        let path = temp_store_path("pre-connect-commands");
+        let mut store = ConnectionStore::load(path.clone()).expect("store should load");
+        let mut ssh = request("pre-connect-ssh", SavedAuth::Agent);
+        ssh.pre_connect_command = Some("  ~/.config/vpn/up.sh  ".to_string());
+        store.upsert(ssh).unwrap();
+        let serial = store
+            .upsert_serial_profile(SaveSerialProfileRequest {
+                pre_connect_command: Some("   ".to_string()),
+                name: "Serial".to_string(),
+                port_path: "/dev/ttyUSB0".to_string(),
+                ..SaveSerialProfileRequest::default()
+            })
+            .unwrap();
+        assert_eq!(serial.pre_connect_command, None);
+
+        let mut reloaded = ConnectionStore::load(path).unwrap();
+        let mut snapshot = reloaded.export_saved_connections_snapshot().unwrap();
+        let record = snapshot.records.iter_mut().find(|r| r.id == "pre-connect-ssh").unwrap();
+        let options = record.options.as_mut().unwrap();
+        assert_eq!(options.pre_connect_command, None);
+        options.pre_connect_command = Some("remote-supplied text".to_owned());
+        reloaded.apply_saved_connections_snapshot(snapshot, SavedConnectionsConflictStrategy::Replace).unwrap();
+        assert_eq!(
+            reloaded
+                .get("pre-connect-ssh")
+                .and_then(|connection| connection.options.pre_connect_command.as_deref()),
+            Some("~/.config/vpn/up.sh")
+        );
+    }
+
+    #[test]
     fn serial_line_endings_persist_in_sync_snapshot() {
         let mut store = load_empty_store("serial-line-endings-sync");
         let profile = store
             .upsert_serial_profile(SaveSerialProfileRequest {
+                pre_connect_command: None,
                 name: "Serial".to_string(),
                 port_path: "/dev/ttyUSB0".to_string(),
                 ..SaveSerialProfileRequest::default()
@@ -3675,6 +3771,7 @@ mod tests {
         let mut store = load_empty_store("asset-profile-icons");
         let serial = store
             .upsert_serial_profile(SaveSerialProfileRequest {
+                pre_connect_command: None,
                 name: "Serial".to_string(),
                 icon: Some("radio".to_string()),
                 color: Some("#fcd34d".to_string()),
@@ -3685,6 +3782,7 @@ mod tests {
             .unwrap();
         let telnet = store
             .upsert_telnet_profile(SaveTelnetProfileRequest {
+                pre_connect_command: None,
                 name: "Telnet".to_string(),
                 icon: Some("network".to_string()),
                 color: Some("#86efac".to_string()),
@@ -3696,6 +3794,7 @@ mod tests {
             .unwrap();
         let rdp = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 name: "RDP".to_string(),
                 icon: Some("monitor".to_string()),
                 color: Some("#7dd3fc".to_string()),
@@ -3708,6 +3807,7 @@ mod tests {
             .unwrap();
         let vnc = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 name: "VNC".to_string(),
                 icon: Some("desktop".to_string()),
                 color: Some("#c4b5fd".to_string()),
@@ -4211,6 +4311,7 @@ mod tests {
         const CREDENTIAL: &str = "remote-desktop-secret-value";
         let mut store = load_empty_store("remote-desktop-secret-boundary");
         let request = SaveRemoteDesktopProfileRequest {
+            pre_connect_command: None,
             id: Some("remote-1".to_string()),
             name: "Lab desktop".to_string(),
             group: Some("Lab".to_string()),
@@ -4243,6 +4344,7 @@ mod tests {
 
         let invalid_result =
             store.upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some("remote-invalid".to_string()),
                 name: String::new(),
                 protocol: RemoteDesktopProtocol::Vnc,
@@ -4293,6 +4395,7 @@ mod tests {
         };
         let created = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some("remote-edit".to_string()),
                 name: "Original".to_string(),
                 protocol: RemoteDesktopProtocol::Rdp,
@@ -4310,6 +4413,7 @@ mod tests {
 
         let updated = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some(created.id.clone()),
                 name: "Updated".to_string(),
                 group: Some("Lab".to_string()),
@@ -4347,6 +4451,7 @@ mod tests {
 
         let cleared = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some(reloaded.id.clone()),
                 name: reloaded.name.clone(),
                 group: reloaded.group.clone(),
@@ -4410,11 +4515,13 @@ mod tests {
             .upsert(request("ssh-move", SavedAuth::Agent))
             .unwrap();
         let local = store.upsert_local_terminal_profile(SaveLocalTerminalProfileRequest {
+            pre_connect_command: None,
             id: Some("local-move".into()), name: "Local project".into(),
             cwd: Some("~/project".into()), ..Default::default()
         }).unwrap();
         let serial = store
             .upsert_serial_profile(SaveSerialProfileRequest {
+                pre_connect_command: None,
                 id: Some("serial-move".to_string()),
                 name: "Serial console".to_string(),
                 port_path: "/dev/tty.test".to_string(),
@@ -4423,6 +4530,7 @@ mod tests {
             .unwrap();
         let telnet = store
             .upsert_telnet_profile(SaveTelnetProfileRequest {
+                pre_connect_command: None,
                 id: Some("telnet-move".to_string()),
                 name: "Telnet console".to_string(),
                 host: "telnet.example.test".to_string(),
@@ -4441,6 +4549,7 @@ mod tests {
             .unwrap();
         let remote = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some("remote-move".to_string()),
                 name: "Remote desktop".to_string(),
                 protocol: RemoteDesktopProtocol::Rdp,
@@ -4451,6 +4560,7 @@ mod tests {
             .unwrap();
         let ble = store
             .upsert_ble_profile(SaveBleProfileRequest {
+                pre_connect_command: None,
                 id: Some("ble-move".to_string()),
                 name: "BLE console".to_string(),
                 service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
@@ -4539,6 +4649,7 @@ mod tests {
         let mut store = load_empty_store("remote-desktop-snapshot-redaction");
         let profile = store
             .upsert_remote_desktop_profile(SaveRemoteDesktopProfileRequest {
+                pre_connect_command: None,
                 id: Some("remote-1".to_string()),
                 name: "VNC lab".to_string(),
                 protocol: RemoteDesktopProtocol::Vnc,
@@ -4717,11 +4828,260 @@ mod tests {
     }
 
     #[test]
+    fn container_profile_upsert_edits_in_place_and_survives_reload() {
+        // Guards the save path that backs the container form: a second upsert
+        // with the same id must replace the row, and engine/launch (the fields
+        // without a Default) must survive the storage round trip.
+        let path = temp_store_path("container-profile-edit");
+        let mut store = ConnectionStore::load(path.clone()).expect("store should load");
+        let engine = oxideterm_docker::EngineTarget::DockerSocket {
+            socket_path: "/var/run/docker.sock".to_string(),
+        };
+        let saved = store
+            .upsert_container_profile(SaveContainerProfileRequest {
+                id: None,
+                name: "Build box".to_string(),
+                group: Some("lab".to_string()),
+                notes: None,
+                icon: None,
+                color: None,
+                icon_background_color: None,
+                engine: engine.clone(),
+                container_name: "buildkit".to_string(),
+                namespace: None,
+                pod_container: None,
+                launch: oxideterm_docker::ContainerLaunchMode::Shell { shell: None },
+                terminal: ConnectionTerminalOptions::default(),
+            })
+            .unwrap();
+        assert_eq!(saved.container_name, "buildkit");
+        assert_eq!(
+            saved.launch,
+            oxideterm_docker::ContainerLaunchMode::Shell { shell: None }
+        );
+        assert_eq!(saved.group.as_deref(), Some("lab"));
+
+        let edited = store
+            .upsert_container_profile(SaveContainerProfileRequest {
+                id: Some(saved.id.clone()),
+                name: "Build box".to_string(),
+                group: None,
+                notes: None,
+                icon: None,
+                color: None,
+                icon_background_color: None,
+                engine: engine.clone(),
+                container_name: "buildkit-renamed".to_string(),
+                namespace: None,
+                pod_container: None,
+                launch: oxideterm_docker::ContainerLaunchMode::Attach,
+                terminal: ConnectionTerminalOptions::default(),
+            })
+            .unwrap();
+        assert_eq!(edited.id, saved.id);
+        assert_eq!(store.container_profiles().len(), 1);
+        let row = &store.container_profiles()[0];
+        assert_eq!(row.container_name, "buildkit-renamed");
+        assert_eq!(row.launch, oxideterm_docker::ContainerLaunchMode::Attach);
+        assert!(row.group.is_none());
+
+        let reloaded = ConnectionStore::load(path).unwrap();
+        let rows = reloaded.container_profiles();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, saved.id);
+        assert_eq!(rows[0].engine, engine);
+        assert_eq!(rows[0].container_name, "buildkit-renamed");
+        assert_eq!(rows[0].launch, oxideterm_docker::ContainerLaunchMode::Attach);
+    }
+
+    #[test]
+    fn container_profile_validation_requires_namespace_for_kube() {
+        // A kube pod without a namespace is ambiguous on open; the store must
+        // reject it before the profile can be saved.
+        let mut profile = ContainerProfile::new(
+            "Pod shell",
+            oxideterm_docker::EngineTarget::Kube {
+                context: None,
+                namespace: "default".to_string(),
+            },
+            "metrics-agent",
+            None,
+            None,
+            oxideterm_docker::ContainerLaunchMode::Shell { shell: None },
+        );
+        assert!(profile.validate().is_err());
+
+        profile.namespace = Some("default".to_string());
+        assert!(profile.validate().is_ok());
+
+        profile.engine = oxideterm_docker::EngineTarget::DockerSocket {
+            socket_path: "/var/run/docker.sock".to_string(),
+        };
+        profile.namespace = None;
+        assert!(profile.validate().is_ok());
+    }
+
+    #[test]
+    fn container_snapshots_propagate_deletions_without_resurrection() {
+        // Two stores simulate two devices. The exported snapshot must carry
+        // the deletion, a stale upload must not resurrect the deleted
+        // profile, and a re-created record with a newer timestamp must win.
+        let mut store_a = load_empty_store("container-tombstone-device-a");
+        let mut profile = ContainerProfile::new(
+            "Board",
+            oxideterm_docker::EngineTarget::DockerSocket {
+                socket_path: "/var/run/docker.sock".to_string(),
+            },
+            "buildkit",
+            None,
+            None,
+            oxideterm_docker::ContainerLaunchMode::Shell { shell: None },
+        );
+        let created = Utc::now() - Duration::seconds(5);
+        profile.created_at = created;
+        profile.updated_at = created;
+        let seed = |records: Vec<ContainerProfile>| ContainerProfilesSyncSnapshot {
+            revision: "seed".to_string(),
+            exported_at: Utc::now().to_rfc3339(),
+            records,
+            tombstones: Vec::new(),
+        };
+        store_a
+            .apply_container_profiles_snapshot(seed(vec![profile.clone()]))
+            .unwrap();
+        assert!(store_a.container_profiles().iter().any(|p| p.id == profile.id));
+
+        assert!(store_a.delete_container_profile(&profile.id).unwrap());
+        let export = store_a.export_container_profiles_snapshot().unwrap();
+        assert!(export.records.is_empty());
+        assert_eq!(
+            export
+                .tombstones
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
+            [profile.id.as_str()]
+        );
+
+        let mut store_b = load_empty_store("container-tombstone-device-b");
+        let stale_upload = seed(vec![profile.clone()]);
+        store_b
+            .apply_container_profiles_snapshot(stale_upload.clone())
+            .unwrap();
+        store_b.apply_container_profiles_snapshot(export).unwrap();
+        assert!(!store_b.container_profiles().iter().any(|p| p.id == profile.id));
+        store_a
+            .apply_container_profiles_snapshot(stale_upload)
+            .unwrap();
+        assert!(!store_a.container_profiles().iter().any(|p| p.id == profile.id));
+
+        let mut reborn = profile;
+        reborn.updated_at = Utc::now() + Duration::seconds(5);
+        store_a
+            .apply_container_profiles_snapshot(seed(vec![reborn.clone()]))
+            .unwrap();
+        assert_eq!(
+            store_a
+                .container_profiles()
+                .iter()
+                .find(|p| p.id == reborn.id)
+                .unwrap()
+                .updated_at,
+            reborn.updated_at
+        );
+        store_b
+            .apply_container_profiles_snapshot(seed(vec![reborn.clone()]))
+            .unwrap();
+        assert!(store_b.container_profiles().iter().any(|p| p.id == reborn.id));
+    }
+
+    #[test]
+    fn resolved_configuration_tombstones_missing_container_profiles() {
+        // The resolved set is identity-complete: a profile missing from it was
+        // deleted on the publishing device. Without the tombstone here, the
+        // next snapshot export would resurrect the deleted profile.
+        let mut store = load_empty_store("container-resolved");
+        let docker_engine = || oxideterm_docker::EngineTarget::DockerSocket {
+            socket_path: "/var/run/docker.sock".to_string(),
+        };
+        let kept = ContainerProfile::new(
+            "Kept",
+            docker_engine(),
+            "buildkit",
+            None,
+            None,
+            oxideterm_docker::ContainerLaunchMode::Shell { shell: None },
+        );
+        let removed = ContainerProfile::new(
+            "Removed",
+            docker_engine(),
+            "old-runner",
+            None,
+            None,
+            oxideterm_docker::ContainerLaunchMode::Attach,
+        );
+        store
+            .apply_container_profiles_snapshot(ContainerProfilesSyncSnapshot {
+                revision: "seed".to_string(),
+                exported_at: Utc::now().to_rfc3339(),
+                records: vec![kept.clone(), removed.clone()],
+                tombstones: Vec::new(),
+            })
+            .unwrap();
+
+        let _ = store
+            .prepare_resolved_configuration(ResolvedConnectionConfiguration {
+                connections: SavedConnectionsSyncSnapshot {
+                    plugin_profiles: Vec::new(),
+                    plugin_tombstones: Vec::new(),
+                    totp_credentials: Vec::new(),
+                    revision: "resolved".to_string(),
+                    exported_at: Utc::now().to_rfc3339(),
+                    records: Vec::new(),
+                    local_terminal_profiles: Vec::new(),
+                    local_terminal_tombstones: Vec::new(),
+                },
+                serial: Vec::new(),
+                container: vec![kept.clone()],
+                ble: Vec::new(),
+                telnet: Vec::new(),
+                mosh: Vec::new(),
+                sftp: Vec::new(),
+                ftp: Vec::new(),
+                remote_desktop: Vec::new(),
+            })
+            .unwrap();
+        let export = store.export_container_profiles_snapshot().unwrap();
+        assert_eq!(
+            export.records.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            [kept.id.as_str()]
+        );
+        assert!(export.tombstones.iter().any(|t| t.id == removed.id));
+
+        let stale_upload = ContainerProfilesSyncSnapshot {
+            revision: "seed".to_string(),
+            exported_at: Utc::now().to_rfc3339(),
+            records: vec![kept, removed],
+            tombstones: Vec::new(),
+        };
+        store
+            .apply_container_profiles_snapshot(stale_upload)
+            .unwrap();
+        assert!(
+            !store
+                .container_profiles()
+                .iter()
+                .any(|p| p.container_name == "old-runner")
+        );
+    }
+
+    #[test]
     fn upsert_ble_profile_keeps_platform_identifier_through_reload() {
         let mut store = load_empty_store("ble-platform-identifier");
         let identifier = "1b4d2f6e-1234-4c5d-9e8f-aabbccddeeff";
         store
             .upsert_ble_profile(SaveBleProfileRequest {
+                pre_connect_command: None,
                 id: Some("ble-direct".to_string()),
                 name: "BLE direct".to_string(),
                 device_mac: Some("AA:BB:CC:DD:EE:FF".to_string()),
@@ -4764,6 +5124,7 @@ mod tests {
         // platform-local value pointing at a device the OS may no longer know.
         reloaded
             .upsert_ble_profile(SaveBleProfileRequest {
+                pre_connect_command: None,
                 id: Some("ble-direct".to_string()),
                 name: "BLE direct".to_string(),
                 service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
@@ -4785,6 +5146,7 @@ mod tests {
         let mut source = load_empty_store("local-profile-source");
         let mut target = load_empty_store("local-profile-target");
         let profile = source.upsert_local_terminal_profile(SaveLocalTerminalProfileRequest {
+            pre_connect_command: None,
             id: Some("project".into()), name: "Project".into(), group: Some("Work/Code".into()),
             shell_id: Some("zsh".into()), cwd: Some("~/work/project".into()),
             icon: Some("debian".into()), ..Default::default()
@@ -4810,10 +5172,12 @@ mod tests {
     fn local_profile_sync_keeps_newer_edits_and_rolls_back_invalid_batches() {
         let mut store = load_empty_store("local-profile-conflict");
         store.upsert_local_terminal_profile(SaveLocalTerminalProfileRequest {
+            pre_connect_command: None,
             id: Some("project".into()), name: "Project".into(), cwd: Some("~/old".into()), ..Default::default()
         }).unwrap();
         let stale = store.export_saved_connections_snapshot().unwrap();
         store.upsert_local_terminal_profile(SaveLocalTerminalProfileRequest {
+            pre_connect_command: None,
             id: Some("project".into()), name: "Project".into(), cwd: Some("~/new".into()), ..Default::default()
         }).unwrap();
         store.apply_saved_connections_snapshot(stale.clone(), SavedConnectionsConflictStrategy::Merge).unwrap();

@@ -274,6 +274,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) -> plugin_runtime::PluginResponse {
         let config = TelnetSessionConfig {
+            pre_connect_command: None,
             line_endings: Default::default(),
             host: host.clone(),
             port,
@@ -417,45 +418,33 @@ impl WorkspaceApp {
         };
 
         self.connection_store = core.store;
-        let mut envelope = core.envelope;
-        // Tauri applies side-car forwards, quick commands, plugin settings,
-        // app settings, and portable secrets only after the connection import
-        // has committed. Native preserves that order on the Workspace owner.
-        envelope.imported_forwards = self.apply_oxide_import_forward_records(&mut envelope);
-        let (imported_quick_commands, skipped_quick_commands, quick_commands_errors) = self
-            .apply_oxide_import_quick_commands(
-                envelope.quick_commands_json.as_deref(),
-                options.import_quick_commands,
-                native_plugin_quick_command_import_strategy(options.quick_command_strategy),
-                cx,
-            );
-        let imported_plugin_settings = self.apply_oxide_import_plugin_settings(
-            &envelope.plugin_settings,
-            options.import_plugin_settings,
-            options.selected_plugin_ids.as_ref(),
-        );
-        let skipped_plugin_settings =
-            !options.import_plugin_settings && !envelope.plugin_settings.is_empty();
-        let (imported_app_settings, skipped_app_settings) = self.apply_oxide_import_app_settings(
-            envelope.app_settings_json.as_deref(),
-            options.import_app_settings,
-            options.selected_app_settings_sections.as_ref(),
+        let (sidecars, _) = self.import_oxide_sidecars(
+            core.envelope,
+            crate::workspace::session_manager::OxideSidecarOptions {
+                forwards: true,
+                quick_commands: options.import_quick_commands.then(|| {
+                    native_plugin_quick_command_import_strategy(options.quick_command_strategy)
+                }),
+                plugin_settings: options.import_plugin_settings,
+                selected_plugin_ids: options.selected_plugin_ids.as_ref(),
+                app_settings: options.import_app_settings,
+                selected_app_settings_sections: options.selected_app_settings_sections.as_ref(),
+                portable_secrets: true,
+            },
             cx,
         );
-        self.apply_oxide_import_portable_secrets(&mut envelope, cx);
         self.queue_cloud_sync_dirty_refresh(cx);
-
         plugin_runtime::PluginResponse::ok(
             request_id,
             native_plugin_sync_import_result_value(
-                &envelope,
-                imported_app_settings,
-                skipped_app_settings,
-                imported_quick_commands,
-                skipped_quick_commands,
-                quick_commands_errors,
-                imported_plugin_settings,
-                skipped_plugin_settings,
+                &sidecars.envelope,
+                sidecars.imported_app_settings,
+                sidecars.skipped_app_settings,
+                sidecars.imported_quick_commands,
+                sidecars.skipped_quick_commands,
+                sidecars.quick_commands_errors,
+                sidecars.imported_plugin_settings,
+                sidecars.skipped_plugin_settings,
             ),
         )
     }
@@ -634,7 +623,7 @@ impl WorkspaceApp {
                     .contributions()
                     .runtime_terminal_input_interceptors
                     .clone(),
-                plugins.runtime_host(),
+                plugins.runtime_hosts().clone(),
             )
         };
         let interceptor = if hooks.is_empty() {
@@ -647,7 +636,7 @@ impl WorkspaceApp {
                     bytes,
                     session_id,
                     &hooks,
-                    runtime_host.clone(),
+                    &runtime_host,
                     runtime.clone(),
                     host_api_resolver.clone(),
                 )
@@ -678,7 +667,7 @@ impl WorkspaceApp {
                     .contributions()
                     .runtime_terminal_output_processors
                     .clone(),
-                plugins.runtime_host(),
+                plugins.runtime_hosts().clone(),
             )
         };
         let processor = if hooks.is_empty() {
@@ -690,7 +679,7 @@ impl WorkspaceApp {
                 native_plugin_apply_output_processors(
                     bytes,
                     &hooks,
-                    runtime_host.clone(),
+                    &runtime_host,
                     runtime.clone(),
                     host_api_resolver.clone(),
                 )
@@ -777,7 +766,7 @@ impl WorkspaceApp {
 
     pub(super) fn native_plugin_layout_snapshot(&self, cx: &App) -> Value {
         native_plugin_layout_snapshot(
-            self.sidebar_collapsed,
+            self.rails.left.collapsed(),
             self.active_tab_id(cx).map(|tab_id| tab_id.0.to_string()),
             self.tabs(cx).len(),
         )
@@ -819,7 +808,7 @@ impl WorkspaceApp {
     pub(super) fn native_plugin_ai_snapshot(&self, cx: &App) -> Value {
         let settings = self.settings_store.settings();
         native_plugin_ai_snapshot_value(
-            &self.ai_entity.read(cx).conversation_state(),
+            &self.ai.state.read(cx).conversation_state(),
             &settings.ai.providers,
             settings.ai.active_provider_id.as_deref(),
             &settings.ai.model_context_windows,
@@ -1386,6 +1375,11 @@ impl WorkspaceApp {
             .update(cx, |plugins, _cx| plugins.take_runtime_intents());
         for intent in intents {
             match intent {
+                plugin_entity::PluginRuntimeIntent::DiscoveryInstanceInvalidated(instance_id) => {
+                    self.workspace_runtime.update(cx, |runtime, cx| {
+                        runtime.cancel_discovery_reconnect(&instance_id, cx);
+                    });
+                }
                 plugin_entity::PluginRuntimeIntent::PreparePush { resolver } => {
                     let _ = resolver.send(self.native_plugin_host_api_resolver(cx));
                 }
@@ -1394,6 +1388,7 @@ impl WorkspaceApp {
                     audit_context,
                     effects,
                     refresh,
+                    ..
                 } => {
                     let audit_context = audit_context.or_else(|| {
                         oxideterm_audit::AuditContext::current().map(|mut context| {
@@ -1436,6 +1431,12 @@ impl WorkspaceApp {
             }
         }
         self.start_pending_plugin_connections(cx);
+        if self
+            .plugin_entity
+            .update(cx, |entity, _| entity.take_discovery_catalog_changed())
+        {
+            self.reconcile_discovery_sources(cx);
+        }
         cx.notify();
     }
 
@@ -1632,7 +1633,7 @@ impl WorkspaceApp {
             Vec::new();
         let sync_plugin_settings_revisions =
             native_plugin_settings_revision_map(&sync_plugin_settings);
-        let plugin_secret_store = self.ai_entity.read(cx).key_store().clone();
+        let plugin_secret_store = self.ai.state.read(cx).key_store().clone();
         let telnet_transport_plugins = self
             .plugin_entity
             .read(cx)

@@ -5,7 +5,7 @@
 //! 避免在数十个无关文件里逐处加条件编译。
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Window, div};
+use gpui::{AnyElement, Context, Entity, Window, div};
 
 use super::{SettingsInput, WorkspaceApp};
 
@@ -57,10 +57,7 @@ impl WorkspaceApp {
     }
 
     /// Cloud Sync 缺席时没有同步页面，渲染空白内容占位。
-    pub(in crate::workspace) fn render_cloud_sync_surface(
-        &mut self,
-        _cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(in crate::workspace) fn render_cloud_sync_surface(&self) -> AnyElement {
         div().into_any_element()
     }
 
@@ -72,11 +69,8 @@ impl WorkspaceApp {
         div().into_any_element()
     }
 
-    /// Cloud Sync 缺席时没有同步确认弹窗，渲染空白内容占位。
-    pub(in crate::workspace) fn render_cloud_sync_confirm_dialog(
-        &self,
-        _cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div().into_any_element()
+    /// Cloud Sync 缺席时不存在确认弹窗门户实体，调用点因此不挂载任何门户。
+    pub(in crate::workspace) fn render_cloud_sync_confirm_portal(&self) -> Option<AnyElement> {
+        None
     }
 }

@@ -66,4 +66,6 @@ Use the [issue templates](https://gitee.com/lyttonlee/taim-app/issues/new/choose
 
 Ask usage questions in [Discussions](https://github.com/AnalyseDeCircuit/oxideterm/discussions/categories/q-a). Report security vulnerabilities through [private vulnerability reporting](https://gitee.com/lyttonlee/taim-app/issues), rather than a public issue or PR.
 
+If you file an issue via `gh`, the GitHub API, or an AI agent (bypassing the web form), read the matching template in `.github/ISSUE_TEMPLATE/` and preserve every required `###` heading (English before Chinese) and `- [x]` checklist item verbatim without reordering or paraphrasing. Issues that alter required headings or checklist wording are automatically closed by the `issue-quality` check until edited to match.
+
 > **Note on Ideas:** The maintainer may independently implement suggestions submitted via issues. Submitting an idea or proposal does not create joint authorship, shared copyright, or intellectual property rights over any subsequent implementation.

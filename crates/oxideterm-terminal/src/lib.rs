@@ -6,32 +6,31 @@ use std::{
     thread::JoinHandle,
 };
 
-use alacritty_terminal::term::cell::Cell as AlacrittyCell;
 use alacritty_terminal::{
-    event::{Event as AlacEvent, EventListener, Notify, OnResize, WindowSize},
+    event::{Event as AlacEvent, EventListener, Notify, OnResize},
     grid::{Dimensions, Scroll},
-    index::Line,
     sync::FairMutex,
-    term::{Config, Osc52, Term, TermDamage, cell::Flags, color::Colors},
+    term::{Config, Osc52, Term},
     tty::{self, Shell},
 };
 use anyhow::{Context, Result};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use oxideterm_modem_transfer::{ModemTransfer, ModemTransferRequest};
 use oxideterm_terminal_encoding::{EncodingHint, TerminalInputEncoder};
-use oxideterm_terminal_graphics::{GraphicsCursor, TerminalGraphicsEvent, TerminalImagePlacement};
+use oxideterm_terminal_graphics::TerminalGraphicsEvent;
 
 mod activity;
 mod backpressure;
-mod color;
-mod command_sender;
-mod data;
 mod history;
+#[cfg(test)]
+mod logical_context;
 pub use history::{
     TerminalHistoryCapture, TerminalHistoryError, TerminalHistoryRow, TerminalHistoryStamp,
 };
+pub mod command_completion;
 mod editor_integration;
 mod integration_scripts;
+mod local_command;
 mod local_graphics_event_loop;
 mod local_shell;
 mod local_shell_integration;
@@ -58,20 +57,15 @@ pub use tmux::{
 
 pub use activity::TerminalActivityReceiver;
 pub use alacritty_terminal::term::TermMode;
-pub use command_sender::{
-    TerminalSenderFrame, TerminalSenderInputMode, TerminalSenderPacing, TerminalSenderPlan,
-    TerminalSenderPlanError, build_terminal_sender_plan,
-};
-pub use data::{
-    GraphicsOptions, KittyFileTransmissionControl, TerminalAttrs, TerminalCell, TerminalColor,
-    TerminalCursorShape, TerminalImageAnimationState, TerminalImageData, TerminalImageFrame,
-    TerminalImageId, TerminalImageProtocol, TerminalImageSnapshot, TerminalRow,
-    TerminalSearchMatch, TerminalSearchRange, TerminalSnapshot, TerminalStyleOrigin,
-};
 pub use editor_integration::{
     EMACS_FREE_TYPE_INTEGRATION_SOURCE, TerminalEditorApplication, TerminalEditorCapabilities,
     TerminalEditorClipboardEvent, TerminalEditorClipboardOperation, TerminalEditorIntegrationEvent,
     TerminalEditorMode, TerminalEditorSelection, VIM_FREE_TYPE_INTEGRATION_SOURCE,
+};
+pub use local_command::{
+    LocalCommandFailure, PRE_CONNECT_COMMAND_MAX_BYTES, PRE_CONNECT_COMMAND_TIMEOUT,
+    normalize_pre_connect_command, pre_connect_failure_message, run_pre_connect_command_async,
+    run_pre_connect_command_cancellable,
 };
 pub use local_shell::{
     LocalCommand, LocalPtyConfig, ShellInfo, default_shell, is_shell_executable, scan_shells,
@@ -80,6 +74,18 @@ pub use local_shell_integration::TerminalCwdIntegrationLaunchState;
 pub use oxideterm_modem_transfer::{
     DetectedModemProtocol, ModemTransferDirection,
     ModemTransferRequest as TerminalModemTransferRequest,
+};
+pub use oxideterm_terminal_emulator::{
+    GraphicsOptions, KittyFileTransmissionControl, KittyFileTransmissionPrompt, TerminalAttrs,
+    TerminalCell, TerminalColor, TerminalCursorShape, TerminalImageAnimationState,
+    TerminalImageData, TerminalImageFrame, TerminalImageId, TerminalImageProtocol,
+    TerminalImageSnapshot, TerminalLogicalContext, TerminalLogicalContextRow,
+    TerminalLogicalMember, TerminalRow, TerminalSearchMatch, TerminalSearchRange, TerminalSnapshot,
+    TerminalStyleOrigin, TerminalUnderlineStyle,
+};
+pub use oxideterm_terminal_encoding::command_sender::{
+    TerminalSenderFrame, TerminalSenderInputMode, TerminalSenderPacing, TerminalSenderPlan,
+    TerminalSenderPlanError, build_terminal_sender_plan,
 };
 pub use oxideterm_terminal_encoding::{
     EncodingMismatchDetector, TERMINAL_ENCODINGS, TerminalEncoding,
@@ -110,18 +116,18 @@ pub use session::{
 pub use session::{
     BleConnectionStatus, BleGattCharacteristicInfo, BleGattError, BleGattHandle,
     BleGattServiceInfo, BleResolveError, BleResolveStage, BleResolvedLink, BleSessionConfig,
-    MoshConnectionStatus, MoshPredictionDisplay, MoshTerminalConfig, SerialControlLine,
-    SerialControlState, SerialDisplayMode, SerialError, SerialErrorCode, SerialFlowControl,
-    SerialLineEnding, SerialParity, SerialPortInfo, SerialRuntimeOptions, SerialSendMode,
-    SerialSessionConfig, SshPtySession, SshSessionConfig, TelnetControlCommand, TelnetLineEndings,
-    TelnetLoginCredentials, TelnetSessionConfig, TerminalDrainBudget, TerminalDrainReport,
-    TerminalMagicKind, TerminalOutputProcessor, TerminalResize, TerminalSession,
-    TerminalSessionBackend, TerminalSessionKind, TerminalSessionStatus,
-    ble_resolve_profile_to_session, serial_list_ports,
+    DockerExecSessionConfig, MoshConnectionStatus, MoshPredictionDisplay, MoshTerminalConfig,
+    SerialControlLine, SerialControlState, SerialDisplayMode, SerialError, SerialErrorCode,
+    SerialFlowControl, SerialLineEnding, SerialParity, SerialPortInfo, SerialRuntimeOptions,
+    SerialSendMode, SerialSessionConfig, SshPtySession, SshSessionConfig, TelnetControlCommand,
+    TelnetLineEndings, TelnetLoginCredentials, TelnetSessionConfig, TerminalDrainBudget,
+    TerminalDrainReport, TerminalMagicKind, TerminalOutputProcessor, TerminalResize,
+    TerminalSession, TerminalSessionBackend, TerminalSessionKind, TerminalSessionStatus,
+    ble_device_reservation_label, ble_resolve_profile_to_session, serial_list_ports,
 };
 pub use shell_completion::{
-    TerminalShellParseResult, TerminalShellToken, escape_terminal_path_for_shell,
-    load_local_shell_history_commands, normalize_terminal_autosuggest_command,
+    LocalShellHistoryFile, TerminalShellParseResult, TerminalShellToken,
+    escape_terminal_path_for_shell, normalize_terminal_autosuggest_command,
     terminal_autosuggest_fuzzy_score, tokenize_terminal_command_line,
 };
 pub use shell_integration::{
@@ -131,24 +137,35 @@ pub use shell_integration::{
     TerminalCommandMarkEvent, TerminalCommandPosition,
 };
 
-pub use color::TerminalPalette;
-use color::{
-    attrs_from_flags, color_for_alacritty_request, style_colors_for_cell, style_origin_for_cell,
+pub use oxideterm_terminal_emulator::TerminalPalette;
+use oxideterm_terminal_emulator::{
+    TerminalGraphicsState, TerminalSize,
+    convert::{
+        blank_snapshot_row, default_terminal_cell, incremental_snapshot_from_term,
+        scroll_snapshot_from_term, snapshot_from_term, snapshot_from_term_with_display_offset,
+    },
+    graphics::{apply_graphics_terminal_event, graphics_cursor_from_term},
+    palette::color_for_alacritty_request,
+    size::window_size,
 };
+
 use local_graphics_event_loop::{
     LocalGraphicsEventLoop, LocalGraphicsMsg, LocalGraphicsNotifier, LocalPtyReadReport,
 };
 use local_shell::shell_args_for_profile;
 use local_shell_integration::{LocalShellIntegration, prepare_local_shell_launch};
-use process::{ProcessState, TerminalSignal, signal_process_group};
-#[cfg(windows)]
-use process_lifecycle::WindowsTerminalJob;
-#[cfg(not(windows))]
-use process_lifecycle::cleanup_local_pty_process_tree;
+use oxideterm_terminal_emulator::search::append_grid_line_text;
 #[cfg(test)]
-use search::search_logical_line_matches;
-pub(crate) use search::search_matches_from_term;
-use search::{append_grid_line_text, viewport_row_for_grid_line};
+use oxideterm_terminal_emulator::search::search_logical_line_matches;
+pub(crate) use oxideterm_terminal_emulator::search::search_matches_from_term;
+use process::{ProcessState, TerminalSignal, signal_process_group};
+use process_lifecycle::LocalPtyProcessTree;
+
+fn desktop_graphics_state() -> TerminalGraphicsState {
+    TerminalGraphicsState::with_error_reporter(
+        |error| tracing::debug!(%error, "terminal graphics protocol error"),
+    )
+}
 
 fn interactive_terminal_config(scrollback_lines: usize) -> Config {
     let mut config = Config::default();
@@ -164,7 +181,6 @@ fn interactive_terminal_config(scrollback_lines: usize) -> Config {
 // state and the public `oxideterm_terminal` API remain unchanged while the
 // previous monolithic lib.rs is split by responsibility.
 include!("local/events.rs");
-include!("local/graphics_state.rs");
 include!("local/env.rs");
 include!("local/pty.rs");
 include!("local/controls.rs");

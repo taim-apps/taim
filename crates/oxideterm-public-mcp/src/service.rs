@@ -9,9 +9,8 @@ use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
     model::{
         CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, CustomRequest,
-        CustomResult, ErrorCode, Implementation, JsonObject, ListToolsResult,
-        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerInfo, Tool,
-        ToolAnnotations,
+        CustomResult, ErrorCode, Implementation, InitializeResult, JsonObject, ListToolsResult,
+        PaginatedRequestParams, ProtocolVersion, ServerCapabilities, Tool, ToolAnnotations,
     },
     service::RequestContext,
 };
@@ -30,19 +29,19 @@ use crate::{
         AddonsInstallArgs, AddonsListArgs, AddonsRemoveArgs, AddonsSetEnabledArgs, AuditSearchArgs,
         BrowseConnectionsArgs, CancelCommandArgs, CancelOperationArgs, CommandOutputArgs,
         CommandStateArgs, ConnectNodeArgs, CredentialStatusArgs, DescribeConnectionArgs,
-        DesktopButtonState, DesktopClipboardImageFormat, DesktopClipboardPayload, DesktopFrameArgs,
-        DesktopHandleArgs, DesktopInputArgs, DesktopInputEvent, DisconnectNodeArgs, FilesCloseArgs,
-        FilesCompareArgs, FilesListArgs, FilesMoveArgs, FilesOpenArgs, FilesReadArgs,
-        FilesRemoveArgs, FilesStatArgs, FilesWriteArgs, ForgetCredentialArgs, ForwardHandleArgs,
-        ForwardKind, ForwardsChangeArgs, ForwardsDiscoverPortsArgs, ForwardsListArgs,
-        ForwardsOpenArgs, ForwardsRemoveArgs, HostToolsCaptureArgs, HostToolsCatalogArgs,
-        HostToolsOperateArgs, InspectNodeArgs, OpenDesktopArgs, OpenTerminalArgs,
-        OperationStateArgs, PublicCredentialSlot, PublicDesktopMouseButton, PublicToolCall,
-        QuickCommandsDescribeArgs, QuickCommandsListArgs, QuickCommandsRemoveArgs,
-        QuickCommandsRunArgs, QuickCommandsSaveArgs, ReadArtifactArgs, ReadDesktopClipboardArgs,
-        ReadTerminalArgs, RecordingsControlArgs, RecordingsExportArgs, RecordingsSearchArgs,
-        RecordingsStatusArgs, ReleaseNodeArgs, RemovePublicConnectionArgs, RequestAccessArgs,
-        ResizeDesktopArgs, ResizeTerminalArgs, RevokeAccessArgs,
+        DesktopActArgs, DesktopButtonState, DesktopClipboardImageFormat, DesktopClipboardPayload,
+        DesktopFrameArgs, DesktopGesture, DesktopHandleArgs, DesktopInputArgs, DesktopInputEvent,
+        DisconnectNodeArgs, FilesCloseArgs, FilesCompareArgs, FilesListArgs, FilesMoveArgs,
+        FilesOpenArgs, FilesReadArgs, FilesRemoveArgs, FilesStatArgs, FilesWriteArgs,
+        ForgetCredentialArgs, ForwardHandleArgs, ForwardKind, ForwardsChangeArgs,
+        ForwardsDiscoverPortsArgs, ForwardsListArgs, ForwardsOpenArgs, ForwardsRemoveArgs,
+        HostToolsCaptureArgs, HostToolsCatalogArgs, HostToolsOperateArgs, InspectNodeArgs,
+        OpenDesktopArgs, OpenTerminalArgs, OperationStateArgs, PublicCredentialSlot,
+        PublicDesktopMouseButton, PublicToolCall, QuickCommandsDescribeArgs, QuickCommandsListArgs,
+        QuickCommandsRemoveArgs, QuickCommandsRunArgs, QuickCommandsSaveArgs, ReadArtifactArgs,
+        ReadDesktopClipboardArgs, ReadTerminalArgs, RecordingsControlArgs, RecordingsExportArgs,
+        RecordingsSearchArgs, RecordingsStatusArgs, ReleaseNodeArgs, RemovePublicConnectionArgs,
+        RequestAccessArgs, ResizeDesktopArgs, ResizeTerminalArgs, RevokeAccessArgs,
         SavePublicConnectionArgs, StageArtifactArgs, StartCommandArgs, StartTransferArgs,
         StoreCredentialArgs, SubmitTerminalArgs, TerminalHandleArgs, ToolEnvelope,
         ToolOutcome, TransferHandleArgs, WorkspaceApplyEditsArgs, WorkspaceCloseArgs,
@@ -456,15 +455,51 @@ impl PublicMcpService {
             );
         }
 
-        // Domain-prepared tools stage their frozen payload after workspace-side validation.
-        if call.requires_approval()
-            && !call.requires_domain_preparation()
-            && (client.approval_mode == ClientApprovalMode::Standard
-                || call.requires_explicit_app_approval())
+        if client.approval_mode == ClientApprovalMode::Unattended
+            && matches!(&call, PublicToolCall::RequestAccess(_))
+        {
+            return tool_error(
+                "tool_group_disabled",
+                "Enable additional tool groups in Taim settings",
+            );
+        }
+        let (call, confirm_saved_command) = if call.requires_domain_preparation()
+            && client.approval_mode == ClientApprovalMode::Standard
+        {
+            // Expand saved commands on the host before showing the exact payload to the user.
+            match self
+                .state
+                .broker
+                .execute(
+                    &self.state.clients,
+                    client.approval_mode,
+                    client.client_ref.clone(),
+                    call,
+                    oxideterm_audit::AuditContext::current_request(),
+                )
+                .await
+            {
+                Ok(mut result) => match result.prepared_quick_command.take() {
+                    Some((args, confirm)) => {
+                        (PublicToolCall::PreparedQuickCommandRun(args), confirm)
+                    }
+                    None => return envelope_result(result),
+                },
+                Err(error) => return tool_error("workspace_unavailable", error.to_string()),
+            }
+        } else {
+            (call, false)
+        };
+        if (call.requires_approval() || confirm_saved_command)
+            && client.approval_mode == ClientApprovalMode::Standard
         {
             let tool_name = call.tool_name();
             let target = call.target_summary();
-            let approval = match self.state.approvals.stage(client.client_ref.clone(), call) {
+            let approval = match self.state.approvals.stage_waiting(
+                &self.state.broker,
+                client.client_ref.clone(),
+                call,
+            ) {
                 Ok(approval) => approval,
                 Err(error) => return tool_error("approval_unavailable", error.to_string()),
             };
@@ -475,11 +510,11 @@ impl PublicMcpService {
                 AuditAuthorization::AppApproval,
                 ToolOutcome::Accepted,
             );
-            self.state.broker.notify_state_changed();
-            return CallToolResult::structured(json!({
-                "outcome": "approval_required",
-                "approval": approval,
-            }));
+            let decision = approval.wait().await;
+            return match decision {
+                Ok((call, audit)) => self.dispatch_after_approval(client, call, audit).await,
+                Err(error) => tool_error("approval_unavailable", error.to_string()),
+            };
         }
 
         let authorization =
@@ -625,6 +660,16 @@ impl PublicMcpService {
             Ok(call) => call,
             Err(error) => return tool_error("approval_unavailable", error.to_string()),
         };
+        self.dispatch_after_approval(client, call, approval_audit)
+            .await
+    }
+
+    async fn dispatch_after_approval(
+        &self,
+        client: &ClientProjection,
+        call: PublicToolCall,
+        approval_audit: Option<oxideterm_audit::AuditOperation>,
+    ) -> CallToolResult {
         if !client.tool_groups.contains(&call.required_group())
             || call
                 .additional_required_groups()
@@ -671,8 +716,8 @@ impl PublicMcpService {
 }
 
 impl ServerHandler for PublicMcpService {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
+    fn get_info(&self) -> InitializeResult {
+        InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(
                 Implementation::new("taim-public-mcp", env!("CARGO_PKG_VERSION"))
@@ -680,7 +725,7 @@ impl ServerHandler for PublicMcpService {
                     .with_description("Authorized automation for the active Taim workspace"),
             )
             .with_instructions(
-                "Use only opaque public references. Mutating tools may require approval in Taim before mcp_commit_action succeeds.",
+                "Use only opaque public references. When a call needs approval, it waits for the user in Taim and returns its result directly.",
             )
     }
 
@@ -726,6 +771,20 @@ impl ServerHandler for PublicMcpService {
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         let client = self.resolve_client(&context)?;
+        tokio::select! {
+            biased;
+            _ = context.ct.cancelled() => Ok(tool_error("request_cancelled", "The request was cancelled").into()),
+            result = self.dispatch_tool(request, client) => result,
+        }
+    }
+}
+
+impl PublicMcpService {
+    async fn dispatch_tool(
+        &self,
+        request: CallToolRequestParams,
+        client: ClientProjection,
+    ) -> Result<CallToolResponse, McpError> {
         let arguments = request.arguments.unwrap_or_default();
         let result = match request.name.as_ref() {
             "mcp_overview" => {
@@ -751,8 +810,7 @@ impl ServerHandler for PublicMcpService {
                         tool_group: definition.group,
                         additional_tool_groups: definition.additional_groups,
                         requires_approval: definition.requires_approval
-                            && (client.approval_mode == ClientApprovalMode::Standard
-                                || definition.requires_explicit_app_approval),
+                            && client.approval_mode == ClientApprovalMode::Standard,
                     })
                     .collect::<Vec<_>>();
                 let tool_groups = ToolGroup::selectable()
@@ -1132,6 +1190,17 @@ impl ServerHandler for PublicMcpService {
                 }
                 Err(error) => *error,
             },
+            "desktops_act" => match parse_arguments::<DesktopActArgs>(arguments) {
+                Ok(args)
+                    if !matches!(&args.action, DesktopGesture::KeyChord { code, .. }
+                    if code.trim().is_empty() || code.len() > DESKTOP_KEY_CODE_LIMIT_BYTES) =>
+                {
+                    self.execute_call(&client, PublicToolCall::DesktopAct(args))
+                        .await
+                }
+                Ok(_) => tool_error("invalid_arguments", "Supply a bounded remote key code"),
+                Err(error) => *error,
+            },
             "desktops_input" => match parse_arguments::<DesktopInputArgs>(arguments) {
                 Ok(args) if desktop_input_is_valid(&args.event) => {
                     self.execute_call(&client, PublicToolCall::DesktopInput(args))
@@ -1237,14 +1306,13 @@ impl ServerHandler for PublicMcpService {
                 Err(error) => *error,
             },
             "transfers_start" => match parse_arguments::<StartTransferArgs>(arguments) {
-                Ok(args) if remote_path_is_valid(args.remote_path()) => {
-                    self.execute_call(&client, PublicToolCall::TransferStart(args))
-                        .await
-                }
-                Ok(_) => tool_error(
-                    "invalid_arguments",
-                    "The remote transfer path exceeds the supported bounds",
-                ),
+                Ok(args) => match validate_start_transfer_args(&args) {
+                    Ok(()) => {
+                        self.execute_call(&client, PublicToolCall::TransferStart(args))
+                            .await
+                    }
+                    Err(message) => tool_error("invalid_arguments", message),
+                },
                 Err(error) => *error,
             },
             "transfers_status" => match parse_arguments::<TransferHandleArgs>(arguments) {
@@ -1567,7 +1635,6 @@ struct ToolDefinition {
     group: ToolGroup,
     additional_groups: &'static [ToolGroup],
     requires_approval: bool,
-    requires_explicit_app_approval: bool,
 }
 
 impl ToolDefinition {
@@ -1608,10 +1675,11 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             true,
             false,
         ),
-        define_explicit_approval_tool::<RequestAccessArgs>(
+        define_tool::<RequestAccessArgs>(
             "mcp_request_access",
-            "Request additional tool groups for this client through an in-app approval.",
+            "Request additional tool groups in on-demand mode. In unattended mode, configure new groups in Taim settings.",
             ToolGroup::Basic,
+            false, true,
         ),
         define_tool::<RevokeAccessArgs>(
             "mcp_revoke_access",
@@ -1880,6 +1948,11 @@ fn tool_definitions() -> Vec<ToolDefinition> {
             false,
         )
         .with_additional_groups(&[ToolGroup::ArtifactTransfer]),
+        define_tool::<DesktopActArgs>(
+            "desktops_act",
+            "Click, drag, or press a key chord in framebuffer pixel coordinates; returns the resulting desktop as a PNG image. Local input interrupts the gesture.",
+            ToolGroup::DesktopInput, false, true,
+        ).with_additional_groups(&[ToolGroup::DesktopObserve, ToolGroup::ArtifactTransfer]),
         define_tool::<DesktopInputSchema>(
             "desktops_input",
             "Send one strict mouse, wheel, key, text, or release-all event for the current framebuffer epoch.",
@@ -1966,14 +2039,14 @@ fn tool_definitions() -> Vec<ToolDefinition> {
         ),
         define_tool::<StartTransferArgs>(
             "transfers_start",
-            "Start one bounded background SFTP upload or download between an authorized remote path and client-owned artifact storage.",
+            "Start a background SFTP upload or download between an authorized remote path and either client-owned artifact storage (bounded files) or an absolute local file or directory path (unbounded size; directories auto-stream via tar archive with recursive fallback).",
             ToolGroup::ArtifactTransfer,
             false,
             true,
         ),
         define_tool::<TransferHandleArgs>(
             "transfers_status",
-            "Read bounded progress and the completed artifact for one client-owned transfer.",
+            "Read transfer progress, strategy, and completed artifact or item count for one client-owned transfer.",
             ToolGroup::ArtifactTransfer,
             true,
             false,
@@ -2263,18 +2336,7 @@ fn define_tool<T: JsonSchema>(
         group,
         additional_groups: &[],
         requires_approval,
-        requires_explicit_app_approval: false,
     }
-}
-
-fn define_explicit_approval_tool<T: JsonSchema>(
-    name: &'static str,
-    description: &'static str,
-    group: ToolGroup,
-) -> ToolDefinition {
-    let mut definition = define_tool::<T>(name, description, group, false, true);
-    definition.requires_explicit_app_approval = true;
-    definition
 }
 
 fn schema_object<T: JsonSchema>() -> JsonObject {
@@ -2867,6 +2929,34 @@ fn remote_path_is_valid(path: &str) -> bool {
         && !path.chars().any(char::is_control)
 }
 
+fn local_path_is_valid(path: &str) -> bool {
+    !path.trim().is_empty()
+        && path.len() <= REMOTE_PATH_LIMIT_BYTES
+        && !path.chars().any(char::is_control)
+        && std::path::Path::new(path).is_absolute()
+}
+
+fn validate_start_transfer_args(args: &StartTransferArgs) -> Result<(), &'static str> {
+    if !remote_path_is_valid(args.remote_path()) {
+        return Err("The remote transfer path exceeds the supported bounds");
+    }
+    if let StartTransferArgs::Upload {
+        artifact_ref,
+        local_path,
+        ..
+    } = args
+        && artifact_ref.is_some() == local_path.is_some()
+    {
+        return Err("Provide exactly one of artifact_ref or local_path for upload");
+    }
+    if let Some(local_path) = args.local_path()
+        && !local_path_is_valid(local_path)
+    {
+        return Err("The local transfer path must be a valid absolute path");
+    }
+    Ok(())
+}
+
 fn envelope_result(envelope: ToolEnvelope) -> CallToolResult {
     match envelope.outcome {
         ToolOutcome::Failed => {
@@ -2881,10 +2971,19 @@ fn envelope_result(envelope: ToolEnvelope) -> CallToolResult {
                 .data
                 .unwrap_or_else(|| json!({ "outcome": "accepted" })),
         ),
-        ToolOutcome::Completed => CallToolResult::structured(json!({
+        ToolOutcome::Completed => {
+            let mut result = CallToolResult::structured(json!({
             "outcome": envelope.outcome,
             "data": envelope.data,
-        })),
+            }));
+            if let Some(image) = envelope.inline_png {
+                result.content.push(rmcp::model::ContentBlock::image(
+                    base64::engine::general_purpose::STANDARD.encode(&*image.0),
+                    "image/png",
+                ));
+            }
+            result
+        }
     }
 }
 
@@ -3222,7 +3321,7 @@ mod tests {
             )
             .unwrap();
         let client = clients.get(&registered.projection.client_ref).unwrap();
-        let (broker, mut receiver) = DomainBroker::channel(1);
+        let (broker, mut receiver) = DomainBroker::channel(4);
         let state = Arc::new(PublicMcpState {
             clients,
             approvals: Arc::default(),
@@ -3242,9 +3341,131 @@ mod tests {
         let Some(DomainMessage::Request(request)) = receiver.recv().await else {
             panic!("Quick Command run must reach workspace preparation");
         };
-        assert!(matches!(&request.call, PublicToolCall::QuickCommandsRun(_)));
+        let PublicToolCall::QuickCommandsRun(args) = &request.call else {
+            panic!("expected preparation");
+        };
         assert!(state.approvals.list().is_empty());
-        request.finish(ToolEnvelope::accepted(json!({ "outcome": "approval_required" })).unwrap());
-        let _ = execution.await.unwrap();
+        let mut prepared = ToolEnvelope::completed(()).unwrap();
+        prepared.prepared_quick_command = Some((
+            crate::PreparedQuickCommandRunArgs {
+                quickcommand_ref: args.quickcommand_ref.clone(),
+                node_ref: args.node_ref.clone(),
+                command: Zeroizing::new("uptime".into()),
+            },
+            true,
+        ));
+        request.finish(prepared);
+        assert!(matches!(
+            receiver.recv().await,
+            Some(DomainMessage::StateChanged)
+        ));
+        let review = state.approvals.list().pop().unwrap();
+        assert_eq!(review.review.command(), Some("uptime"));
+        state
+            .approvals
+            .set_status(&review.approval_ref, crate::ApprovalStatus::Approved)
+            .unwrap();
+        let request = loop {
+            match receiver.recv().await.unwrap() {
+                DomainMessage::Request(request) => break request,
+                DomainMessage::StateChanged => continue,
+            }
+        };
+        assert!(
+            matches!(&request.call, PublicToolCall::PreparedQuickCommandRun(args) if args.command.as_str() == "uptime")
+        );
+        request.finish(ToolEnvelope::completed(json!({"command_ref":"fixture"})).unwrap());
+        assert_eq!(
+            execution.await.unwrap().structured_content.unwrap()["data"]["command_ref"],
+            "fixture"
+        );
+    }
+
+    #[test]
+    fn transfers_start_validates_local_path_and_approval_rules() {
+        let session = crate::FileSessionRef::new();
+        let artifact = crate::ArtifactRef::new();
+        let abs_local = std::env::temp_dir().join("oxideterm-mcp-transfer-test.bin");
+        let abs_local_str = abs_local.to_string_lossy().into_owned();
+
+        // Upload must provide exactly one of artifact_ref or local_path.
+        let both = StartTransferArgs::Upload {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/app.bin".into(),
+            artifact_ref: Some(artifact.clone()),
+            local_path: Some(abs_local_str.clone()),
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&both).is_err());
+
+        let neither = StartTransferArgs::Upload {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/app.bin".into(),
+            artifact_ref: None,
+            local_path: None,
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&neither).is_err());
+
+        // Relative local paths must be rejected for both directions.
+        let rel_upload = StartTransferArgs::Upload {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/app.bin".into(),
+            artifact_ref: None,
+            local_path: Some("relative/app.bin".into()),
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&rel_upload).is_err());
+
+        let rel_download = StartTransferArgs::Download {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/app.bin".into(),
+            local_path: Some("relative/out.bin".into()),
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&rel_download).is_err());
+
+        // Valid local-path upload & download both require approval and show local+remote paths.
+        let local_upload = StartTransferArgs::Upload {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/release".into(),
+            artifact_ref: None,
+            local_path: Some(abs_local_str.clone()),
+            overwrite: true,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&local_upload).is_ok());
+        let upload_call = PublicToolCall::TransferStart(local_upload);
+        assert!(upload_call.requires_approval());
+        assert!(upload_call.target_summary().contains(&abs_local_str));
+        assert!(upload_call.target_summary().contains("/srv/release"));
+
+        let local_download = StartTransferArgs::Download {
+            file_session_ref: session.clone(),
+            remote_path: "/srv/release".into(),
+            local_path: Some(abs_local_str.clone()),
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&local_download).is_ok());
+        let download_call = PublicToolCall::TransferStart(local_download);
+        assert!(download_call.requires_approval());
+        assert!(download_call.target_summary().contains(&abs_local_str));
+        assert!(download_call.target_summary().contains("/srv/release"));
+
+        // Artifact-backed download stays read-only without approval.
+        let artifact_download = StartTransferArgs::Download {
+            file_session_ref: session,
+            remote_path: "/srv/release".into(),
+            local_path: None,
+            overwrite: false,
+            resume: false,
+        };
+        assert!(validate_start_transfer_args(&artifact_download).is_ok());
+        assert!(!PublicToolCall::TransferStart(artifact_download).requires_approval());
     }
 }

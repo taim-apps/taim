@@ -614,6 +614,8 @@ impl TmuxDisplay {
             line.refresh_signature();
         }
         let mut snapshot = TerminalSnapshot {
+            row_reuse: None,
+            logical_context: Vec::new(),
             generation: 0,
             cols: size.cols,
             rows: size.rows,
@@ -900,6 +902,10 @@ pub(crate) struct TmuxController {
 }
 
 impl TmuxController {
+    pub(crate) fn is_active(&self) -> bool {
+        self.display.is_active()
+    }
+
     pub(crate) fn restart_transport(&mut self) {
         self.leave(&mut TmuxAdvance::new());
         self.stream = ControlStream::new();
@@ -1608,7 +1614,7 @@ impl TmuxController {
                 cursor: (0, 0),
                 shell_integration: TerminalShellIntegration::default(),
                 graphics_ingress: GraphicsIngress::new(graphics_options),
-                graphics: Arc::new(Mutex::new(TerminalGraphicsState::default())),
+                graphics: Arc::new(Mutex::new(crate::desktop_graphics_state())),
             }
         });
         let size = TerminalSize {
@@ -2357,7 +2363,7 @@ mod tests {
             advance(b"%begin 1 6 1\n%end 1 6 1\n%begin 1 7 1\n%1 5 2\n%end 1 7 1\n%begin 1 8 1\n$1 @1 %1\n%end 1 8 1\n");
             assert!(display.is_ready(), "tmux {version} bootstrap");
 
-            let mut ansi = crate::color::TAIM_DARK_THEME.ansi;
+            let mut ansi = [crate::TerminalColor::rgb(0, 0, 0); 16];
             ansi[0] = crate::TerminalColor::rgb(0x07, 0x36, 0x42);
             display.set_palette(TerminalPalette::new(
                 crate::TerminalColor::rgb(0x65, 0x7b, 0x83),

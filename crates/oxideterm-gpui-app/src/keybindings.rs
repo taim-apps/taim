@@ -1,350 +1,47 @@
 use gpui::{KeyBinding, Keystroke, NoAction};
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::{borrow::Cow, sync::LazyLock};
+use std::sync::LazyLock;
 
 use crate::{
     CloseOtherTabs, CloseTab, CommandPalette, Copy, Cut, Find, FontDecrease, FontIncrease,
     FontReset, GoToTab1, GoToTab2, GoToTab3, GoToTab4, GoToTab5, GoToTab6, GoToTab7, GoToTab8,
-    GoToTab9, NewConnection, NextTab, OpenSettings, PaletteAiSidebar, PaletteBroadcast,
-    PaletteEventLog, Paste, PrevTab, Quit, ShowMainWindow, ShowShortcuts, SplitHorizontal,
-    SplitNavLeft, SplitNavRight, SplitVertical, TerminalAiPanel, TerminalClearScreen,
-    TerminalFreeTypeMode, TerminalRecording, ToggleFullscreen, ToggleSidebar, ZenMode,
+    GoToTab9, NewConnection, NewTerminal, NextTab, OpenSettings, PaletteAiSidebar,
+    PaletteBroadcast, PaletteEventLog, Paste, PrevTab, Quit, ShellLauncher, ShowMainWindow,
+    ShowShortcuts, SplitHorizontal, SplitNavLeft, SplitNavRight, SplitVertical, TerminalAiPanel,
+    TerminalClearScreen, TerminalFreeTypeMode, TerminalRecording, ToggleFullscreen, ToggleSidebar,
+    ZenMode,
 };
-#[cfg(not(feature = "app-store-distribution"))]
-use crate::{NewTerminal, ShellLauncher};
 
-const CONTEXT: &str = "Workspace";
+use oxideterm_gpui_shell::shortcuts::{self, WORKSPACE_CONTEXT as CONTEXT, def};
 
 // Window commands stay available in text fields, but must not fire while recording a shortcut.
 #[cfg(target_os = "macos")]
 const WINDOW_ACTION_CONTEXT: &str = "!KeybindingRecording";
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ActionScope {
-    Global,
-    Terminal,
-    Split,
-    Palette,
-    Editor,
-    Sftp,
-    FileManager,
-    Preview,
-    RemoteDesktop,
-    Plugin,
-    AiPanel,
-}
-
-impl ActionScope {
-    fn local(self) -> bool {
-        matches!(
-            self,
-            Self::Editor
-                | Self::Sftp
-                | Self::FileManager
-                | Self::Preview
-                | Self::RemoteDesktop
-                | Self::Plugin
-                | Self::AiPanel
-        )
-    }
-
-    fn overlaps(self, other: Self) -> bool {
-        self == other
-            || matches!(self, Self::Global | Self::Palette | Self::Plugin)
-            || matches!(other, Self::Global | Self::Palette | Self::Plugin)
-            || matches!(
-                (self, other),
-                (Self::Terminal, Self::Split)
-                    | (Self::Split, Self::Terminal)
-                    | (Self::FileManager, Self::Preview)
-                    | (Self::Preview, Self::FileManager)
-                    | (Self::AiPanel, Self::Terminal | Self::Split | Self::Editor)
-                    | (Self::Terminal | Self::Split | Self::Editor, Self::AiPanel)
-            )
-    }
-
-    pub(crate) fn label_key(self) -> &'static str {
-        match self {
-            Self::Global => "settings_view.keybindings.scope_global",
-            Self::Terminal => "settings_view.keybindings.scope_terminal",
-            Self::Split => "settings_view.keybindings.scope_split",
-            Self::Palette => "settings_view.keybindings.scope_palette",
-            Self::Editor => "settings_view.keybindings.scope_editor",
-            Self::Sftp => "settings_view.keybindings.scope_sftp",
-            Self::FileManager => "settings_view.keybindings.scope_files",
-            Self::Preview => "settings_view.keybindings.scope_preview",
-            Self::RemoteDesktop => "settings_view.keybindings.scope_remote_desktop",
-            Self::Plugin => "settings_view.keybindings.scope_plugins",
-            Self::AiPanel => "settings_view.keybindings.scope_ai_panel",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum TerminalBehavior {
-    Always,
-    Never,
-    WhenPanelOpen,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum KeybindingSide {
-    Mac,
-    Other,
-}
-
-impl KeybindingSide {
-    pub(crate) fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Mac
-        } else {
-            Self::Other
-        }
-    }
-
-    fn json_key(self) -> &'static str {
-        match self {
-            Self::Mac => "mac",
-            Self::Other => "other",
-        }
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct KeyCombo {
-    pub(crate) key: String,
-    #[serde(default)]
-    pub(crate) ctrl: bool,
-    #[serde(default)]
-    pub(crate) shift: bool,
-    #[serde(default)]
-    pub(crate) alt: bool,
-    #[serde(default)]
-    pub(crate) meta: bool,
-}
-
-impl KeyCombo {
-    fn plain(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: false,
-            shift: false,
-            alt: false,
-            meta: false,
-        }
-    }
-
-    fn cmd(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: false,
-            shift: false,
-            alt: false,
-            meta: true,
-        }
-    }
-
-    fn cmd_shift(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: false,
-            shift: true,
-            alt: false,
-            meta: true,
-        }
-    }
-
-    fn cmd_alt(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: false,
-            shift: false,
-            alt: true,
-            meta: true,
-        }
-    }
-
-    fn cmd_ctrl(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: true,
-            shift: false,
-            alt: false,
-            meta: true,
-        }
-    }
-
-    fn ctrl(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: true,
-            shift: false,
-            alt: false,
-            meta: false,
-        }
-    }
-
-    fn ctrl_shift(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: true,
-            shift: true,
-            alt: false,
-            meta: false,
-        }
-    }
-
-    fn ctrl_alt(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ctrl: true,
-            shift: false,
-            alt: true,
-            meta: false,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct ActionDefinition {
-    pub(crate) id: Cow<'static, str>,
-    pub(crate) label: Option<String>,
-    pub(crate) scope: ActionScope,
-    pub(crate) terminal_behavior: TerminalBehavior,
-    pub(crate) mac: KeyCombo,
-    pub(crate) other: KeyCombo,
-}
-
-impl ActionDefinition {
-    pub(crate) fn default_combo(&self, side: KeybindingSide) -> &KeyCombo {
-        match side {
-            KeybindingSide::Mac => &self.mac,
-            KeybindingSide::Other => &self.other,
-        }
-    }
-
-    pub(crate) fn label_key(&self) -> String {
-        format!("settings_view.keybindings.actions.{}", self.id)
-    }
-}
+#[cfg(test)]
+use oxideterm_gpui_settings_view::keybindings::conflicts_in_definitions;
+pub(crate) use oxideterm_gpui_settings_view::keybindings::{
+    ActionDefinition, ActionScope, KeyCombo, KeybindingSide, TerminalBehavior,
+    combo_from_keystroke, effective_combo, effective_combos, format_combo,
+};
+use oxideterm_gpui_settings_view::keybindings::{normalize_combo, override_binding};
 
 pub(crate) static ACTION_DEFINITIONS: LazyLock<Vec<ActionDefinition>> = LazyLock::new(|| {
-    let mut actions = vec![
-        #[cfg(not(feature = "app-store-distribution"))]
-        def(
-            "app.newTerminal",
-            ActionScope::Global,
-            KeyCombo::cmd("t"),
-            KeyCombo::ctrl("t"),
-        ),
-        #[cfg(not(feature = "app-store-distribution"))]
-        def(
-            "app.shellLauncher",
-            ActionScope::Global,
-            KeyCombo::cmd_shift("t"),
-            KeyCombo::ctrl_shift("t"),
-        ),
-        def_with_terminal_behavior(
-            "app.closeTab",
-            ActionScope::Global,
-            TerminalBehavior::Never,
-            KeyCombo::cmd("w"),
-            KeyCombo::ctrl("w"),
-        ),
-        def(
-            "app.closeOtherTabs",
-            ActionScope::Global,
-            KeyCombo::cmd_shift("w"),
-            KeyCombo::ctrl_shift("w"),
-        ),
-        def(
-            "app.newConnection",
-            ActionScope::Global,
-            KeyCombo::cmd("n"),
-            KeyCombo::ctrl("n"),
-        ),
-        def(
-            "app.settings",
-            ActionScope::Global,
-            KeyCombo::cmd(","),
-            KeyCombo::ctrl(","),
-        ),
-        def(
-            "app.quit",
-            ActionScope::Global,
-            KeyCombo::cmd("q"),
-            KeyCombo::ctrl("q"),
-        ),
-        def(
-            "app.toggleSidebar",
-            ActionScope::Global,
-            KeyCombo::cmd("\\"),
-            KeyCombo::ctrl("\\"),
-        ),
-        def(
-            "app.showMainWindow",
-            ActionScope::Global,
-            KeyCombo::cmd("`"),
-            KeyCombo::ctrl("`"),
-        ),
-        def(
-            "app.commandPalette",
-            ActionScope::Global,
-            KeyCombo::cmd("k"),
-            KeyCombo::ctrl("k"),
-        ),
-        def(
-            "app.zenMode",
-            ActionScope::Global,
-            KeyCombo::cmd_shift("z"),
-            KeyCombo::ctrl_shift("z"),
-        ),
-        def(
-            "app.toggleFullscreen",
-            ActionScope::Global,
-            KeyCombo::cmd_ctrl("f"),
-            KeyCombo::plain("f11"),
-        ),
-        def(
-            "app.nextTab",
-            ActionScope::Global,
-            KeyCombo::cmd("}"),
-            KeyCombo::ctrl("tab"),
-        ),
-        def(
-            "app.prevTab",
-            ActionScope::Global,
-            KeyCombo::cmd("{"),
-            KeyCombo::ctrl_shift("tab"),
-        ),
-        def(
-            "app.navBack",
-            ActionScope::Global,
-            KeyCombo::cmd("["),
-            KeyCombo {
-                key: "arrowleft".to_string(),
-                ctrl: false,
-                shift: false,
-                alt: true,
-                meta: false,
-            },
-        ),
-        def(
-            "app.navForward",
-            ActionScope::Global,
-            KeyCombo::cmd("]"),
-            KeyCombo {
-                key: "arrowright".to_string(),
-                ctrl: false,
-                shift: false,
-                alt: true,
-                meta: false,
-            },
-        ),
-    ];
-
+    let mut actions = shortcuts::workspace_definitions();
+    actions.push(def(
+        "app.quit",
+        ActionScope::Global,
+        KeyCombo::cmd("q"),
+        KeyCombo::ctrl("q"),
+    ));
+    // 主窗口被关闭（仅隐藏）后没有活动窗口，只有全局作用域的绑定仍能命中，
+    // 用户才能用键盘重新打开主窗口。
+    actions.push(def(
+        "app.showMainWindow",
+        ActionScope::Global,
+        KeyCombo::cmd("`"),
+        KeyCombo::ctrl("`"),
+    ));
     #[cfg(target_os = "macos")]
     for (id, combo) in [
         ("app.hide", KeyCombo::cmd("h")),
@@ -355,666 +52,11 @@ pub(crate) static ACTION_DEFINITIONS: LazyLock<Vec<ActionDefinition>> = LazyLock
         actions.push(def(id, ActionScope::Global, combo.clone(), combo));
     }
 
-    for index in 1..=9 {
-        actions.push(def(
-            format!("app.goToTab{index}"),
-            ActionScope::Global,
-            KeyCombo::cmd(index.to_string()),
-            KeyCombo::ctrl(index.to_string()),
-        ));
-    }
-
-    actions.extend([
-        def(
-            "app.fontIncrease",
-            ActionScope::Global,
-            KeyCombo::cmd("="),
-            KeyCombo::ctrl("="),
-        ),
-        def(
-            "app.fontDecrease",
-            ActionScope::Global,
-            KeyCombo::cmd("-"),
-            KeyCombo::ctrl("-"),
-        ),
-        def(
-            "app.fontReset",
-            ActionScope::Global,
-            KeyCombo::cmd("0"),
-            KeyCombo::ctrl("0"),
-        ),
-        def(
-            "app.showShortcuts",
-            ActionScope::Global,
-            KeyCombo::cmd("/"),
-            KeyCombo::ctrl("/"),
-        ),
-        def(
-            "terminal.search",
-            ActionScope::Terminal,
-            KeyCombo::cmd("f"),
-            KeyCombo::ctrl_shift("f"),
-        ),
-        def(
-            "terminal.copy",
-            ActionScope::Terminal,
-            KeyCombo::cmd("c"),
-            KeyCombo::ctrl_shift("c"),
-        ),
-        def(
-            "terminal.cut",
-            ActionScope::Terminal,
-            KeyCombo::cmd("x"),
-            KeyCombo::ctrl_shift("x"),
-        ),
-        def(
-            "terminal.paste",
-            ActionScope::Terminal,
-            KeyCombo::cmd("v"),
-            KeyCombo::ctrl_shift("v"),
-        ),
-        def(
-            "terminal.clearScreen",
-            ActionScope::Terminal,
-            // Shells own Ctrl+L on every platform and use it to clear and
-            // redraw the prompt. Keep the host-only action on a shifted chord.
-            KeyCombo::ctrl_shift("l"),
-            KeyCombo::ctrl_shift("l"),
-        ),
-        def(
-            "terminal.aiPanel",
-            ActionScope::Terminal,
-            KeyCombo::cmd("i"),
-            KeyCombo::ctrl_shift("i"),
-        ),
-        def(
-            "terminal.recording",
-            ActionScope::Terminal,
-            KeyCombo::cmd_shift("r"),
-            KeyCombo::ctrl_shift("r"),
-        ),
-        def(
-            "terminal.toggleFreeTypeMode",
-            ActionScope::Terminal,
-            KeyCombo::cmd_shift("f"),
-            KeyCombo::ctrl_alt("f"),
-        ),
-        def_with_terminal_behavior(
-            "terminal.closePanel",
-            ActionScope::Terminal,
-            TerminalBehavior::WhenPanelOpen,
-            KeyCombo::plain("escape"),
-            KeyCombo::plain("escape"),
-        ),
-        def(
-            "split.horizontal",
-            ActionScope::Split,
-            KeyCombo::cmd_shift("e"),
-            KeyCombo::ctrl_shift("e"),
-        ),
-        def(
-            "split.vertical",
-            ActionScope::Split,
-            KeyCombo::cmd_shift("d"),
-            KeyCombo::ctrl_shift("d"),
-        ),
-        def(
-            "split.closePane",
-            ActionScope::Split,
-            KeyCombo::cmd_shift("w"),
-            KeyCombo::ctrl_shift("w"),
-        ),
-        def(
-            "split.navLeft",
-            ActionScope::Split,
-            KeyCombo::cmd_alt("arrowleft"),
-            KeyCombo::ctrl_alt("arrowleft"),
-        ),
-        def(
-            "split.navRight",
-            ActionScope::Split,
-            KeyCombo::cmd_alt("arrowright"),
-            KeyCombo::ctrl_alt("arrowright"),
-        ),
-        def(
-            "palette.eventLog",
-            ActionScope::Palette,
-            KeyCombo::cmd("j"),
-            KeyCombo::ctrl("j"),
-        ),
-        def(
-            "palette.aiSidebar",
-            ActionScope::Palette,
-            KeyCombo::cmd_shift("a"),
-            KeyCombo::ctrl_shift("a"),
-        ),
-        // Keep Ctrl+B available as the tmux prefix on Windows and Linux.
-        def(
-            "palette.broadcast",
-            ActionScope::Palette,
-            KeyCombo::cmd("b"),
-            KeyCombo::ctrl_shift("b"),
-        ),
-    ]);
-
-    actions.extend([
-        def(
-            "editor.save",
-            ActionScope::Editor,
-            KeyCombo::cmd("s"),
-            KeyCombo::ctrl("s"),
-        ),
-        def(
-            "editor.copy",
-            ActionScope::Editor,
-            KeyCombo::cmd("c"),
-            KeyCombo::ctrl("c"),
-        ),
-        def(
-            "editor.cut",
-            ActionScope::Editor,
-            KeyCombo::cmd("x"),
-            KeyCombo::ctrl("x"),
-        ),
-        def(
-            "editor.paste",
-            ActionScope::Editor,
-            KeyCombo::cmd("v"),
-            KeyCombo::ctrl("v"),
-        ),
-        def(
-            "editor.selectAll",
-            ActionScope::Editor,
-            KeyCombo::cmd("a"),
-            KeyCombo::ctrl("a"),
-        ),
-        def(
-            "editor.undo",
-            ActionScope::Editor,
-            KeyCombo::cmd("z"),
-            KeyCombo::ctrl("z"),
-        ),
-        def(
-            "editor.redo",
-            ActionScope::Editor,
-            KeyCombo::cmd_shift("z"),
-            KeyCombo::ctrl_shift("z"),
-        ),
-        def(
-            "editor.addNextMatch",
-            ActionScope::Editor,
-            KeyCombo::cmd("d"),
-            KeyCombo::ctrl("d"),
-        ),
-        def(
-            "editor.find",
-            ActionScope::Editor,
-            KeyCombo::cmd("f"),
-            KeyCombo::ctrl("f"),
-        ),
-        def(
-            "sftp.selectAll",
-            ActionScope::Sftp,
-            KeyCombo::cmd("a"),
-            KeyCombo::ctrl("a"),
-        ),
-        def(
-            "sftp.editPath",
-            ActionScope::Sftp,
-            KeyCombo::cmd("l"),
-            KeyCombo::ctrl("l"),
-        ),
-        def(
-            "sftp.revealTerminalDirectory",
-            ActionScope::Sftp,
-            KeyCombo::cmd_shift("g"),
-            KeyCombo::ctrl_shift("g"),
-        ),
-        def(
-            "sftp.open",
-            ActionScope::Sftp,
-            KeyCombo::plain("enter"),
-            KeyCombo::plain("enter"),
-        ),
-        def(
-            "sftp.preview",
-            ActionScope::Sftp,
-            KeyCombo::plain("space"),
-            KeyCombo::plain("space"),
-        ),
-        def(
-            "sftp.upload",
-            ActionScope::Sftp,
-            KeyCombo::plain("arrowright"),
-            KeyCombo::plain("arrowright"),
-        ),
-        def(
-            "sftp.download",
-            ActionScope::Sftp,
-            KeyCombo::plain("arrowleft"),
-            KeyCombo::plain("arrowleft"),
-        ),
-        def(
-            "sftp.delete",
-            ActionScope::Sftp,
-            KeyCombo::plain("delete"),
-            KeyCombo::plain("delete"),
-        ),
-        def(
-            "sftp.rename",
-            ActionScope::Sftp,
-            KeyCombo::plain("f2"),
-            KeyCombo::plain("f2"),
-        ),
-    ]);
-
-    actions.push(def(
-        "sftp.togglePreviewSource",
-        ActionScope::Sftp,
-        KeyCombo::plain("u"),
-        KeyCombo::plain("u"),
-    ));
-
-    actions.extend([
-        def(
-            "fileManager.selectAll",
-            ActionScope::FileManager,
-            KeyCombo::cmd("a"),
-            KeyCombo::ctrl("a"),
-        ),
-        def(
-            "fileManager.copy",
-            ActionScope::FileManager,
-            KeyCombo::cmd("c"),
-            KeyCombo::ctrl("c"),
-        ),
-        def(
-            "fileManager.cut",
-            ActionScope::FileManager,
-            KeyCombo::cmd("x"),
-            KeyCombo::ctrl("x"),
-        ),
-        def(
-            "fileManager.paste",
-            ActionScope::FileManager,
-            KeyCombo::cmd("v"),
-            KeyCombo::ctrl("v"),
-        ),
-        def(
-            "fileManager.editPath",
-            ActionScope::FileManager,
-            KeyCombo::cmd("l"),
-            KeyCombo::ctrl("l"),
-        ),
-        def(
-            "fileManager.open",
-            ActionScope::FileManager,
-            KeyCombo::plain("enter"),
-            KeyCombo::plain("enter"),
-        ),
-        def(
-            "fileManager.preview",
-            ActionScope::FileManager,
-            KeyCombo::plain("space"),
-            KeyCombo::plain("space"),
-        ),
-        def(
-            "fileManager.delete",
-            ActionScope::FileManager,
-            KeyCombo::plain("delete"),
-            KeyCombo::plain("delete"),
-        ),
-        def(
-            "fileManager.deleteOrParent",
-            ActionScope::FileManager,
-            KeyCombo::plain("backspace"),
-            KeyCombo::plain("backspace"),
-        ),
-        def(
-            "fileManager.rename",
-            ActionScope::FileManager,
-            KeyCombo::plain("f2"),
-            KeyCombo::plain("f2"),
-        ),
-        def(
-            "preview.previous",
-            ActionScope::Preview,
-            KeyCombo::plain("arrowleft"),
-            KeyCombo::plain("arrowleft"),
-        ),
-        def(
-            "preview.next",
-            ActionScope::Preview,
-            KeyCombo::plain("arrowright"),
-            KeyCombo::plain("arrowright"),
-        ),
-        def(
-            "preview.metadata",
-            ActionScope::Preview,
-            KeyCombo::plain("i"),
-            KeyCombo::plain("i"),
-        ),
-        def(
-            "preview.source",
-            ActionScope::Preview,
-            KeyCombo::plain("u"),
-            KeyCombo::plain("u"),
-        ),
-        def(
-            "preview.zoomIn",
-            ActionScope::Preview,
-            KeyCombo::plain("="),
-            KeyCombo::plain("="),
-        ),
-        def(
-            "preview.zoomOut",
-            ActionScope::Preview,
-            KeyCombo::plain("-"),
-            KeyCombo::plain("-"),
-        ),
-        def(
-            "preview.resetZoom",
-            ActionScope::Preview,
-            KeyCombo::plain("0"),
-            KeyCombo::plain("0"),
-        ),
-        def(
-            "preview.rotate",
-            ActionScope::Preview,
-            KeyCombo::plain("r"),
-            KeyCombo::plain("r"),
-        ),
-        def(
-            "remoteDesktop.copy",
-            ActionScope::RemoteDesktop,
-            KeyCombo::cmd("c"),
-            KeyCombo::ctrl("c"),
-        ),
-        def(
-            "remoteDesktop.paste",
-            ActionScope::RemoteDesktop,
-            KeyCombo::cmd("v"),
-            KeyCombo::ctrl("v"),
-        ),
-    ]);
-    for (id, key) in [
-        ("terminal.suggestPrevious", "arrowup"),
-        ("terminal.suggestNext", "arrowdown"),
-    ] {
-        let combo = KeyCombo {
-            alt: true,
-            ..KeyCombo::plain(key)
-        };
-        actions.push(def(id, ActionScope::Terminal, combo.clone(), combo));
-    }
-    actions.extend([
-        def(
-            "terminal.wordBackward",
-            ActionScope::Terminal,
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::plain("arrowleft")
-            },
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::plain("b")
-            },
-        ),
-        def(
-            "terminal.wordForward",
-            ActionScope::Terminal,
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::plain("arrowright")
-            },
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::plain("f")
-            },
-        ),
-        def(
-            "terminal.scrollPageUp",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("pageup")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("pageup")
-            },
-        ),
-        def(
-            "terminal.scrollPageDown",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("pagedown")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("pagedown")
-            },
-        ),
-        def(
-            "terminal.scrollLineUp",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("arrowup")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("arrowup")
-            },
-        ),
-        def(
-            "terminal.scrollLineDown",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("arrowdown")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("arrowdown")
-            },
-        ),
-        def(
-            "terminal.scrollTop",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("home")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("home")
-            },
-        ),
-        def(
-            "terminal.scrollBottom",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("end")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("end")
-            },
-        ),
-        def(
-            "terminal.pasteAlternate",
-            ActionScope::Terminal,
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("insert")
-            },
-            KeyCombo {
-                shift: true,
-                ..KeyCombo::plain("insert")
-            },
-        ),
-        def(
-            "terminal.copyAlternate",
-            ActionScope::Terminal,
-            KeyCombo::ctrl("insert"),
-            KeyCombo::ctrl("insert"),
-        ),
-        def(
-            "terminal.terminateTask",
-            ActionScope::Terminal,
-            KeyCombo::cmd_shift("k"),
-            KeyCombo::cmd_shift("k"),
-        ),
-        def(
-            "terminal.killTask",
-            ActionScope::Terminal,
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::cmd_shift("k")
-            },
-            KeyCombo {
-                alt: true,
-                ..KeyCombo::cmd_shift("k")
-            },
-        ),
-    ]);
-    actions.extend([
-        def(
-            "terminal.aiSubmit",
-            ActionScope::AiPanel,
-            KeyCombo::plain("enter"),
-            KeyCombo::plain("enter"),
-        ),
-        def(
-            "terminal.aiInsert",
-            ActionScope::AiPanel,
-            KeyCombo::plain("tab"),
-            KeyCombo::plain("tab"),
-        ),
-    ]);
     actions
 });
 
-fn def(
-    id: impl Into<Cow<'static, str>>,
-    scope: ActionScope,
-    mac: KeyCombo,
-    other: KeyCombo,
-) -> ActionDefinition {
-    def_with_terminal_behavior(id, scope, TerminalBehavior::Always, mac, other)
-}
-
-fn def_with_terminal_behavior(
-    id: impl Into<Cow<'static, str>>,
-    scope: ActionScope,
-    terminal_behavior: TerminalBehavior,
-    mac: KeyCombo,
-    other: KeyCombo,
-) -> ActionDefinition {
-    ActionDefinition {
-        id: id.into(),
-        label: None,
-        scope,
-        terminal_behavior,
-        mac: normalize_combo(mac),
-        other: normalize_combo(other),
-    }
-}
-
 pub(crate) fn action_definition(id: &str) -> Option<&'static ActionDefinition> {
     ACTION_DEFINITIONS.iter().find(|action| action.id == id)
-}
-
-pub(crate) fn effective_combo(
-    definition: &ActionDefinition,
-    overrides: &Map<String, Value>,
-    side: KeybindingSide,
-) -> Option<KeyCombo> {
-    override_binding(&definition.id, overrides, side)
-        .unwrap_or_else(|| Some(definition.default_combo(side).clone()))
-}
-
-pub(crate) fn effective_combos(
-    definition: &ActionDefinition,
-    overrides: &Map<String, Value>,
-    side: KeybindingSide,
-) -> Vec<KeyCombo> {
-    let mut combos: Vec<_> = effective_combo(definition, overrides, side)
-        .into_iter()
-        .collect();
-    if override_binding(&definition.id, overrides, side).is_none() {
-        if definition.id == "terminal.scrollPageUp" {
-            combos.push(KeyCombo::cmd("arrowup"));
-        }
-        if definition.id == "terminal.scrollPageDown" {
-            combos.push(KeyCombo::cmd("arrowdown"));
-        }
-        if definition.scope == ActionScope::RemoteDesktop {
-            for (ctrl, meta) in [(true, false), (false, true), (true, true)] {
-                for shift in [false, true] {
-                    let mut alias = definition.other.clone();
-                    alias.ctrl = ctrl;
-                    alias.meta = meta;
-                    alias.shift = shift;
-                    if !combos.contains(&alias) {
-                        combos.push(alias);
-                    }
-                }
-            }
-        }
-        if definition.id == "preview.zoomIn" {
-            combos.push(KeyCombo::plain("+"));
-        }
-        if side == KeybindingSide::Mac
-            && definition.scope == ActionScope::Plugin
-            && definition.other.ctrl
-        {
-            combos.push(definition.other.clone());
-        }
-        if side == KeybindingSide::Mac
-            && definition.scope == ActionScope::FileManager
-            && definition.mac.meta
-        {
-            combos.push(definition.other.clone());
-        }
-        if definition.id == "sftp.delete" {
-            combos.push(KeyCombo::plain("backspace"));
-        }
-        if side == KeybindingSide::Mac
-            && ((definition.scope == ActionScope::Editor && definition.id != "editor.find")
-                || matches!(definition.id.as_ref(), "sftp.selectAll" | "sftp.editPath"))
-        {
-            let mut control = definition.mac.clone();
-            control.meta = false;
-            control.ctrl = true;
-            combos.push(control);
-        }
-        if definition.id == "editor.redo" {
-            combos.push(KeyCombo::ctrl("y"));
-            if side == KeybindingSide::Mac {
-                combos.push(KeyCombo::cmd("y"));
-            }
-        }
-    }
-    combos
-}
-
-fn override_binding(
-    action_id: &str,
-    overrides: &Map<String, Value>,
-    side: KeybindingSide,
-) -> Option<Option<KeyCombo>> {
-    let side_value = overrides.get(action_id)?.get(side.json_key())?;
-    if side_value.is_null() {
-        return Some(None);
-    }
-    serde_json::from_value::<KeyCombo>(side_value.clone())
-        .ok()
-        .map(normalize_combo)
-        .map(Some)
 }
 
 pub(crate) fn set_unbound_override(
@@ -1124,6 +166,7 @@ pub(crate) fn sanitize_imported_overrides(value: Value) -> Result<Map<String, Va
     Ok(sanitized)
 }
 
+#[cfg(test)]
 pub(crate) fn modified_count(overrides: &Map<String, Value>) -> usize {
     overrides.len()
 }
@@ -1138,51 +181,31 @@ pub(crate) fn conflicts_for_combo(
     conflicts_in_definitions(action_id, combo, overrides, side, &ACTION_DEFINITIONS)
 }
 
-pub(crate) fn conflicts_in_definitions<'a>(
-    action_id: &str,
-    combo: &KeyCombo,
-    overrides: &Map<String, Value>,
-    side: KeybindingSide,
-    definitions: &'a [ActionDefinition],
-) -> Vec<&'a ActionDefinition> {
-    let Some(action) = definitions
-        .iter()
-        .find(|definition| definition.id == action_id)
-    else {
-        return Vec::new();
-    };
-    definitions
-        .iter()
-        .filter(|definition| definition.id != action_id && action.scope.overlaps(definition.scope))
-        .filter(|definition| effective_combos(definition, overrides, side).contains(combo))
-        .collect()
-}
-
 pub(crate) fn keystroke_matches_action(
     keystroke: &Keystroke,
     action_id: &str,
     overrides: &Map<String, Value>,
 ) -> bool {
-    let Some(definition) = action_definition(action_id) else {
-        return false;
-    };
-    let Some(combo) = combo_from_keystroke(keystroke) else {
-        return false;
-    };
-    effective_combos(definition, overrides, KeybindingSide::current()).contains(&combo)
+    action_definition(action_id).is_some_and(|definition| {
+        shortcuts::keystroke_matches_action(
+            keystroke,
+            definition,
+            KeybindingSide::current(),
+            overrides,
+        )
+    })
 }
 
 pub(crate) fn matched_action_for_keystroke(
     keystroke: &Keystroke,
     overrides: &Map<String, Value>,
 ) -> Option<(&'static ActionDefinition, KeyCombo)> {
-    let combo = combo_from_keystroke(keystroke)?;
-    let side = KeybindingSide::current();
-    ACTION_DEFINITIONS
-        .iter()
-        .filter(|definition| !definition.scope.local())
-        .find(|definition| effective_combo(definition, overrides, side).as_ref() == Some(&combo))
-        .map(|definition| (definition, combo))
+    shortcuts::matched_action_for_keystroke(
+        &ACTION_DEFINITIONS,
+        KeybindingSide::current(),
+        keystroke,
+        overrides,
+    )
 }
 
 pub(crate) fn normalize_plugin_keystroke(keystroke: &Keystroke) -> Option<String> {
@@ -1235,189 +258,16 @@ pub(crate) fn action_allowed_by_terminal_behavior(
     terminal_active: bool,
     terminal_panel_open: bool,
 ) -> bool {
-    if !terminal_active {
-        return definition.terminal_behavior != TerminalBehavior::WhenPanelOpen
-            || terminal_panel_open;
-    }
-
-    let mac_safe_meta = cfg!(target_os = "macos") && combo.meta && !combo.ctrl;
-    if mac_safe_meta {
-        return definition.terminal_behavior != TerminalBehavior::WhenPanelOpen
-            || terminal_panel_open;
-    }
-
-    match definition.terminal_behavior {
-        TerminalBehavior::Always => true,
-        TerminalBehavior::Never => false,
-        TerminalBehavior::WhenPanelOpen => terminal_panel_open,
-    }
-}
-
-pub(crate) fn format_combo(combo: &KeyCombo) -> String {
-    let mut parts = Vec::new();
-    if cfg!(target_os = "macos") {
-        if combo.ctrl {
-            parts.push("⌃".to_string());
-        }
-        if combo.alt {
-            parts.push("⌥".to_string());
-        }
-        if combo.shift {
-            parts.push("⇧".to_string());
-        }
-        if combo.meta {
-            parts.push("⌘".to_string());
-        }
-        parts.push(display_key(&combo.key).to_string());
-        parts.join("")
-    } else {
-        if combo.ctrl {
-            parts.push("Ctrl".to_string());
-        }
-        if combo.alt {
-            parts.push("Alt".to_string());
-        }
-        if combo.shift {
-            parts.push("Shift".to_string());
-        }
-        if combo.meta {
-            parts.push("Meta".to_string());
-        }
-        parts.push(display_key(&combo.key).to_string());
-        parts.join("+")
-    }
-}
-
-fn display_key(key: &str) -> &str {
-    match key {
-        "arrowleft" => "←",
-        "arrowright" => "→",
-        "arrowup" => "↑",
-        "arrowdown" => "↓",
-        "escape" => "Esc",
-        "tab" => "Tab",
-        "enter" => "Enter",
-        "backspace" => "Backspace",
-        " " | "space" => "Space",
-        key => key,
-    }
-}
-
-pub(crate) fn combo_from_keystroke(keystroke: &Keystroke) -> Option<KeyCombo> {
-    let key = normalize_key_from_keystroke(keystroke)?;
-    if matches!(
-        key.as_str(),
-        "shift" | "control" | "ctrl" | "alt" | "meta" | "cmd" | "super"
-    ) {
-        return None;
-    }
-
-    Some(normalize_combo(KeyCombo {
-        key,
-        ctrl: keystroke.modifiers.control,
-        shift: keystroke.modifiers.shift,
-        alt: keystroke.modifiers.alt,
-        meta: keystroke.modifiers.platform,
-    }))
-}
-
-fn normalize_key_from_keystroke(keystroke: &Keystroke) -> Option<String> {
-    if let Some(key_char) = keystroke.key_char.as_deref()
-        && !key_char.trim().is_empty()
-        && key_char.chars().count() == 1
-        && !keystroke.modifiers.control
-        && !keystroke.modifiers.platform
-    {
-        return Some(key_char.to_lowercase());
-    }
-
-    let key = keystroke.key.as_str();
-    if key.is_empty() {
-        return None;
-    }
-    Some(match key {
-        "left" => "arrowleft".to_string(),
-        "right" => "arrowright".to_string(),
-        "up" => "arrowup".to_string(),
-        "down" => "arrowdown".to_string(),
-        "esc" => "escape".to_string(),
-        key => key.to_lowercase(),
-    })
-}
-
-fn normalize_combo(mut combo: KeyCombo) -> KeyCombo {
-    combo.key = match combo.key.as_str() {
-        "left" => "arrowleft".to_string(),
-        "right" => "arrowright".to_string(),
-        "up" => "arrowup".to_string(),
-        "down" => "arrowdown".to_string(),
-        "esc" => "escape".to_string(),
-        "space" => "space".to_string(),
-        key => key.to_lowercase(),
-    };
-
-    if printable_symbol_encodes_shift(&combo.key) {
-        combo.shift = false;
-    }
-    if (combo.ctrl || combo.meta) && layout_symbol_may_include_alt(&combo.key) {
-        combo.alt = false;
-    }
-    combo
-}
-
-fn printable_symbol_encodes_shift(key: &str) -> bool {
-    matches!(
-        key,
-        "~" | "!"
-            | "@"
-            | "#"
-            | "$"
-            | "%"
-            | "^"
-            | "&"
-            | "*"
-            | "("
-            | ")"
-            | "_"
-            | "+"
-            | "{"
-            | "}"
-            | "|"
-            | ":"
-            | "\""
-            | "<"
-            | ">"
-            | "?"
+    shortcuts::action_allowed_by_terminal_behavior(
+        KeybindingSide::current(),
+        definition,
+        combo,
+        terminal_active,
+        terminal_panel_open,
     )
 }
 
-fn layout_symbol_may_include_alt(key: &str) -> bool {
-    matches!(key, "[" | "]" | "{" | "}" | "\\" | "|" | "@" | "#" | "~")
-}
-
-fn combo_to_gpui(combo: &KeyCombo) -> String {
-    let mut parts = Vec::new();
-    if combo.meta {
-        parts.push("cmd".to_string());
-    }
-    if combo.ctrl {
-        parts.push("ctrl".to_string());
-    }
-    if combo.alt {
-        parts.push("alt".to_string());
-    }
-    if combo.shift {
-        parts.push("shift".to_string());
-    }
-    parts.push(match combo.key.as_str() {
-        "arrowleft" => "left".to_string(),
-        "arrowright" => "right".to_string(),
-        "arrowup" => "up".to_string(),
-        "arrowdown" => "down".to_string(),
-        key => key.to_string(),
-    });
-    parts.join("-")
-}
+use shortcuts::combo_to_gpui;
 
 pub(crate) fn startup_key_bindings(overrides: &Map<String, Value>) -> Vec<KeyBinding> {
     let side = KeybindingSide::current();
@@ -1435,15 +285,16 @@ pub(crate) fn startup_key_bindings(overrides: &Map<String, Value>) -> Vec<KeyBin
                 NoAction {},
                 Some(CONTEXT),
             ));
-            if needs_global_chord(&definition.id) {
-                bindings.push(KeyBinding::new(&default_keystroke, NoAction {}, None));
-            } else if let Some(context) = window_action_context(&definition.id) {
+            if let Some(context) = window_action_context(&definition.id) {
                 bindings.push(KeyBinding::new(
                     &default_keystroke,
                     NoAction {},
                     Some(context),
                 ));
-            } else if matches!(definition.id.as_ref(), "app.commandPalette" | "app.quit") {
+            } else if matches!(
+                definition.id.as_ref(),
+                "app.commandPalette" | "app.quit" | "app.showMainWindow"
+            ) {
                 bindings.push(KeyBinding::new(&default_keystroke, NoAction {}, None));
             }
         }
@@ -1481,15 +332,16 @@ pub(crate) fn runtime_rebind_key_bindings(
                 NoAction {},
                 Some(CONTEXT),
             ));
-            if needs_global_chord(action_id) {
-                bindings.push(KeyBinding::new(&previous_keystroke, NoAction {}, None));
-            } else if let Some(context) = window_action_context(action_id) {
+            if let Some(context) = window_action_context(action_id) {
                 bindings.push(KeyBinding::new(
                     &previous_keystroke,
                     NoAction {},
                     Some(context),
                 ));
-            } else if matches!(action_id, "app.commandPalette" | "app.quit") {
+            } else if matches!(
+                action_id,
+                "app.commandPalette" | "app.quit" | "app.showMainWindow"
+            ) {
                 bindings.push(KeyBinding::new(&previous_keystroke, NoAction {}, None));
             }
         }
@@ -1512,20 +364,8 @@ pub(crate) fn runtime_rebind_key_bindings(
     bindings
 }
 
-/// 快捷键需要同时注册全局作用域。
-///
-/// 主窗口被关闭（仅隐藏）时没有活动窗口，只有全局作用域的绑定仍会命中，
-/// 用户才能用键盘重新打开主窗口。macOS 菜单渲染快捷键时也只回查无
-/// predicate 的绑定，所以这些 action 必须有无作用域的版本。
-fn needs_global_chord(action_id: &str) -> bool {
-    matches!(
-        action_id,
-        "app.commandPalette" | "app.quit" | "app.showMainWindow"
-    )
-}
-
-
-fn window_action_context(_action_id: &str) -> Option<&'static str> {    #[cfg(target_os = "macos")]
+fn window_action_context(_action_id: &str) -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
     if matches!(
         _action_id,
         "app.hide" | "app.hideOthers" | "app.minimize" | "app.minimizeAll"
@@ -1557,9 +397,7 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
         };
     }
     match action_id {
-        #[cfg(not(feature = "app-store-distribution"))]
         "app.newTerminal" => push_binding!(NewTerminal),
-        #[cfg(not(feature = "app-store-distribution"))]
         "app.shellLauncher" => push_binding!(ShellLauncher),
         "app.closeTab" => push_binding!(CloseTab),
         "app.closeOtherTabs" => push_binding!(CloseOtherTabs),
@@ -1567,7 +405,6 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
         "app.settings" => push_binding!(OpenSettings),
         "app.quit" => push_binding!(Quit, workspace_and_global),
         "app.showMainWindow" => push_binding!(ShowMainWindow, workspace_and_global),
-
         #[cfg(target_os = "macos")]
         "app.hide" => push_binding!(crate::platform::Hide, window),
         #[cfg(target_os = "macos")]
@@ -1620,7 +457,7 @@ fn push_action_binding(bindings: &mut Vec<KeyBinding>, action_id: &str, combo: &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Action, Keystroke, Modifiers};
+    use gpui::{Keystroke, Modifiers};
 
     #[test]
     fn macos_window_shortcuts_are_registered_only_on_macos() {
@@ -2118,60 +955,6 @@ mod tests {
         });
     }
 
-    /// Show Main Window 必须同时在 Workspace + 全局作用域都有绑定：
-    /// 主窗口被关闭（仅隐藏）后没有活动窗口，只有全局绑定仍能命中，
-    /// 这样 macOS 菜单项旁能渲染 ⌘`、审核员按 ⌘` 也能恢复窗口。
-    #[gpui::test]
-    fn show_main_window_is_bound_in_both_workspace_and_global_scopes(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let side = KeybindingSide::current();
-        let definition = action_definition("app.showMainWindow")
-            .expect("app.showMainWindow must be registered");
-        let default_keystroke = combo_to_gpui(definition.default_combo(side));
-
-        let overrides = Map::new();
-        cx.update(|cx| install_context_keybindings(&overrides, cx));
-        let bindings = startup_key_bindings(&overrides);
-        let action_name = ShowMainWindow::name_for_type();
-
-        let mut workspace_hit = false;
-        let mut global_hit = false;
-        for binding in &bindings {
-            if binding.action().name() != action_name {
-                continue;
-            }
-            if binding.predicate().is_some() {
-                workspace_hit = true;
-            } else {
-                global_hit = true;
-            }
-        }
-
-        assert!(
-            workspace_hit,
-            "Show Main Window must have a Workspace-scoped binding (keystroke={default_keystroke:?})",
-        );
-        assert!(
-            global_hit,
-            "Show Main Window must have a global binding so ⌘` works after the main window is hidden (keystroke={default_keystroke:?})",
-        );
-
-        // 确保至少有一个绑定用 ⌘` 这条 keystroke，否则 macOS 菜单项旁就
-        // 不会渲染这个组合键。`Keystroke::parse` 与 `key_to_native` 都接受
-        // 反引号字符，所以只要键形态正确即可，不依赖额外 mapping。
-        let expected_keystroke =
-            Keystroke::parse(&default_keystroke).expect("default keystroke must parse");
-        assert_eq!(expected_keystroke.key, "`");
-        assert!(bindings.iter().any(|binding| {
-            binding.action().name() == action_name
-                && binding
-                    .keystrokes()
-                    .iter()
-                    .any(|target| target.key() == "`")
-        }));
-    }
-
     #[test]
     fn sftp_keybindings_customization_releases_defaults_and_imports_tombstones() {
         let side = KeybindingSide::current();
@@ -2259,7 +1042,6 @@ mod tests {
         assert!(effective_combo(find, &imported, side).is_none());
     }
 
-    #[cfg(not(feature = "app-store-distribution"))]
     #[test]
     fn overrides_are_diff_based_per_platform_side() {
         let mut overrides = Map::new();
@@ -2353,7 +1135,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(feature = "app-store-distribution"))]
     #[test]
     fn keystroke_matching_uses_effective_override() {
         let mut overrides = Map::new();
@@ -2403,17 +1184,7 @@ pub(crate) fn install_context_keybindings(overrides: &Map<String, Value>, cx: &m
     use oxideterm_gpui_editor::{EditorKeybindings, EditorShortcut};
     let mut bindings = Vec::new();
     let mut editor_context = Vec::new();
-    for (id, action) in [
-        ("editor.save", EditorShortcut::Save),
-        ("editor.copy", EditorShortcut::Copy),
-        ("editor.cut", EditorShortcut::Cut),
-        ("editor.paste", EditorShortcut::Paste),
-        ("editor.selectAll", EditorShortcut::SelectAll),
-        ("editor.undo", EditorShortcut::Undo),
-        ("editor.redo", EditorShortcut::Redo),
-        ("editor.addNextMatch", EditorShortcut::AddNextMatch),
-        ("editor.find", EditorShortcut::Find),
-    ] {
+    for &(id, action) in EditorShortcut::BINDINGS {
         let definition = action_definition(id).expect("editor shortcut is registered");
         for combo in effective_combos(definition, overrides, KeybindingSide::current()) {
             let keystroke = combo_to_gpui(&combo);
@@ -2432,45 +1203,14 @@ pub(crate) fn install_context_keybindings(overrides: &Map<String, Value>, cx: &m
         },
     });
     use oxideterm_gpui_terminal::{TerminalKeybindings, TerminalShortcut};
-    let mut bindings = Vec::new();
-    for (id, action) in [
-        ("terminal.copy", TerminalShortcut::Copy),
-        ("terminal.paste", TerminalShortcut::Paste),
-        ("terminal.copyAlternate", TerminalShortcut::Copy),
-        ("terminal.pasteAlternate", TerminalShortcut::Paste),
-        ("terminal.terminateTask", TerminalShortcut::Terminate),
-        ("terminal.killTask", TerminalShortcut::Kill),
-        ("terminal.wordBackward", TerminalShortcut::WordBackward),
-        ("terminal.wordForward", TerminalShortcut::WordForward),
-        (
-            "terminal.suggestPrevious",
-            TerminalShortcut::SuggestPrevious,
-        ),
-        ("terminal.suggestNext", TerminalShortcut::SuggestNext),
-        ("terminal.scrollPageUp", TerminalShortcut::PageUp),
-        ("terminal.scrollPageDown", TerminalShortcut::PageDown),
-        ("terminal.scrollLineUp", TerminalShortcut::LineUp),
-        ("terminal.scrollLineDown", TerminalShortcut::LineDown),
-        ("terminal.scrollTop", TerminalShortcut::Top),
-        ("terminal.scrollBottom", TerminalShortcut::Bottom),
-    ] {
-        for combo in effective_combos(
-            action_definition(id).unwrap(),
+    cx.set_global(TerminalKeybindings {
+        bindings: shortcuts::context_bindings(
+            &ACTION_DEFINITIONS,
+            TerminalShortcut::BINDINGS,
             overrides,
             KeybindingSide::current(),
-        ) {
-            bindings.push((
-                KeyBinding::new(&combo_to_gpui(&combo), NoAction {}, None),
-                action,
-            ));
-        }
-    }
-    cx.set_global(TerminalKeybindings {
-        bindings,
-        normalize: |key| {
-            let combo = combo_from_keystroke(key)?;
-            Keystroke::parse(&combo_to_gpui(&combo)).ok()
-        },
+        ),
+        normalize: shortcuts::normalized_keystroke,
     });
 }
 
@@ -2540,14 +1280,13 @@ pub(crate) fn matched_scoped_action(
     scope: ActionScope,
     overrides: &Map<String, Value>,
 ) -> Option<&'static str> {
-    let combo = combo_from_keystroke(keystroke)?;
-    ACTION_DEFINITIONS
-        .iter()
-        .filter(|definition| definition.scope == scope)
-        .find(|definition| {
-            effective_combos(definition, overrides, KeybindingSide::current()).contains(&combo)
-        })
-        .map(|definition| definition.id.as_ref())
+    shortcuts::matched_scoped_action(
+        &ACTION_DEFINITIONS,
+        KeybindingSide::current(),
+        keystroke,
+        scope,
+        overrides,
+    )
 }
 
 fn terminal_leaf_action(id: &str) -> bool {

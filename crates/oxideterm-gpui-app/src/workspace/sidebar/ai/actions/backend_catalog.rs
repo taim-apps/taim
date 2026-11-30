@@ -23,19 +23,19 @@ impl WorkspaceApp {
     /// 目录是发请求的前置条件：模型标识到后端模型编号的映射只在目录里，
     /// 目录不在手就无法定位模型。这里只回答「能不能解析」，不回答「模型是否可用」。
     pub(in crate::workspace) fn ai_backend_catalog_ready(&self, cx: &App) -> bool {
-        self.ai_entity.read(cx).backend_catalog().is_some()
+        self.ai.state.read(cx).backend_catalog().is_some()
     }
 
     /// 托管目录的失败文案；没有失败态时返回 `None`。
     ///
     /// 目录端点已免登录：失败只有网络失败与后端业务失败两档，不产出会话失效。
     pub(in crate::workspace) fn ai_backend_catalog_failure_text(&self, cx: &App) -> Option<String> {
-        let failure = self.ai_entity.read(cx).backend_catalog_failure()?;
+        let failure = self.ai.state.read(cx).backend_catalog_failure()?;
         Some(match failure {
-            crate::workspace::ai_state::AiBackendCatalogFailure::Backend(label) => {
+            oxideterm_gpui_ai::state::backend_catalog::AiBackendCatalogFailure::Backend(label) => {
                 self.i18n.t(label)
             }
-            crate::workspace::ai_state::AiBackendCatalogFailure::Unavailable => {
+            oxideterm_gpui_ai::state::backend_catalog::AiBackendCatalogFailure::Unavailable => {
                 self.i18n.t("settings_view.ai.cloud_catalog_unavailable")
             }
         })
@@ -52,7 +52,7 @@ impl WorkspaceApp {
     /// 不要再报错——目录缺失不是错误状态，它会自行恢复。
     pub(in crate::workspace) fn gate_ai_backend_catalog(
         &mut self,
-        action: crate::workspace::ai_state::AiPendingBackendAction,
+        action: oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction,
         cx: &mut Context<Self>,
     ) -> Result<(), ()> {
         if self.settings_store.settings().ai.active_backend != AiActiveBackend::Backend {
@@ -62,10 +62,10 @@ impl WorkspaceApp {
             return Ok(());
         }
         // 目录已经在拉：等它到手，不重复发请求。
-        if !self.ai_entity.read(cx).backend_catalog_is_loading() {
+        if !self.ai.state.read(cx).backend_catalog_is_loading() {
             self.refresh_ai_backend_catalog(cx);
         }
-        self.ai_entity.update(cx, |ai, _cx| {
+        self.ai.state.update(cx, |ai, _cx| {
             ai.push_pending_backend_send(action);
         });
         cx.notify();
@@ -78,7 +78,8 @@ impl WorkspaceApp {
     /// 因此直接把失败文案抛给用户，不让挂起的动作沉默消失。
     pub(in crate::workspace) fn resume_pending_ai_backend_sends(&mut self, cx: &mut Context<Self>) {
         let pending = self
-            .ai_entity
+            .ai
+            .state
             .update(cx, |ai, _cx| ai.take_pending_backend_sends());
         if pending.is_empty() {
             return;
@@ -92,16 +93,16 @@ impl WorkspaceApp {
         }
         for pending in pending {
             match pending {
-                crate::workspace::ai_state::AiPendingBackendAction::SendDraft => {
+                oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction::SendDraft => {
                     self.send_ai_chat_draft(cx);
                 }
-                crate::workspace::ai_state::AiPendingBackendAction::Regenerate => {
+                oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction::Regenerate => {
                     self.regenerate_ai_last_response(cx);
                 }
-                crate::workspace::ai_state::AiPendingBackendAction::EditAndResend => {
+                oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction::EditAndResend => {
                     self.save_ai_message_edit(cx);
                 }
-                crate::workspace::ai_state::AiPendingBackendAction::CompactConversation {
+                oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction::CompactConversation {
                     conversation_id,
                     silent,
                     force,
@@ -114,7 +115,7 @@ impl WorkspaceApp {
                         cx,
                     );
                 }
-                crate::workspace::ai_state::AiPendingBackendAction::SummarizeConversation {
+                oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction::SummarizeConversation {
                     conversation_id,
                 } => {
                     self.start_ai_summarize_conversation_for(conversation_id, cx);

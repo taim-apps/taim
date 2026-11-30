@@ -123,9 +123,15 @@ async fn a_provider_error_body_is_not_claimed_by_the_gateway() {
         !error.starts_with(MANAGED_ERROR_PREFIX),
         "provider 错误不能被误判成后端信封：{error}"
     );
+    // provider 原文可能含响应体与凭据，不得进入投递层与界面；分类标记保留
+    // 「哪一类失败」这一诊断信息，原始原文由投递层统一换成固定标记。
+    assert_eq!(
+        error, "chat_auth:403",
+        "provider 错误只能以分类标记外发，不得携带原文：{error}"
+    );
     assert!(
-        error.contains("rate limit exceeded"),
-        "provider 错误原文应保留给诊断：{error}"
+        !error.contains("rate limit exceeded"),
+        "provider 原文不得外泄到错误串：{error}"
     );
 }
 

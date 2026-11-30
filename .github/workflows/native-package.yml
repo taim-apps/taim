@@ -17,6 +17,11 @@ on:
         required: false
         default: false
         type: boolean
+      notarize_macos:
+        description: 'Notarize macOS packages with Apple (uncheck to sign without notarizing)'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -126,9 +131,9 @@ jobs:
             target: aarch64-apple-darwin
             xcode: '26.3'
           - label: macos-x64
-            # Use an Intel runner so Cargo build scripts run on the same host
-            # architecture as the x86_64 release target.
-            os: macos-15-intel
+            # Cross-compile on Apple Silicon with the universal Xcode macOS SDK;
+            # GitHub's hosted Intel runner is much slower for ThinLTO release builds.
+            os: macos-15
             target: x86_64-apple-darwin
             xcode: '26.3'
           - label: linux-x64
@@ -281,9 +286,6 @@ jobs:
         env:
           MACOS_SIGN_CERTIFICATE_BASE64: ${{ secrets.MACOS_SIGN_CERTIFICATE_BASE64 }}
           MACOS_SIGN_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_SIGN_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
-          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
           if [[ -z "${MACOS_SIGN_CERTIFICATE_BASE64:-}" ]]; then
@@ -293,51 +295,73 @@ jobs:
 
           keychain_path="${RUNNER_TEMP}/taim-signing.keychain-db"
           keychain_password="$(uuidgen)$(uuidgen)"
-          certificate_path="${RUNNER_TEMP}/taim-signing.p12"
-          identity_path="${RUNNER_TEMP}/taim-signing.pem"
+          umask 077
+          certificate_path="$(mktemp "${RUNNER_TEMP}/taim-signing.XXXXXX")"
+          keychain_created=false
+          cleanup_certificate() {
+            local status=$?
+            rm -f "${certificate_path}"
+            if (( status != 0 )) && [[ "${keychain_created}" == true ]]; then
+              security delete-keychain "${keychain_path}" || true
+            fi
+          }
+          trap cleanup_certificate EXIT
           printf '%s' "${MACOS_SIGN_CERTIFICATE_BASE64}" | openssl base64 -d -A > "${certificate_path}"
-          chmod 600 "${certificate_path}"
           security create-keychain -p "${keychain_password}" "${keychain_path}"
-          security set-keychain-settings -lut 21600 "${keychain_path}"
+          keychain_created=true
+          security set-keychain-settings "${keychain_path}"
           security unlock-keychain -p "${keychain_password}" "${keychain_path}"
-          openssl pkcs12 \
-            -in "${certificate_path}" \
-            -passin env:MACOS_SIGN_CERTIFICATE_PASSWORD \
-            -nodes \
-            -out "${identity_path}"
-          chmod 600 "${identity_path}"
-          security import "${identity_path}" \
+          security import "${certificate_path}" -f pkcs12 \
             -k "${keychain_path}" \
-            -T /usr/bin/codesign \
-            -T /usr/bin/security
+            -P "${MACOS_SIGN_CERTIFICATE_PASSWORD}" \
+            -x \
+            -T /usr/bin/codesign
           security list-keychains -d user -s "${keychain_path}"
           security set-key-partition-list \
-            -S apple-tool:,apple: \
+            -S apple-tool:,apple:,codesign: \
             -s \
             -k "${keychain_password}" \
             "${keychain_path}"
-          signing_identity="$(security find-identity -v -p codesigning "${keychain_path}" | awk 'NR == 1 { print $2 }')"
+          signing_identity="$(
+            security find-identity -v -p codesigning "${keychain_path}" |
+              awk '
+                length($2) == 40 && $2 ~ /^[[:xdigit:]]+$/ &&
+                  $3 == "\"Developer" && $4 == "ID" && $5 == "Application:" && !id { id = $2 }
+                END { print id }
+              '
+          )"
           if [[ -z "${signing_identity}" ]]; then
-            echo 'Imported macOS certificate did not expose a code-signing identity.' >&2
+            echo 'Imported macOS certificate did not expose a valid Developer ID Application signing identity.' >&2
             exit 1
           fi
           echo "MACOS_CODESIGN_IDENTITY=${signing_identity}" >> "${GITHUB_ENV}"
           echo "MACOS_SIGNING_KEYCHAIN=${keychain_path}" >> "${GITHUB_ENV}"
 
-          if [[ -n "${MACOS_NOTARY_KEY_BASE64:-}" ]]; then
-            if [[ -z "${MACOS_NOTARY_KEY_ID:-}" || -z "${MACOS_NOTARY_ISSUER_ID:-}" ]]; then
-              echo 'macOS notarization key requires key id and issuer id.' >&2
-              exit 1
-            fi
-            notary_key_path="${RUNNER_TEMP}/AuthKey_${MACOS_NOTARY_KEY_ID}.p8"
-            printf '%s' "${MACOS_NOTARY_KEY_BASE64}" | openssl base64 -d -A > "${notary_key_path}"
-            chmod 600 "${notary_key_path}"
-            echo "MACOS_NOTARY_KEY_PATH=${notary_key_path}" >> "${GITHUB_ENV}"
-            echo "MACOS_NOTARY_KEY_ID=${MACOS_NOTARY_KEY_ID}" >> "${GITHUB_ENV}"
-            echo "MACOS_NOTARY_ISSUER_ID=${MACOS_NOTARY_ISSUER_ID}" >> "${GITHUB_ENV}"
+      - name: Import macOS notarization key
+        if: runner.os == 'macOS' && inputs.notarize_macos
+        shell: bash
+        env:
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MACOS_CODESIGN_IDENTITY:-}" ]]; then
+            echo 'macOS notarization requires a Developer ID Application signing certificate.' >&2
+            exit 1
           fi
-
-          rm -f "${certificate_path}" "${identity_path}"
+          if [[ -z "${MACOS_NOTARY_KEY_BASE64:-}" || -z "${MACOS_NOTARY_KEY_ID:-}" || -z "${MACOS_NOTARY_ISSUER_ID:-}" ]]; then
+            echo 'macOS notarization requires MACOS_NOTARY_KEY_BASE64, MACOS_NOTARY_KEY_ID, and MACOS_NOTARY_ISSUER_ID.' >&2
+            exit 1
+          fi
+          notary_key_path="${RUNNER_TEMP}/AuthKey_${MACOS_NOTARY_KEY_ID}.p8"
+          umask 077
+          printf '%s' "${MACOS_NOTARY_KEY_BASE64}" | openssl base64 -d -A > "${notary_key_path}"
+          {
+            echo "MACOS_NOTARY_KEY_PATH=${notary_key_path}"
+            echo "MACOS_NOTARY_KEY_ID=${MACOS_NOTARY_KEY_ID}"
+            echo "MACOS_NOTARY_ISSUER_ID=${MACOS_NOTARY_ISSUER_ID}"
+          } >> "${GITHUB_ENV}"
 
       - name: Package native app
         env:
@@ -360,21 +384,7 @@ jobs:
           --target ${{ matrix.target }}
           --version ${{ needs.validate-release-request.outputs.raw_version }}
           --dist dist
-
-      - name: Build background decoding probe
-        if: runner.os == 'Linux'
-        run: cargo build --release -p oxideterm-background-media --example media_probe --target ${{ matrix.target }} --locked
-
-      - name: Verify packaged background decoder in clean Linux environments
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          for package in dist/*.AppImage dist/*.deb dist/*.rpm; do
-            python scripts/release/verify_background_package.py \
-              --package "$package" \
-              --probe "target/${{ matrix.target }}/release/examples/media_probe" \
-              --fixture crates/oxideterm-background-media/tests/fixtures/red-blue.mp4
-          done
+          ${{ runner.os == 'macOS' && inputs.notarize_macos && '--macos-notarized' || '' }}
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

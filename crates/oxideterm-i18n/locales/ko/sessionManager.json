@@ -1,5 +1,8 @@
 {
   "sessionManager": {
+    "browser_load_failed": "저장된 연결을 불러오지 못했습니다. 변경 사항은 이 탭에만 유지됩니다.",
+    "browser_not_saved": "연결 변경 사항이 이 탭에만 있습니다. 사이트 데이터 저장을 허용한 뒤 다시 저장하세요.",
+    "browser_conflict": "다른 탭에서 연결을 변경하여 이 탭의 수정 사항은 저장되지 않았습니다. 저장된 내용을 보려면 새로고침하세요.",
     "title": "세션 관리자",
     "toolbar": {
       "search_placeholder": "연결 검색...",
@@ -52,6 +55,8 @@
     },
     "actions": {
       "connect": "연결",
+      "start_tunnel": "터널 시작",
+      "stop_tunnel": "터널 중지",
       "edit": "편집",
       "duplicate": "복제",
       "delete": "삭제",
@@ -245,6 +250,15 @@
       "template_hint": "OpenSSH 지시문과 {host}, {profile}, {user}, {port}, {name}, {group} 자리 표시자를 지원합니다. IdentityFile과 ProxyCommand는 모든 행에 적용됩니다.",
       "data_label": "호스트",
       "data_hint": "한 줄에 연결 하나: [user[:password|key]@]host[:port][?name=\"…\"&group=…&profile=…&tags=a,b]  ·  / 또는 ~ 가 있으면 키 경로로 처리하며 key= 또는 pass= 로 명시할 수 있습니다  ·  # 는 주석",
+      "data_placeholder": "root@192.168.1.10:22?name=web-01&group=prod",
+      "syntax_help": "형식 안내",
+      "template_summary_empty": "빈 템플릿",
+      "preview_title": "미리보기",
+      "preview_empty_title": "아직 입력된 호스트가 없습니다",
+      "preview_empty_hint": "왼쪽에 한 줄씩 연결을 입력하면 구문 분석 결과가 여기에 표시됩니다.",
+      "summary_added": "추가 {{count}}",
+      "summary_skipped": "건너뜀 {{count}}",
+      "summary_invalid": "오류 {{count}}",
       "summary": "{{added}}개 기록 · {{skipped}}개 건너뜀 · {{invalid}}개 오류",
       "more_issues": "추가 문제 {{count}}건",
       "preview_overflow": "처음 {{count}}행만 표시",
@@ -271,7 +285,8 @@
         "proxy": "프록시",
         "status": "상태",
         "auth": "인증",
-        "tags": "태그"
+        "tags": "태그",
+        "target": "대상"
       },
       "status": {
         "add": "추가",
@@ -323,6 +338,13 @@
       "preset_aws_name": "프리셋 템플릿-aws",
       "apply_blocked_issues": "목록의 문제를 해결한 뒤 추가하세요",
       "templates_load_failed": "저장된 템플릿을 읽을 수 없습니다"
+    },
+    "container_profiles": {
+      "delete": "삭제",
+      "open_failed": "컨테이너 프로필을 열지 못했습니다",
+      "container_not_found": "저장된 이름과 일치하는 컨테이너가 없습니다. 제거되었거나 이름이 변경되었을 수 있습니다.",
+      "confirm_delete": "컨테이너 프로필 \"{{name}}\"을(를) 삭제할까요?",
+      "delete_failed": "컨테이너 프로필 삭제에 실패했습니다"
     }
   }
 }

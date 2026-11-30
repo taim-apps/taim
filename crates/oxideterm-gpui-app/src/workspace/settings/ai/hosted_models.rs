@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::workspace::ai_state::AiBackendCatalogFailure;
+use oxideterm_gpui_ai::state::backend_catalog::AiBackendCatalogFailure;
 
 /// 托管模型分组卡片。
 ///
@@ -11,9 +11,9 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let catalog = self.ai_entity.read(cx).backend_catalog().cloned();
-        let loading = self.ai_entity.read(cx).backend_catalog_is_loading();
-        let failure = self.ai_entity.read(cx).backend_catalog_failure();
+        let catalog = self.ai.state.read(cx).backend_catalog().cloned();
+        let loading = self.ai.state.read(cx).backend_catalog_is_loading();
+        let failure = self.ai.state.read(cx).backend_catalog_failure();
 
         let mut body = div()
             .w_full()

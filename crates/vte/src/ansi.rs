@@ -19,8 +19,10 @@ use core::ops::{Add, Sub};
 use core::str::FromStr;
 use core::time::Duration;
 use core::{iter, mem, str};
-#[cfg(feature = "std")]
+#[cfg(all(feature = "std", not(target_family = "wasm")))]
 use std::time::Instant;
+#[cfg(all(feature = "std", target_family = "wasm"))]
+use web_time::Instant;
 
 use bitflags::bitflags;
 #[doc(inline)]
@@ -516,6 +518,19 @@ pub trait Handler {
     ///
     /// `line_count` and `max_line_length` describe the parser-validated `text`.
     fn input_text_lines(&mut self, text: &str, _line_count: usize, _max_line_length: usize) {
+        for line in text.split_inclusive("\r\n") {
+            if let Some(printable) = line.strip_suffix("\r\n") {
+                self.input_text(printable);
+                self.carriage_return();
+                self.linefeed();
+            } else {
+                self.input_text(line);
+            }
+        }
+    }
+
+    /// Complete printable UTF-8 lines terminated by carriage return and line feed.
+    fn input_utf8_lines(&mut self, text: &str, _line_count: usize) {
         for line in text.split_inclusive("\r\n") {
             if let Some(printable) = line.strip_suffix("\r\n") {
                 self.input_text(printable);
@@ -1339,6 +1354,14 @@ where
         self.handler.input_text_lines(text, line_count, max_line_length);
         if let Some(byte) = text.bytes().rev().find(|byte| (b' '..=b'~').contains(byte)) {
             self.state.preceding_char = Some(byte as char);
+        }
+    }
+
+    #[inline]
+    fn print_utf8_lines(&mut self, text: &str, line_count: usize) {
+        self.handler.input_utf8_lines(text, line_count);
+        if let Some(character) = text.chars().rev().find(|c| !matches!(c, '\r' | '\n')) {
+            self.state.preceding_char = Some(character);
         }
     }
 
@@ -2179,6 +2202,10 @@ mod tests {
 
         assert_eq!(handler.batches, ["abcd"]);
         assert_eq!(handler.scalar, "ddd");
+
+        parser.advance(&mut handler, "中文\x1b[2b".as_bytes());
+        assert_eq!(handler.batches, ["abcd", "中文"]);
+        assert_eq!(handler.scalar, "ddd文文");
     }
 
     #[test]

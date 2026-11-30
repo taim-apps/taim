@@ -1,10 +1,18 @@
-use std::{fmt, time::Duration};
+use std::fmt;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Duration;
 
-use crate::{AiProviderView, SharedAiProviderKey, provider_view, sanitize_for_ai};
+#[cfg(not(target_family = "wasm"))]
+use crate::sanitize_for_ai;
+use crate::{AiProviderView, SharedAiProviderKey, provider_view};
+#[cfg(not(target_family = "wasm"))]
 use anyhow::{Context, Result, anyhow};
+#[cfg(not(target_family = "wasm"))]
 use serde::Deserialize;
+#[cfg(not(target_family = "wasm"))]
 use zeroize::Zeroize;
 
+#[cfg(not(target_family = "wasm"))]
 const EMBEDDING_TIMEOUT: Duration = Duration::from_secs(3);
 const OPENAI_DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-3-small";
 
@@ -113,6 +121,53 @@ pub fn embedding_space_identity(provider_id: &str, model: &str) -> String {
 /// 向量模型记录，因此用伪 provider id 加模型标识即可。
 pub fn managed_embedding_space_identity(model: &str) -> String {
     embedding_space_identity(MANAGED_BACKEND_PROVIDER_ID, model)
+}
+
+/// 托管向量计算所需的运行时依赖。
+///
+/// 后端模型编号优先取配置里持久化的值：目录是懒加载的，应用重启后目录尚未到手，
+/// 只靠目录就查不到编号，向量检索会静默退化成关键词检索。目录在手时用目录的值
+/// 覆盖，避免配置里的编号与后端目录不一致。
+#[cfg(not(target_family = "wasm"))]
+#[derive(Clone)]
+pub struct ManagedEmbeddingRuntime {
+    /// 后端透传客户端：认证中间件由调用方挂好。
+    pub client: reqwest_middleware::ClientWithMiddleware,
+    /// 托管向量透传端点根。
+    pub endpoint: String,
+    /// 后端向量模型目录；未到手时为空。
+    ///
+    /// 目录在这里是「模型标识到后端模型编号」的映射，不含后端目录里的其它字段：
+    /// 向量路径只关心编号，不需要展示名与协议族。
+    pub catalog: Option<std::collections::HashMap<String, u64>>,
+}
+
+impl ManagedEmbeddingRuntime {
+    /// 按配置里的模型标识装配托管向量目标。
+    ///
+    /// 查不到模型即返回 `None`：后端按不存在的模型拒绝只会给出「模型不存在」，
+    /// 而客户端在这里失败能直接说明「选的模型不在可用目录里」。
+    #[cfg(not(target_family = "wasm"))]
+    pub fn target_for(
+        &self,
+        model: &str,
+        persisted: Option<(String, u64)>,
+    ) -> Option<ManagedEmbeddingTarget> {
+        let backend_model_id = self
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.get(model).copied())
+            .or_else(|| {
+                persisted
+                    .filter(|(persisted_model, _)| persisted_model == model)
+                    .map(|(_, backend_model_id)| backend_model_id)
+            })?;
+        Some(ManagedEmbeddingTarget {
+            endpoint: self.endpoint.clone(),
+            backend_model_id,
+            model: model.to_string(),
+        })
+    }
 }
 
 /// 配置是否把向量计算指向云端托管路径。
@@ -283,6 +338,7 @@ pub fn resolve_chat_embedding_api_key<'a>(
     AiChatEmbeddingApiKeyDecision::Skip
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn embed_texts(
     provider: &AiProviderView,
     api_key: Option<&SharedAiProviderKey>,
@@ -298,6 +354,7 @@ pub async fn embed_texts(
     dispatch_sanitized_embeddings(provider, api_key, model, texts).await
 }
 
+#[cfg(not(target_family = "wasm"))]
 pub async fn embed_query_text(
     provider: &AiProviderView,
     api_key: Option<&SharedAiProviderKey>,
@@ -310,6 +367,7 @@ pub async fn embed_query_text(
     dispatch_sanitized_embeddings(provider, api_key, model, texts).await
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn dispatch_sanitized_embeddings(
     provider: &AiProviderView,
     api_key: Option<&SharedAiProviderKey>,
@@ -343,7 +401,7 @@ pub async fn embed_texts_managed(
     let texts = sanitize_embedding_texts(texts);
     dispatch_managed_embeddings(client, target, texts).await
 }
-
+#[cfg(not(target_family = "wasm"))]
 /// 用云端后端计算检索查询的向量。
 ///
 /// 必须与文档块的向量出自同一模型与同一后端：HNSW 索引按余弦相似度比较，模型或
@@ -415,6 +473,7 @@ fn sanitize_embedding_texts(texts: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn sanitize_embedding_query(query: &str) -> Vec<String> {
     vec![sanitize_for_ai(query)]
 }
@@ -451,6 +510,7 @@ fn ai_embedding_reason(
     AiEmbeddingProviderReason::Ready
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn embed_openai_compatible(
     base_url: &str,
     api_key: Option<&SharedAiProviderKey>,
@@ -485,6 +545,7 @@ async fn embed_openai_compatible(
     Ok(data.into_iter().map(|item| item.embedding).collect())
 }
 
+#[cfg(not(target_family = "wasm"))]
 async fn embed_ollama(
     base_url: &str,
     api_key: Option<&SharedAiProviderKey>,
@@ -520,23 +581,27 @@ async fn embed_ollama(
     Ok(parsed.embeddings)
 }
 
+#[cfg(not(target_family = "wasm"))]
 fn embedding_client() -> Result<reqwest::Client> {
     // Embeddings share transport state, but their API keys remain scoped to each request.
     oxideterm_network_proxy::application_http_client()
         .context("failed to acquire application embedding client")
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[derive(Deserialize)]
 struct OpenAiEmbeddingResponse {
     data: Vec<OpenAiEmbeddingItem>,
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[derive(Deserialize)]
 struct OpenAiEmbeddingItem {
     index: usize,
     embedding: Vec<f32>,
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[derive(Deserialize)]
 struct OllamaEmbeddingResponse {
     embeddings: Vec<Vec<f32>>,

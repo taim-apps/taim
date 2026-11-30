@@ -24,6 +24,9 @@ use crate::{
 
 const DEFAULT_IMPORTED_GROUP: &str = "Imported";
 
+mod mobaxterm;
+mod xterminal;
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionImportSource {
@@ -37,6 +40,8 @@ pub enum ConnectionImportSource {
     WindTerm,
     Electerm,
     FinalShell,
+    #[serde(rename = "xterminal")]
+    XTerminal,
 }
 
 impl ConnectionImportSource {
@@ -49,6 +54,7 @@ impl ConnectionImportSource {
             Self::WindTerm => "windterm",
             Self::Electerm => "electerm",
             Self::FinalShell => "finalshell",
+            Self::XTerminal => "xterminal",
         }
     }
 
@@ -61,6 +67,7 @@ impl ConnectionImportSource {
             Self::WindTerm => "Imported/WindTerm",
             Self::Electerm => "Imported/Electerm",
             Self::FinalShell => "Imported/FinalShell",
+            Self::XTerminal => "Imported/XTerminal",
         }
     }
 }
@@ -129,6 +136,8 @@ pub struct ImportedConnectionDraft {
     pub duplicate: bool,
     #[serde(default)]
     pub importable: bool,
+    #[serde(default)]
+    pub has_saved_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -141,6 +150,12 @@ pub struct ConnectionImportPreview {
     pub warnings: usize,
     pub errors: Vec<ConnectionImportErrorInfo>,
     pub drafts: Vec<ImportedConnectionDraft>,
+    #[serde(default)]
+    pub master_password_required: bool,
+    #[serde(default)]
+    pub saved_passwords_matched: usize,
+    #[serde(default)]
+    pub notices: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,7 +165,7 @@ pub struct ConnectionImportErrorInfo {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConnectionImportApplyRequest {
     pub source: ConnectionImportSource,
@@ -158,6 +173,25 @@ pub struct ConnectionImportApplyRequest {
     pub selected_draft_ids: Vec<String>,
     pub duplicate_strategy: ConnectionImportDuplicateStrategy,
     pub target_group: Option<String>,
+    #[serde(skip)]
+    pub master_password: Option<crate::SecretString>,
+}
+
+impl std::fmt::Debug for ConnectionImportApplyRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConnectionImportApplyRequest")
+            .field("source", &self.source)
+            .field("paths", &self.paths)
+            .field("selected_draft_ids", &self.selected_draft_ids)
+            .field("duplicate_strategy", &self.duplicate_strategy)
+            .field("target_group", &self.target_group)
+            .field(
+                "master_password",
+                &self.master_password.as_ref().map(|_| "[redacted secret]"),
+            )
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -188,36 +222,94 @@ pub fn preview_connection_import(
     paths: &[String],
     existing_names: &HashSet<String>,
 ) -> Result<ConnectionImportPreview, ConnectionImportError> {
+    preview_connection_import_with_password(source, paths, existing_names, None)
+}
+
+pub fn preview_connection_import_with_password(
+    source: ConnectionImportSource,
+    paths: &[String],
+    existing_names: &HashSet<String>,
+    master_password: Option<&crate::SecretString>,
+) -> Result<ConnectionImportPreview, ConnectionImportError> {
+    collect_connection_import(source, paths, existing_names, None, master_password)
+        .map(|(preview, _)| preview)
+}
+
+fn collect_connection_import(
+    source: ConnectionImportSource,
+    paths: &[String],
+    existing_names: &HashSet<String>,
+    selected_ids: Option<&HashSet<String>>,
+    master_password: Option<&crate::SecretString>,
+) -> Result<
+    (
+        ConnectionImportPreview,
+        HashMap<String, xterminal::Credential>,
+    ),
+    ConnectionImportError,
+> {
     if paths.is_empty() {
         return Err(ConnectionImportError::EmptyPaths);
     }
 
     let mut drafts = Vec::new();
     let mut errors = Vec::new();
-    for path in paths {
-        match parse_import_path(source, Path::new(path)) {
-            Ok(mut parsed) => drafts.append(&mut parsed),
-            Err(error) => errors.push(ConnectionImportErrorInfo {
-                source_path: path.clone(),
-                message: error.to_string(),
-            }),
+    let mut credentials = HashMap::new();
+    let mut master_password_required = false;
+    let mut saved_passwords_matched = 0usize;
+    let mut notices = Vec::new();
+    if source == ConnectionImportSource::XTerminal {
+        xterminal::collect(
+            paths,
+            selected_ids,
+            &mut drafts,
+            &mut errors,
+            &mut credentials,
+        );
+    } else if source == ConnectionImportSource::MobaXterm {
+        let moba = mobaxterm::collect(
+            paths,
+            selected_ids,
+            master_password,
+            &mut drafts,
+            &mut errors,
+            &mut credentials,
+        );
+        master_password_required = moba.master_password_required;
+        saved_passwords_matched = moba.saved_passwords_matched;
+        notices = moba.notices;
+    } else {
+        for path in paths {
+            match parse_import_path(source, Path::new(path)) {
+                Ok(mut parsed) => drafts.append(&mut parsed),
+                Err(error) => errors.push(ConnectionImportErrorInfo {
+                    source_path: path.clone(),
+                    message: error.to_string(),
+                }),
+            }
         }
     }
 
     for draft in &mut drafts {
         draft.duplicate = existing_names.contains(&draft.name);
-        draft.importable = !draft.host.trim().is_empty() && draft.port > 0;
+        draft.importable &= !draft.host.trim().is_empty() && draft.port > 0;
     }
 
-    Ok(ConnectionImportPreview {
-        source,
-        total: drafts.len(),
-        importable: drafts.iter().filter(|draft| draft.importable).count(),
-        duplicates: drafts.iter().filter(|draft| draft.duplicate).count(),
-        warnings: drafts.iter().map(|draft| draft.warnings.len()).sum(),
-        errors,
-        drafts,
-    })
+    Ok((
+        ConnectionImportPreview {
+            source,
+            total: drafts.len(),
+            importable: drafts.iter().filter(|draft| draft.importable).count(),
+            duplicates: drafts.iter().filter(|draft| draft.duplicate).count(),
+            warnings: drafts.iter().map(|draft| draft.warnings.len()).sum(),
+            errors,
+            drafts,
+            master_password_required,
+            saved_passwords_matched,
+            notices,
+        },
+        credentials,
+    ))
 }
 
 pub fn apply_connection_import(
@@ -234,11 +326,18 @@ pub fn apply_connection_import(
         .iter()
         .cloned()
         .collect::<HashSet<_>>();
-    let preview = preview_connection_import(request.source, &request.paths, &existing_names)?;
+    let (preview, mut credentials) = collect_connection_import(
+        request.source,
+        &request.paths,
+        &existing_names,
+        Some(&selected_ids),
+        request.master_password.as_ref(),
+    )?;
     let mut skipped = 0usize;
     let mut renamed = 0usize;
     let mut errors = preview.errors;
     let mut connections = Vec::new();
+    let mut managed_keys = Vec::new();
 
     for draft in preview.drafts {
         if !selected_ids.contains(&draft.id) {
@@ -271,13 +370,18 @@ pub fn apply_connection_import(
             draft.group.as_ref(),
             draft.source,
         );
-        existing_names.insert(name.clone());
-        connections.push(imported_draft_to_saved_connection(&draft, name, group));
+        let mut connection = imported_draft_to_saved_connection(&draft, name, group);
+        if let Some(credential) = credentials.remove(&draft.id) {
+            connection.auth = credential.into_saved_auth(&connection.name, &mut managed_keys)?;
+        }
+        existing_names.insert(connection.name.clone());
+        connections.push(connection);
     }
 
     let imported = connections.len();
     if imported > 0 {
-        store.upsert_imported_connections_transaction(connections)?;
+        store
+            .upsert_imported_connections_and_managed_keys_transaction(connections, managed_keys)?;
     }
 
     Ok(ConnectionImportApplyResult {
@@ -296,10 +400,15 @@ fn parse_import_path(
         ConnectionImportSource::SecureCrt => parse_securecrt_path(path),
         ConnectionImportSource::Xshell => parse_xshell_path(path),
         ConnectionImportSource::Termius => parse_termius_path(path),
-        ConnectionImportSource::MobaXterm => parse_mobaxterm_path(path),
+        ConnectionImportSource::MobaXterm => {
+            unreachable!("MobaXterm is collected through mobaxterm::collect")
+        }
         ConnectionImportSource::WindTerm => parse_windterm_path(path),
         ConnectionImportSource::Electerm => parse_electerm_path(path),
         ConnectionImportSource::FinalShell => parse_finalshell_path(path),
+        ConnectionImportSource::XTerminal => {
+            unreachable!("XTerminal imports a set of selected files")
+        }
     }
 }
 
@@ -338,17 +447,6 @@ fn parse_termius_path(path: &Path) -> Result<Vec<ImportedConnectionDraft>, Conne
         ));
     }
     parse_termius_file(path)
-}
-
-fn parse_mobaxterm_path(
-    path: &Path,
-) -> Result<Vec<ImportedConnectionDraft>, ConnectionImportError> {
-    if path.is_dir() {
-        return Err(ConnectionImportError::InvalidPath(
-            path.display().to_string(),
-        ));
-    }
-    parse_mobaxterm_file(path)
 }
 
 fn parse_windterm_path(path: &Path) -> Result<Vec<ImportedConnectionDraft>, ConnectionImportError> {
@@ -817,6 +915,7 @@ fn securecrt_xml_frame_to_draft(
         unsupported_fields: dedupe(frame.unsupported_fields),
         duplicate: false,
         importable: true,
+        has_saved_password: false,
     };
     draft.id = draft_id(&draft);
     Some(draft)
@@ -994,105 +1093,6 @@ fn parse_termius_file(path: &Path) -> Result<Vec<ImportedConnectionDraft>, Conne
     Ok(drafts)
 }
 
-fn parse_mobaxterm_file(
-    path: &Path,
-) -> Result<Vec<ImportedConnectionDraft>, ConnectionImportError> {
-    let content = read_text_file(path)?;
-    let sections = parse_ini_sections(&content);
-    let mut drafts = Vec::new();
-
-    for (section_name, entries) in sections {
-        if !section_name.starts_with("Bookmarks") {
-            continue;
-        }
-        let group = entries
-            .get("SubRep")
-            .and_then(|value| group_from_segments(value.split('\\')));
-        let mut group_warnings = Vec::new();
-        let mut group_unsupported_fields = Vec::new();
-        if entries.contains_key("ImgNum") {
-            group_warnings.push("MobaXterm icon number was not imported".to_string());
-            group_unsupported_fields.push("ImgNum".to_string());
-        }
-
-        for (name, value) in entries {
-            if name == "SubRep" || name == "ImgNum" {
-                continue;
-            }
-            if let Some(mut draft) = parse_mobaxterm_entry(
-                path,
-                &section_name,
-                &name,
-                &value,
-                group.clone(),
-                group_warnings.clone(),
-                group_unsupported_fields.clone(),
-            ) {
-                draft.id = draft_id(&draft);
-                drafts.push(draft);
-            }
-        }
-    }
-
-    if drafts.is_empty() {
-        return Err(ConnectionImportError::Parse {
-            path: path.display().to_string(),
-            message: "No SSH bookmarks found in MobaXterm export".to_string(),
-        });
-    }
-    Ok(drafts)
-}
-
-fn parse_mobaxterm_entry(
-    path: &Path,
-    section_name: &str,
-    name: &str,
-    value: &str,
-    group: Option<String>,
-    warnings: Vec<String>,
-    unsupported_fields: Vec<String>,
-) -> Option<ImportedConnectionDraft> {
-    let body = value.trim().strip_prefix('#')?;
-    let (type_marker, rest) = body.split_once('%')?;
-    if !type_marker.starts_with("109") {
-        return None;
-    }
-    let fields = rest.split('%').collect::<Vec<_>>();
-    if fields.len() < 3 {
-        return None;
-    }
-    let host = fields[0].trim();
-    if host.is_empty() {
-        return None;
-    }
-    let port = fields[1].trim().parse::<u16>().unwrap_or(22);
-    let username = fields
-        .get(2)
-        .map(|value| value.trim())
-        .filter(|value| !value.is_empty())
-        .unwrap_or("root");
-
-    Some(ImportedConnectionDraft {
-        id: String::new(),
-        source: ConnectionImportSource::MobaXterm,
-        source_path: format!("{}:{section_name}/{name}", path.display()),
-        name: name.to_string(),
-        group: group.or_else(|| Some(DEFAULT_IMPORTED_GROUP.to_string())),
-        host: host.to_string(),
-        port,
-        username: username.to_string(),
-        auth_type: ImportedConnectionAuthType::Password,
-        key_path: None,
-        cert_path: None,
-        proxy_chain: Vec::new(),
-        tags: vec![ConnectionImportSource::MobaXterm.tag().to_string()],
-        warnings: dedupe(warnings),
-        unsupported_fields: dedupe(unsupported_fields),
-        duplicate: false,
-        importable: true,
-    })
-}
-
 fn parse_windterm_file(path: &Path) -> Result<Vec<ImportedConnectionDraft>, ConnectionImportError> {
     let content = read_text_file(path)?;
     let values: Vec<serde_json::Value> =
@@ -1145,6 +1145,7 @@ fn parse_windterm_file(path: &Path) -> Result<Vec<ImportedConnectionDraft>, Conn
             unsupported_fields: dedupe(unsupported_fields),
             duplicate: false,
             importable: true,
+            has_saved_password: false,
         };
         draft.id = draft_id(&draft);
         drafts.push(draft);
@@ -1399,6 +1400,7 @@ fn electerm_bookmark_to_draft(
         unsupported_fields: dedupe(unsupported_fields),
         duplicate: false,
         importable: true,
+        has_saved_password: false,
     };
     draft.id = draft_id(&draft);
     Some(draft)
@@ -1601,6 +1603,7 @@ fn finalshell_connection_to_draft(
         unsupported_fields: dedupe(unsupported_fields),
         duplicate: false,
         importable: true,
+        has_saved_password: false,
     };
     draft.id = draft_id(&draft);
     Some(draft)
@@ -1676,6 +1679,7 @@ fn draft_from_fields(
         unsupported_fields: dedupe(unsupported_fields),
         duplicate: false,
         importable: true,
+        has_saved_password: false,
     };
     draft.id = draft_id(&draft);
     Ok(draft)
@@ -1736,6 +1740,7 @@ fn collect_termius_drafts(
                     unsupported_fields: dedupe(unsupported_fields),
                     duplicate: false,
                     importable: true,
+                    has_saved_password: false,
                 };
                 draft.id = draft_id(&draft);
                 drafts.push(draft);
@@ -1826,8 +1831,7 @@ fn imported_draft_to_saved_connection(
     name: String,
     group: Option<String>,
 ) -> SavedConnection {
-    // Imported third-party sessions intentionally contain no secret material.
-    // The normal connection prompt remains the password/passphrase boundary.
+    // The shared preview stays secret-free. Any opted-in credentials are staged separately.
     SavedConnection {
         id: Uuid::new_v4().to_string(),
         version: CONFIG_VERSION,
@@ -1911,30 +1915,6 @@ fn parse_plain_setting(line: &str) -> Option<(String, String)> {
     }
     let (key, value) = trimmed.split_once('=')?;
     Some((key.trim().to_string(), unquote(value.trim())))
-}
-
-fn parse_ini_sections(content: &str) -> BTreeMap<String, BTreeMap<String, String>> {
-    let mut sections: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-    let mut current_section = String::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
-            continue;
-        }
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            current_section = trimmed[1..trimmed.len() - 1].trim().to_string();
-            sections.entry(current_section.clone()).or_default();
-            continue;
-        }
-        let Some((key, value)) = trimmed.split_once('=') else {
-            continue;
-        };
-        sections
-            .entry(current_section.clone())
-            .or_default()
-            .insert(key.trim().to_string(), unquote(value.trim()));
-    }
-    sections
 }
 
 fn normalize_key(key: &str) -> String {
@@ -2442,6 +2422,7 @@ mod tests {
                 selected_draft_ids: vec![draft_id.clone()],
                 duplicate_strategy: ConnectionImportDuplicateStrategy::Rename,
                 target_group: Some("Imported/Xshell".to_string()),
+                master_password: None,
             },
         )
         .unwrap();
@@ -2462,6 +2443,7 @@ mod tests {
                 selected_draft_ids: vec![draft_id],
                 duplicate_strategy: ConnectionImportDuplicateStrategy::Rename,
                 target_group: Some("Imported/Xshell".to_string()),
+                master_password: None,
             },
         )
         .unwrap();
