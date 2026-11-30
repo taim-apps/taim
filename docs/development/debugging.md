@@ -34,7 +34,7 @@ Enable debug logging in the app only for a bounded reproduction, then collect a 
 ```sh
 taim paths --json
 taim diagnose --json
-taim report --bundle ./oxideterm-report.json --json
+taim report --bundle ./taim-report.json --json
 ```
 
 Enable **Settings → Help → Diagnostics → Debug Logging** only for a bounded reproduction, then restart the app before collecting the report. Review a report before sharing it. A support bundle is safer than copying an entire settings directory, but it can still contain private environment details that need redaction.
@@ -42,12 +42,12 @@ Enable **Settings → Help → Diagnostics → Debug Logging** only for a bounde
 For a source-run investigation, `RUST_LOG` overrides the normal filter. Keep it narrow and do not upload raw terminal or credential-bearing output:
 
 ```sh
-RUST_LOG=oxideterm_gpui_app=debug,oxideterm_ssh=debug target/debug/oxideterm-native
+RUST_LOG=oxideterm_gpui_app=debug,oxideterm_ssh=debug target/debug/taim-native
 ```
 
 The normal file-log filter already records warnings plus application and SSH information. Avoid leaving verbose logging enabled after the reproduction is complete.
 
-For source builds, build the needed target once after the edits and reuse its executable for repeated observations. Substitute `target/debug/oxideterm` for the installed CLI above. A logging or input-sequence change does not require rebuilding unchanged Rust code.
+For source builds, build the needed target once after the edits and reuse its executable for repeated observations. Substitute `target/debug/taim` for the installed CLI above. A logging or input-sequence change does not require rebuilding unchanged Rust code.
 
 ## Platform-Specific Evidence
 

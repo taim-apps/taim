@@ -31,7 +31,7 @@
 不得改写的范围：
 
 - 内部 crate 名与目录名（`crates/oxideterm-*`）、Rust 模块路径与依赖引用。
-- vendored 上游目录（`crates/gpui-ce`、`crates/alacritty-terminal`、`crates/vte`、`crates/russh-sftp`）的补丁账本文件名与账本正文、上游 GPL 归属与商标声明。
+- vendored 上游目录（`crates/gpui-pre`、`crates/alacritty-terminal`、`crates/vte`、`crates/russh-sftp`）的补丁账本文件名与账本正文、上游 GPL 归属与商标声明。
 - 上游来源署名与第三方版权声明中必须保留的上游名称。
 
 项目尚未发布，合并上游时不要为旧品牌新增迁移标记、兼容分支或回退路径；发现旧的 `OxideTerm` 残留时直接改掉，而不是加兼容层。改名后必须核对编译期与运行期的一致性：环境变量名两侧一致、二进制名与 `Cargo.toml` 声明一致、脚本产出名与打包校验脚本一致。

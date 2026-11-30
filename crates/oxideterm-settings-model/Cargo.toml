@@ -23,6 +23,3 @@ serde.workspace = true
 uuid.workspace = true
 web-time.workspace = true
 zeroize.workspace = true
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync" }

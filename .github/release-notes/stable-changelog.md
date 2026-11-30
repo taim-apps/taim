@@ -348,7 +348,7 @@ OxideTerm 2.3.2 扩展了 macOS 主机工具和 Herdr 会话管理，支持从�
 - 清屏保留当前提示符、输入和光标位置，包括折行后延伸到屏幕外的输入，后续键入可以继续原来的命令。（PR [#759](https://github.com/AnalyseDeCircuit/oxideterm/pull/759)）
 - 拖动标签并停在标签栏边缘时，标签栏会持续滚动，便于把标签移到当前可见范围之外；放置标记随滚动更新。
 - 侧边栏内容刷新时不再反复播放入场动画。
-- 安装命令行伴侣后，可用 `oxideterm terminal --cwd ~/project` 打开指定目录，也可在 `--` 后指定程序及参数。应用未运行时会启动，已运行时新增标签。参数按原样传递，Shell 表达式需显式调用 Shell；此命令使用应用当前数据目录，不接受 `--config-dir` 或 `--profile`。
+- 安装命令行伴侣后，可用 `taim terminal --cwd ~/project` 打开指定目录，也可在 `--` 后指定程序及参数。应用未运行时会启动，已运行时新增标签。参数按原样传递，Shell 表达式需显式调用 Shell；此命令使用应用当前数据目录，不接受 `--config-dir` 或 `--profile`。
 
 #### 🔗 连接与文件传输
 
@@ -394,7 +394,7 @@ OxideTerm 2.3.2 expanded macOS Host Tools and Herdr session management, added co
 - Clearing the screen preserves the current prompt, input and cursor position, including wrapped input extending offscreen, so typing can continue the same command. (PR [#759](https://github.com/AnalyseDeCircuit/oxideterm/pull/759))
 - Holding a dragged tab at either edge keeps the tab strip scrolling, letting you reorder beyond the visible area. The insertion marker follows the scroll position.
 - Sidebar content refreshes no longer replay the entrance animation.
-- After installing the CLI companion, use `oxideterm terminal --cwd ~/project` to open a chosen directory, optionally adding a program and its arguments after `--`. OxideTerm starts if needed or opens a tab in the existing instance. Arguments are passed literally; shell expressions require an explicit shell. This command uses the application's active data directory and does not accept `--config-dir` or `--profile`.
+- After installing the CLI companion, use `taim terminal --cwd ~/project` to open a chosen directory, optionally adding a program and its arguments after `--`. OxideTerm starts if needed or opens a tab in the existing instance. Arguments are passed literally; shell expressions require an explicit shell. This command uses the application's active data directory and does not accept `--config-dir` or `--profile`.
 
 #### 🔗 Connections and file transfers
 
@@ -3452,7 +3452,7 @@ cross-version updater compatibility, and settings navigation consistency.
 
 Taim 2.0 is the largest release in the project's history. The desktop application has been rebuilt around Rust and GPUI, replacing the bundled WebView application shell with a GPU-rendered workspace while preserving Taim's local-first approach to remote operations.
 
-This release brings terminals, saved connections, SFTP, remote editing, port forwarding, Host Tools, RDP/VNC, serial devices, cloud sync, plugins, the `oxideterm` CLI, and Taim Sens AI into one shared workspace and runtime model.
+This release brings terminals, saved connections, SFTP, remote editing, port forwarding, Host Tools, RDP/VNC, serial devices, cloud sync, plugins, the `taim` CLI, and Taim Sens AI into one shared workspace and runtime model.
 
 ### Highlights
 
@@ -3466,7 +3466,7 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Taim Sens now operates inside the native workspace with BYOK providers, MCP, local knowledge retrieval, risk-aware tools, and user-controlled action policy.
 - A new native plugin model supports manifest-only, Wasm, and external process runtimes with capability-scoped host APIs.
 - Oxide cloud sync is now a built-in workspace feature with multiple user-owned storage backends, conflict preview, history, and rollback.
-- The old `oxt` desktop RPC client is replaced by a standalone `oxideterm` CLI for configuration, automation, diagnostics, migration, and recovery.
+- The old `oxt` desktop RPC client is replaced by a standalone `taim` CLI for configuration, automation, diagnostics, migration, and recovery.
 
 ### Desktop Workspace
 
@@ -3661,9 +3661,9 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 - Continued ChaCha20-Poly1305 payload encryption and added the current Argon2id KDF profile while retaining support for older `.oxide` KDF files.
 - Added portable profile locking, status, keystore, and recovery workflows.
 
-### Standalone `oxideterm` CLI
+### Standalone `taim` CLI
 
-- Replaced the 1.x `oxt` desktop JSON-RPC client with the standalone `oxideterm` command.
+- Replaced the 1.x `oxt` desktop JSON-RPC client with the standalone `taim` command.
 - The new CLI links directly to Rust domain modules and does not require the desktop app to be running.
 - Added commands for settings, connections, temporary SSH, forwarding, Quick Commands, plugins, portable profiles, secrets, `.oxide`, cloud sync, paths, diagnostics, doctor checks, backups, batches, reports, completion, and error lookup.
 - Added structured JSON output and machine-readable error codes for scripts and CI.
@@ -3728,7 +3728,7 @@ This release brings terminals, saved connections, SFTP, remote editing, port for
 
 ### Breaking Changes
 
-- **CLI:** `oxt`, its JSON-RPC protocol, Unix socket, Windows named pipe, and old command syntax are not compatible with 2.0. Automation must move to the standalone `oxideterm` subcommands.
+- **CLI:** `oxt`, its JSON-RPC protocol, Unix socket, Windows named pipe, and old command syntax are not compatible with 2.0. Automation must move to the standalone `taim` subcommands.
 - **CLI scope:** the new CLI focuses on configuration, automation, diagnostics, migration, and recovery; not every live desktop-session RPC operation from `oxt` has a direct replacement.
 - **Plugins:** Tauri/Web plugins that depend on `main.js`, React components, CSS injection, WebView APIs, or arbitrary Tauri commands do not execute in 2.0.
 - **Plugin migration:** plugins must move to the 2.0 manifest, declarative UI, Wasm, or process protocol and request explicit host capabilities.
