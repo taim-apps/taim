@@ -107,7 +107,13 @@ impl ConnectionStore {
     pub fn reload_after_external_change(&self) -> Result<Self> {
         let gate = &self.revision.gate;
         let generation = gate.lock();
-        let loaded = Self::load(self.path());
+        // 重新装载必须带着 vault 后端走：整文件里没有四类业务数据，
+        // 用 `Self::load` 装出来的新实例一律是本地模式，外部同步一跑
+        // 就会把 E2EE 悄悄降级回整文件与 OS 钥匙串。
+        let loaded = match &self.vault {
+            Some(vault) => Self::load_with_vault(self.path(), vault.clone()),
+            None => Self::load(self.path()),
+        };
         let current = loaded
             .as_ref()
             .ok()
@@ -117,15 +123,35 @@ impl ConnectionStore {
             generation.invalidate();
         }
         loaded
+            .map(|mut store| {
+                // 回调要跟着新实例走：重新装载换了整个存储对象，回调丢了的话，
+                // 重新装载之后的本地变更就不再触发同步。
+                store.save_observer = self.save_observer.clone();
+                store
+            })
     }
     // Readers live in independent windows. Reload while holding the file's writer
     // gate before deciding ownership, conflicts, or which fields to replace.
     pub(super) fn refresh_for_write(&mut self, generation: u64) -> Result<()> {
         if self.revision.observed() != generation {
-            let current = Self::load_without_side_effects(self.path.clone())?;
-            self.data = current.data;
-            self.storage_format = current.storage_format;
-            self.revision.observe(current.revision.observed());
+            // vault 模式下四类业务数据的权威来源是 vault 记录，不在整文件里。
+            // 只重载整文件会把内存里的主机清空成空集，写回去就把用户的主机删了。
+            match &self.vault {
+                Some(vault) => {
+                    // 整文件仍然要读：非四类数据（分组、设置等）只有它有，
+                    // 而代次也靠读它推进——不读的话保存会因代次不符而被拒。
+                    let reloaded = Self::load_with_vault(self.path(), vault.clone())?;
+                    self.data = reloaded.data;
+                    self.storage_format = reloaded.storage_format;
+                    self.revision.observe(reloaded.revision.observed());
+                }
+                None => {
+                    let current = Self::load_without_side_effects(self.path.clone())?;
+                    self.data = current.data;
+                    self.storage_format = current.storage_format;
+                    self.revision.observe(current.revision.observed());
+                }
+            }
         }
         Ok(())
     }

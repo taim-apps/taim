@@ -39,9 +39,12 @@ pub enum MigrationOutcome {
 ///
 /// 步骤见模块文档。迁移失败时旧数据原样保留：整文件的改写是最后一步，
 /// 只有全部记录验证通过才会执行。
+///
+/// `vault` 是**同一个**后端实例：迁移写完要把它交给 store 继续用。换成
+/// 新实例会让「记脏」与「清脏」落在两个实例上——本地变更永远推不上云。
 pub fn migrate_to_vault(
     store: &mut ConnectionStore,
-    vault: &VaultBackend,
+    vault: &std::sync::Arc<VaultBackend>,
 ) -> Result<MigrationOutcome> {
     let data = store.snapshot_data();
     let sources = store.snapshot_credential_sources(&data);
@@ -54,7 +57,7 @@ pub fn migrate_to_vault(
 /// 迁移失败最常见的原因是读源失败，把它挡在写之前更容易定位。
 pub fn migrate_data_to_vault(
     store: &mut ConnectionStore,
-    vault: &VaultBackend,
+    vault: &std::sync::Arc<VaultBackend>,
     data: &ConnectionStoreData,
     sources: &CredentialSources,
 ) -> Result<MigrationOutcome> {
@@ -91,8 +94,9 @@ pub fn migrate_data_to_vault(
     // `plaintext_*` 字段，下一次保存时分区才能把它们重新写进记录。用原来
     // 那份仍带钥匙串引用的数据会写出没有凭据值的记录——数据从有变成无。
     let merged = super::vault_persistence::merge_records(&records, &store.snapshot_data())?;
-    let backend = super::backend_vault::VaultBackend::new(store.data_dir()?, vault.encryption_key())?;
-    store.adopt_vault_data(merged, &std::sync::Arc::new(backend))?;
+    // 交回**同一个**后端实例：新建一个会让「记脏」与「清脏」落在两个实例上，
+    // 本地变更永远推不上云。
+    store.adopt_vault_data(merged, vault)?;
     Ok(MigrationOutcome::Migrated {
         records: records.len(),
     })
@@ -288,5 +292,29 @@ mod tests {
             "迁移后本地已有的连接必须还在"
         );
         assert_eq!(store.connections()[0].id, "conn-1");
+    }
+
+    /// 迁移必须复用传入的后端实例。
+    ///
+    /// 拦截的错误：迁移另起一个后端实例替换掉挂载的那个，「记脏」与
+    /// 「清脏」就落在两个实例上——本地变更被记在一边、被清在另一边，
+    /// 新增的主机永远推不上云。
+    #[test]
+    fn migrating_keeps_the_same_backend_instance() {
+        let dir = temp_dir("migrate-keeps-instance");
+        let path = dir.join("connections.json");
+        let mut store = store_with_connections(&path, vec![sample_connection("conn-1")]);
+        let backend = std::sync::Arc::new(
+            VaultBackend::new(&dir, zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+
+        store.set_vault_backend(Some(backend.clone())).unwrap();
+        migrate_to_vault(&mut store, &backend).unwrap();
+
+        let attached = store.vault_backend().expect("迁移后仍挂着 vault 后端");
+        assert!(
+            std::sync::Arc::ptr_eq(&attached, &backend),
+            "迁移必须复用同一个后端实例，否则记脏与清脏会落在两边"
+        );
     }
 }

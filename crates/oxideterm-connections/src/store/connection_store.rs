@@ -81,6 +81,14 @@ impl ConnectionStore {
         if let Some(vault) = &vault {
             let records = vault.list_records()?;
             self.data = self::vault_persistence::merge_records(&records, &self.data)?;
+            // 记下挂载后实际解出的实体数：挂载失败时数据会静默退回整文件，
+            // 界面上看不出区别，只有这条日志能定位。
+            tracing::info!(
+                records = records.len(),
+                connections = self.data.connections.len(),
+                totp = self.data.totp_credentials.len(),
+                "vault 后端已挂载"
+            );
         }
         self.vault = vault;
         Ok(())

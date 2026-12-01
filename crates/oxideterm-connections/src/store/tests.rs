@@ -5339,4 +5339,111 @@ mod tests {
         let reloaded = store.reload_preserving_vault().unwrap();
         assert!(!reloaded.is_vault_mode());
     }
+
+    /// 外部改动后重新装载不得丢掉 vault 模式。
+    ///
+    /// 拦截的错误：外部改动走的是「重新装载」这条路径，不是
+    /// `reload_preserving_vault`。那条路径原本按本地模式装载，vault 后端
+    /// 就此消失——之后新增的主机落进整文件，永远上不了云，而用户以为
+    /// 还在用 E2EE。
+    #[test]
+    fn reloading_after_an_external_change_keeps_the_vault_mode() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path, vault).unwrap();
+        store
+            .upsert(request(
+                "vault-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("vault-secret")),
+                },
+            ))
+            .unwrap();
+
+        let reloaded = store.reload_after_external_change().unwrap();
+
+        assert!(
+            reloaded.is_vault_mode(),
+            "外部改动后重新装载不得丢掉 vault 模式"
+        );
+        assert_eq!(
+            reloaded
+                .get("vault-conn")
+                .expect("主机仍在")
+                .auth
+                .plaintext_password()
+                .map(|secret| secret.expose_secret().to_string()),
+            Some("vault-secret".to_string()),
+            "凭据必须来自 vault 记录，而不是退回整文件"
+        );
+    }
+
+    /// 另一个实例改了整文件后，本实例写入不得把 vault 里的主机清空。
+    ///
+    /// 拦截的错误：vault 模式下四类业务数据的权威来源是逐记录密文，整文件
+    /// 里没有它们。写之前若按整文件重载，内存里的主机会被清成空集，写回去
+    /// 就等于把用户的主机删了。
+    #[test]
+    fn writing_after_another_instance_changed_the_file_keeps_the_vault_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path.clone(), vault.clone()).unwrap();
+        store
+            .upsert(request(
+                "first-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("first-secret")),
+                },
+            ))
+            .unwrap();
+
+        // 另一个实例（同一路径共享写闸门）改动了整文件，代次因此前进。
+        let mut other = ConnectionStore::load_with_vault(path, vault).unwrap();
+        other
+            .upsert(request(
+                "other-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("other-secret")),
+                },
+            ))
+            .unwrap();
+
+        // 本实例再写入：写之前要重新确认整文件，读到的必须是 vault 记录。
+        store
+            .upsert(request(
+                "second-conn",
+                SavedAuth::Password {
+                    empty_password: false,
+                    keychain_id: None,
+                    plaintext_password: Some(SecretString::from("second-secret")),
+                },
+            ))
+            .unwrap();
+
+        assert_eq!(
+            store.connections().len(),
+            3,
+            "重新装载后主机必须齐全：原有的一条、另一个实例写的一条、本次写入的一条"
+        );
+        assert!(
+            store.get("first-conn").is_some(),
+            "另一个实例写入后，本实例原有主机必须还在"
+        );
+        assert!(
+            store.get("second-conn").is_some(),
+            "本实例写入的主机必须留下"
+        );
+    }
 }

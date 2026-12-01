@@ -93,6 +93,12 @@ impl VaultNotifyState {
     ///
     /// 置位与取消要一起做：只取消任务不置位的话，重连循环会在下一次握手
     /// 前检查不到标志，把连接重新建起来。
+    ///
+    /// 这里只管与云端的交互（通知通道、周期探测、两个去抖窗口）。**本地变更
+    /// 的监听不在其中**：它把存储层的保存回调转成一次同步请求，是本地写入
+    /// 与工作区之间的通道，与云同步开关无关。跟着开关一起停掉的话，用户
+    /// 关一次开关就再也收不到本地变更，重新打开也恢复不了——本地新增的
+    /// 主机就此永远传不上云。
     pub(in crate::workspace) fn stop(&mut self) {
         if let Some(cancellation) = self.cancellation.take() {
             cancellation.cancel();
@@ -101,14 +107,21 @@ impl VaultNotifyState {
         self.channel_task = None;
         self.debounce_task = None;
         self.local_change_debounce_task = None;
-        // 停掉唤醒器：常驻任务靠它醒来，不停就会一直挂着空转。
-        if let Some(wake) = self.local_change_wake.take() {
-            wake.stop();
-        }
         self.probe_task = None;
         self.probe_request_task = None;
         // 连接状态一并清掉：通道不存在与通道失败是两件事。
         self.status = None;
+    }
+
+    /// 停掉本地变更的监听。
+    ///
+    /// 账号变了或用户登出时必须停：存储层还挂着旧账号的保存回调，让它继续
+    /// 触发就等于把旧账号的变更往当前账号的云端推。
+    pub(in crate::workspace) fn stop_local_change_wake(&mut self) {
+        // 停掉唤醒器：常驻任务靠它醒来，不停就会一直挂着空转。
+        if let Some(wake) = self.local_change_wake.take() {
+            wake.stop();
+        }
     }
 }
 
@@ -285,6 +298,45 @@ mod tests {
         assert_eq!(
             action_for_event(NotificationEvent::SessionExpired, Some(42)),
             NotificationAction::SessionExpired
+        );
+    }
+
+    /// 关掉云同步开关不得停掉本地变更的监听。
+    ///
+    /// 拦截的错误：把本地变更的监听归到「与云端的交互」里一起停掉。用户
+    /// 关一次开关后再打开，本地新增的主机就再也传不上云了——观察器还在
+    /// 标记信号，却已经没有接收者，日志里只能看到「回调被触发」。
+    #[test]
+    fn stopping_the_cloud_interaction_keeps_the_local_change_listener_alive() {
+        let mut state = VaultNotifyState::default();
+        state.local_change_wake = Some(ActiveDeliveryWake::default());
+
+        state.stop();
+
+        let wake = state
+            .local_change_wake
+            .as_ref()
+            .expect("停掉与云端的交互不得带走本地变更的监听");
+        assert!(
+            !wake.is_stopped(),
+            "本地变更的监听必须仍然活着，否则开关再打开也恢复不了"
+        );
+    }
+
+    /// 账号变了必须停掉本地变更的监听。
+    ///
+    /// 拦截的错误：登出后仍留着旧账号的保存回调，本地变更继续往当前账号的
+    /// 云端推，把两个账号的数据混在一起。
+    #[test]
+    fn switching_accounts_stops_the_local_change_listener() {
+        let mut state = VaultNotifyState::default();
+        state.local_change_wake = Some(ActiveDeliveryWake::default());
+
+        state.stop_local_change_wake();
+
+        assert!(
+            state.local_change_wake.is_none(),
+            "账号变了必须停掉本地变更的监听"
         );
     }
 

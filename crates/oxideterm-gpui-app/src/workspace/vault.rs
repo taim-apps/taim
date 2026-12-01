@@ -683,6 +683,7 @@ impl super::WorkspaceApp {
             }
             NotificationAction::SessionExpired => {
                 self.stop_vault_notify();
+                self.vault_notify.stop_local_change_wake();
                 self.handle_session_expired(
                     crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
                     None,
@@ -1121,6 +1122,14 @@ impl super::WorkspaceApp {
         })));
         self.vault_notify.local_change_wake = Some(wake.clone());
         let weak_workspace = cx.weak_entity();
+        // 工作区释放时停掉监听任务：它靠唤醒器醒来，不停就会一直挂着空转。
+        // 唤醒器的生命周期跟着工作区走，不跟着云同步开关走——开关关掉只该
+        // 停掉与云端的交互，本地变更的信号还得留着，开关再打开时立即恢复。
+        let release_wake = wake.clone();
+        cx.on_release(move |_, _| {
+            release_wake.stop();
+        })
+        .detach();
         cx.spawn(async move |_entity, cx| {
             loop {
                 wake.wait().await;
@@ -1160,14 +1169,14 @@ impl super::WorkspaceApp {
             Err(error) => {
                 // 后端建不起来（目录不可写等）：本地数据仍在整文件里，
                 // 不能让用户进不了应用。
-                eprintln!("failed to open the vault backend: {error}");
+                tracing::warn!("failed to open the vault backend: {error:#}");
                 self.vault_gate.note_operation_failure();
                 cx.notify();
                 return;
             }
         };
         if let Err(error) = self.connection_store.set_vault_backend(Some(backend.clone())) {
-            eprintln!("failed to attach the vault backend: {error}");
+            tracing::warn!("failed to attach the vault backend: {error:#}");
             self.vault_gate.note_operation_failure();
             cx.notify();
             return;
