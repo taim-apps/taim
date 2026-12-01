@@ -1,6 +1,7 @@
 //! Public HTTP client for the yudao-java endpoints.
 
 use crate::error::{ApiError, ApiResult};
+use crate::renew::SharedSessionRenewer;
 use async_trait::async_trait;
 use reqwest::{
     Client as InnerClient, Request, Response as InnerResponse,
@@ -13,7 +14,19 @@ use reqwest_tracing::TracingMiddleware;
 use serde::de::DeserializeOwned;
 use token_store;
 
+use std::sync::{Arc, RwLock};
+
 const TENANT_ID_HEADER: HeaderName = HeaderName::from_static("tenant-id");
+
+/// 读响应体的 future。
+///
+/// 读体策略因端点而异（有的落日志，有的不落），把它抽象成一个装箱的
+/// future，调用方就能按端点挑策略而不必让泛型签名多带一个类型参数。
+///
+/// `Send` 是必需的：这些 future 要跨 `await` 存活，而调用方把它们跑在
+/// 进程期 Tokio 上。
+type BodyRead<'a> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = ApiResult<String>> + Send + 'a>>;
 
 /// 标记「这个请求不要带 `Authorization` 头」。
 ///
@@ -53,6 +66,11 @@ impl std::ops::Deref for ClientConfig {
 pub struct ApiClient {
     config: ClientConfig,
     inner: ClientWithMiddleware,
+    /// 令牌失效时的续期钩子。
+    ///
+    /// 放在锁里而不是构造参数里：续期器自己也要发 HTTP 请求，它反过来持有
+    /// 这个客户端。构造时注入会成环，装配后再挂上就不会。
+    renewer: Arc<RwLock<Option<SharedSessionRenewer>>>,
 }
 
 impl ApiClient {
@@ -76,7 +94,24 @@ impl ApiClient {
         Ok(Self {
             config: config.clone(),
             inner,
+            renewer: Arc::new(RwLock::new(None)),
         })
+    }
+
+    /// 挂上续期钩子。
+    ///
+    /// 装配层在客户端建好之后调用：续期器要反过来用这个客户端发刷新请求，
+    /// 所以它只能在客户端建好之后才存在。
+    pub fn set_session_renewer(&self, renewer: SharedSessionRenewer) {
+        *self.renewer.write().expect("the renewer lock is not poisoned") = Some(renewer);
+    }
+
+    /// 当前的续期钩子；没有挂上时是 `None`。
+    fn session_renewer(&self) -> Option<SharedSessionRenewer> {
+        self.renewer
+            .read()
+            .expect("the renewer lock is not poisoned")
+            .clone()
     }
 
     pub fn config(&self) -> &ClientConfig {
@@ -281,13 +316,14 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .post_json(url, body)
-            .await
-            .map_err(|err| err.with_context(format!("{context}: POST {url}")))?;
-        let http_status = response.status().as_u16();
-        let body_text = Self::read_body(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        self.decode_with_renewal(
+            || self.post_json(url, body),
+            || format!("{context}: POST {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body(response, context)),
+            true,
+        )
+        .await
     }
 
     pub async fn get_json_with_decode<T: DeserializeOwned + Send>(
@@ -297,13 +333,14 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .get_with_query(url, query)
-            .await
-            .map_err(|err| err.with_context(format!("{context}: GET {url}")))?;
-        let http_status = response.status().as_u16();
-        let body_text = Self::read_body(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        self.decode_with_renewal(
+            || self.get_with_query(url, query),
+            || format!("{context}: GET {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body(response, context)),
+            true,
+        )
+        .await
     }
 
     /// `POST` 带查询参数、不带 `Authorization` 头，解码信封。
@@ -317,13 +354,16 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .post_with_query_without_authorization(url, query)
-            .await
-            .map_err(|err| err.with_context(format!("{context}: POST {url}")))?;
-        let http_status = response.status().as_u16();
-        let body_text = Self::read_body(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        // 刷新端点自己就是续期路径：它收到未授权说明刷新令牌也失效了，
+        // 再续期一次是同义反复。
+        self.decode_with_renewal(
+            || self.post_with_query_without_authorization(url, query),
+            || format!("{context}: POST {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body(response, context)),
+            false,
+        )
+        .await
     }
 
     /// `PUT` with a JSON body, **without** logging the response body.
@@ -339,13 +379,14 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .put_json(url, body, headers)
-            .await
-            .map_err(|err| err.with_context(format!("{context}: PUT {url}")))?;
-        let http_status = response.status().as_u16();
-        let body_text = Self::read_body_without_body_logging(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        self.decode_with_renewal(
+            || self.put_json(url, body, headers),
+            || format!("{context}: PUT {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body_without_body_logging(response, context)),
+            true,
+        )
+        .await
     }
 
     /// `DELETE` with headers and no body, **without** logging the response body.
@@ -359,13 +400,14 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .delete(url, headers)
-            .await
-            .map_err(|err| err.with_context(format!("{context}: DELETE {url}")))?;
-        let http_status = response.status().as_u16();
-        let body_text = Self::read_body_without_body_logging(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        self.decode_with_renewal(
+            || self.delete(url, headers),
+            || format!("{context}: DELETE {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body_without_body_logging(response, context)),
+            true,
+        )
+        .await
     }
 
     /// `GET` decoding the envelope, **without** logging the response body.
@@ -379,13 +421,97 @@ impl ApiClient {
         context: impl Into<String>,
     ) -> ApiResult<T> {
         let context = context.into();
-        let response = self
-            .get_with_query(url, query)
+        self.decode_with_renewal(
+            || self.get_with_query(url, query),
+            || format!("{context}: GET {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body_without_body_logging(response, context)),
+            true,
+        )
+        .await
+    }
+
+    /// 发送、解码；令牌失效时续期并重放一次。
+    ///
+    /// `send` 返回响应，`read` 把响应读成文本。两者分开是因为读体策略
+    /// 因端点而异：加密列端点的响应体是密文材料，不能落日志。
+    async fn decode_with_renewal<'a, T, F, Fut>(
+        &'a self,
+        send: F,
+        error_context: impl Fn() -> String,
+        context: &'a str,
+        read: impl Fn(InnerResponse, &'a str) -> BodyRead<'a>,
+        allow_renewal: bool,
+    ) -> ApiResult<T>
+    where
+        T: DeserializeOwned,
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = Result<InnerResponse, ApiError>>,
+    {
+        let response = send()
             .await
-            .map_err(|err| err.with_context(format!("{context}: GET {url}")))?;
+            .map_err(|err| err.with_context(error_context()))?;
         let http_status = response.status().as_u16();
-        let body_text = Self::read_body_without_body_logging(response, &context).await?;
-        crate::error::decode::<T>(http_status, &body_text, &context)
+        let body_text = read(response, context).await?;
+        let decoded = crate::error::decode::<T>(http_status, &body_text, context);
+        let Err(error) = decoded else {
+            return decoded;
+        };
+        if !allow_renewal || !self.should_renew(&error, http_status) {
+            return Err(error);
+        }
+        self.renew_and_replay(send, error_context, context, read).await
+    }
+
+    /// 续期后重放一次请求。
+    ///
+    /// 只重放一次：重放后仍是未授权说明续期没能解决令牌失效，再放行只会把
+    /// 同一个错误反复放大。
+    async fn renew_and_replay<'a, T, F, Fut>(
+        &'a self,
+        send: F,
+        error_context: impl Fn() -> String,
+        context: &'a str,
+        read: impl Fn(InnerResponse, &'a str) -> BodyRead<'a>,
+    ) -> ApiResult<T>
+    where
+        T: DeserializeOwned,
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = Result<InnerResponse, ApiError>>,
+    {
+        let Some(renewer) = self.session_renewer() else {
+            return Err(ApiError::SessionExpired {
+                code: crate::error::UNAUTHORIZED,
+            });
+        };
+        if renewer.renew().await.is_err() {
+            return Err(ApiError::SessionExpired {
+                code: crate::error::UNAUTHORIZED,
+            });
+        }
+        let response = send()
+            .await
+            .map_err(|err| err.with_context(error_context()))?;
+        let http_status = response.status().as_u16();
+        let body_text = read(response, context).await?;
+        crate::error::decode::<T>(http_status, &body_text, context)
+    }
+
+    /// 这个错误是否意味着令牌失效、值得先续期再重试。
+    ///
+    /// 两种形态都要认：安全链拦截回的是 HTTP 401，业务异常回的是 HTTP 200
+    /// 携带业务码 401。只认后者会漏掉前者，只认后者会漏掉前者。
+    fn should_renew(&self, error: &ApiError, http_status: u16) -> bool {
+        if self.session_renewer().is_none() {
+            return false;
+        }
+        if http_status == crate::error::UNAUTHORIZED as u16 {
+            return true;
+        }
+        matches!(
+            error,
+            ApiError::SessionExpired { .. }
+        )
     }
 }
 
@@ -485,6 +611,8 @@ impl std::fmt::Debug for ApiClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renew::{RenewError, SessionRenewer};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -741,6 +869,202 @@ mod tests {
         );
 
         let _ = token_store::clear();
+    }
+
+    /// 起一个依次应答若干个请求的最小 HTTP 服务,返回基地址与收到的请求头列表。
+    ///
+    /// 续期重放要发两次请求(原请求 + 重放),所以这里按顺序应答多轮。
+    /// 每轮读完请求头就回一个预置的应答。
+    ///
+    /// `Content-Length` 由响应体算出:手工写死的数字算错时,客户端会在读体
+    /// 阶段报「end of file before message length reached」,把一个响应体问题
+    /// 伪装成续期问题。
+    async fn serve_responses(bodies: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind an ephemeral port");
+        let addr = listener.local_addr().expect("read the bound address");
+        let handle = tokio::spawn(async move {
+            let mut heads = Vec::new();
+            for body in bodies {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let mut head = String::new();
+                loop {
+                    let n = stream.read(&mut buf).await.expect("read the request head");
+                    if n == 0 {
+                        break;
+                    }
+                    head.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    if head.contains("\r\n\r\n") {
+                        break;
+                    }
+                }
+                heads.push(head.clone());
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.flush().await;
+            }
+            heads
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    /// 一个只记录调用次数的续期器。
+    ///
+    /// 「续期有没有被调用」是这个用例要证明的事实,所以续期器只做计数,
+    /// 不去真的换令牌——换令牌是会员域的事,在 HTTP 客户端这层证明不了。
+    struct CountingRenewer {
+        calls: Arc<AtomicUsize>,
+        outcome: RenewOutcome,
+    }
+
+    enum RenewOutcome {
+        Ok,
+        Err(RenewError),
+    }
+
+    #[async_trait]
+    impl SessionRenewer for CountingRenewer {
+        async fn renew(&self) -> Result<(), RenewError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            match self.outcome {
+                RenewOutcome::Ok => Ok(()),
+                RenewOutcome::Err(error) => Err(error),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unauthorized_request_is_renewed_and_replayed_once() {
+        // 业务码 401 是「令牌失效」的主要形态:后端的安全链在认证之前就
+        // 拦截,回的是 HTTP 200 + 业务体里的 401。客户端必须在续期后重放
+        // 一次,否则用户看到的就是一次凭空失败的请求。
+        let (base, server) = serve_responses(vec![
+            r#"{"code":401,"msg":"expired"}"#.to_string(),
+            r#"{"code":0,"data":42}"#.to_string(),
+        ])
+        .await;
+        let client = test_client();
+        let calls = Arc::new(AtomicUsize::new(0));
+        client.set_session_renewer(Arc::new(CountingRenewer {
+            calls: calls.clone(),
+            outcome: RenewOutcome::Ok,
+        }));
+
+        let decoded: serde_json::Value = client
+            .get_json_with_decode(&format!("{base}/member/user/get"), None, "fetch")
+            .await
+            .expect("the replayed request must succeed");
+
+        assert_eq!(
+            decoded.as_i64(),
+            Some(42),
+            "重放后的响应才是调用方看到的响应,实际: {decoded}"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "未授权只应触发一次续期"
+        );
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            2,
+            "续期后必须重放原请求一次,实际请求数: {}",
+            heads.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_renewal_does_not_replay_the_request() {
+        // 续期失败时重放只会再拿一次 401,把同一个错误放大两次。
+        let (base, server) = serve_responses(vec![r#"{"code":401,"msg":"expired"}"#.to_string()])
+            .await;
+        let client = test_client();
+        let calls = Arc::new(AtomicUsize::new(0));
+        client.set_session_renewer(Arc::new(CountingRenewer {
+            calls: calls.clone(),
+            outcome: RenewOutcome::Err(RenewError::Fatal),
+        }));
+
+        let result = client
+            .get_json_with_decode::<serde_json::Value>(&format!("{base}/member/user/get"), None, "fetch")
+            .await;
+
+        assert!(
+            result.is_err(),
+            "续期失败必须把错误交给调用方,不能吞掉"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "续期只应尝试一次");
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            1,
+            "续期失败不得重放请求,实际请求数: {}",
+            heads.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_replay_that_stays_unauthorized_is_not_retried_again() {
+        // 重放一次仍被拒说明续期没能解决令牌失效:再放行只会把同一个错误
+        // 反复放大。
+        let (base, server) = serve_responses(vec![
+            r#"{"code":401,"msg":"expired"}"#.to_string(),
+            r#"{"code":401,"msg":"expired"}"#.to_string(),
+        ])
+        .await;
+        let client = test_client();
+        let calls = Arc::new(AtomicUsize::new(0));
+        client.set_session_renewer(Arc::new(CountingRenewer {
+            calls: calls.clone(),
+            outcome: RenewOutcome::Ok,
+        }));
+
+        let result = client
+            .get_json_with_decode::<serde_json::Value>(&format!("{base}/member/user/get"), None, "fetch")
+            .await;
+
+        assert!(result.is_err(), "重放后仍被拒必须报错");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "重放仍被拒不触发第二次续期"
+        );
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            2,
+            "最多重放一次,实际请求数: {}",
+            heads.len()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unauthorized_request_without_a_renewer_fails_without_replaying() {
+        // 没有续期器时不该重放:重放拿到的还是同一个 401。
+        let (base, server) = serve_responses(vec![r#"{"code":401,"msg":"expired"}"#.to_string()])
+            .await;
+        let client = test_client();
+
+        let result = client
+            .get_json_with_decode::<serde_json::Value>(&format!("{base}/member/user/get"), None, "fetch")
+            .await;
+
+        assert!(result.is_err(), "没有续期器时未授权必须直接报错");
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            1,
+            "没有续期器时不得重放,实际请求数: {}",
+            heads.len()
+        );
     }
 
     fn test_client() -> ApiClient {

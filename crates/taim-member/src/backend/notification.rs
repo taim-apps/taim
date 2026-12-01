@@ -25,8 +25,7 @@ use tokio_tungstenite::tungstenite::client::{ClientRequestBuilder, IntoClientReq
 use tokio_tungstenite::tungstenite::protocol::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::backend::refresh;
-use crate::config::TaimMemberConfig;
+use crate::backend::renewal::{RENEWAL_LEAD, SessionRenewal, ensure_session_valid};
 
 /// 心跳间隔：30 秒。
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
@@ -237,28 +236,39 @@ enum Handshake {
 /// 与取消由 [`NotificationCancellation`] 驱动。
 pub struct NotificationChannel {
     url: String,
-    config: TaimMemberConfig,
     cancel: NotificationCancellation,
     base_delay: Duration,
     max_delay: Duration,
     max_attempts: u32,
+    /// 续期器：握手前用它确认令牌有效，握手被拒时用它换新令牌。
+    ///
+    /// `None` 表示这个通道不参与续期：令牌被拒时只能靠重连退避。
+    renewal: Option<std::sync::Arc<SessionRenewal>>,
 }
 
 impl NotificationChannel {
     /// 构造通道。
     ///
     /// 地址由部署档位派生（见
-    /// [`TaimMemberConfig::notification_websocket_url`]），令牌不在这里
+    /// [`crate::config::TaimMemberConfig::notification_websocket_url`]），令牌不在这里
     /// 传：每次握手都从 `token-store` 取最新值，续期后自然用上新令牌。
-    pub fn new(url: String, config: TaimMemberConfig, cancel: NotificationCancellation) -> Self {
+    pub fn new(url: String, cancel: NotificationCancellation) -> Self {
         Self {
             url,
-            config,
             cancel,
             base_delay: Duration::from_secs(1),
             max_delay: Duration::from_secs(15),
             max_attempts: 5,
+            renewal: None,
         }
+    }
+
+    /// 挂上续期器。
+    ///
+    /// 有了它，通道在握手前会确认令牌有效，握手被拒时也能换新令牌重连。
+    pub fn with_renewal(mut self, renewal: std::sync::Arc<SessionRenewal>) -> Self {
+        self.renewal = Some(renewal);
+        self
     }
 
     /// 设定退避参数。
@@ -292,6 +302,20 @@ impl NotificationChannel {
             if *stop.borrow() {
                 return;
             }
+            // 握手前确认令牌有效：临近过期时先续期，否则这一次握手很可能
+            // 直接被服务端拒绝，白白浪费一次往返。
+            if let Some(renewal) = self.renewal.as_ref() {
+                match ensure_session_valid(renewal, RENEWAL_LEAD).await {
+                    Ok(_) => {}
+                    Err(_) => {
+                        // 续期不可重试：登录已不可恢复，走登录引导。
+                        let _ = sink.send(NotificationEvent::SessionExpired);
+                        return;
+                    }
+                }
+            }
+            // 令牌在续期之后取：续期换掉了令牌，先取后用会让这次握手带着
+            // 刚被换下的旧令牌去，正好撞上服务端拒绝。
             let Some(token) = token_store::current_token() else {
                 // 没有会话就没有可通知的会员：不必再连。
                 return;
@@ -338,12 +362,7 @@ impl NotificationChannel {
                     let _ = sink.send(NotificationEvent::Status(NotificationStatus::Failed(
                         NotificationFailure::TokenRejected,
                     )));
-                    match refresh::renew_current_session(
-                        process_runtime::api_client(),
-                        &self.config,
-                    )
-                    .await
-                    {
+                    match self.force_renew().await {
                         Ok(_) => {}
                         Err(_) => {
                             // 不可重试：登录已不可恢复，走登录引导。
@@ -381,6 +400,22 @@ impl NotificationChannel {
     /// 第 `attempt` 次重连前的等待时长。
     fn backoff(&self, attempt: u32) -> Duration {
         backoff_delay(attempt, self.base_delay, self.max_delay)
+    }
+
+    /// 握手被拒后的无条件续期。
+    ///
+    /// 不用「按需续期」：服务端已经明说令牌无效，这时再判断「是否临近过期」
+    /// 会跳过续期，等于放弃这次重连。
+    ///
+    /// 没有续期器时按「不可重试」处理：通道自己换不了令牌，让上层走登录
+    /// 引导比在这里反复退避重连更直接。
+    async fn force_renew(&self) -> Result<(), crate::error::TaimMemberError> {
+        let Some(renewal) = self.renewal.as_ref() else {
+            return Err(crate::error::TaimMemberError::Other(anyhow::anyhow!(
+                "the notification channel has no session renewer"
+            )));
+        };
+        renewal.force_renew_now().await.map(|_| ())
     }
 
     /// 建立连接。

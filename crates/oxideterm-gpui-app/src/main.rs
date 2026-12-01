@@ -61,6 +61,12 @@ fn main() {
     };
     process_runtime::install_api_client(&base_config::ApiProfile::for_env(taim_env))
         .expect("failed to build the process-wide API client");
+    // 会话续期要访问刷新端点，地址同样由部署档位派生。装上之后有两条
+    // 触发路径：请求收到未授权时由客户端续期并重放，以及这里起的定时任务
+    // 在令牌临近过期时主动续期。任务句柄由 `main` 持有到进程结束。
+    let member_config = taim_member::TaimMemberConfig::for_env(taim_env)
+        .expect("failed to resolve the member deployment profile");
+    let _session_renewal_task = taim_member::backend::renewal::install_session_renewal(member_config);
 
     let native_launch_args = native_launch_args().unwrap_or_else(|error| {
         eprintln!("failed to read native connection launch argument: {error}");

@@ -567,9 +567,8 @@ impl super::WorkspaceApp {
             return;
         };
         let cancellation = taim_member::backend::notification::NotificationCancellation::new();
-        let channel = taim_member::backend::notification::NotificationChannel::new(
+        let mut channel = taim_member::backend::notification::NotificationChannel::new(
             config.notification_websocket_url(),
-            config,
             cancellation.clone(),
         )
         .with_reconnect_policy(
@@ -577,6 +576,10 @@ impl super::WorkspaceApp {
             self.reconnect_max_delay(),
             self.reconnect_max_attempts(),
         );
+        // 挂上续期器：通道在握手前确认令牌有效，握手被拒时也能换新令牌重连。
+        if let Some(renewal) = taim_member::backend::renewal::installed_renewal() {
+            channel = channel.with_renewal(renewal);
+        }
         let (event_tx, event_rx) = tokio::sync::mpsc::unbounded_channel();
         self.vault_notify.cancellation = Some(cancellation);
         // 通道任务挂在 Tokio 上：它要 await WebSocket 的读写与心跳定时器。

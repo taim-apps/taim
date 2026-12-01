@@ -105,55 +105,6 @@ pub async fn refresh_access_token(
     })
 }
 
-/// 用刷新令牌续期当前会话，并把新令牌写回 `token-store`。
-///
-/// 写回沿用 `install_session` 的顺序（先钥匙串、后内存），所以钥匙串写入
-/// 失败时内存里的令牌不会被换掉——否则冷启动恢复出来的还是旧令牌，与内存
-/// 里的对不上。
-///
-/// 返回 `Ok(false)` 表示刷新失败但**可重试**：调用方可以退避后再试。
-/// 返回 `Err` 表示不可重试（刷新令牌失效）或持久化失败：调用方应清会话
-/// 走登录引导。
-pub async fn renew_current_session(
-    client: &ApiClient,
-    config: &TaimMemberConfig,
-) -> Result<bool, TaimMemberError> {
-    let Some(session) = token_store::current_session() else {
-        // 没有会话就没什么可续期的。返回 `Ok(true)` 让调用方不要重试——
-        // 它要处理的是「没有会话」，不是「续期失败」。
-        return Ok(true);
-    };
-    let Some(refresh_token) = session.refresh_token.clone() else {
-        // 这份会话没有续期凭据（服务端没下发，或旧会话）。只能重新登录。
-        return Err(TaimMemberError::Other(anyhow::anyhow!(
-            "session has no refresh token; a fresh sign-in is required"
-        )));
-    };
-
-    let refreshed = match refresh_access_token(client, config, &refresh_token).await {
-        Ok(refreshed) => refreshed,
-        Err(error) => {
-            return match RefreshFailure::classify(&error) {
-                RefreshFailure::Retryable(_) => Ok(false),
-                RefreshFailure::Fatal => Err(error),
-            };
-        }
-    };
-
-    // 刷新令牌沿用原值，不写回——服务端刷新后返回的也是同一个值。
-    let blob = token_store::SessionBlob {
-        token: refreshed.token,
-        refresh_token: session.refresh_token.clone(),
-        expires_at: refreshed.expires_at,
-        issued_at: Utc::now(),
-        tenant_id: session.tenant_id,
-    };
-    token_store::install_session(&blob).map_err(|error| {
-        TaimMemberError::Other(anyhow::anyhow!("failed to persist the refreshed session: {error}"))
-    })?;
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
