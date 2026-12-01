@@ -685,6 +685,7 @@ impl super::WorkspaceApp {
                 self.stop_vault_notify();
                 self.handle_session_expired(
                     crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                    None,
                     cx,
                 );
                 true

@@ -89,6 +89,12 @@ pub struct PaymentState {
     pub balance_fetch_in_flight: bool,
     /// 是否有一次余额刷新被合并等待。
     pub balance_refresh_pending: bool,
+    /// 商品目录取数是否在途。
+    ///
+    /// 目录取数不能复用 `operation`：`operation` 会被会话失效清理路径
+    /// 复位，而目录请求在 401 后仍需知道自己「已经发起过」，否则每次重渲染
+    /// 都会重新发起一次注定失败的请求，形成请求风暴。
+    pub catalog_fetch_in_flight: bool,
     /// StoreKit `Transaction.updates` 监听是否在跑。
     ///
     /// 真正的监听任务句柄在 `WorkspaceApp` 上：它要被登出时直接取消。
@@ -122,6 +128,7 @@ impl Default for PaymentState {
             pay_config: None,
             balance_fetch_in_flight: false,
             balance_refresh_pending: false,
+            catalog_fetch_in_flight: false,
             listener_running: false,
             subscription_hovered_period: None,
             open_paywall_after_sign_in: false,
@@ -296,12 +303,46 @@ fn parse_reference_price(amount: &str) -> Option<f64> {
     Some(value)
 }
 
+/// 现在是否可以发起一次商品目录取数。
+///
+/// 三个判据缺一不可：
+/// - 没有在途取数：重复发起只会让同一个请求打多次；
+/// - 没有其它支付操作在途：购买与恢复购买共用 StoreKit 面板，
+///   与目录取数并发会让付费墙显示的状态前后不一致；
+/// - 已登录：商品目录需要会员身份，未登录时接口必定回 401，
+///   打过去只会产生一条注定失败的请求。
+///
+/// 提成纯函数是为了能真正测到「哪种组合走哪条路」，
+/// 而不是只能验证构造器赋值回读。
+pub(in crate::workspace) fn can_fetch_catalog(
+    catalog_fetch_in_flight: bool,
+    operation: Option<PaymentOperation>,
+    signed_in: bool,
+) -> bool {
+    !catalog_fetch_in_flight && operation.is_none() && signed_in
+}
+
 impl WorkspaceApp {
     /// 打开订阅弹窗，并按需拉一次商品目录。
     ///
     /// 目录取数在途时弹窗显示定高加载占位，而不是「暂无可购买的商品」：
     /// 加载态与真正无商品是两个分支，由 `subscription_catalog_loading` 区分。
+    ///
+    /// 未登录时不打开付费墙：商品目录接口需要会员身份，没有会话时弹窗只能
+    /// 显示「暂无可购买的商品」，而购买会产生无归属的交易。
+    /// 这种场景走登录引导，由 `prompt_top_up_for_insufficient_balance` 决定。
     pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
+        if !self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in())
+        {
+            self.prompt_sign_in(
+                crate::workspace::sign_in_prompt::SignInPromptReason::TopUp,
+                cx,
+            );
+            return;
+        }
         self.payment.subscription_dialog_open = true;
         self.payment.subscription_hovered_period = None;
         if self.payment.catalog.is_empty() {
@@ -338,6 +379,11 @@ impl WorkspaceApp {
         {
             let mut listener = taim_pay::apple::storekit::spawn_update_listener();
             self.payment.listener_running = true;
+            // 监听带着启动时的认证头：期间换过会话时，它的 401 属于旧会话。
+            let request_generation = self
+                .account
+                .as_ref()
+                .map(|account| account.session_generation());
             let task = cx.spawn(async move |weak, cx| {
                 while let Some(transaction) = listener.next().await {
                     // 上报要走 HTTP：它必须在 Tokio 上驱动，不能占着 GUI 线程。
@@ -358,6 +404,7 @@ impl WorkspaceApp {
                             ) {
                                 workspace.handle_session_expired(
                                     crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                                    request_generation,
                                     cx,
                                 );
                                 return true;
@@ -436,6 +483,9 @@ impl WorkspaceApp {
         self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
         self.payment.purchasing_channel_product_id = None;
+        // 目录取数在途标志随会话一起复位：旧会话的目录请求属于旧账号，
+        // 它回来时不能再写回，也不能让它挡住新会话的取数。
+        self.payment.catalog_fetch_in_flight = false;
         // 待开付费墙的意图属于上一个会话：留着会让用户下次正常登录时
         // 莫名弹出付费墙。
         self.payment.open_paywall_after_sign_in = false;
@@ -464,6 +514,12 @@ impl WorkspaceApp {
         {
             return;
         }
+        // 记下发起时会话的代次：响应回来时若代次已变，说明期间换过会话，
+        // 这份 401 属于旧会话，不能拿它去清掉新会话。
+        let request_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation());
         self.payment.balance_fetch_in_flight = true;
         let task = cx.spawn(async move |weak, cx| {
             // 余额与发放批次一并取：批次是订阅资格的判定来源，
@@ -482,6 +538,7 @@ impl WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -535,6 +592,11 @@ impl WorkspaceApp {
         {
             return;
         }
+        // 记下发起时会话的代次：期间换过会话时，这份 401 属于旧会话。
+        let request_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation());
         let task = cx.spawn(async move |weak, cx| {
             let client = process_runtime::api_client();
             let handle = taim_member::spawn_subscription_status_fetch(client, config);
@@ -547,6 +609,7 @@ impl WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -570,13 +633,35 @@ impl WorkspaceApp {
     ///
     /// 目录为空时购买入口不可用：账号页据此显示「暂无可购买的商品」，
     /// 而不是让点击落进一次注定失败的请求。
+    ///
+    /// 未登录时不发请求：商品目录需要会员身份，未登录时接口必定回 401，
+    /// 打过去只会产生一条永远失败、还可能触发登录引导的请求。
+    ///
+    /// 在途标志独立于 `operation`：`operation` 会被会话失效清理路径复位，
+    /// 而目录请求在 401 后仍需记得「已经发起过」，否则每次重渲染都会
+    /// 重新发起一次注定失败的请求。
     pub(in crate::workspace) fn refresh_payment_catalog(&mut self, cx: &mut Context<Self>) {
-        if self.payment.operation.is_some() {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(|account| account.is_signed_in());
+        if !can_fetch_catalog(
+            self.payment.catalog_fetch_in_flight,
+            self.payment.operation,
+            signed_in,
+        ) {
             return;
         }
         let Some(config) = self.payment.pay_config.clone() else {
             return;
         };
+        // 记下发起时会话的代次：期间换过会话时，这份 401 属于旧会话，
+        // 不能拿它去清掉刚建立的新会话。
+        let request_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation());
+        self.payment.catalog_fetch_in_flight = true;
         self.payment.operation = Some(PaymentOperation::Catalog);
         let task = cx.spawn(async move |weak, cx| {
             let client = process_runtime::api_client();
@@ -584,6 +669,10 @@ impl WorkspaceApp {
                 process_runtime::spawn(async move { AppleProvider::load_catalog(client, &config).await });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                workspace.payment.catalog_fetch_in_flight = false;
+                // 操作槽属于本次请求：无论后续走不走会话失效清理，都要先释放，
+                // 否则槽位卡在 `Catalog` 上会挡住后续所有支付操作。
+                workspace.payment.operation = None;
                 // 会话失效走统一入口：旧目录不能继续展示，清理无条件先行。
                 if matches!(
                     &result,
@@ -591,6 +680,7 @@ impl WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -598,20 +688,23 @@ impl WorkspaceApp {
                 if let Some(entries) = result.ok().and_then(|inner| inner.ok()) {
                     workspace.payment.catalog = entries;
                 }
-                workspace.payment.operation = None;
                 cx.notify();
             });
         });
         self.payment_task = Some(task);
     }
 
-    /// 后台预取商品目录：已有数据或已有在途操作时直接跳过。
+    /// 后台预取商品目录：已有数据、已有在途取数或未登录时直接跳过。
     ///
     /// 预取失败静默：目录拉取的失败不在这里提示，用户点充值时
     /// 弹窗内 loading 会转成「暂无可购买的商品」，购买入口本身也不可用。
     /// 未登录时同样跳过：商品目录接口需要会员身份，会 401。
     pub(in crate::workspace) fn prefetch_payment_catalog(&mut self, cx: &mut Context<Self>) {
         if !self.payment.catalog.is_empty() {
+            return;
+        }
+        // 已有目录数据或在途取数时不再预取：重复发起只会让同一个请求打多次。
+        if self.payment.catalog_fetch_in_flight {
             return;
         }
         if !self
@@ -650,6 +743,11 @@ impl WorkspaceApp {
         self.payment.operation = Some(PaymentOperation::Purchase);
         self.payment.purchasing_channel_product_id = Some(channel_product_id.clone());
         cx.notify();
+        // 记下发起时会话的代次：期间换过会话时，这份 401 属于旧会话。
+        let request_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation());
         let task = cx.spawn(async move |weak, cx| {
             let client = process_runtime::api_client();
             let handle = process_runtime::spawn(async move {
@@ -658,6 +756,10 @@ impl WorkspaceApp {
             });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 操作槽属于本次请求：无论后续走不走会话失效清理，都要先释放，
+                // 否则槽位卡在 `Purchase` 上会挡住后续所有支付操作。
+                workspace.payment.operation = None;
+                workspace.payment.purchasing_channel_product_id = None;
                 // 会话失效走统一入口：在途购买属于旧账号，清理无条件先行。
                 if matches!(
                     &result,
@@ -665,6 +767,7 @@ impl WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -701,8 +804,6 @@ impl WorkspaceApp {
                         );
                     }
                 }
-                workspace.payment.operation = None;
-                workspace.payment.purchasing_channel_product_id = None;
                 cx.notify();
             });
         });
@@ -718,6 +819,11 @@ impl WorkspaceApp {
             return;
         };
         self.payment.operation = Some(PaymentOperation::Restore);
+        // 记下发起时会话的代次：期间换过会话时，这份 401 属于旧会话。
+        let request_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation());
         let task = cx.spawn(async move |weak, cx| {
             let client = process_runtime::api_client();
             let handle = process_runtime::spawn(async move {
@@ -726,6 +832,9 @@ impl WorkspaceApp {
             });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
+                // 操作槽属于本次请求：无论后续走不走会话失效清理，都要先释放，
+                // 否则槽位卡在 `Restore` 上会挡住后续所有支付操作。
+                workspace.payment.operation = None;
                 // 会话失效走统一入口：在途恢复属于旧账号，清理无条件先行。
                 if matches!(
                     &result,
@@ -733,6 +842,7 @@ impl WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -761,7 +871,6 @@ impl WorkspaceApp {
                         );
                     }
                 }
-                workspace.payment.operation = None;
                 cx.notify();
             });
         });
@@ -918,5 +1027,41 @@ mod tests {
         // 目录拉取等非购买操作不该让任何购买按钮转圈。
         state.operation = Some(PaymentOperation::Catalog);
         assert!(!state.is_purchasing_channel("com.a"));
+    }
+
+    #[test]
+    fn an_in_flight_catalog_fetch_blocks_a_second_one() {
+        // 请求风暴的根因：目录请求在途时又发起一次。同一个请求打多次，
+        // 每次 401 都会触发一轮清理与重渲染，把风暴放大。
+        assert!(!can_fetch_catalog(true, None, true));
+    }
+
+    #[test]
+    fn a_signed_out_member_never_fetches_the_catalog() {
+        // 商品目录需要会员身份：未登录时接口必定回 401，
+        // 打过去只会产生一条注定失败、还可能触发登录引导的请求。
+        assert!(!can_fetch_catalog(false, None, false));
+    }
+
+    #[test]
+    fn another_payment_operation_blocks_the_catalog_fetch() {
+        // 购买与恢复购买共用 StoreKit 面板：与目录取数并发会让付费墙
+        // 显示的前后状态不一致。
+        assert!(!can_fetch_catalog(
+            false,
+            Some(PaymentOperation::Purchase),
+            true
+        ));
+        assert!(!can_fetch_catalog(
+            false,
+            Some(PaymentOperation::Restore),
+            true
+        ));
+    }
+
+    #[test]
+    fn a_signed_in_member_without_a_conflict_fetches_the_catalog() {
+        // 正向路径必须成立：上面的判据都排除后，目录取数要能真正发起。
+        assert!(can_fetch_catalog(false, None, true));
     }
 }

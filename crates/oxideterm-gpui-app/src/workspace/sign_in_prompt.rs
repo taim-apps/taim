@@ -110,6 +110,39 @@ pub(in crate::workspace) fn sign_in_prompt_cooldown_active(
     closed_at.is_some_and(|closed| now.duration_since(closed) < SIGN_IN_PROMPT_COOLDOWN)
 }
 
+/// 一份 401 响应是否属于已经作废的会话。
+///
+/// `request_generation` 是发起该请求时会话的代次；`current_generation` 是
+/// 响应回来时当前会话的代次。两者不等说明期间换过会话（登录成功或登出），
+/// 这份 401 是旧会话的残留，不能拿它去清理当前会话。
+///
+/// 调用方没有记录代次（`None`）时按「不是残留」处理：无法判定归属时，
+/// 沿用既有的清理与引导路径。
+pub(in crate::workspace) fn session_expired_is_stale(
+    request_generation: Option<u64>,
+    current_generation: u64,
+) -> bool {
+    match request_generation {
+        Some(requested) => requested != current_generation,
+        None => false,
+    }
+}
+
+/// 当前状态是否允许弹出登录引导。
+///
+/// 三个条件任一成立都不弹：
+/// - 已有引导在途：叠加只会让用户看到多个一模一样的弹窗；
+/// - 登录正在发起：登录成功后旧会话的在途请求仍会陆续返回 401，
+///   此刻再弹引导，用户看到的就是「刚点完登录又让我登录」；
+/// - 冷却期内：用户刚关掉过同一个弹窗。
+pub(in crate::workspace) fn sign_in_prompt_suppressed(
+    prompt_state: SignInPromptState,
+    sign_in_in_flight: bool,
+    cooldown_active: bool,
+) -> bool {
+    prompt_state != SignInPromptState::Closed || sign_in_in_flight || cooldown_active
+}
+
 impl WorkspaceApp {
     /// 跨账号状态的统一清理入口。
     ///
@@ -149,11 +182,25 @@ impl WorkspaceApp {
     /// 冷却期与在途去重只推迟呈现，不跳过清理；即使不弹引导，状态也已是干净的。
     /// 无论是否弹出引导都 `notify`：被清理掉的余额与目录需要重渲染，
     /// 而被抑制的引导本身不会触发 `notify`。
+    ///
+    /// `request_generation` 是发起这次请求时会话的代次：代次已经变了说明
+    /// 期间换过会话（登录成功或登出），这份 401 属于旧会话，
+    /// 此时既不能清理当前会话，也不该再弹登录引导——用户已经登录过了。
     pub(in crate::workspace) fn handle_session_expired(
         &mut self,
         reason: SignInPromptReason,
+        request_generation: Option<u64>,
         cx: &mut Context<Self>,
     ) {
+        let current_generation = self
+            .account
+            .as_ref()
+            .map(|account| account.session_generation())
+            .unwrap_or_default();
+        if session_expired_is_stale(request_generation, current_generation) {
+            // 响应属于旧会话：当前会话不受影响，弹引导只会误导用户。
+            return;
+        }
         self.clear_cross_account_state();
         self.prompt_sign_in(reason, cx);
         cx.notify();
@@ -168,15 +215,19 @@ impl WorkspaceApp {
     /// 打开登录引导弹窗。
     ///
     /// 弹窗进行中不叠加；冷却期内不弹出。冷却只推迟呈现，不影响清理。
+    ///
+    /// 登录已在途时也不弹：登录成功后旧会话的在途请求仍会陆续返回 401，
+    /// 此刻再弹一个引导，用户看到的就是「刚点完登录又让我登录」。
     pub(in crate::workspace) fn prompt_sign_in(
         &mut self,
         reason: SignInPromptReason,
         cx: &mut Context<Self>,
     ) {
-        if self.sign_in_prompt != SignInPromptState::Closed {
-            return;
-        }
-        if sign_in_prompt_cooldown_active(self.sign_in_prompt_closed_at, Instant::now()) {
+        if sign_in_prompt_suppressed(
+            self.sign_in_prompt,
+            self.signin_task.is_some(),
+            sign_in_prompt_cooldown_active(self.sign_in_prompt_closed_at, Instant::now()),
+        ) {
             return;
         }
         // 去重口径收一处：在途不叠加，已有待办不被新原因顶替。
@@ -335,5 +386,67 @@ mod tests {
         // 没有「关掉过」这个事实，就不该有冷却。
         let now = Instant::now();
         assert!(!sign_in_prompt_cooldown_active(None, now));
+    }
+
+    #[test]
+    fn a_401_from_a_replaced_session_is_stale() {
+        // 登录成功后旧会话的在途请求才回来：它带着旧令牌，必定 401。
+        // 这份 401 属于旧会话，不能拿它去清掉刚建立的新会话——
+        // 用户会看到「明明登录了，却又被登出」。
+        assert!(session_expired_is_stale(Some(1), 2));
+    }
+
+    #[test]
+    fn a_401_from_the_current_session_is_not_stale() {
+        // 代次没变：这份 401 就是当前会话失效，必须照常清理并引导登录。
+        assert!(!session_expired_is_stale(Some(2), 2));
+    }
+
+    #[test]
+    fn a_401_without_a_recorded_generation_is_not_stale() {
+        // 调用方没有记录代次：无法判定归属，沿用既有的清理与引导路径。
+        assert!(!session_expired_is_stale(None, 2));
+    }
+
+    #[test]
+    fn a_prompt_in_flight_blocks_a_second_one() {
+        // 弹窗进行中再弹一个，用户看到的是两个一模一样的弹窗。
+        assert!(sign_in_prompt_suppressed(
+            SignInPromptState::AwaitingSignIn(SignInPromptReason::Generic),
+            false,
+            false,
+        ));
+    }
+
+    #[test]
+    fn a_sign_in_in_flight_blocks_a_new_prompt() {
+        // 登录正在发起时，旧会话的在途请求仍会陆续返回 401。
+        // 此刻再弹引导，用户看到的就是「刚点完登录又让我登录」。
+        assert!(sign_in_prompt_suppressed(
+            SignInPromptState::Closed,
+            true,
+            false,
+        ));
+    }
+
+    #[test]
+    fn a_cooldown_blocks_a_new_prompt() {
+        // 用户刚关掉弹窗就又失败一次：同一时刻不该再弹。
+        assert!(sign_in_prompt_suppressed(
+            SignInPromptState::Closed,
+            false,
+            true,
+        ));
+    }
+
+    #[test]
+    fn an_idle_state_allows_a_new_prompt() {
+        // 正向路径必须成立：没有在途引导、没有登录在途、不在冷却期时，
+        // 引导要能真正弹出。
+        assert!(!sign_in_prompt_suppressed(
+            SignInPromptState::Closed,
+            false,
+            false,
+        ));
     }
 }

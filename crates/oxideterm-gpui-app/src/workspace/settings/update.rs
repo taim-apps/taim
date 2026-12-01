@@ -83,6 +83,10 @@ impl WorkspaceApp {
                 // 进账号页签时重新取一次，页面呈现的才是当下的事实。
                 self.refresh_account_balance(cx);
                 self.refresh_subscription_status(cx);
+                // 商品目录同样在进页签时补齐：额度包的购买入口依赖它。
+                // 取数放在这里而不是渲染路径里——渲染每次重渲染都会走一遍，
+                // 请求失败时会形成自我激励的请求风暴。
+                self.prefetch_payment_catalog(cx);
             }
             _ => {
                 let completions = settings.update(cx, |settings, _cx| {

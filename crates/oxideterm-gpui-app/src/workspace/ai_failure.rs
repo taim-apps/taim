@@ -27,6 +27,7 @@ impl WorkspaceApp {
                 // 唯一能推进的动作是登录。
                 self.handle_session_expired(
                     crate::workspace::sign_in_prompt::SignInPromptReason::CloudModel,
+                    None,
                     cx,
                 );
             }

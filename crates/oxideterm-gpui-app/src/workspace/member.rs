@@ -113,6 +113,12 @@ pub struct AccountState {
     config: TaimMemberConfig,
     session: Rc<RefCell<Option<AccountSession>>>,
     member: Rc<RefCell<Option<AccountInfoPayload>>>,
+    /// 会话代次：每次会话被建立或清空都自增。
+    ///
+    /// 在途请求用它判断「这份响应属于哪一代会话」：登录成功后新会话的代次
+    /// 与旧请求发起时不同，旧请求的 401 就不该把新会话清掉。
+    /// 单纯的 `is_signed_in()` 判断不了这件事——登录前后都是「已登录」。
+    session_generation: u64,
 }
 
 impl AccountState {
@@ -123,7 +129,16 @@ impl AccountState {
             config,
             session: Rc::new(RefCell::new(None)),
             member: Rc::new(RefCell::new(None)),
+            session_generation: 0,
         })
+    }
+
+    /// 当前会话代次。
+    ///
+    /// 请求发起时记下这个值，响应回来时比对：代次变了说明期间换过会话，
+    /// 这次响应属于旧会话，不能写回也不能据此清理当前会话。
+    pub fn session_generation(&self) -> u64 {
+        self.session_generation
     }
 
     /// Restore any persisted session from the keychain. Called once
@@ -143,6 +158,8 @@ impl AccountState {
                 let session = AccountSession::from_blob(&blob);
                 let tenant_id = session.tenant_id;
                 *self.session.borrow_mut() = Some(session);
+                // 恢复出来的会话也是一代：在途请求据此识别自己属于哪一代。
+                self.session_generation = self.session_generation.wrapping_add(1);
                 // Loading a previously-persisted session counts as a
                 // successful sign-in for the notification surface —
                 // we never want to pop a "you're signed in" toast here.
@@ -189,7 +206,7 @@ impl AccountState {
     /// 交还 `AccountState` 而不是就地丢弃:`session` 是 `Rc<RefCell<..>>`,
     /// 只有被工作区继续持有时 GUI 才读得到。调用方必须在 await 之后把返回的
     /// 状态重新装配回去,否则登录成功后 `is_signed_in()` 仍为 false。
-    pub async fn run_sign_in(self) -> (Self, SignInOutcome) {
+    pub async fn run_sign_in(mut self) -> (Self, SignInOutcome) {
         let config = self.config.clone();
         let session_ref = Rc::clone(&self.session);
         let result = start_taim_sign_in(&config).await;
@@ -203,6 +220,9 @@ impl AccountState {
                     Ok(()) => {
                         let tenant_id = new_session.tenant_id;
                         *session_ref.borrow_mut() = Some(new_session);
+                        // 新会话是新的一代：旧会话期间在途的请求回来时
+                        // 代次对不上，不会把这份新会话当成失效会话清掉。
+                        self.session_generation = self.session_generation.wrapping_add(1);
                         SignInOutcome::Success(tenant_id)
                     }
                     Err(err) => SignInOutcome::Other(format!(
@@ -226,6 +246,8 @@ impl AccountState {
     pub fn clear(&mut self) {
         *self.session.borrow_mut() = None;
         *self.member.borrow_mut() = None;
+        // 清空也是换代：旧请求回来时不能认清新会话。
+        self.session_generation = self.session_generation.wrapping_add(1);
         let _ = token_store::clear();
     }
 
@@ -357,6 +379,10 @@ impl super::WorkspaceApp {
                     // 订阅状态与余额是两路独立信号，登录后各自取一次。
                     workspace.refresh_subscription_status(cx);
                 }
+                // 在途标记最后才清：登录后的这批取数期间，旧会话的在途请求
+                // 仍可能陆续返回 401，标记在位时它们不会再顶起一个登录引导。
+                // 清掉后用户可以再次发起登录。
+                workspace.signin_task = None;
             });
         });
         self.signin_task = Some(task);
@@ -390,6 +416,8 @@ impl super::WorkspaceApp {
         }
         let config = state.config();
         let member_handle = state.member_handle();
+        // 记下发起时会话的代次：期间换过会话时，这份 401 属于旧会话。
+        let request_generation = Some(state.session_generation());
         let task = cx.spawn(async move |weak, cx| {
             let handle = AccountState::fetch_member(config);
             let result = handle.await;
@@ -401,6 +429,7 @@ impl super::WorkspaceApp {
                 ) {
                     workspace.handle_session_expired(
                         crate::workspace::sign_in_prompt::SignInPromptReason::Generic,
+                        request_generation,
                         cx,
                     );
                     return;
@@ -454,8 +483,6 @@ impl super::WorkspaceApp {
             oxideterm_notification_center::NotificationScope::Global,
             Some(format!("taim-member:{}", outcome_label(&outcome))),
         );
-        // Clear the in-flight marker so subsequent clicks can fire.
-        self.signin_task = None;
     }
 }
 
@@ -481,6 +508,26 @@ mod tests {
             map_error(&TaimMemberError::IdentityTokenRejected(10010)),
             SignInOutcome::IdentityTokenRejected
         ));
+    }
+
+    #[test]
+    fn clearing_the_session_advances_its_generation() {
+        // 清空会话也是换代：旧会话期间在途的请求回来时，
+        // 代次对不上，不能拿它的 401 去清掉当前会话。
+        let mut state = AccountState {
+            config: TaimMemberConfig::for_env(base_config::TaimEnv::Prod)
+                .expect("prod profile builds"),
+            session: Rc::new(RefCell::new(None)),
+            member: Rc::new(RefCell::new(None)),
+            session_generation: 0,
+        };
+        let before = state.session_generation();
+        state.clear();
+        assert_ne!(
+            state.session_generation(),
+            before,
+            "清空会话必须换代，否则旧请求的 401 会误伤当前会话"
+        );
     }
 
     #[test]

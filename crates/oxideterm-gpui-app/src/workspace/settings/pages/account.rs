@@ -823,9 +823,11 @@ impl WorkspaceApp {
                 buttons.push(div().flex_none().child(button).into_any_element());
             }
             if buttons.is_empty() {
-                // 目录为空有可能是「还没取到」而不是「没有可售商品」：
-                // 补拉一次目录，取到后这一行会换成购买按钮。
-                self.refresh_payment_catalog(cx);
+                // 目录为空可能是「还没取到」而不是「没有可售商品」：
+                // 目录由进入账号页签与登录后的预取负责补齐（见
+                // `prefetch_payment_catalog`），这里只读状态、不发请求——
+                // 渲染路径发起网络请求会在每次重渲染时重复触发，
+                // 请求失败时还会形成自我激励的请求风暴。
                 buttons.push(
                     div()
                         .text_size(px(self.tokens.metrics.ui_text_xs))
