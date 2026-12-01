@@ -62,7 +62,7 @@ pub fn platform_provider_type(taim_platform: &str) -> &'static str {
 /// 用户的上下文窗口与推理档位都按 `provider -> model` 两级存放，而托管路径没有自管
 /// provider id。加前缀是为了让托管维度与自管 provider id（形如 `custom-openai-1756…`）
 /// 不可能撞键。
-pub const MANAGED_PROVIDER_PREFIX: &str = "taim-cloud:";
+pub use oxideterm_ai::MANAGED_PROVIDER_PREFIX;
 
 /// 托管路径的 provider 维度键：后端平台值加前缀。
 pub fn managed_provider_dimension(taim_platform: &str) -> String {
@@ -141,6 +141,42 @@ impl BackendModelCatalog {
             }
         }
         groups
+    }
+}
+
+/// 托管路径在模型选择器里的平台分组。
+///
+/// 选择器把云端模型按平台分组展示，与自管 provider 的分组形态一致，
+/// 但 id 是托管维度前缀加平台名：这样选中云端模型时写回的
+/// `active_provider_id` 不会与自管 provider id 撞键。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CloudProviderGroup {
+    /// 选择器里的 provider id：`taim-cloud:<平台>`。
+    pub id: String,
+    /// 平台展示名。
+    pub name: String,
+    /// 平台下的模型：`(模型标识, 展示名)`。
+    pub models: Vec<(String, String)>,
+}
+
+impl BackendModelCatalog {
+    /// 按平台给出模型选择器可直接渲染的分组。
+    ///
+    /// 平台名直接用后端给的 `taim_platform`：客户端不维护第二份平台名表，
+    /// 否则后端新增平台时客户端会把它显示成一个不认识的原始串。
+    pub fn cloud_provider_groups(&self) -> Vec<CloudProviderGroup> {
+        self.platform_groups()
+            .into_iter()
+            .map(|group| CloudProviderGroup {
+                id: format!("{MANAGED_PROVIDER_PREFIX}{}", group.platform),
+                name: group.platform,
+                models: group
+                    .entries
+                    .iter()
+                    .map(|entry| (entry.id.clone(), entry.taim_display_name.clone()))
+                    .collect(),
+            })
+            .collect()
     }
 }
 

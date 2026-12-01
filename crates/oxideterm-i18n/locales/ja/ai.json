@@ -231,6 +231,7 @@
       "no_key": "キーなし",
       "no_key_warning": "先に API Key を設定してください",
       "offline": "オフライン",
+      "cloud_hosted": "クラウドホスティング",
       "manage_providers": "プロバイダーを管理",
       "manage_acp_agents": "ACP エージェントを管理",
       "add_custom_acp_agent": "カスタムエージェントを追加",

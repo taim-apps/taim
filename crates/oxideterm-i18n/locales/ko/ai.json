@@ -231,6 +231,7 @@
       "no_key": "키 없음",
       "no_key_warning": "먼저 API Key를 설정하세요",
       "offline": "오프라인",
+      "cloud_hosted": "클라우드 호스팅",
       "manage_providers": "공급자 관리",
       "manage_acp_agents": "ACP 에이전트 관리",
       "add_custom_acp_agent": "사용자 지정 에이전트 추가",

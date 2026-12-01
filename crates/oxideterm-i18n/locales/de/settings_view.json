@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token abgelehnt",
       "vault_enabled_label": "Ende-zu-Ende-Verschlüsselung",
       "vault_checking": "Verschlüsselungsstatus wird geprüft…",
+      "vault_check_failed": "Verschlüsselungsstatus konnte nicht geprüft werden",
       "vault_setup_skip": "Überspringen",
       "grant_group_subscription": "Abonnement-Kontingent",
       "subscription_period_unknown": "—",

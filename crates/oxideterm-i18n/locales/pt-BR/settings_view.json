@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token rejeitado",
       "vault_enabled_label": "Criptografia ponta a ponta",
       "vault_checking": "Verificando o estado da criptografia…",
+      "vault_check_failed": "Não foi possível verificar o estado da criptografia",
       "vault_setup_skip": "Pular",
       "grant_group_subscription": "Cota da assinatura",
       "subscription_period_unknown": "—",

@@ -231,6 +231,7 @@
       "no_key": "Không có khóa",
       "no_key_warning": "Vui lòng cấu hình API Key trước",
       "offline": "Ngoại tuyến",
+      "cloud_hosted": "Lưu trữ trên đám mây",
       "manage_providers": "Quản lý nhà cung cấp",
       "manage_acp_agents": "Quản lý tác nhân ACP",
       "add_custom_acp_agent": "Thêm tác nhân tùy chỉnh",

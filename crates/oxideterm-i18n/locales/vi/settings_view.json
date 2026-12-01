@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token bị từ chối",
       "vault_enabled_label": "Mã hóa đầu cuối",
       "vault_checking": "Đang kiểm tra trạng thái mã hóa…",
+      "vault_check_failed": "Không thể kiểm tra trạng thái mã hóa",
       "vault_setup_skip": "Bỏ qua",
       "grant_group_subscription": "Hạn mức đăng ký",
       "subscription_period_unknown": "—",

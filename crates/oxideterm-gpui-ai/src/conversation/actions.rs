@@ -1,7 +1,7 @@
 use gpui::{App, Entity};
 use oxideterm_ai::{AiChatStreamConfig, AiReferenceMatch};
 use oxideterm_i18n::I18n;
-use oxideterm_settings::AiSettings;
+use oxideterm_settings::{AiActiveBackend, AiSettings};
 use std::ops::DerefMut;
 
 use crate::state::{
@@ -27,6 +27,19 @@ pub trait AiChatActions {
     fn resolve_ai_sidebar_system_prompt_segment(&mut self, cx: &mut Self::Cx<'_>)
     -> Option<String>;
     fn resolve_ai_stream_config(&self, cx: &App) -> Result<AiChatStreamConfig, String>;
+    /// 托管路径发送前的目录闸门。
+    ///
+    /// 返回 `true` 表示这次发送可以继续；返回 `false` 表示它已被挂起，
+    /// 等托管目录到手后重放。托管目录缺失只是暂时状态，不是终局失败：
+    /// 直接报错会让用户丢掉刚输入的内容。
+    fn gate_ai_backend_send(
+        &mut self,
+        action: crate::state::backend_catalog::AiPendingBackendAction,
+        cx: &mut Self::Cx<'_>,
+    ) -> bool {
+        let _ = (action, cx);
+        true
+    }
     fn ensure_ai_chat_initialized(&mut self, cx: &mut App);
     fn clear_chat_composition(&mut self);
     fn chat_notice(&mut self, message: String, error: bool, cx: &mut Self::Cx<'_>);
@@ -98,6 +111,16 @@ pub trait AiChatActions {
         };
 
         let context = self.capture_chat_context(&draft.input.references, cx);
+        // 托管路径先过目录闸门：目录是发请求的前置条件，不在手时把这次
+        // 发送挂起，目录到手后重放，而不是让用户对着报错重输一遍。
+        if self.chat_settings().active_backend == AiActiveBackend::Backend
+            && !self.gate_ai_backend_send(
+                crate::state::backend_catalog::AiPendingBackendAction::SendDraft,
+                cx,
+            )
+        {
+            return;
+        }
         let config = match self.resolve_ai_stream_config(cx) {
             Ok(config) => config,
             Err(error) => {
@@ -189,6 +212,14 @@ pub trait AiChatActions {
             self.redraw_chat_chrome(cx);
             return;
         }
+        if self.chat_settings().active_backend == AiActiveBackend::Backend
+            && !self.gate_ai_backend_send(
+                crate::state::backend_catalog::AiPendingBackendAction::Regenerate,
+                cx,
+            )
+        {
+            return;
+        }
         let stream_config = match self.resolve_ai_stream_config(cx) {
             Ok(config) => config,
             Err(error) => {
@@ -210,6 +241,14 @@ pub trait AiChatActions {
         else {
             return;
         };
+        if self.chat_settings().active_backend == AiActiveBackend::Backend
+            && !self.gate_ai_backend_send(
+                crate::state::backend_catalog::AiPendingBackendAction::EditAndResend,
+                cx,
+            )
+        {
+            return;
+        }
         let stream_config = match self.resolve_ai_stream_config(cx) {
             Ok(config) => config,
             Err(error) => {

@@ -37,6 +37,13 @@ impl AiChatActions for WorkspaceApp {
     fn resolve_ai_stream_config(&self, cx: &App) -> Result<AiChatStreamConfig, String> {
         WorkspaceApp::resolve_ai_stream_config(self, cx)
     }
+    fn gate_ai_backend_send(
+        &mut self,
+        action: oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction,
+        cx: &mut Self::Cx<'_>,
+    ) -> bool {
+        WorkspaceApp::gate_ai_backend_send(self, action, cx)
+    }
     fn ensure_ai_chat_initialized(&mut self, cx: &mut App) {
         WorkspaceApp::ensure_ai_chat_initialized(self, cx);
     }

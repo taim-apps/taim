@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token rejected",
       "vault_enabled_label": "End-to-end encryption",
       "vault_checking": "Checking your encryption status…",
+      "vault_check_failed": "Could not check encryption status",
       "vault_setup_skip": "Skip",
       "grant_group_subscription": "Subscription quota",
       "subscription_period_unknown": "—",

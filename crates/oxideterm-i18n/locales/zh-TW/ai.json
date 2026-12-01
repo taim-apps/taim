@@ -231,6 +231,7 @@
       "no_key": "無金鑰",
       "no_key_warning": "請先設定 API Key",
       "offline": "離線",
+      "cloud_hosted": "雲端託管",
       "manage_providers": "管理供應商",
       "manage_acp_agents": "管理 ACP 代理",
       "add_custom_acp_agent": "新增自訂代理",

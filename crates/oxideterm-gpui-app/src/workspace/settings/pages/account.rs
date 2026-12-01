@@ -520,15 +520,20 @@ impl WorkspaceApp {
         }
         // 服务端状态还没查到时不做任何判断：此刻显示「未启用」会让用户
         // 以为自己的保险箱不存在。
+        //
+        // 查失败与还在查是两件事：还在查是进行时，失败是终态。两者都拿不到
+        // 状态，但前者会自己变成后者，界面不该一直停在「正在检查」上。
         let Some(status) = self.vault_gate.status else {
-            return self.settings_card(
-                "settings_view.account.vault_section_title",
-                "",
-                vec![self.vault_status_row(
-                    "settings_view.account.vault_checking",
-                    None,
-                )],
-            );
+            let checking_key = if self.vault_gate.stage == VaultGateStage::Failed {
+                "settings_view.account.vault_check_failed"
+            } else {
+                "settings_view.account.vault_checking"
+            };
+            let mut rows = vec![self.vault_status_row(checking_key, None)];
+            if self.vault_gate.stage == VaultGateStage::Failed {
+                rows.push(self.vault_retry_row(cx));
+            }
+            return self.settings_card("settings_view.account.vault_section_title", "", rows);
         };
 
         let enabled = matches!(status, e2ee_vault::VaultStatus::Initialized);
@@ -679,6 +684,34 @@ impl WorkspaceApp {
                     .t("settings_view.account.vault_set_password_description")
                     .to_string(),
             )
+            .into_any_element()
+    }
+
+    /// 加密状态查询失败后的重试行。
+    ///
+    /// 查询失败是可恢复的：网络抖一下就会失败，用户需要一条能自己走完
+    /// 的路，而不是只能等下次启动。门禁此时不挡住应用，重试入口放在设置
+    /// 页就够了。
+    fn vault_retry_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let button = self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.vault_retry").to_string(),
+            LucideIcon::RefreshCw,
+            self.vault_gate.pending,
+            move |this, _event, _window, cx| {
+                this.refresh_vault_gate(cx);
+                cx.stop_propagation();
+            },
+            cx,
+        );
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(div().flex_none().child(button))
             .into_any_element()
     }
 

@@ -144,11 +144,11 @@ pub use policy::{
 pub use profiles::{AiExecutionBackend, resolve_ai_reasoning_effort, tool_policy_from_parts};
 pub use provider_embeddings::{
     AiChatEmbeddingApiKeyDecision, AiEmbeddingMode, AiEmbeddingProviderReason,
-    MANAGED_BACKEND_PROVIDER_ID, ManagedEmbeddingTarget, ResolvedAiEmbeddingProvider,
-    ai_embedding_requires_api_key, ai_provider_supports_embeddings,
-    embedding_space_identity, is_managed_embedding_config, managed_embedding_backend_model_id,
-    managed_embedding_model, managed_embedding_space_identity, resolve_ai_embedding_provider,
-    resolve_chat_embedding_api_key,
+    MANAGED_BACKEND_PROVIDER_ID, MANAGED_PROVIDER_PREFIX, ManagedEmbeddingTarget,
+    ResolvedAiEmbeddingProvider, ai_embedding_requires_api_key, ai_provider_supports_embeddings,
+    embedding_space_identity, is_managed_cloud_provider_id, is_managed_embedding_config,
+    managed_embedding_backend_model_id, managed_embedding_model, managed_embedding_space_identity,
+    resolve_ai_embedding_provider, resolve_chat_embedding_api_key,
 };
 #[cfg(not(target_family = "wasm"))]
 pub use provider_embeddings::{

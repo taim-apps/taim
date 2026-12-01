@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "權杖被拒",
       "vault_enabled_label": "端對端加密",
       "vault_checking": "正在檢查加密狀態…",
+      "vault_check_failed": "無法檢查加密狀態",
       "vault_setup_skip": "略過",
       "grant_group_subscription": "訂閱額度",
       "subscription_period_unknown": "—",

@@ -231,6 +231,7 @@
       "no_key": "Sem chave",
       "no_key_warning": "Configure a chave API primeiro",
       "offline": "Offline",
+      "cloud_hosted": "Hospedado na nuvem",
       "manage_providers": "Gerenciar provedores",
       "manage_acp_agents": "Gerenciar agentes ACP",
       "add_custom_acp_agent": "Adicionar agente personalizado",

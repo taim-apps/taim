@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token rifiutato",
       "vault_enabled_label": "Cifratura end-to-end",
       "vault_checking": "Verifica dello stato della cifratura…",
+      "vault_check_failed": "Impossibile verificare lo stato della cifratura",
       "vault_setup_skip": "Salta",
       "grant_group_subscription": "Quota abbonamento",
       "subscription_period_unknown": "—",

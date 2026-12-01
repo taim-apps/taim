@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Token rechazado",
       "vault_enabled_label": "Cifrado de extremo a extremo",
       "vault_checking": "Comprobando el estado del cifrado…",
+      "vault_check_failed": "No se pudo comprobar el estado del cifrado",
       "vault_setup_skip": "Omitir",
       "grant_group_subscription": "Cuota de suscripción",
       "subscription_period_unknown": "—",

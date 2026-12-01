@@ -33,8 +33,9 @@ impl super::WorkspaceApp {
     /// 在那里，但遮罩挡住了交互——不可跳过意味着没有绕过路径，可关闭的
     /// 弹窗总有一个「关掉」的出口，那就是出口。
     ///
-    /// 只有需要用户操作时才有内容：`Checking` 与 `Undetermined` 渲染一个
-    /// 进度态，`Failed` 渲染重试入口。
+    /// 只有结论要求用户动作时才渲染：`RequireSetup` 与 `RequireUnlock`。
+    /// `Checking` 与 `Undetermined` 是后台查询的中间态，`Failed` 是查询
+    /// 失败——三者都不挡界面，遮罩不该盖住一个还能正常用的应用。
     pub(in crate::workspace) fn render_vault_gate_screen(
         &mut self,
         cx: &mut Context<Self>,
@@ -307,20 +308,7 @@ impl super::WorkspaceApp {
                     |this, _event, _window, cx| this.dismiss_vault_unlock_prompt(cx),
                     cx,
                 )),
-            VaultGateStage::Failed => div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_center()
-                .gap(px(10.0))
-                .child(self.standard_footer_action_button(
-                    self.i18n.t("settings_view.account.vault_retry"),
-                    ButtonVariant::Default,
-                    ConfirmDialogAction::Confirm,
-                    pending,
-                    |this, _event, _window, cx| this.refresh_vault_gate(cx),
-                    cx,
-                )),
+            // `Failed` 不再出现在这里：查询失败不挡界面，重试入口在设置页。
             _ => div(),
         };
         div()
@@ -398,7 +386,7 @@ impl super::WorkspaceApp {
                 "settings_view.account.vault_set_password_description"
             }
             VaultGateStage::RequireUnlock => "settings_view.account.vault_unlock_description",
-            VaultGateStage::Failed => "settings_view.account.vault_operation_failed",
+            // 其余阶段不会渲染遮罩，这里的取值只是让匹配穷尽。
             _ => "settings_view.account.vault_checking",
         }
     }
