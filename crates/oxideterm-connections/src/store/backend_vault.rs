@@ -23,7 +23,10 @@ use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use anyhow::{Context, Result, bail};
@@ -97,6 +100,22 @@ pub struct VaultBackend {
     /// 锁的粒度是整个 vault 目录而不是单条记录：全量读（列出全部记录）
     /// 也必须与写互斥，否则会读到写了一半的状态。
     write_lock: Mutex<()>,
+    /// 本地变更的累计代号。
+    ///
+    /// 只回答「有没有变过」，不记是哪几条：上传清单由规划层按密文逐字节
+    /// 比对算出，比对结果不依赖这里记了什么。
+    ///
+    /// 用代号而不是布尔量：布尔量会丢掉「同步进行期间又有本地变更」——
+    /// 同步成功时清掉布尔量，把同步期间新写入的记录一起清了，那批记录
+    /// 永远不会再上云。代号让同步只清掉自己发起时已存在的变更。
+    ///
+    /// 不持久化：进程崩溃后累积的变更会丢，但下一次同步的规划层能算出
+    /// 差异，不靠这个代号保证正确性。
+    dirty_generation: AtomicU64,
+    /// 已上云的代号基线。
+    ///
+    /// 上一次成功同步时清到的位置。累计代号超过它就说明有没上云的变更。
+    dirty_baseline: AtomicU64,
 }
 
 impl VaultBackend {
@@ -115,7 +134,58 @@ impl VaultBackend {
             records_dir,
             encryption_key,
             write_lock: Mutex::new(()),
+            dirty_generation: AtomicU64::new(0),
+            dirty_baseline: AtomicU64::new(0),
         })
+    }
+
+    /// 本地变更的当前累计代号。
+    ///
+    /// 同步发起时记下这个值，同步成功后拿它来清变更：只清掉发起时已存在
+    /// 的那部分，发起之后的新变更原样留着等下一轮。
+    pub fn dirty_generation(&self) -> u64 {
+        self.dirty_generation.load(Ordering::Acquire)
+    }
+
+    /// 本地是否有未上云的变更。
+    ///
+    /// 供同步层判断要不要触发一次同步：云端探测只看云端版本号，发现不了
+    /// 本地刚写入的记录，必须由本地变更单独触发。
+    pub fn is_dirty(&self) -> bool {
+        self.dirty_generation.load(Ordering::Acquire) > self.dirty_baseline.load(Ordering::Acquire)
+    }
+
+    /// 记下「本地有未上云的变更」。
+    ///
+    /// 每次变更推进累计代号：同步据此区分「我发起的变更」与「发起之后的
+    /// 新变更」。
+    pub fn mark_dirty(&self) {
+        self.dirty_generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// 清掉指定代号之前的变更。
+    ///
+    /// 同步发起时记下代号，成功后拿它调用本方法：发起之后写入的记录
+    /// 不会被清掉——那批记录这轮同步没上传过，还要等下一轮。
+    ///
+    /// 基线只前进不后退：它不会越过发起时的代号。
+    pub fn clear_dirty_through(&self, generation: u64) {
+        let mut baseline = self.dirty_baseline.load(Ordering::Acquire);
+        loop {
+            // 基线不得越过发起时的代号：那之后的变更这轮没上传过。
+            if baseline >= generation {
+                return;
+            }
+            match self.dirty_baseline.compare_exchange_weak(
+                baseline,
+                generation,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(observed) => baseline = observed,
+            }
+        }
     }
 
     /// 记录目录。
@@ -210,6 +280,9 @@ impl VaultBackend {
     ///
     /// 云端拉取的记录直接落到本地，不能重新加密：重新加密会换掉 nonce，
     /// 使本地与云端的密文不再逐字节一致。版本由云端给，本地照收。
+    ///
+    /// **不记脏**：这条记录来自云端，本地没有变更。记脏会让同步层把它
+    /// 当成「本地新增」再传回云端，形成上传回环。
     pub fn write_raw_record(
         &self,
         record_id: &str,
@@ -310,6 +383,10 @@ impl VaultBackend {
     /// 把密文写进记录文件。
     ///
     /// 调用方持有写锁。
+    ///
+    /// 写成功即记脏：这是所有本地记录写入的唯一收口点（云端拉取走
+    /// [`Self::write_raw_record`]，不经过这里），因此在这里标记能覆盖
+    /// 全部本地变更路径，不会漏掉任何一种写入。
     fn write_ciphertext(
         &self,
         record_id: &str,
@@ -330,7 +407,10 @@ impl VaultBackend {
         let bytes = serde_json::to_vec(&file).context("failed to serialize vault record file")?;
         let path = self.record_path(record_id);
         durable_write(&path, &bytes)
-            .with_context(|| format!("failed to write vault record {}", path.display()))
+            .with_context(|| format!("failed to write vault record {}", path.display()))?;
+        // 落盘成功才记脏：写失败时本地没有变更，标脏会让同步层白跑一轮。
+        self.mark_dirty();
+        Ok(())
     }
 
     /// 读一条记录。
@@ -599,6 +679,9 @@ impl VaultBackend {
             }),
         }
         self.write_tombstones(&tombstones)?;
+        // 墓碑是「云端那条要删」的凭据：本地删除同样要上云，不记脏的话
+        // 云端那条会一直留着。
+        self.mark_dirty();
         Ok(true)
     }
 
@@ -663,7 +746,10 @@ impl VaultBackend {
                 }),
             }
         }
-        self.write_tombstones(&tombstones)
+        self.write_tombstones(&tombstones)?;
+        // 墓碑是「云端那条要删」的凭据：本地删除同样要上云。
+        self.mark_dirty();
+        Ok(())
     }
 
     /// 丢弃全部墓碑。
@@ -904,5 +990,121 @@ mod tests {
         let name = VaultBackend::record_file_name(&record_id);
         let stem = name.strip_suffix(".rec").unwrap();
         assert_eq!(String::from_utf8(BASE64URL.decode(stem).unwrap()).unwrap(), record_id);
+    }
+
+    #[test]
+    fn a_local_write_marks_the_backend_dirty() {
+        // 本地写入必须标脏：云端探测只看云端版本号，发现不了本地刚写的
+        // 记录，没有这个标记就永远等不到上传。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        assert!(!backend.is_dirty(), "新建后端没有未上云的变更");
+
+        write_sample(&backend, "conn:a", "1");
+
+        assert!(backend.is_dirty(), "本地写入后必须标脏");
+    }
+
+    #[test]
+    fn writing_the_same_content_again_does_not_mark_the_backend_dirty() {
+        // 内容没变时 `write_record_stable` 直接返回，根本不写文件。
+        // 这种情况标脏会让同步层白跑一轮。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        let payload = VaultRecordPayload::new(
+            VaultRecordKind::Connection,
+            "conn:a",
+            serde_json::json!({"v": "1"}),
+        );
+        let plaintext = payload.to_plaintext().unwrap();
+        backend
+            .write_record_stable("conn:a", VaultRecordKind::Connection, &plaintext)
+            .unwrap();
+        backend.clear_dirty_through(backend.dirty_generation());
+
+        backend
+            .write_record_stable("conn:a", VaultRecordKind::Connection, &plaintext)
+            .unwrap();
+
+        assert!(
+            !backend.is_dirty(),
+            "内容没变就不该标脏,否则每次保存都会触发一轮同步"
+        );
+    }
+
+    #[test]
+    fn a_pulled_record_does_not_mark_the_backend_dirty() {
+        // 云端拉取的记录来自云端，本地没有变更。标脏会形成上传回环：
+        // 拉下来 → 标脏 → 上传回去。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        let (ciphertext, nonce) = encrypt_record(b"payload", &[7u8; 32]).unwrap();
+
+        backend
+            .write_raw_record(
+                "conn:remote",
+                VaultRecordKind::Connection,
+                &ciphertext,
+                &nonce,
+                1,
+            )
+            .unwrap();
+
+        assert!(
+            !backend.is_dirty(),
+            "云端拉取的记录不得标脏,否则会形成上传回环"
+        );
+    }
+
+    #[test]
+    fn a_local_delete_marks_the_backend_dirty() {
+        // 删除同样要上云：云端那条要靠墓碑发 DELETE 清掉。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        write_sample(&backend, "conn:a", "1");
+        backend.clear_dirty_through(backend.dirty_generation());
+
+        backend.delete_record_with_tombstone("conn:a").unwrap();
+
+        assert!(backend.is_dirty(), "本地删除必须标脏,否则云端那条不会被清掉");
+    }
+
+    #[test]
+    fn a_change_made_during_a_sync_is_not_cleared_by_that_sync() {
+        // 同步期间写入的记录这轮没上传过：同步成功时清掉它，那条记录就
+        // 永远传不上云了。代号让同步只清掉自己发起时已存在的变更。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        write_sample(&backend, "conn:a", "1");
+
+        // 同步发起时的代号。
+        let generation = backend.dirty_generation();
+
+        // 同步进行期间又写入了一条。
+        write_sample(&backend, "conn:b", "2");
+
+        // 同步成功：只清到发起时的代号。
+        backend.clear_dirty_through(generation);
+
+        assert!(
+            backend.is_dirty(),
+            "同步期间写入的记录必须留着等下一轮,清掉就永远传不上云"
+        );
+    }
+
+    #[test]
+    fn clearing_through_the_current_generation_leaves_no_pending_change() {
+        // 同步期间没有新写入时，清到发起时的代号等于全部清干净。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        write_sample(&backend, "conn:a", "1");
+        let generation = backend.dirty_generation();
+
+        backend.clear_dirty_through(generation);
+
+        assert!(
+            !backend.is_dirty(),
+            "同步成功后不该还留着待上传的变更"
+        );
     }
 }

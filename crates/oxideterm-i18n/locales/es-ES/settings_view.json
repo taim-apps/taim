@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "El cifrado de extremo a extremo está desactivado",
       "subscription_status_checking": "Comprobando la suscripción…",
       "vault_sync_subscription_required": "Se necesita una suscripción activa para sincronizar los datos en la nube",
+      "vault_sync_failed": "No se pudieron sincronizar los datos en la nube. Se reintentará automáticamente.",
       "vault_notify_label": "Notificaciones de cambios en la nube",
       "logout": "Cerrar sesión",
       "section_title": "Cuenta",

@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "Ende-zu-Ende-Verschlüsselung ist deaktiviert",
       "subscription_status_checking": "Abo-Status wird geprüft…",
       "vault_sync_subscription_required": "Für die Synchronisierung in die Cloud ist ein aktives Abonnement erforderlich",
+      "vault_sync_failed": "Die Synchronisierung mit der Cloud ist fehlgeschlagen. Sie wird automatisch erneut versucht.",
       "vault_notify_label": "Cloud-Änderungsbenachrichtigungen",
       "logout": "Abmelden",
       "section_title": "Konto",

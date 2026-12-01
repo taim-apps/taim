@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "端對端加密未啟用",
       "subscription_status_checking": "正在查詢訂閱狀態…",
       "vault_sync_subscription_required": "需要訂閱才能同步雲端資料",
+      "vault_sync_failed": "同步雲端資料失敗，將自動重試。",
       "vault_notify_label": "雲端變更通知",
       "logout": "登出",
       "section_title": "帳號",

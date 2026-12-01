@@ -2937,6 +2937,38 @@ pub struct ConnectionStore {
     ///
     /// 后端不实现 `Clone`——它持有密钥副本。存储时按引用借用。
     vault: Option<Arc<VaultBackend>>,
+    /// 保存完成后的回调。
+    ///
+    /// 只在 vault 模式下有实际作用：本地模式没有逐记录密文，没有云端
+    /// 同步的对象。回调让上层（工作区）得知「本地有未上云的变更」，
+    /// 从而触发一次云端同步——云端探测只看云端版本号，发现不了本地写入。
+    save_observer: Option<SaveObserver>,
+}
+
+/// 保存完成后的回调。
+///
+/// 单独一个类型而不是直接用 `Arc<dyn Fn()>`：闭包不实现 `Debug`，而
+/// `ConnectionStore` 派生 `Debug`——`Result<ConnectionStore>::expect` 需要它。
+#[derive(Clone)]
+pub struct SaveObserver(Arc<dyn Fn() + Send + Sync>);
+
+impl SaveObserver {
+    /// 装一个回调。
+    pub fn new(observer: Arc<dyn Fn() + Send + Sync>) -> Self {
+        Self(observer)
+    }
+
+    /// 触发回调。
+    pub fn notify(&self) {
+        (self.0)();
+    }
+}
+
+impl std::fmt::Debug for SaveObserver {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 回调本身不可打印：它可能捕获了敏感状态。只报存在与否。
+        formatter.write_str("SaveObserver")
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

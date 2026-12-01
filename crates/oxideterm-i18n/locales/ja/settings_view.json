@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "エンドツーエンド暗号化は無効です",
       "subscription_status_checking": "購読状態を確認しています…",
       "vault_sync_subscription_required": "クラウドへの同期には有効なサブスクリプションが必要です",
+      "vault_sync_failed": "クラウドへのデータ同期に失敗しました。自動的に再試行します。",
       "vault_notify_label": "クラウド変更通知",
       "logout": "サインアウト",
       "section_title": "アカウント",

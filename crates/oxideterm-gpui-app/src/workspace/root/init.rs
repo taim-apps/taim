@@ -1226,6 +1226,7 @@ impl WorkspaceApp {
             sign_out_confirm: sign_out_confirm::SignOutConfirmState::default(),
             vault_gate_task: None,
             vault_sync_task: None,
+            vault_sync_pending: false,
             vault_notify: vault_notify::VaultNotifyState::default(),
         };
         // App Store 构建若已有 `~/.ssh/` 授权书签，启动时开启安全作用域，

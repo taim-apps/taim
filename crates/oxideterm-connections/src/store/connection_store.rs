@@ -58,6 +58,7 @@ impl ConnectionStore {
             managed_keychain: ConnectionKeychain::with_service(MANAGED_SSH_KEYCHAIN_SERVICE),
             privilege_keychain,
             vault: None,
+            save_observer: None,
         };
         store.normalize();
         Ok(store)
@@ -94,6 +95,15 @@ impl ConnectionStore {
         self.vault.clone()
     }
 
+    /// 设置保存完成后的回调。
+    ///
+    /// 回调用于把「本地有未上云的变更」告诉上层。云端探测只看云端版本号，
+    /// 本地刚写入的记录不会改变云端版本号，因此必须由这条回调单独触发
+    /// 同步，否则本地变更永远传不上云。
+    pub fn set_save_observer(&mut self, observer: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.save_observer = observer.map(SaveObserver::new);
+    }
+
     /// 重新装载存储，保留当前的 vault 模式。
     ///
     /// 外部同步（CLI、其它设备）改动了整文件后必须重新装载，但重新装载
@@ -101,10 +111,14 @@ impl ConnectionStore {
     /// 来源是逐记录密文，重新装载后要从记录集合并回来。
     pub fn reload_preserving_vault(&self) -> Result<Self> {
         let path = self.path.clone();
-        match &self.vault {
-            Some(vault) => Self::load_with_vault(path, vault.clone()),
-            None => Self::load(path),
-        }
+        let mut reloaded = match &self.vault {
+            Some(vault) => Self::load_with_vault(path, vault.clone())?,
+            None => Self::load(path)?,
+        };
+        // 回调要跟着新实例走：重新装载换了整个存储对象，回调丢了的话，
+        // 重新装载之后的本地变更就不再触发同步。
+        reloaded.save_observer = self.save_observer.clone();
+        Ok(reloaded)
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -194,7 +208,9 @@ impl ConnectionStore {
         }
         if let Some(vault) = &self.vault {
             // vault 模式：四类业务数据进逐记录密文，其余数据留在整文件。
-            return self.save_vault(vault);
+            self.save_vault(vault)?;
+            self.notify_vault_changed();
+            return Ok(());
         }
         let bytes = encode_connection_store_data(&self.data, self.storage_format)?;
         atomic_write_file(&self.path, &bytes)
@@ -202,6 +218,22 @@ impl ConnectionStore {
         generation.observe_file(Some(&bytes));
         self.revision.observe(generation.get());
         Ok(())
+    }
+
+    /// 通知上层「本地 vault 记录有未上云的变更」。
+    ///
+    /// 只在 vault 后端确实脏了时才通知：没有变更就通知会让上层白跑一轮
+    /// 同步（拉全量云端记录 + 逐条比密文）。
+    fn notify_vault_changed(&self) {
+        let Some(vault) = &self.vault else {
+            return;
+        };
+        if !vault.is_dirty() {
+            return;
+        }
+        if let Some(observer) = &self.save_observer {
+            observer.notify();
+        }
     }
 
     /// 当前是否处于 vault 模式。

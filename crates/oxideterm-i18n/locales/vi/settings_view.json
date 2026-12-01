@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "Mã hóa đầu cuối đang tắt",
       "subscription_status_checking": "Đang kiểm tra gói đăng ký…",
       "vault_sync_subscription_required": "Cần có gói đăng ký còn hiệu lực để đồng bộ dữ liệu lên đám mây",
+      "vault_sync_failed": "Đồng bộ dữ liệu lên đám mây thất bại. Sẽ tự động thử lại.",
       "vault_notify_label": "Thông báo thay đổi trên đám mây",
       "logout": "Đăng xuất",
       "section_title": "Tài khoản",

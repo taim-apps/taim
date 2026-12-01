@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "La cifratura end-to-end è disattivata",
       "subscription_status_checking": "Verifica dell'abbonamento…",
       "vault_sync_subscription_required": "È necessario un abbonamento attivo per sincronizzare i dati nel cloud",
+      "vault_sync_failed": "Sincronizzazione dei dati con il cloud non riuscita. Verrà ritentata automaticamente.",
       "vault_notify_label": "Notifiche di modifica cloud",
       "logout": "Esci",
       "section_title": "Account",
