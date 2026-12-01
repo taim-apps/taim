@@ -1181,6 +1181,7 @@ impl WorkspaceApp {
             remote_desktop,
             local_shells,
             local_shell_launcher_open: false,
+            #[cfg(not(feature = "app-store-distribution"))]
             local_shell_launcher_selected_id: None,
             archive_command: None,
             ssh_tunnels: ssh_tunnels::SshTunnels::default(),

@@ -1,3 +1,5 @@
+#![cfg(not(feature = "app-store-distribution"))]
+
 use super::*;
 
 use oxideterm_gpui_ui::{

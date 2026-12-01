@@ -334,7 +334,11 @@ impl WorkspaceApp {
             }
             OnboardingRequest::ImportSshHosts => self.import_onboarding_ssh_hosts(cx),
             OnboardingRequest::RefreshCliStatus => self.refresh_cli_companion_status(cx),
+            // App Store 构建不能派生本地进程，引导页的终端入口整体不存在。
+            #[cfg(not(feature = "app-store-distribution"))]
             OnboardingRequest::OpenTerminal => self.onboarding_open_terminal(window, cx),
+            #[cfg(feature = "app-store-distribution")]
+            OnboardingRequest::OpenTerminal => {}
             OnboardingRequest::OpenNewConnection => self.onboarding_open_new_connection(window, cx),
             OnboardingRequest::OpenConnectionImporters => {
                 self.onboarding_open_connection_importers(window, cx);

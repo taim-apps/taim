@@ -390,6 +390,10 @@ impl WorkspaceApp {
                 }
                 cx.notify();
             }
+            // App Store 构建不能派生本地进程，"在终端打开"没有可达的落点，
+            // 因此这里忽略请求而不是开一个点了没反应的入口。
+            #[cfg(feature = "app-store-distribution")]
+            FileManagerPointer::OpenTerminal(_) => {}
         }
     }
 

@@ -1350,6 +1350,8 @@ impl WorkspaceApp {
                 }
             }
             ActiveWindowModalOwner::LocalShellLauncher => {
+                // App Store 构建没有本地 Shell 启动器，按键分发不存在。
+                #[cfg(not(feature = "app-store-distribution"))]
                 let _ = self.handle_local_shell_launcher_key(event, window, cx);
             }
             ActiveWindowModalOwner::HostKeyChallenge => {

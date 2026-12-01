@@ -746,6 +746,7 @@ pub(crate) struct WorkspaceApp {
     remote_desktop: Entity<remote_desktop::RemoteDesktopWorkspaceEntity>,
     local_shells: Vec<ShellInfo>,
     local_shell_launcher_open: bool,
+    #[cfg(not(feature = "app-store-distribution"))]
     local_shell_launcher_selected_id: Option<String>,
     archive_command: Option<terminal_archive::ArchiveCommandPreview>,
     ssh_tunnels: ssh_tunnels::SshTunnels,

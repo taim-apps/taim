@@ -953,22 +953,55 @@ impl WorkspaceApp {
         let theme = self.tokens.ui;
         let metrics = welcome_workbench_metrics(&self.tokens);
         let card_alpha = oxideterm_gpui_ui::theme_glass_card_background_alpha(&self.tokens);
-        let mut primary_actions = vec![(
+        // App Store 构建无法启动本地 shell，欢迎页只剩连接入口。
+        #[cfg(feature = "app-store-distribution")]
+        let primary_actions = vec![(
             LucideIcon::Plus,
             "layout.empty.new_connection",
             "layout.empty.new_connection_hint",
             WelcomeToolAction::NewConnection,
             true,
         )];
-        // App Store 构建无法启动本地 shell，该入口整个不存在。
         #[cfg(not(feature = "app-store-distribution"))]
-        primary_actions.push((
-            LucideIcon::Terminal,
-            "layout.empty.new_local_terminal",
-            "layout.empty.new_local_terminal_hint",
-            WelcomeToolAction::LocalTerminal,
-            false,
-        ));
+        let primary_actions = vec![
+            (
+                LucideIcon::Plus,
+                "layout.empty.new_connection",
+                "layout.empty.new_connection_hint",
+                WelcomeToolAction::NewConnection,
+                true,
+            ),
+            (
+                LucideIcon::Terminal,
+                "layout.empty.new_local_terminal",
+                "layout.empty.new_local_terminal_hint",
+                WelcomeToolAction::LocalTerminal,
+                false,
+            ),
+        ];
+        // Cloud Sync 缺席时不提供欢迎页入口。
+        #[cfg(feature = "cloud-sync")]
+        let utility_actions = vec![
+            (
+                LucideIcon::Download,
+                "layout.empty.import_connections",
+                "layout.empty.import_connections_hint",
+                WelcomeToolAction::ImportConnections,
+            ),
+            (
+                LucideIcon::LayoutList,
+                "layout.empty.open_session_manager",
+                "layout.empty.open_session_manager_hint",
+                WelcomeToolAction::SessionManager,
+            ),
+            (
+                LucideIcon::Cloud,
+                "plugin.cloud_sync.panel_title",
+                "layout.empty.cloud_sync_hint",
+                WelcomeToolAction::CloudSync,
+            ),
+        ];
+        #[cfg(not(feature = "cloud-sync"))]
         let utility_actions = vec![
             (
                 LucideIcon::Download,
@@ -983,14 +1016,6 @@ impl WorkspaceApp {
                 WelcomeToolAction::SessionManager,
             ),
         ];
-        // Cloud Sync 缺席时不提供欢迎页入口。
-        #[cfg(feature = "cloud-sync")]
-        utility_actions.push((
-            LucideIcon::Cloud,
-            "plugin.cloud_sync.panel_title",
-            "layout.empty.cloud_sync_hint",
-            WelcomeToolAction::CloudSync,
-        ));
 
         let mut utility_list = div()
             .w_full()
