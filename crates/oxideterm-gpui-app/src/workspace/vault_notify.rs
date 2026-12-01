@@ -15,6 +15,7 @@
 
 use std::time::Duration;
 
+use oxideterm_workspace::delivery::ActiveDeliveryWake;
 use taim_member::backend::notification::{
     NotificationCancellation, NotificationEvent, NotificationFailure, NotificationStatus,
     VaultChanged,
@@ -45,6 +46,16 @@ pub(in crate::workspace) struct VaultNotifyState {
     ///
     /// 保留句柄是为了能取消上一次未到期的去抖：连续通知只触发一次同步。
     pub(in crate::workspace) debounce_task: Option<gpui::Task<()>>,
+    /// 本地变更触发的去抖任务。
+    ///
+    /// 与 `debounce_task` 分开：两个触发源的去抖窗口独立计时，一个到期
+    /// 不该取消另一个。
+    pub(in crate::workspace) local_change_debounce_task: Option<gpui::Task<()>>,
+    /// 本地变更信号的唤醒器。
+    ///
+    /// 保存完成时由存储层的回调标记它，常驻任务据此回到 GPUI 线程更新
+    /// 工作区。重新解锁会重装回调，因此重装时要停掉上一个唤醒器。
+    pub(in crate::workspace) local_change_wake: Option<ActiveDeliveryWake>,
     /// 周期探测的定时任务。
     pub(in crate::workspace) probe_task: Option<gpui::Task<()>>,
     /// 在途的探测请求。
@@ -68,6 +79,8 @@ impl Default for VaultNotifyState {
             task: None,
             channel_task: None,
             debounce_task: None,
+            local_change_debounce_task: None,
+            local_change_wake: None,
             probe_task: None,
             probe_request_task: None,
             status: None,
@@ -87,6 +100,11 @@ impl VaultNotifyState {
         self.task = None;
         self.channel_task = None;
         self.debounce_task = None;
+        self.local_change_debounce_task = None;
+        // 停掉唤醒器：常驻任务靠它醒来，不停就会一直挂着空转。
+        if let Some(wake) = self.local_change_wake.take() {
+            wake.stop();
+        }
         self.probe_task = None;
         self.probe_request_task = None;
         // 连接状态一并清掉：通道不存在与通道失败是两件事。
@@ -102,6 +120,18 @@ impl VaultNotifyState {
 /// 窗口从第一次触发起算，不因后续触发重置：这样窗口长度是触发频率的上界，
 /// 不会因为云端持续变更而永远不触发。
 pub(in crate::workspace) const VAULT_NOTIFY_DEBOUNCE: Duration = Duration::from_millis(1500);
+
+/// 本地变更触发的去抖窗口。
+///
+/// 窗口内的一次保存可能写多条记录（主机、密码、TOTP、提权凭据各自一条），
+/// 用户连续编辑也会产生多次保存。窗口把它们合并成一次同步，避免一轮保存
+/// 引发多次全量拉取与上传。
+///
+/// 与通知去抖同量级但独立计时：两个触发源互不取消。
+///
+/// 窗口从第一次变更起算，不因后续变更重置——这样窗口长度是触发频率的
+/// 上界，不会因为用户持续编辑而永远不触发。
+pub(in crate::workspace) const VAULT_LOCAL_CHANGE_DEBOUNCE: Duration = Duration::from_millis(1500);
 
 /// 周期探测的间隔。
 ///

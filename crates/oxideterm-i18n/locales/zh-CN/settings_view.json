@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "端到端加密未启用",
       "subscription_status_checking": "正在查询订阅状态…",
       "vault_sync_subscription_required": "需要订阅才能同步云端数据",
+      "vault_sync_failed": "同步云端数据失败，将自动重试。",
       "vault_notify_label": "云端变更通知",
       "logout": "退出登录",
       "section_title": "账号",

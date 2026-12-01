@@ -23,6 +23,7 @@ use zeroize::Zeroize;
 use super::vault_gate::{VaultDialog, VaultGateStage};
 use super::vault_notify::NotificationAction;
 use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
+use oxideterm_workspace::delivery::ActiveDeliveryWake;
 
 /// 当前登录账号的用户编号。
 ///
@@ -539,11 +540,55 @@ impl super::WorkspaceApp {
     /// 立刻做一次云端同步。
     ///
     /// 只在已经挂着 vault 后端时才做：没有后端就没有可同步的记录。
+    ///
+    /// 同步进行中时只记「期间有新触发」，不并发跑第二次：两次同步会拿同一
+    /// 份 `vault_version` 写，后写的必然版本冲突。
     pub(in crate::workspace) fn start_vault_sync_now(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_sync_task.is_some() {
+            self.vault_sync_pending = true;
+            return;
+        }
         let Some(backend) = self.connection_store.vault_backend() else {
             return;
         };
         self.start_vault_sync(backend, cx);
+    }
+
+    /// 本地变更触发一次云端同步。
+    ///
+    /// 云端探测只看云端版本号，发现不了本地刚写入的记录——本地新增主机
+    /// 不改变云端版本号，探测永远判为「无变化」。这条触发是本地变更唯一
+    /// 的上传路径。
+    ///
+    /// 去抖窗口把一次保存里的多条记录写入与用户的连续编辑合并成一次同步。
+    /// 窗口从第一次变更起算，不因后续变更重置。
+    pub(in crate::workspace) fn schedule_vault_sync_on_local_change(
+        &mut self,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // 前置检查与其它触发器一致：开关没开或后端没挂载时不得发起任何
+        // vault 网络请求。
+        if !self.vault_cloud_sync_enabled() {
+            return;
+        }
+        if self.connection_store.vault_backend().is_none() {
+            return;
+        }
+        // 窗口已在计时：不重置，也不另起一个。窗口长度因此是触发频率的
+        // 上界，持续编辑不会让窗口永远不到期。
+        if self.vault_notify.local_change_debounce_task.is_some() {
+            return;
+        }
+        let timer = cx
+            .background_executor()
+            .timer(super::vault_notify::VAULT_LOCAL_CHANGE_DEBOUNCE);
+        self.vault_notify.local_change_debounce_task = Some(cx.spawn(async move |weak, cx| {
+            timer.await;
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_notify.local_change_debounce_task = None;
+                workspace.start_vault_sync_now(cx);
+            });
+        }));
     }
 
     /// 启动云端变更通知通道与周期探测。
@@ -1049,6 +1094,46 @@ impl super::WorkspaceApp {
         self.vault_gate.stage = VaultGateStage::Undetermined;
     }
 
+    /// 装上「本地保存完成」的回调。
+    ///
+    /// 回调把「本地有未上云的变更」转成一次云端同步。这是本地变更唯一的
+    /// 上传路径：云端探测与云端通知的判据都是云端版本号，而本地写入不
+    /// 改变云端版本号——没有这条回调，本地新增的主机永远传不上云。
+    ///
+    /// 回调只能标一个「有变更」的信号：存储层拿不到 `&mut App`，更新
+    /// 工作区必须回到 GPUI 线程。因此回调标记唤醒，由一个常驻任务把信号
+    /// 转成工作区上的更新。
+    ///
+    /// 重新解锁会走到这里，因此先停掉上一个唤醒器：旧任务不醒就会一直
+    /// 挂着，旧回调也已经被新回调替换。
+    fn install_vault_save_observer(&mut self, cx: &mut gpui::Context<Self>) {
+        if let Some(previous) = self.vault_notify.local_change_wake.take() {
+            previous.stop();
+        }
+        let wake = ActiveDeliveryWake::default();
+        let observer_wake = wake.clone();
+        self.connection_store.set_save_observer(Some(Arc::new(move || {
+            observer_wake.mark();
+        })));
+        self.vault_notify.local_change_wake = Some(wake.clone());
+        let weak_workspace = cx.weak_entity();
+        cx.spawn(async move |_entity, cx| {
+            loop {
+                wake.wait().await;
+                if wake.is_stopped() {
+                    break;
+                }
+                if !wake.take() {
+                    continue;
+                }
+                let _ = weak_workspace.update(cx, |workspace, cx| {
+                    workspace.schedule_vault_sync_on_local_change(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     /// 解锁成功后把 vault 后端挂到连接存储上，并迁移旧数据。
     ///
     /// 这一步是「登录用户统一加密」的落点：不挂后端，数据仍走整文件加密
@@ -1083,6 +1168,7 @@ impl super::WorkspaceApp {
             cx.notify();
             return;
         }
+        self.install_vault_save_observer(cx);
         // 迁移：把还在整文件里的散落数据转成 vault 记录。
         //
         // 迁移只做一次：迁过的数据整文件里已经没有了，下次登录时
@@ -1119,6 +1205,9 @@ impl super::WorkspaceApp {
         let Some(client) = vault_client() else {
             return;
         };
+        // 记下发起时的变更代号：同步成功后只清掉这一批，发起之后写入的
+        // 记录这轮没上传过，要留给下一轮。
+        let dirty_generation = backend.dirty_generation();
         let runner = VaultSyncRunner::new(backend, client);
         let task = cx.spawn(async move |weak, cx| {
             // 同步要发 HTTP，必须在 Tokio 上驱动：`reqwest` 用
@@ -1153,6 +1242,27 @@ impl super::WorkspaceApp {
                 if let Some(version) = outcome.vault_version {
                     workspace.remember_vault_version_baseline(version as u64);
                 }
+                // 上传成功才清变更：失败时云端状态未知，清掉会让这批
+                // 变更永远不再被触发。
+                //
+                // 只清到发起时的代号：同步期间新写入的记录这轮没上传过，
+                // 清掉它们就永远传不上云了。
+                if outcome.upload.is_ok() {
+                    if let Some(backend) = workspace.connection_store.vault_backend() {
+                        backend.clear_dirty_through(dirty_generation);
+                    }
+                }
+                // 同步期间来过新触发：当前这轮结束后补跑一次。
+                // 不并发跑两个同步——两次同步会拿同一份 `vault_version` 写，
+                // 后写的必然版本冲突。
+                //
+                // 先腾出在途槽位，再补跑：`start_vault_sync_now` 以「有在途
+                // 任务」为拒绝并发的判据，槽位不腾出来就只会记下 pending
+                // 而不真的发起下一轮。
+                workspace.vault_sync_task = None;
+                if std::mem::take(&mut workspace.vault_sync_pending) {
+                    workspace.start_vault_sync_now(cx);
+                }
                 cx.notify();
             });
         });
@@ -1162,7 +1272,10 @@ impl super::WorkspaceApp {
     /// 上报一次云端同步失败。
     ///
     /// 无订阅资格与其它故障分开处置：前者要引导用户去订阅，
-    /// 后者只是同步没成功，重试或稍后再试即可。
+    /// 其余故障只是同步没成功，重试或稍后再试即可。
+    ///
+    /// 两类都走通知中心，不静默丢弃：失败发生在后台，用户看不到任何
+    /// 反馈，只能靠「数据没上云」反推，那正是本条提示要消除的困境。
     ///
     /// 无资格时**不弹付费墙**：同步是后台行为，用户可能根本没在等它，
     /// 弹窗打断的是他正在做的事。只提示，把入口留在账号页。
@@ -1177,6 +1290,10 @@ impl super::WorkspaceApp {
             }
             VaultSyncFailure::Other => {
                 eprintln!("failed to sync the vault records: {error:#}");
+                self.push_vault_notification(
+                    "settings_view.account.vault_sync_failed",
+                    oxideterm_notification_center::NotificationSeverity::Warning,
+                );
             }
         }
     }

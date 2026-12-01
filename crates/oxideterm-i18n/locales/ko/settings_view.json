@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "종단 간 암호화가 꺼져 있습니다",
       "subscription_status_checking": "구독 상태 확인 중…",
       "vault_sync_subscription_required": "클라우드로 동기화하려면 활성 구독이 필요합니다",
+      "vault_sync_failed": "클라우드 데이터 동기화에 실패했습니다. 자동으로 다시 시도합니다.",
       "vault_notify_label": "클라우드 변경 알림",
       "logout": "로그아웃",
       "section_title": "계정",

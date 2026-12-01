@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "A criptografia ponta a ponta está desativada",
       "subscription_status_checking": "Verificando a assinatura…",
       "vault_sync_subscription_required": "É necessária uma assinatura ativa para sincronizar os dados na nuvem",
+      "vault_sync_failed": "Falha ao sincronizar os dados na nuvem. A sincronização será tentada novamente automaticamente.",
       "vault_notify_label": "Notificações de alterações na nuvem",
       "logout": "Sair",
       "section_title": "Conta",

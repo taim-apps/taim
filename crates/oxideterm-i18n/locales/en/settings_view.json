@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "End-to-end encryption is off",
       "subscription_status_checking": "Checking subscription…",
       "vault_sync_subscription_required": "An active subscription is required to sync data to the cloud",
+      "vault_sync_failed": "Failed to sync data to the cloud. It will retry automatically.",
       "vault_notify_label": "Cloud change notifications",
       "logout": "Log out",
       "section_title": "Account",

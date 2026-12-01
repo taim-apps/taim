@@ -2488,6 +2488,7 @@
       "vault_not_enabled_label": "Le chiffrement de bout en bout est désactivé",
       "subscription_status_checking": "Vérification de l’abonnement…",
       "vault_sync_subscription_required": "Un abonnement actif est nécessaire pour synchroniser les données dans le cloud",
+      "vault_sync_failed": "Échec de la synchronisation des données dans le cloud. Une nouvelle tentative aura lieu automatiquement.",
       "vault_notify_label": "Notifications de modification cloud",
       "logout": "Se déconnecter",
       "section_title": "Compte",
