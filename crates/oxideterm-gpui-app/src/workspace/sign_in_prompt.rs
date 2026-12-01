@@ -144,13 +144,17 @@ pub(in crate::workspace) fn sign_in_prompt_suppressed(
 }
 
 impl WorkspaceApp {
-    /// 跨账号状态的统一清理入口。
+    /// 账号级状态的统一清理入口。
     ///
     /// 会话失效与用户主动登出共用这一条路径：两处各写一遍必然漂移，
     /// 某一处漏掉某个状态，残留问题重现。
     /// 只清账号归属的状态：模型目录是租户级的，不清；终端、本地文件、
     /// 自管 provider 与本地密钥不动。幂等，重复清理不出错。
     /// 引导状态不归这里管：清理无条件先于引导判定，是否弹引导由调用方在清理之后决定。
+    ///
+    /// **本地加密状态不在这里清**：数据密钥与本地记录只在登出时清，
+    /// 会话失效时账号身份仍在——清了用户恢复登录后还得重输加密口令。
+    /// 那部分在 [`Self::clear_local_encryption_state`]。
     pub(in crate::workspace) fn clear_cross_account_state(&mut self) {
         if let Some(account) = self.account.as_mut() {
             account.clear();
@@ -162,9 +166,6 @@ impl WorkspaceApp {
         // 在途购买与目录拉取属于旧账号：旧目录不能继续展示。
         self.payment_task = None;
         self.stop_payment_listener();
-        // 加密列的三项钥匙串缓存属于旧账号:显式登出要删数据密钥、根密钥
-        // 密文与密文 nonce。必须按 `user_id` 精确删,同机其它账号不受影响。
-        self.clear_vault_keychain();
         // 在途门禁请求属于旧账号:响应回来不能再改门禁状态。
         self.vault_gate_task = None;
         // 在途 vault 同步属于旧账号:它回来后会往本机 vault 写旧账号的记录,
@@ -178,6 +179,43 @@ impl WorkspaceApp {
         self.vault_notify.stop_local_change_wake();
         // 在途登录不取消：会话失效时它可能是正在进行的恢复，取消等于掐掉恢复；
         // 登出路径另行取消。
+    }
+
+    /// 本地加密状态的清理入口：只在登出时做。
+    ///
+    /// 删钥匙串的三项缓存与本机的 vault 记录文件，外加摘掉存储层挂着的
+    /// vault 后端——后端持有数据密钥的副本，摘掉它本机才真正不再持有
+    /// 这把钥匙。
+    ///
+    /// **登出与会话失效在这里分道**：会话失效时账号身份仍在，用户恢复
+    /// 登录后要能直接取用钥匙串里的数据密钥，不必重输加密口令。依据见
+    /// `taim-doc/鉴权和用户数据加密/端到端加密/adr/0012-登出清除本机数据订阅过期不清.md`。
+    ///
+    /// 幂等：重复清理不出错，删不掉的内容不阻断登出。
+    pub(in crate::workspace) fn clear_local_encryption_state(&mut self) {
+        // 先摘后端再删数据：后端持有写锁与密钥快照，摘掉之后删文件不会
+        // 有并发写入插进来。
+        if let Some(backend) = self.connection_store.vault_backend() {
+            if let Err(error) = backend.purge_all() {
+                // 删不掉就如实记下：数据残留是真实风险，不能默默放过。
+                eprintln!("failed to purge the local vault records on sign-out: {error:#}");
+            }
+        }
+        if let Err(error) = self.connection_store.set_vault_backend(None) {
+            eprintln!("failed to detach the vault backend on sign-out: {error:#}");
+        }
+        // 内存里的主机列表也要清：记录文件删了，内存那份还在，界面上仍会
+        // 显示上一个账号的主机。重新装载时已没有 vault 后端，装出来的是
+        // 整文件里的内容——四类业务数据在迁移时已从整文件剥掉，结果为空集。
+        match self.connection_store.reload_preserving_vault() {
+            Ok(store) => self.connection_store = store,
+            Err(error) => {
+                eprintln!("failed to reload the connections after the sign-out purge: {error:#}");
+            }
+        }
+        // 钥匙串的三项：数据密钥、根密钥密文、密文 nonce。按 `user_id`
+        // 精确删，同机其它账号不受影响。
+        self.clear_vault_keychain();
     }
 
     /// 收到会话失效时的统一入口：清理无条件先于引导判定。

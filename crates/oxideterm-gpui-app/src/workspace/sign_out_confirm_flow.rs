@@ -42,12 +42,17 @@ impl WorkspaceApp {
 
     /// 确认登出：执行清理。
     ///
-    /// 清理路径与会话失效共用 `clear_cross_account_state`，避免两条路径
-    /// 内容漂移漏掉某个状态。
+    /// 账号级状态与会话失效共用 `clear_cross_account_state`，避免两条路径
+    /// 内容漂移漏掉某个状态。本地加密状态只有登出才清——会话失效时账号
+    /// 身份仍在，保留它用户恢复登录后不必重输加密口令。
     pub(in crate::workspace) fn confirm_sign_out(&mut self, cx: &mut Context<Self>) {
         self.sign_out_confirm.close();
-        // 登出与会话失效走同一条清理路径：内容漂移会漏掉某个状态。
+        // 登出与会话失效走同一条账号级清理路径：内容漂移会漏掉某个状态。
         self.clear_cross_account_state();
+        // 登出额外清本地加密状态：账号身份结束，本机不该继续持有该账号的
+        // 密钥与数据。顺序在账号级清理之后：那一步已经停掉了在途同步与
+        // 本地变更监听，不会再有旧账号的数据往回写。
+        self.clear_local_encryption_state();
         self.reset_sign_in_prompt();
         // 在途登录也清掉：它已经完成流程的话，后续不会触发回归；
         // 未完成的话，等 `begin_taim_member_sign_in` 的 `cx.spawn` 走完后，

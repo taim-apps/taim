@@ -519,6 +519,60 @@ impl VaultBackend {
         }
     }
 
+    /// 清空本机的全部记录与墓碑。
+    ///
+    /// 登出删除本机数据时用：账号身份结束，本机不该继续持有该账号的
+    /// 任何数据。记录目录不按账号分目录，多账号共用同一处——不删干净，
+    /// 下一个账号登录时会看到上一个账号解不开的密文。
+    ///
+    /// 墓碑一并清掉：墓碑记的是「本机删过这条」，留着它会让下一个账号
+    /// 拉取时把同一条挡在外面。
+    ///
+    /// **不记脏**：本机数据已经全部删除，没有可上传的内容。记脏会让同步
+    /// 空跑一轮，还可能把空的删除集发到云端。
+    pub fn purge_all(&self) -> Result<()> {
+        let _guard = self.write_lock.lock().map_err(|_| {
+            anyhow::anyhow!("vault 记录写入锁已中毒,无法继续写入")
+        })?;
+        let entries = fs::read_dir(&self.records_dir).with_context(|| {
+            format!(
+                "failed to list vault records directory {}",
+                self.records_dir.display()
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.with_context(|| {
+                format!(
+                    "failed to read vault records directory {}",
+                    self.records_dir.display()
+                )
+            })?;
+            let path = entry.path();
+            // 目录里只有记录信封；非文件项（子目录等）不是本后端写的，
+            // 不动它。
+            if !path.is_file() {
+                continue;
+            }
+            fs::remove_file(&path)
+                .with_context(|| format!("failed to delete {}", path.display()))?;
+        }
+        // 墓碑文件删不掉不算失败：墓碑只是「删过什么」的记录，没有它
+        // 本机就没有任何本地加密数据残留。
+        match fs::remove_file(self.tombstones_path()) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "failed to delete vault tombstones {}",
+                        self.tombstones_path().display()
+                    )
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// 覆盖全部记录。
     ///
     /// 先写新记录，再删掉不在集合里的旧记录。顺序不能反：反过来会在
@@ -1097,6 +1151,44 @@ mod tests {
         assert!(
             !backend.is_dirty(),
             "同步成功后不该还留着待上传的变更"
+        );
+    }
+
+    #[test]
+    fn purging_removes_every_record_and_tombstone() {
+        // 登出删本机数据：记录目录不按账号分目录，不删干净的话下一个账号
+        // 登录时会看到上一个账号解不开的密文。墓碑也要删：它记的是「本机
+        // 删过这条」，留着会让下一个账号拉取时把同一条挡在外面。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+        write_sample(&backend, "conn:a", "1");
+        write_sample(&backend, "conn:b", "2");
+        backend.delete_record_with_tombstone("conn:b").unwrap();
+
+        backend.purge_all().unwrap();
+
+        assert!(
+            backend.list_raw_records().unwrap().is_empty(),
+            "清空后不该还剩任何记录"
+        );
+        assert!(
+            backend.list_tombstones().unwrap().is_empty(),
+            "清空后不该还剩任何墓碑"
+        );
+    }
+
+    #[test]
+    fn purging_an_empty_backend_succeeds() {
+        // 登出可能发生在还没迁过任何数据的时候：清空没有内容必须是成功，
+        // 否则登出会报错。
+        let directory = tempfile::tempdir().unwrap();
+        let backend = backend(directory.path());
+
+        backend.purge_all().unwrap();
+
+        assert!(
+            backend.list_raw_records().unwrap().is_empty(),
+            "空后端清空后不该报错,也不该多出记录"
         );
     }
 }
