@@ -1,8 +1,11 @@
 use super::*;
 
-pub(in crate::workspace) const TERMINAL_SETTINGS_SWITCHER_ID: &str =
-    "terminal-settings-page-switcher";
-pub(in crate::workspace) const AI_SETTINGS_SWITCHER_ID: &str = "ai-settings-page-switcher";
+/// 设置页的终端页与 AI 页切换器标识由 `oxideterm_gpui_settings_view` 自己持有，
+/// 应用层没有调用方，只在动效状态测试里作为标识样本使用。
+#[cfg(test)]
+const TERMINAL_SETTINGS_SWITCHER_ID: &str = "terminal-settings-page-switcher";
+#[cfg(test)]
+const AI_SETTINGS_SWITCHER_ID: &str = "ai-settings-page-switcher";
 /// 只有 Cloud Sync 标签栏使用该切换器标识，其余构建下没有调用方。
 ///
 /// Cloud Sync 已移出默认构建，对应 crate 是可选依赖，所以这里保留本地
