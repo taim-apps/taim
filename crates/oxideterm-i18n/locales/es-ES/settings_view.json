@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Sincronización con cifrado de extremo a extremo: hosts, claves y contraseñas se cifran en el dispositivo; el servidor solo guarda texto cifrado",
       "vault_change_password_title": "Cambia tu frase de cifrado",
       "generic_sign_in_title": "Inicia sesión para continuar",
-      "restore_failed": "No se han podido restaurar las suscripciones"
+      "restore_failed": "No se han podido restaurar las suscripciones",
+      "vault_reset": "Reiniciar la bóveda",
+      "vault_forgot_passphrase": "¿Has olvidado la frase de acceso?",
+      "vault_reset_warning_title": "¿Reiniciar tu bóveda?",
+      "vault_reset_warning_body": "Esto elimina de forma permanente tus datos cifrados en la nube y en este dispositivo. No se puede deshacer y no hay forma de recuperarlos con una frase de acceso olvidada.",
+      "vault_reset_reauth_title": "Confirma que eres tú",
+      "vault_reset_reauth_body": "Vuelve a iniciar sesión con Apple para demostrar que eres el titular de la cuenta. La sesión actual no basta: un token filtrado también podría borrar tus datos.",
+      "vault_reset_confirmation_title": "Escribe la frase de confirmación",
+      "vault_reset_confirmation_body": "Escribe la frase de abajo exactamente como aparece para confirmar que entiendes lo que vas a borrar.",
+      "vault_reset_confirmation_label": "Frase de confirmación",
+      "vault_reset_confirmation_mismatch": "La frase de confirmación no coincide. Escríbela exactamente como aparece.",
+      "vault_reset_continue": "Continuar",
+      "vault_reset_confirm": "Vaciar la bóveda",
+      "vault_reset_done": "Tu bóveda se ha reiniciado. Define una nueva frase de acceso de cifrado para empezar de nuevo.",
+      "vault_reset_reauth_failed": "El inicio de sesión no se completó, así que no se reinició nada. Inténtalo de nuevo.",
+      "vault_reset_version_conflict": "Tu bóveda cambió en otro dispositivo. Vuelve a sincronizar y reintenta el reinicio."
     }
   },
   "terminal": {

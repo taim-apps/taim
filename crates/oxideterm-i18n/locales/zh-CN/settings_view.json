@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "端到端加密同步：主机、密钥与密码在本地加密后同步，服务端只存密文",
       "vault_change_password_title": "修改加密口令",
       "generic_sign_in_title": "需要登录后继续",
-      "restore_failed": "恢复订阅失败"
+      "restore_failed": "恢复订阅失败",
+      "vault_reset": "重置保险箱",
+      "vault_forgot_passphrase": "忘记加密口令？",
+      "vault_reset_warning_title": "重置保险箱？",
+      "vault_reset_warning_body": "这会永久删除云端与本机上的加密数据。操作无法撤销，忘记口令后也没有任何办法恢复。",
+      "vault_reset_reauth_title": "确认是你本人",
+      "vault_reset_reauth_body": "请重新用 Apple 登录，以证明你是账号持有人。现有会话不够：一条泄露的令牌同样能删掉你的数据。",
+      "vault_reset_confirmation_title": "输入确认短语",
+      "vault_reset_confirmation_body": "请逐字输入下面的短语，以确认你清楚即将删除的内容。",
+      "vault_reset_confirmation_label": "确认短语",
+      "vault_reset_confirmation_mismatch": "确认短语不匹配。请逐字输入。",
+      "vault_reset_continue": "继续",
+      "vault_reset_confirm": "清空重建",
+      "vault_reset_done": "保险箱已重置。设置新的加密口令即可重新开始。",
+      "vault_reset_reauth_failed": "登录未完成，重置没有执行。请重试。",
+      "vault_reset_version_conflict": "保险箱在另一台设备上发生了变化。请重新同步后再重试。"
     }
   },
   "terminal": {

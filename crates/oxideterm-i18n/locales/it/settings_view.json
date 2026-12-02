@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Sincronizzazione con crittografia end-to-end: host, chiavi e password sono cifrati sul dispositivo; il server conserva solo testo cifrato",
       "vault_change_password_title": "Cambia la passphrase di cifratura",
       "generic_sign_in_title": "Accedi per continuare",
-      "restore_failed": "Impossibile ripristinare gli abbonamenti"
+      "restore_failed": "Impossibile ripristinare gli abbonamenti",
+      "vault_reset": "Reimposta il vault",
+      "vault_forgot_passphrase": "Hai dimenticato la passphrase?",
+      "vault_reset_warning_title": "Reimpostare il vault?",
+      "vault_reset_warning_body": "I tuoi dati cifrati nel cloud e su questo dispositivo verranno eliminati definitivamente. L'operazione non è reversibile e con una passphrase dimenticata non c'è alcun modo per recuperarli.",
+      "vault_reset_reauth_title": "Conferma che sei tu",
+      "vault_reset_reauth_body": "Accedi di nuovo con Apple per dimostrare di essere il titolare dell'account. La sessione attuale non basta: un token divulgato potrebbe comunque cancellare i tuoi dati.",
+      "vault_reset_confirmation_title": "Digita la frase di conferma",
+      "vault_reset_confirmation_body": "Digita esattamente la frase qui sotto come appare per confermare che hai capito cosa verrà eliminato.",
+      "vault_reset_confirmation_label": "Frase di conferma",
+      "vault_reset_confirmation_mismatch": "La frase di conferma non corrisponde. Digitala esattamente come appare.",
+      "vault_reset_continue": "Continua",
+      "vault_reset_confirm": "Svuota il vault",
+      "vault_reset_done": "Il tuo vault è stato reimpostato. Imposta una nuova passphrase di cifratura per ricominciare.",
+      "vault_reset_reauth_failed": "L'accesso non è stato completato, quindi non è stato reimpostato nulla. Riprova.",
+      "vault_reset_version_conflict": "Il tuo vault è stato modificato su un altro dispositivo. Sincronizza di nuovo e riprova il reset."
     }
   },
   "terminal": {

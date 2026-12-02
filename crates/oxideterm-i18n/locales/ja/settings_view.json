@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "エンドツーエンド暗号化で同期：ホスト・鍵・パスワードは端末上で暗号化し、サーバーは暗号文のみ保存",
       "vault_change_password_title": "暗号化パスフレーズの変更",
       "generic_sign_in_title": "続けるにはログインしてください",
-      "restore_failed": "サブスクリプションを復元できませんでした"
+      "restore_failed": "サブスクリプションを復元できませんでした",
+      "vault_reset": "保管箱をリセット",
+      "vault_forgot_passphrase": "パスフレーズを忘れましたか？",
+      "vault_reset_warning_title": "保管箱をリセットしますか？",
+      "vault_reset_warning_body": "クラウドとこの端末にある暗号化データは完全に削除されます。元に戻すことはできず、パスフレーズを忘れても復元する手段はありません。",
+      "vault_reset_reauth_title": "本人確認",
+      "vault_reset_reauth_body": "アカウント所有者と証明するために、Apple で再度サインインしてください。既存のセッションだけでは不十分です。漏れたトークンでもデータを削除できてしまいます。",
+      "vault_reset_confirmation_title": "確認フレーズを入力",
+      "vault_reset_confirmation_body": "何を削除しようとしているか理解していることを確認するため、次のフレーズをそのまま入力してください。",
+      "vault_reset_confirmation_label": "確認フレーズ",
+      "vault_reset_confirmation_mismatch": "確認フレーズが一致しません。表示どおりに入力してください。",
+      "vault_reset_continue": "続ける",
+      "vault_reset_confirm": "空にして作り直す",
+      "vault_reset_done": "保管箱をリセットしました。新しいパスフレーズを設定してやり直してください。",
+      "vault_reset_reauth_failed": "サインインが完了しなかったため、リセットは実行されませんでした。もう一度お試しください。",
+      "vault_reset_version_conflict": "別の端末で保管箱が変更されました。再度同期してからリセットし直してください。"
     }
   },
   "terminal": {

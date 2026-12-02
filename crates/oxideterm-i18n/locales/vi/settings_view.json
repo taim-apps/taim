@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Đồng bộ mã hóa đầu-cuối: máy chủ, khóa và mật khẩu được mã hóa trên thiết bị; máy chủ chỉ lưu bản mã",
       "vault_change_password_title": "Đổi cụm từ khóa mã hóa",
       "generic_sign_in_title": "Hãy đăng nhập để tiếp tục",
-      "restore_failed": "Không thể khôi phục gói đăng ký"
+      "restore_failed": "Không thể khôi phục gói đăng ký",
+      "vault_reset": "Đặt lại kho",
+      "vault_forgot_passphrase": "Quên mật khẩu mã hóa?",
+      "vault_reset_warning_title": "Đặt lại kho của bạn?",
+      "vault_reset_warning_body": "Thao tác này sẽ xóa vĩnh viễn dữ liệu đã mã hóa trên đám mây và trên thiết bị này. Không thể hoàn tác, và cũng không có cách nào khôi phục khi đã quên mật khẩu mã hóa.",
+      "vault_reset_reauth_title": "Xác nhận đây là bạn",
+      "vault_reset_reauth_body": "Hãy đăng nhập lại bằng Apple để chứng minh bạn là chủ sở hữu tài khoản. Phiên hiện tại không đủ: một token bị lộ cũng có thể xóa dữ liệu của bạn.",
+      "vault_reset_confirmation_title": "Nhập cụm từ xác nhận",
+      "vault_reset_confirmation_body": "Nhập chính xác cụm từ bên dưới như nó hiển thị để xác nhận rằng bạn hiểu điều gì sẽ bị xóa.",
+      "vault_reset_confirmation_label": "Cụm từ xác nhận",
+      "vault_reset_confirmation_mismatch": "Cụm từ xác nhận không khớp. Hãy nhập chính xác như hiển thị.",
+      "vault_reset_continue": "Tiếp tục",
+      "vault_reset_confirm": "Xóa kho",
+      "vault_reset_done": "Kho của bạn đã được đặt lại. Hãy đặt mật khẩu mã hóa mới để bắt đầu lại.",
+      "vault_reset_reauth_failed": "Đăng nhập chưa hoàn tất nên chưa có gì được đặt lại. Hãy thử lại.",
+      "vault_reset_version_conflict": "Kho của bạn đã thay đổi trên thiết bị khác. Hãy đồng bộ lại rồi thử đặt lại lần nữa."
     }
   },
   "terminal": {

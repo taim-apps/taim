@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Sincronização com criptografia de ponta a ponta: hosts, chaves e senhas são criptografados no dispositivo; o servidor guarda apenas texto cifrado",
       "vault_change_password_title": "Altere sua frase de criptografia",
       "generic_sign_in_title": "Entre para continuar",
-      "restore_failed": "Não foi possível restaurar as assinaturas"
+      "restore_failed": "Não foi possível restaurar as assinaturas",
+      "vault_reset": "Redefinir o cofre",
+      "vault_forgot_passphrase": "Esqueceu a frase-senha?",
+      "vault_reset_warning_title": "Redefinir o cofre?",
+      "vault_reset_warning_body": "Isso exclui permanentemente seus dados criptografados na nuvem e neste dispositivo. Não é possível desfazer e não há forma de recuperá-los com uma frase-senha esquecida.",
+      "vault_reset_reauth_title": "Confirme que é você",
+      "vault_reset_reauth_body": "Entre novamente com a Apple para provar que você é o titular da conta. A sessão atual não basta: um token vazado também poderia apagar seus dados.",
+      "vault_reset_confirmation_title": "Digite a frase de confirmação",
+      "vault_reset_confirmation_body": "Digite a frase abaixo exatamente como aparece para confirmar que você entendeu o que será apagado.",
+      "vault_reset_confirmation_label": "Frase de confirmação",
+      "vault_reset_confirmation_mismatch": "A frase de confirmação não confere. Digite-a exatamente como aparece.",
+      "vault_reset_continue": "Continuar",
+      "vault_reset_confirm": "Esvaziar o cofre",
+      "vault_reset_done": "Seu cofre foi redefinido. Defina uma nova frase-senha de criptografia para recomeçar.",
+      "vault_reset_reauth_failed": "O login não foi concluído, então nada foi redefinido. Tente novamente.",
+      "vault_reset_version_conflict": "Seu cofre mudou em outro dispositivo. Sincronize novamente e tente a redefinição de novo."
     }
   },
   "terminal": {

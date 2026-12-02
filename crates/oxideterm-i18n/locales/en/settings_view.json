@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "End-to-end encrypted sync: hosts, keys, and passwords are encrypted on-device; the server stores ciphertext only",
       "vault_change_password_title": "Change your encryption passphrase",
       "generic_sign_in_title": "Sign in to continue",
-      "restore_failed": "Could not restore subscriptions"
+      "restore_failed": "Could not restore subscriptions",
+      "vault_reset": "Reset vault",
+      "vault_forgot_passphrase": "Forgot your passphrase?",
+      "vault_reset_warning_title": "Reset your vault?",
+      "vault_reset_warning_body": "This permanently deletes your encrypted data in the cloud and on this device. It cannot be undone, and there is no way to recover it with a forgotten passphrase.",
+      "vault_reset_reauth_title": "Confirm it's you",
+      "vault_reset_reauth_body": "Sign in with Apple again to prove you are the account holder. Your existing session is not enough: a leaked token would also be able to delete your data.",
+      "vault_reset_confirmation_title": "Type the confirmation phrase",
+      "vault_reset_confirmation_body": "Type the phrase below exactly as shown to confirm that you understand what you are about to delete.",
+      "vault_reset_confirmation_label": "Confirmation phrase",
+      "vault_reset_confirmation_mismatch": "The confirmation phrase does not match. Type it exactly as shown.",
+      "vault_reset_continue": "Continue",
+      "vault_reset_confirm": "Reset vault",
+      "vault_reset_done": "Your vault has been reset. Set a new encryption passphrase to start again.",
+      "vault_reset_reauth_failed": "Sign-in did not complete, so the reset was not performed. Try again.",
+      "vault_reset_version_conflict": "Your vault changed on another device. Sync again, then retry the reset."
     }
   },
   "terminal": {

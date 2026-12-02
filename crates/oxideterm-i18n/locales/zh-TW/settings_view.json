@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "端對端加密同步：主機、金鑰與密碼在本機加密後同步，伺服器只存密文",
       "vault_change_password_title": "修改加密密語",
       "generic_sign_in_title": "需要登入後繼續",
-      "restore_failed": "恢復訂閱失敗"
+      "restore_failed": "恢復訂閱失敗",
+      "vault_reset": "重置保險箱",
+      "vault_forgot_passphrase": "忘記加密密碼？",
+      "vault_reset_warning_title": "重置保險箱？",
+      "vault_reset_warning_body": "這會永久刪除雲端與本機上的加密資料。操作無法復原，忘記密碼後也沒有任何辦法復原。",
+      "vault_reset_reauth_title": "確認是您本人",
+      "vault_reset_reauth_body": "請重新用 Apple 登入，以證明您是帳號持有人。現有工作階段不夠：一條外洩的權杖同樣能刪掉您的資料。",
+      "vault_reset_confirmation_title": "輸入確認短語",
+      "vault_reset_confirmation_body": "請逐字輸入下方的短語，以確認您清楚即將刪除的內容。",
+      "vault_reset_confirmation_label": "確認短語",
+      "vault_reset_confirmation_mismatch": "確認短語不相符。請逐字輸入。",
+      "vault_reset_continue": "繼續",
+      "vault_reset_confirm": "清空重建",
+      "vault_reset_done": "保險箱已重置。設定新的加密密碼即可重新開始。",
+      "vault_reset_reauth_failed": "登入未完成，重置沒有執行。請重試。",
+      "vault_reset_version_conflict": "保險箱在另一台裝置上發生了變化。請重新同步後再重試。"
     }
   },
   "terminal": {

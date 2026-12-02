@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Ende-zu-Ende-verschlüsselte Synchronisierung: Hosts, Schlüssel und Passwörter werden auf dem Gerät verschlüsselt; der Server speichert nur Chiffretext",
       "vault_change_password_title": "Verschlüsselungs-Passphrase ändern",
       "generic_sign_in_title": "Melde dich an, um fortzufahren",
-      "restore_failed": "Abonnements konnten nicht wiederhergestellt werden"
+      "restore_failed": "Abonnements konnten nicht wiederhergestellt werden",
+      "vault_reset": "Tresor zurücksetzen",
+      "vault_forgot_passphrase": "Passphrase vergessen?",
+      "vault_reset_warning_title": "Tresor zurücksetzen?",
+      "vault_reset_warning_body": "Damit werden deine verschlüsselten Daten in der Cloud und auf diesem Gerät endgültig gelöscht. Das lässt sich nicht rückgängig machen, und mit einem vergessenen Passphrase gibt es keine Wiederherstellung.",
+      "vault_reset_reauth_title": "Bestätigen, dass Sie es sind",
+      "vault_reset_reauth_body": "Melde dich erneut mit Apple an, um zu bestätigen, dass du der Kontoinhaber bist. Die bestehende Sitzung reicht nicht: Auch ein geleaktes Token könnte deine Daten löschen.",
+      "vault_reset_confirmation_title": "Bestätigungsphrase eingeben",
+      "vault_reset_confirmation_body": "Gib die Phrase genau so ein, wie sie unten steht, um zu bestätigen, dass du verstehst, was gelöscht wird.",
+      "vault_reset_confirmation_label": "Bestätigungsphrase",
+      "vault_reset_confirmation_mismatch": "Die Bestätigungsphrase stimmt nicht überein. Gib sie genau so ein, wie sie angezeigt wird.",
+      "vault_reset_continue": "Weiter",
+      "vault_reset_confirm": "Tresor leeren",
+      "vault_reset_done": "Dein Tresor wurde zurückgesetzt. Lege eine neue Verschlüsselungs-Passphrase fest, um neu zu beginnen.",
+      "vault_reset_reauth_failed": "Die Anmeldung wurde nicht abgeschlossen, daher wurde nichts zurückgesetzt. Versuche es erneut.",
+      "vault_reset_version_conflict": "Dein Tresor wurde auf einem anderen Gerät geändert. Synchronisiere erneut und versuche das Zurücksetzen noch einmal."
     }
   },
   "terminal": {

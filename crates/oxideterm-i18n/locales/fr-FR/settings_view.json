@@ -2536,7 +2536,22 @@
       "subscription_feature_1": "Synchronisation chiffrée de bout en bout : hôtes, clés et mots de passe sont chiffrés sur l’appareil ; le serveur ne conserve que du chiffré",
       "vault_change_password_title": "Modifier votre phrase secrète de chiffrement",
       "generic_sign_in_title": "Connectez-vous pour continuer",
-      "restore_failed": "Impossible de restaurer les abonnements"
+      "restore_failed": "Impossible de restaurer les abonnements",
+      "vault_reset": "Réinitialiser le coffre",
+      "vault_forgot_passphrase": "Mot de passe oublié ?",
+      "vault_reset_warning_title": "Réinitialiser votre coffre ?",
+      "vault_reset_warning_body": "Vos données chiffrées dans le cloud et sur cet appareil seront définitivement supprimées. L'opération est irréversible et un mot de passe oublié ne permet aucune récupération.",
+      "vault_reset_reauth_title": "Confirmez que c'est vous",
+      "vault_reset_reauth_body": "Connectez-vous de nouveau avec Apple pour prouver que vous êtes le titulaire du compte. La session actuelle ne suffit pas : un jeton divulgué pourrait aussi supprimer vos données.",
+      "vault_reset_confirmation_title": "Saisissez la phrase de confirmation",
+      "vault_reset_confirmation_body": "Tapez la phrase ci-dessous exactement telle qu'elle apparaît pour confirmer que vous comprenez ce qui va être supprimé.",
+      "vault_reset_confirmation_label": "Phrase de confirmation",
+      "vault_reset_confirmation_mismatch": "La phrase de confirmation ne correspond pas. Tapez-la exactement telle qu'elle est affichée.",
+      "vault_reset_continue": "Continuer",
+      "vault_reset_confirm": "Vider le coffre",
+      "vault_reset_done": "Votre coffre a été réinitialisé. Définissez un nouveau mot de passe de chiffrement pour recommencer.",
+      "vault_reset_reauth_failed": "La connexion n'a pas abouti, la réinitialisation n'a donc pas été effectuée. Réessayez.",
+      "vault_reset_version_conflict": "Votre coffre a changé sur un autre appareil. Synchronisez à nouveau, puis réessayez la réinitialisation."
     }
   },
   "terminal": {
