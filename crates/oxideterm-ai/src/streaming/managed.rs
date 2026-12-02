@@ -183,6 +183,7 @@ mod tests {
             provider_type: "openai".to_string(),
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             base_url: "https://api.example.test".to_string(),
             model: "gpt-4o".to_string(),
             api_key: None,

@@ -13,6 +13,7 @@ fn entry(id: &str, protocol: BackendProtocol, taim_model_id: u64) -> BackendMode
         taim_platform: "Test".to_string(),
         taim_display_name: id.to_string(),
         taim_protocol: protocol,
+        taim_context_window: None,
     }
 }
 
@@ -133,6 +134,71 @@ fn catalog_parses_openai_list_and_rejects_unknown_model() {
 }
 
 #[test]
+fn catalog_reads_the_context_window_the_backend_declares() {
+    // 后端在模型目录里声明的窗口必须被读出来：客户端按模型标识推断可能与
+    // 模型实际能力不符，模型换别名后推断直接失真。
+    let body = serde_json::json!({
+        "object": "list",
+        "data": [
+            {
+                "id": "GLM-5.3-Flash",
+                "owned_by": "ZhiPu",
+                "taim_model_id": 65,
+                "taim_platform": "ZhiPu",
+                "taim_display_name": "GLM-5.3-Flash",
+                "taim_protocol": "openai_compatible",
+                "taim_context_window": 200000
+            },
+            {
+                "id": "some-model-without-a-window",
+                "owned_by": "ZhiPu",
+                "taim_model_id": 66,
+                "taim_platform": "ZhiPu",
+                "taim_display_name": "某模型",
+                "taim_protocol": "openai_compatible"
+            }
+        ]
+    });
+
+    let catalog = BackendModelCatalog::from_models_response(&body).unwrap();
+    assert_eq!(
+        catalog.entries()[0].taim_context_window,
+        Some(200_000),
+        "后端声明的窗口必须被读出"
+    );
+    assert_eq!(
+        catalog.entries()[1].taim_context_window, None,
+        "后端没给窗口时必须留空，客户端会自行按模型标识推断"
+    );
+}
+
+#[test]
+fn catalog_treats_a_null_context_window_as_unset() {
+    // 后端未指定窗口时该键的值为 null（Jackson 序列化 Integer 空值的行为）。
+    // null 必须解析成 None，不能解析失败让整份目录作废。
+    let body = serde_json::json!({
+        "object": "list",
+        "data": [
+            {
+                "id": "GLM-5.3-Flash",
+                "owned_by": "ZhiPu",
+                "taim_model_id": 65,
+                "taim_platform": "ZhiPu",
+                "taim_display_name": "GLM-5.3-Flash",
+                "taim_protocol": "openai_compatible",
+                "taim_context_window": null
+            }
+        ]
+    });
+
+    let catalog = BackendModelCatalog::from_models_response(&body).unwrap();
+    assert_eq!(
+        catalog.entries()[0].taim_context_window, None,
+        "null 窗口必须解析成未指定，不能让整份目录解析失败"
+    );
+}
+
+#[test]
 fn catalog_url_derives_models_sibling_of_chat_root() {
     // 端点根是 `.../ai/v1/chat`，目录在它的兄弟路径 `.../ai/v1/models`
     assert_eq!(
@@ -233,6 +299,7 @@ fn select_backend_model_routes_by_catalog_entry() {
         provider_type: "openai".to_string(),
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         base_url: "https://api.example.test".to_string(),
         model: "gpt-4o".to_string(),
         api_key: Some(oxideterm_ai::SharedAiProviderKey::new(
@@ -322,6 +389,7 @@ fn managed_deepseek_model_keeps_its_vendor_reasoning_format() {
         provider_type: "openai".to_string(),
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         base_url: "https://api.example.test".to_string(),
         model: "deepseek-v4-pro".to_string(),
         api_key: None,
@@ -387,6 +455,7 @@ fn managed_model_keeps_the_platform_as_its_context_window_dimension() {
         provider_type: "anthropic".to_string(),
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         base_url: "https://api.example.test".to_string(),
         model: "claude-sonnet-4-6".to_string(),
         api_key: None,
@@ -440,6 +509,127 @@ fn managed_model_keeps_the_platform_as_its_context_window_dimension() {
     assert_eq!(
         window, 300_000,
         "托管模型查不到用户配置的窗口值就会按 8192 裁剪历史"
+    );
+}
+
+#[test]
+fn the_backend_catalog_window_reaches_the_stream_config() {
+    // 后端模型目录给的窗口必须落到请求配置上：客户端按模型标识推断可能与
+    // 模型实际能力不符，200K 级模型被当成 8K 时压缩请求的输出上限会压到
+    // 256 token，开思考的模型把额度用尽后正文为空，压缩必然失败。
+    let catalog = BackendModelCatalog::from_entries(vec![BackendModelEntry {
+        taim_context_window: Some(200_000),
+        ..entry("GLM-5.3-Flash", BackendProtocol::OpenaiCompatible, 65)
+    }]);
+    let client = reqwest_middleware::ClientWithMiddleware::from(
+        reqwest::Client::builder()
+            .build()
+            .expect("test client builds"),
+    );
+    let base = oxideterm_ai::AiChatStreamConfig {
+        image_input: oxideterm_ai::AiImageInput::Auto,
+        omit_history_images: false,
+        api_protocol: oxideterm_ai::AiApiProtocol::default(),
+        execution_backend: AiExecutionBackend::Backend,
+        provider_id: None,
+        acp_agent_id: None,
+        acp_session_id: None,
+        acp_config_selection: None,
+        provider_type: "glm".to_string(),
+        protocol_type: None,
+        context_window_provider: None,
+        context_window: None,
+        base_url: "https://api.example.test".to_string(),
+        model: "GLM-5.3-Flash".to_string(),
+        api_key: None,
+        max_response_tokens: None,
+        reasoning_effort: None,
+        safety_mode: oxideterm_ai::AiPolicySafetyMode::Default,
+        profile_id: None,
+        memory_context: None,
+        memory_entry_ids: Vec::new(),
+        prompt_cache_key: None,
+        input_usage: Default::default(),
+        tool_policy: oxideterm_ai::AiToolUsePolicy::default(),
+        tools: Vec::new(),
+        tool_choice: oxideterm_ai::AiToolChoice::Auto,
+        http_client: None,
+        extra_headers: Vec::new(),
+        backend_model_ids: std::collections::HashMap::new(),
+        backend_model_id: None,
+    };
+    let selected = crate::select_backend_model(
+        base,
+        &catalog.entries()[0].clone(),
+        "https://api.taim.app/app-api/ai/v1/chat",
+        client,
+        &catalog,
+    );
+
+    assert_eq!(
+        selected.context_window,
+        Some(200_000),
+        "后端目录给的窗口必须落到请求配置上，否则仍按模型标识推断"
+    );
+}
+
+#[test]
+fn a_catalog_without_a_window_leaves_the_window_unset() {
+    // 后端未指定窗口时不能编一个值：客户端会按模型标识推断，
+    // 编造会让未知窗口看起来像是已知窗口。
+    let catalog = BackendModelCatalog::from_entries(vec![entry(
+        "GLM-5.3-Flash",
+        BackendProtocol::OpenaiCompatible,
+        65,
+    )]);
+    let client = reqwest_middleware::ClientWithMiddleware::from(
+        reqwest::Client::builder()
+            .build()
+            .expect("test client builds"),
+    );
+    let base = oxideterm_ai::AiChatStreamConfig {
+        image_input: oxideterm_ai::AiImageInput::Auto,
+        omit_history_images: false,
+        api_protocol: oxideterm_ai::AiApiProtocol::default(),
+        execution_backend: AiExecutionBackend::Backend,
+        provider_id: None,
+        acp_agent_id: None,
+        acp_session_id: None,
+        acp_config_selection: None,
+        provider_type: "glm".to_string(),
+        protocol_type: None,
+        context_window_provider: None,
+        context_window: None,
+        base_url: "https://api.example.test".to_string(),
+        model: "GLM-5.3-Flash".to_string(),
+        api_key: None,
+        max_response_tokens: None,
+        reasoning_effort: None,
+        safety_mode: oxideterm_ai::AiPolicySafetyMode::Default,
+        profile_id: None,
+        memory_context: None,
+        memory_entry_ids: Vec::new(),
+        prompt_cache_key: None,
+        input_usage: Default::default(),
+        tool_policy: oxideterm_ai::AiToolUsePolicy::default(),
+        tools: Vec::new(),
+        tool_choice: oxideterm_ai::AiToolChoice::Auto,
+        http_client: None,
+        extra_headers: Vec::new(),
+        backend_model_ids: std::collections::HashMap::new(),
+        backend_model_id: None,
+    };
+    let selected = crate::select_backend_model(
+        base,
+        &catalog.entries()[0].clone(),
+        "https://api.taim.app/app-api/ai/v1/chat",
+        client,
+        &catalog,
+    );
+
+    assert_eq!(
+        selected.context_window, None,
+        "后端未给窗口时不得编造值，客户端会自行按模型标识推断"
     );
 }
 

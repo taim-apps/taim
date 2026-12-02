@@ -94,6 +94,7 @@ pub(crate) fn build_auto_classifier_config(base: &AiChatStreamConfig) -> AiChatS
         backend_model_ids: std::collections::HashMap::new(),
         backend_model_id: None,
         context_window_provider: None,
+        context_window: None,
     }
 }
 
@@ -793,6 +794,7 @@ mod tests {
             provider_type: "openai".into(),
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             base_url: "https://api.openai.com/v1".into(),
             model: "gpt-4.1".into(),
             api_key: None,

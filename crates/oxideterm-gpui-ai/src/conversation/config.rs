@@ -5,7 +5,7 @@ use oxideterm_ai::{
     provider_views as ai_provider_views,
     stream_state::{
         AI_COMPACTION_DEFAULT_CONTEXT_WINDOW, AI_SUGGESTIONS_INSTRUCTION, DEFAULT_AI_SYSTEM_PROMPT,
-        ai_context_window_from_maps, ai_orchestrator_system_prompt,
+        ai_orchestrator_system_prompt,
     },
     tool_policy_from_parts,
     tool_resources::ai_scoped_memory_context,
@@ -30,7 +30,7 @@ impl AiMemoryScope<'_> {
         provider: Option<&str>,
         model: &str,
     ) -> (Option<String>, Vec<String>) {
-        let characters = ai_model_context_window(settings, provider, model)
+        let characters = ai_model_context_window(settings, provider, model, None)
             .saturating_mul(4)
             .saturating_div(8)
             .clamp(4_000, 32_000);
@@ -52,8 +52,9 @@ pub fn ai_model_context_window(
     settings: &AiSettings,
     provider: Option<&str>,
     model: &str,
+    authoritative: Option<usize>,
 ) -> usize {
-    ai_context_window_for_dimension(settings, provider, model)
+    ai_context_window_for_dimension(settings, provider, model, authoritative)
 }
 
 /// 取当前模型生效的上下文窗口。
@@ -65,36 +66,51 @@ pub fn ai_active_model_context_window(
     provider: Option<&str>,
     context_window_provider: Option<&str>,
     model: &str,
+    authoritative: Option<usize>,
 ) -> usize {
-    ai_context_window_for_dimension(settings, context_window_provider.or(provider), model)
+    ai_context_window_for_dimension(
+        settings,
+        context_window_provider.or(provider),
+        model,
+        authoritative,
+    )
 }
 
 /// 按 provider 维度取窗口；维度缺失时仍按模型名匹配内置窗口表。
+///
+/// 取值优先级：用户在客户端按维度配的值 > 后端模型目录给的窗口 > 按模型标识推断。
+/// 用户配置是本机的显式覆盖，比后端的模型能力声明更贴近当下意图；
+/// 后端声明比按模型标识推断准 —— 模型换别名后推断会失真。
+///
+/// 维度里没配值时，`model_context_window_info` 会继续走内置模式匹配并把结果
+/// 标成 `Pattern` / `Name`。这两种来源都是推断，必须让位给后端给的权威值，
+/// 因此这里按来源分流，不能直接取它的返回值。
 fn ai_context_window_for_dimension(
     settings: &AiSettings,
     dimension: Option<&str>,
     model: &str,
+    authoritative: Option<usize>,
 ) -> usize {
-    dimension
-        .and_then(|id| {
-            ai_context_window_from_maps(
-                &settings.user_context_windows,
-                &settings.model_context_windows,
-                id,
-                model,
+    let authoritative = authoritative.filter(|tokens| *tokens > 0);
+    let info = oxideterm_ai::model_context_window_info(
+        model,
+        &settings.model_context_windows,
+        dimension,
+        &settings.user_context_windows,
+    );
+    let configured = usize::try_from(info.value)
+        .ok()
+        .filter(|tokens| *tokens > 0)
+        .filter(|_| {
+            matches!(
+                info.source,
+                oxideterm_ai::ContextWindowSource::User | oxideterm_ai::ContextWindowSource::Api
             )
-        })
-        .unwrap_or_else(|| {
-            usize::try_from(oxideterm_ai::model_context_window(
-                model,
-                &settings.model_context_windows,
-                None,
-                &settings.user_context_windows,
-            ))
-            .ok()
-            .filter(|tokens| *tokens > 0)
-            .unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
-        })
+        });
+    configured
+        .or(authoritative)
+        .or_else(|| usize::try_from(info.value).ok().filter(|tokens| *tokens > 0))
+        .unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
 }
 
 pub fn ai_tool_use_policy_from_settings(
@@ -206,6 +222,7 @@ impl AiWorkspaceEntity {
                 tool_choice: oxideterm_ai::AiToolChoice::Auto,
                 protocol_type: None,
                 context_window_provider: None,
+                context_window: None,
                 http_client: None,
                 extra_headers: Vec::new(),
                 backend_model_ids: std::collections::HashMap::new(),
@@ -305,6 +322,7 @@ impl AiWorkspaceEntity {
             tool_choice: oxideterm_ai::AiToolChoice::Auto,
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             http_client: None,
             extra_headers: Vec::new(),
             backend_model_ids: std::collections::HashMap::new(),
@@ -392,6 +410,7 @@ impl AiWorkspaceEntity {
             tool_choice: oxideterm_ai::AiToolChoice::Auto,
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             http_client: None,
             extra_headers: Vec::new(),
             backend_model_ids: std::collections::HashMap::new(),
@@ -428,6 +447,7 @@ pub fn build_ai_base_system_prompt(
         config.provider_id.as_deref(),
         config.context_window_provider.as_deref(),
         &config.model,
+        config.context_window,
     );
     if context_window >= 8192 {
         prompt.push_str(AI_SUGGESTIONS_INSTRUCTION);
@@ -471,6 +491,7 @@ pub fn build_ai_memory_context_prompt(
         config.provider_id.as_deref(),
         config.context_window_provider.as_deref(),
         &config.model,
+        config.context_window,
     );
     let memory_character_budget = context_window
         .saturating_mul(4)
@@ -528,6 +549,7 @@ mod tests {
                 None,
                 Some("managed:ZhiPu"),
                 "GLM-5.3-Flash",
+                None,
             ),
             200_000
         );
@@ -538,11 +560,11 @@ mod tests {
     fn context_window_falls_back_to_the_model_pattern_without_a_dimension() {
         let settings = AiSettings::default();
         assert_eq!(
-            ai_model_context_window(&settings, None, "GLM-5.3-Flash"),
+            ai_model_context_window(&settings, None, "GLM-5.3-Flash", None),
             200_000
         );
         assert_eq!(
-            ai_active_model_context_window(&settings, None, None, "GLM-5.3-Flash"),
+            ai_active_model_context_window(&settings, None, None, "GLM-5.3-Flash", None),
             200_000
         );
     }
@@ -552,7 +574,7 @@ mod tests {
     fn context_window_uses_the_default_only_for_an_unknown_model() {
         let settings = AiSettings::default();
         assert_eq!(
-            ai_model_context_window(&settings, None, "some-unlisted-model"),
+            ai_model_context_window(&settings, None, "some-unlisted-model", None),
             AI_COMPACTION_DEFAULT_CONTEXT_WINDOW
         );
     }
@@ -570,8 +592,63 @@ mod tests {
                 None,
                 Some("managed:ZhiPu"),
                 "GLM-5.3-Flash",
+                None,
             ),
             131_072
+        );
+    }
+
+    /// 后端模型目录给的窗口是权威值，优先于按模型标识推断。
+    ///
+    /// 模型换别名后内置模式匹配会失真，200K 级模型被当成 8K，压缩请求的输出
+    /// 上限被压到 256 token，开思考的模型把额度用尽后正文为空，压缩必然失败。
+    #[test]
+    fn the_backend_catalog_window_overrides_the_model_pattern() {
+        let settings = AiSettings::default();
+        assert_eq!(
+            ai_active_model_context_window(
+                &settings,
+                None,
+                Some("managed:ZhiPu"),
+                "GLM-5.3-Flash",
+                Some(131_072),
+            ),
+            131_072
+        );
+    }
+
+    /// 后端给了权威值时不必再依赖模型标识推断：换掉名字也照样取到真值。
+    #[test]
+    fn the_backend_catalog_window_applies_to_a_model_name_the_pattern_misses() {
+        let settings = AiSettings::default();
+        assert_eq!(
+            ai_active_model_context_window(
+                &settings,
+                None,
+                Some("managed:ZhiPu"),
+                "some-renamed-model",
+                Some(200_000),
+            ),
+            200_000
+        );
+    }
+
+    /// 客户端用户的显式配置比后端的模型能力声明更贴近当下意图，优先于它。
+    #[test]
+    fn a_user_configured_window_overrides_the_backend_catalog_window() {
+        let mut settings = AiSettings::default();
+        settings
+            .user_context_windows
+            .insert("managed:ZhiPu".into(), serde_json::json!({ "GLM-5.3-Flash": 65_536 }));
+        assert_eq!(
+            ai_active_model_context_window(
+                &settings,
+                None,
+                Some("managed:ZhiPu"),
+                "GLM-5.3-Flash",
+                Some(200_000),
+            ),
+            65_536
         );
     }
 }

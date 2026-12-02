@@ -78,6 +78,12 @@ pub struct BackendModelEntry {
     pub taim_platform: String,
     pub taim_display_name: String,
     pub taim_protocol: BackendProtocol,
+    /// 后端给的上下文窗口 token 数。
+    ///
+    /// 为空表示后端未指定，客户端按模型标识推断；给了就是权威值，
+    /// 客户端优先采用，避免推断与模型实际能力不符。
+    #[serde(default)]
+    pub taim_context_window: Option<u64>,
 }
 
 /// 模型标识到 `ai_model.id` 的映射表；目录拉取后缓存，发请求前查表。

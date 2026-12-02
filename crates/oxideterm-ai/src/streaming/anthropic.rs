@@ -676,6 +676,7 @@ mod tests {
             provider_type: "anthropic".to_string(),
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             base_url: "https://api.anthropic.com".to_string(),
             model: "claude-sonnet-4-6".to_string(),
             api_key: None,

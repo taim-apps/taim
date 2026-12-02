@@ -85,6 +85,11 @@ pub fn select_backend_model(
     // 前缀保证与自管 provider id 不会撞键。
     config.context_window_provider =
         Some(crate::catalog::managed_provider_dimension(&entry.taim_platform));
+    // 后端给的窗口是权威值：模型标识推断可能与实际能力不符。
+    config.context_window = entry
+        .taim_context_window
+        .and_then(|tokens| usize::try_from(tokens).ok())
+        .filter(|tokens| *tokens > 0);
     config.base_url = managed_base_url(gateway_root);
     // 托管路径的 provider key 只存在后端；`api_key` 为空即不调 `bearer_auth`。
     config.api_key = None;

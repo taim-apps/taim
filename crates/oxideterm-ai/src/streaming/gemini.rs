@@ -487,6 +487,7 @@ mod tests {
             provider_type: "gemini".to_string(),
             protocol_type: None,
             context_window_provider: None,
+            context_window: None,
             base_url: "https://generativelanguage.googleapis.com/v1beta".to_string(),
             model: model.to_string(),
             api_key: None,

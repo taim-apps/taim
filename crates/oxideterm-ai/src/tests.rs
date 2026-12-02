@@ -23,6 +23,7 @@ fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
         provider_type: provider_type.to_string(),
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         base_url: "https://api.example.test".to_string(),
         model: "model".to_string(),
         api_key: None,

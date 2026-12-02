@@ -79,8 +79,12 @@ impl WorkspaceApp {
         // 托管路径的 provider 维度是后端平台加前缀，窗口值与推理档位都挂在该维度上。
         let provider_type = cloud_ai::platform_provider_type(&entry.taim_platform);
         let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
-        let (memory_context, memory_entry_ids) =
-            self.ai_scoped_memory_context(Some(&provider_dimension), &model, cx);
+        let (memory_context, memory_entry_ids) = self.ai_scoped_memory_context(
+            Some(&provider_dimension),
+            &model,
+            entry.taim_context_window,
+            cx,
+        );
         let tools = ai_stream_tool_definitions(
             tool_policy.enabled,
             settings.ai.skills.enabled,
@@ -120,6 +124,7 @@ impl WorkspaceApp {
             provider_type: provider_type.to_string(),
             protocol_type: Some(entry.taim_protocol.as_provider_type().to_string()),
             context_window_provider: Some(provider_dimension),
+            context_window: None,
             base_url: String::new(),
             model: model.clone(),
             api_key: None,
@@ -167,13 +172,13 @@ impl WorkspaceApp {
         let max_response_tokens = if compact {
             // 托管路径的 provider 维度是「平台 + 前缀」；用户按该维度配的窗口值必须能查到。
             let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
-            let window = oxideterm_ai::model_context_window(
+            let window = oxideterm_gpui_ai::conversation::ai_active_model_context_window(
+                &settings.ai,
+                None,
+                Some(&provider_dimension),
                 &model,
-                &settings.ai.model_context_windows,
-                Some(provider_dimension.as_str()),
-                &settings.ai.user_context_windows,
-            )
-            .max(1) as usize;
+                entry.taim_context_window.and_then(|tokens| usize::try_from(tokens).ok()),
+            );
             Some(oxideterm_ai::agent::checkpoint_output_budget(window) as i64)
         } else {
             None
@@ -192,6 +197,7 @@ impl WorkspaceApp {
             context_window_provider: Some(cloud_ai::managed_provider_dimension(
                 &entry.taim_platform,
             )),
+            context_window: None,
             base_url: String::new(),
             model: model.clone(),
             api_key: None,
@@ -227,6 +233,7 @@ impl WorkspaceApp {
         &self,
         context_window_provider: Option<&str>,
         model: &str,
+        authoritative_window: Option<u64>,
         cx: &App,
     ) -> (Option<String>, Vec<String>) {
         let settings = &self.settings_store.settings().ai;
@@ -235,6 +242,7 @@ impl WorkspaceApp {
             None,
             context_window_provider,
             model,
+            authoritative_window.and_then(|tokens| usize::try_from(tokens).ok()),
         );
         let characters = window
             .saturating_mul(4)

@@ -4459,6 +4459,7 @@ mod entity_tests {
                 provider_type: "openai".into(),
                 protocol_type: None,
                 context_window_provider: None,
+                context_window: None,
                 base_url: String::new(),
                 model: "queued-model".into(),
                 api_key: None,

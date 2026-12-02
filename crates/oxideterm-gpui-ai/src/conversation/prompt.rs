@@ -68,6 +68,7 @@ impl<Skills: AiSkillCatalogHost + ?Sized> AiConversationPrompt<'_, Skills> {
             config.provider_id.as_deref(),
             config.context_window_provider.as_deref(),
             &config.model,
+            config.context_window,
         )
     }
 

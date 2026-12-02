@@ -994,6 +994,7 @@ fn loop_test_chat_config() -> crate::AiChatStreamConfig {
         provider_type: "openai".into(),
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         base_url: String::new(),
         model: "queued-model".into(),
         api_key: None,

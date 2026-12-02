@@ -176,6 +176,7 @@ pub fn resolve_terminal_ai_inline_config(
         tool_choice: oxideterm_ai::AiToolChoice::Auto,
         protocol_type: None,
         context_window_provider: None,
+        context_window: None,
         http_client: None,
         extra_headers: Vec::new(),
         backend_model_ids: std::collections::HashMap::new(),

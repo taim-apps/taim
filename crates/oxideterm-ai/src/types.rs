@@ -313,6 +313,11 @@ pub struct AiChatStreamConfig {
     /// **不能复用 `provider_id`**：`provider_id` 是自管 provider 的钥匙串条目 id，
     /// 填进去会让聊天流程误走钥匙串读取分支，把平台名当成 provider 去查 key。
     pub context_window_provider: Option<String>,
+    /// 模型自身的上下文窗口 token 数；由后端模型目录给出。
+    ///
+    /// 为空表示按模型标识推断。给了就是权威值，窗口取值优先采用它：
+    /// 推断出来的窗口可能与模型实际能力不符，会让压缩时机与上下文占用全部失真。
+    pub context_window: Option<usize>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

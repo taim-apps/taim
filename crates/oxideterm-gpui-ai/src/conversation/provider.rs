@@ -70,6 +70,7 @@ impl super::AiConversationPrompt<'_> {
             config.provider_id.as_deref(),
             config.context_window_provider.as_deref(),
             &config.model,
+            config.context_window,
         );
         let (budget_decision, budget_diagnostic_payload) = self.state
             .conversation_state()
@@ -457,7 +458,7 @@ impl AiWorkspaceEntity {
                 .flat_map(|provider| {
                     provider.models.into_iter().map(move |model| {
                         let context =
-                            super::ai_model_context_window(settings, Some(&provider.id), &model);
+                            super::ai_model_context_window(settings, Some(&provider.id), &model, None);
                         let response: Option<i64> = None;
                         let reasoning = settings
                             .reasoning_model_overrides
