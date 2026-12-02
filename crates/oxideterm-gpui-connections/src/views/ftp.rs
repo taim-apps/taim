@@ -30,6 +30,8 @@ impl ConnectionFlowEntity {
             return;
         };
         apply_saved_upstream_proxy_to_form(form, &profile.upstream_proxy);
+        // 凭据判定先算出来：下面的赋值会把 profile 的字段逐个移走。
+        let has_configured_password = profile.has_configured_password();
         form.icon = profile.icon.unwrap_or_default();
         form.color = profile.color.unwrap_or_default();
         form.icon_background_color = profile.icon_background_color.unwrap_or_default();
@@ -42,10 +44,11 @@ impl ConnectionFlowEntity {
         form.username = profile.username;
         form.group = profile.group.unwrap_or_default();
         form.notes = profile.notes.unwrap_or_default();
+        form.saved_password_keychain_id = profile.password_keychain_id.clone();
+        form.saved_credential_present = has_configured_password;
+        form.save_password = has_configured_password;
         form.sftp_initial_remote_path = profile.initial_path;
         form.connect_timeout_seconds_text = profile.connect_timeout_seconds.to_string();
-        form.saved_password_keychain_id = profile.password_keychain_id;
-        form.save_password = form.saved_password_keychain_id.is_some();
         cx.notify();
     }
 }

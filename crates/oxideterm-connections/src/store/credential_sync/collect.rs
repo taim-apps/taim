@@ -77,17 +77,22 @@ impl ConnectionStore {
         global_proxy: Option<&'a SavedUpstreamProxyConfig>,
     ) -> Vec<CredentialBinding<'a>> {
         let mut bindings = Vec::new();
-        for profile in &self.data.plugin_profiles {
-            for (field, reference) in &profile.credential_refs {
-                bindings.push(CredentialBinding {
-                    target: CredentialTarget {
-                        owner: CredentialOwner::PluginConnection(profile.id.clone()),
-                        slot: CredentialSlot::PluginField(field.clone()),
-                        identity: profile.credential_identity(),
-                    },
-                    reference: reference.as_deref(),
-                    plaintext: None,
-                });
+        // vault 模式：各类配置的凭据随 vault 记录走，不进 cloud-sync 流量。
+        // 同一份记录两个协议都管会出现两个真相来源。插件凭据没有引用字段，
+        // 值只在对象的明文字段上——本地模式才有引用可导出。
+        if !self.is_vault_mode() {
+            for profile in &self.data.plugin_profiles {
+                for (field, reference) in &profile.credential_refs {
+                    bindings.push(CredentialBinding {
+                        target: CredentialTarget {
+                            owner: CredentialOwner::PluginConnection(profile.id.clone()),
+                            slot: CredentialSlot::PluginField(field.clone()),
+                            identity: profile.credential_identity(),
+                        },
+                        reference: reference.as_deref(),
+                        plaintext: None,
+                    });
+                }
             }
         }
         // vault 模式：TOTP 种子随 vault 记录走，不进 cloud-sync 流量。
@@ -133,135 +138,139 @@ impl ConnectionStore {
                 }
             }
         }
-        for profile in &self.data.mosh_profiles {
-            let owner = CredentialOwner::Mosh(profile.id.clone());
-            bindings.extend(auth_binding(
-                owner.clone(),
-                CredentialSlot::Primary,
-                &profile.host,
-                profile.ssh_port,
-                &profile.username,
-                &profile.auth,
-            ));
-            for (index, hop) in profile.proxy_chain.iter().enumerate() {
+        if !self.is_vault_mode() {
+            for profile in &self.data.mosh_profiles {
+                let owner = CredentialOwner::Mosh(profile.id.clone());
                 bindings.extend(auth_binding(
                     owner.clone(),
-                    CredentialSlot::Hop(index),
-                    &hop.host,
-                    hop.port,
-                    &hop.username,
-                    &hop.auth,
+                    CredentialSlot::Primary,
+                    &profile.host,
+                    profile.ssh_port,
+                    &profile.username,
+                    &profile.auth,
                 ));
-            }
-        }
-        for profile in &self.data.standalone_sftp_profiles {
-            let owner = CredentialOwner::StandaloneSftp(profile.id.clone());
-            bindings.extend(auth_binding(
-                owner.clone(),
-                CredentialSlot::Primary,
-                &profile.host,
-                profile.port,
-                &profile.username,
-                &profile.auth,
-            ));
-            for (index, hop) in profile.proxy_chain.iter().enumerate() {
-                bindings.extend(auth_binding(
-                    owner.clone(),
-                    CredentialSlot::Hop(index),
-                    &hop.host,
-                    hop.port,
-                    &hop.username,
-                    &hop.auth,
-                ));
-            }
-            if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
-                bindings.extend(proxy_binding(
-                    owner.clone(),
-                    CredentialSlot::UpstreamProxy,
-                    proxy,
-                ));
-            }
-            if let Some(endpoint) = &profile.secondary_endpoint {
-                bindings.extend(auth_binding(
-                    owner.clone(),
-                    CredentialSlot::SecondaryPrimary,
-                    &endpoint.host,
-                    endpoint.port,
-                    &endpoint.username,
-                    &endpoint.auth,
-                ));
-                for (index, hop) in endpoint.proxy_chain.iter().enumerate() {
+                for (index, hop) in profile.proxy_chain.iter().enumerate() {
                     bindings.extend(auth_binding(
                         owner.clone(),
-                        CredentialSlot::SecondaryHop(index),
+                        CredentialSlot::Hop(index),
                         &hop.host,
                         hop.port,
                         &hop.username,
                         &hop.auth,
                     ));
                 }
-                if let SavedUpstreamProxyPolicy::Custom { proxy } = &endpoint.upstream_proxy {
+            }
+            for profile in &self.data.standalone_sftp_profiles {
+                let owner = CredentialOwner::StandaloneSftp(profile.id.clone());
+                bindings.extend(auth_binding(
+                    owner.clone(),
+                    CredentialSlot::Primary,
+                    &profile.host,
+                    profile.port,
+                    &profile.username,
+                    &profile.auth,
+                ));
+                for (index, hop) in profile.proxy_chain.iter().enumerate() {
+                    bindings.extend(auth_binding(
+                        owner.clone(),
+                        CredentialSlot::Hop(index),
+                        &hop.host,
+                        hop.port,
+                        &hop.username,
+                        &hop.auth,
+                    ));
+                }
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
                     bindings.extend(proxy_binding(
                         owner.clone(),
-                        CredentialSlot::SecondaryProxy,
+                        CredentialSlot::UpstreamProxy,
+                        proxy,
+                    ));
+                }
+                if let Some(endpoint) = &profile.secondary_endpoint {
+                    bindings.extend(auth_binding(
+                        owner.clone(),
+                        CredentialSlot::SecondaryPrimary,
+                        &endpoint.host,
+                        endpoint.port,
+                        &endpoint.username,
+                        &endpoint.auth,
+                    ));
+                    for (index, hop) in endpoint.proxy_chain.iter().enumerate() {
+                        bindings.extend(auth_binding(
+                            owner.clone(),
+                            CredentialSlot::SecondaryHop(index),
+                            &hop.host,
+                            hop.port,
+                            &hop.username,
+                            &hop.auth,
+                        ));
+                    }
+                    if let SavedUpstreamProxyPolicy::Custom { proxy } = &endpoint.upstream_proxy {
+                        bindings.extend(proxy_binding(
+                            owner.clone(),
+                            CredentialSlot::SecondaryProxy,
+                            proxy,
+                        ));
+                    }
+                }
+            }
+            for profile in &self.data.remote_desktop_profiles {
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
+                    bindings.extend(proxy_binding(
+                        CredentialOwner::RemoteDesktop(profile.id.clone()),
+                        CredentialSlot::UpstreamProxy,
+                        proxy,
+                    ));
+                }
+                bindings.push(CredentialBinding {
+                    target: CredentialTarget {
+                        owner: CredentialOwner::RemoteDesktop(profile.id.clone()),
+                        slot: CredentialSlot::Primary,
+                        identity: sha256_hex(&(
+                            profile.protocol,
+                            &profile.host,
+                            profile.port,
+                            &profile.username,
+                            &profile.domain,
+                        ))
+                        .expect("serializable desktop identity"),
+                    },
+                    reference: profile.credential_ref.as_deref(),
+                    plaintext: None,
+                });
+            }
+            for profile in &self.data.telnet_profiles {
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
+                    bindings.extend(proxy_binding(
+                        CredentialOwner::Telnet(profile.id.clone()),
+                        CredentialSlot::UpstreamProxy,
                         proxy,
                     ));
                 }
             }
         }
-        for profile in &self.data.remote_desktop_profiles {
-            if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
-                bindings.extend(proxy_binding(
-                    CredentialOwner::RemoteDesktop(profile.id.clone()),
-                    CredentialSlot::UpstreamProxy,
-                    proxy,
-                ));
-            }
-            bindings.push(CredentialBinding {
-                target: CredentialTarget {
-                    owner: CredentialOwner::RemoteDesktop(profile.id.clone()),
-                    slot: CredentialSlot::Primary,
-                    identity: sha256_hex(&(
-                        profile.protocol,
-                        &profile.host,
-                        profile.port,
-                        &profile.username,
-                        &profile.domain,
-                    ))
-                    .expect("serializable desktop identity"),
-                },
-                reference: profile.credential_ref.as_deref(),
-                plaintext: None,
-            });
-        }
-        for profile in &self.data.telnet_profiles {
-            if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
-                bindings.extend(proxy_binding(
-                    CredentialOwner::Telnet(profile.id.clone()),
-                    CredentialSlot::UpstreamProxy,
-                    proxy,
-                ));
-            }
-        }
-        for profile in &self.data.ftp_profiles {
-            let owner = CredentialOwner::Ftp(profile.id.clone());
-            bindings.push(CredentialBinding {
-                target: CredentialTarget {
-                    owner: owner.clone(),
-                    slot: CredentialSlot::Primary,
-                    identity: sha256_hex(&(
-                        &profile.host,
-                        profile.port,
-                        &profile.username,
-                        profile.security,
-                    ))
-                    .expect("serializable FTP identity"),
-                },
-                reference: profile.password_keychain_id.as_deref(),
-                plaintext: None,
-            });
-            if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
-                bindings.extend(proxy_binding(owner, CredentialSlot::UpstreamProxy, proxy));
+        if !self.is_vault_mode() {
+            for profile in &self.data.ftp_profiles {
+                let owner = CredentialOwner::Ftp(profile.id.clone());
+                bindings.push(CredentialBinding {
+                    target: CredentialTarget {
+                        owner: owner.clone(),
+                        slot: CredentialSlot::Primary,
+                        identity: sha256_hex(&(
+                            &profile.host,
+                            profile.port,
+                            &profile.username,
+                            profile.security,
+                        ))
+                        .expect("serializable FTP identity"),
+                    },
+                    reference: profile.password_keychain_id.as_deref(),
+                    plaintext: None,
+                });
+                if let SavedUpstreamProxyPolicy::Custom { proxy } = &profile.upstream_proxy {
+                    bindings.extend(proxy_binding(owner, CredentialSlot::UpstreamProxy, proxy));
+                }
             }
         }
         if let Some(proxy) = global_proxy {

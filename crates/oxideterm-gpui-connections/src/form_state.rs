@@ -605,6 +605,9 @@ pub struct StandaloneSftpSecondaryForm {
     pub password: FormSecret,
     pub empty_password: bool,
     pub password_keychain_id: Option<String>,
+    /// 这条端点是否已经配好了可用的凭据。与 `password_keychain_id` 分开：
+    /// vault 模式下引用恒空，凭据值由记录明文携带。
+    pub saved_credential_present: bool,
     pub password_visible: bool,
     pub key_path: String,
     pub managed_key_id: String,
@@ -628,6 +631,9 @@ pub struct StandaloneSftpSecondaryForm {
     pub proxy_command_enabled: bool,
     pub proxy_command: FormSecret,
     pub proxy_command_keychain_id: Option<String>,
+    /// 这条端点是否已经配好了 ProxyCommand 文本。与 `proxy_command_keychain_id`
+    /// 分开：vault 模式下引用恒空，命令文本由记录明文携带。
+    pub proxy_command_configured: bool,
     pub upstream_proxy_policy: NewConnectionUpstreamProxyPolicy,
     pub upstream_proxy_protocol: SavedUpstreamProxyProtocol,
     pub upstream_proxy_host: String,
@@ -650,6 +656,7 @@ impl Default for StandaloneSftpSecondaryForm {
             password: FormSecret::default(),
             empty_password: false,
             password_keychain_id: None,
+            saved_credential_present: false,
             password_visible: false,
             key_path: String::new(),
             managed_key_id: String::new(),
@@ -672,6 +679,7 @@ impl Default for StandaloneSftpSecondaryForm {
             proxy_command_enabled: false,
             proxy_command: FormSecret::default(),
             proxy_command_keychain_id: None,
+            proxy_command_configured: false,
             upstream_proxy_policy: NewConnectionUpstreamProxyPolicy::UseGlobal,
             upstream_proxy_protocol: SavedUpstreamProxyProtocol::Socks5,
             upstream_proxy_host: "127.0.0.1".to_string(),
@@ -696,6 +704,7 @@ impl fmt::Debug for StandaloneSftpSecondaryForm {
             .field("auth_tab", &self.auth_tab)
             .field("password", &"[redacted secret]")
             .field("password_keychain_id", &self.password_keychain_id)
+            .field("saved_credential_present", &self.saved_credential_present)
             .field("key_path", &self.key_path)
             .field("managed_key_id", &self.managed_key_id)
             .field("cert_path", &self.cert_path)
@@ -722,6 +731,7 @@ impl fmt::Debug for StandaloneSftpSecondaryForm {
             .field("proxy_command_enabled", &self.proxy_command_enabled)
             .field("proxy_command", &"[redacted secret]")
             .field("proxy_command_keychain_id", &self.proxy_command_keychain_id)
+            .field("proxy_command_configured", &self.proxy_command_configured)
             .field("upstream_proxy_policy", &self.upstream_proxy_policy)
             .field("upstream_proxy_protocol", &self.upstream_proxy_protocol)
             .field("upstream_proxy_host", &self.upstream_proxy_host)
@@ -826,6 +836,12 @@ pub struct NewConnectionForm {
     /// Owns the second endpoint only while editing a remote-to-remote profile.
     pub standalone_sftp_secondary: StandaloneSftpSecondaryForm,
     pub saved_password_keychain_id: Option<String>,
+    /// 这条配置是否已经配好了可用的凭据。
+    ///
+    /// 与 `saved_password_keychain_id` 分开：后者是本机受保护存储的 owner，
+    /// vault 模式下恒空；凭据值改由记录明文携带。只看引用会把 vault 模式里
+    /// 已经配好密码的连接判成没有凭据。
+    pub saved_credential_present: bool,
     pub password_loaded: bool,
     // A revealed value is presentation state until the user edits it.
     pub password_from_store: bool,
@@ -846,6 +862,11 @@ pub struct NewConnectionForm {
     pub proxy_command_enabled: bool,
     pub proxy_command: FormSecret,
     pub proxy_command_keychain_id: Option<String>,
+    /// 这条配置是否已经配好了 ProxyCommand 文本。
+    ///
+    /// 与 `proxy_command_keychain_id` 分开：vault 模式下引用恒空，命令文本
+    /// 由记录明文携带。
+    pub proxy_command_configured: bool,
     pub color: String,
     pub icon_background_color: String,
     pub icon: String,
@@ -1305,6 +1326,7 @@ impl fmt::Debug for NewConnectionForm {
                 "saved_password_keychain_id",
                 &self.saved_password_keychain_id,
             )
+            .field("saved_credential_present", &self.saved_credential_present)
             .field("password_loaded", &self.password_loaded)
             .field("password_visible", &self.password_visible)
             .field("key_path", &self.key_path)
@@ -1325,6 +1347,7 @@ impl fmt::Debug for NewConnectionForm {
             .field("proxy_command_enabled", &self.proxy_command_enabled)
             .field("proxy_command", &"[redacted secret]")
             .field("proxy_command_keychain_id", &self.proxy_command_keychain_id)
+            .field("proxy_command_configured", &self.proxy_command_configured)
             .field("color", &self.color)
             .field("icon_background_color", &self.icon_background_color)
             .field("icon", &self.icon)
@@ -1480,6 +1503,7 @@ impl Default for NewConnectionForm {
             standalone_sftp_transfer_mode: StandaloneSftpTransferMode::LocalRemote,
             standalone_sftp_secondary: StandaloneSftpSecondaryForm::default(),
             saved_password_keychain_id: None,
+            saved_credential_present: false,
             password_loaded: true,
             password_from_store: false,
             password_load_id: None,
@@ -1499,6 +1523,7 @@ impl Default for NewConnectionForm {
             proxy_command_enabled: false,
             proxy_command: FormSecret::default(),
             proxy_command_keychain_id: None,
+            proxy_command_configured: false,
             color: String::new(),
             icon_background_color: String::new(),
             icon: String::new(),

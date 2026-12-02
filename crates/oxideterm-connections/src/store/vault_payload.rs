@@ -13,6 +13,10 @@
 //! 两种形态的差别只有凭据的存放位置：落盘形态里凭据值在受保护存储中，
 //! 领域形态里凭据值直接随对象携带。vault 明文对应**领域形态**——
 //! 密文里带着凭据值本身，不需要再引用外部存储。
+//!
+//! 覆盖范围对齐 Cloud Sync 的既有覆盖面：原先留在整文件的各类 profile
+//! 各自成一条记录，逐类型的划分见
+//! `taim-doc/鉴权和用户数据加密/端到端加密/detail/解锁与记录粒度.md §4`。
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -71,6 +75,144 @@ pub struct PrivilegeCredentialRecordValue {
     pub secret: Option<String>,
 }
 
+/// 本地终端配置记录在 vault 里的明文形状。
+///
+/// 本机状态（`last_used_at`、`pre_connect_command`）留在整文件，不进记录。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LocalTerminalRecordValue {
+    /// 配置元数据。本机状态字段已被清空。
+    pub profile: serde_json::Value,
+}
+
+/// 串口配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SerialRecordValue {
+    /// 配置元数据。本机状态字段已被清空。
+    pub profile: serde_json::Value,
+}
+
+/// 容器配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ContainerRecordValue {
+    /// 配置元数据。本机状态字段已被清空。
+    pub profile: serde_json::Value,
+}
+
+/// BLE 配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BleRecordValue {
+    /// 配置元数据。本机状态字段已被清空。
+    pub profile: serde_json::Value,
+}
+
+/// Telnet 配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TelnetRecordValue {
+    /// 配置元数据。本机状态字段已被清空。
+    pub profile: serde_json::Value,
+    /// 上游代理口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy_secret: Option<String>,
+}
+
+/// Mosh 配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MoshRecordValue {
+    /// 配置元数据。凭据引用字段已被清空。
+    pub profile: serde_json::Value,
+    /// 主认证凭据。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_secret: Option<String>,
+    /// 代理链逐跳凭据，与 `profile.proxy_chain` 一一对应。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proxy_chain_secrets: Vec<Option<String>>,
+}
+
+/// 独立 SFTP 端点的凭据。
+///
+/// 端点自带认证、代理链、上游代理与 ProxyCommand，四处凭据各占一个槽位。
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct StandaloneSftpEndpointSecrets {
+    /// 主认证凭据。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<String>,
+    /// 代理链逐跳凭据。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proxy_chain: Vec<Option<String>>,
+    /// 上游代理口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy: Option<String>,
+    /// ProxyCommand 文本。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_command: Option<String>,
+}
+
+/// 独立 SFTP 配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StandaloneSftpRecordValue {
+    /// 配置元数据。凭据引用字段已被清空。
+    pub profile: serde_json::Value,
+    /// 主端点的凭据。
+    #[serde(default, skip_serializing_if = "StandaloneSftpEndpointSecrets::is_empty")]
+    pub secrets: StandaloneSftpEndpointSecrets,
+    /// 次端点的凭据，次端点不存在时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_secrets: Option<StandaloneSftpEndpointSecrets>,
+}
+
+impl StandaloneSftpEndpointSecrets {
+    /// 这组凭据是否一个都没有。
+    fn is_empty(&self) -> bool {
+        self.auth.is_none()
+            && self.proxy_chain.iter().all(Option::is_none)
+            && self.upstream_proxy.is_none()
+            && self.proxy_command.is_none()
+    }
+}
+
+/// FTP 配置记录在 vault 里的明文形状。
+///
+/// FTP 的口令在 vault 模式下随记录走，与主机密码同一套落点：记录里带值，
+/// `password_keychain_id` 引用清空。引用指向本机受保护存储，搬过去没有意义。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FtpRecordValue {
+    /// 配置元数据。凭据引用字段已被清空。
+    pub profile: serde_json::Value,
+    /// FTP 口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+    /// 上游代理口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy_secret: Option<String>,
+}
+
+/// 远程桌面配置记录在 vault 里的明文形状。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RemoteDesktopRecordValue {
+    /// 配置元数据。凭据引用字段已被清空。
+    pub profile: serde_json::Value,
+    /// 桌面口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+    /// 上游代理口令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream_proxy_secret: Option<String>,
+}
+
+/// 插件连接配置记录在 vault 里的明文形状。
+///
+/// 插件凭据是「配置项 ↔ 凭据」的一一映射，映射形状与
+/// `PluginConnectionProfile::credential_refs` 一致，只是值从钥匙串换到
+/// 记录明文。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PluginRecordValue {
+    /// 配置元数据。凭据引用字段已被清空。
+    pub profile: serde_json::Value,
+    /// 凭据值，键是配置项名。
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub credentials: std::collections::BTreeMap<String, String>,
+}
+
 /// 把明文形状编码成载荷值。
 pub fn encode_payload(
     kind: VaultRecordKind,
@@ -92,6 +234,46 @@ pub fn encode_payload(
         VaultRecordKind::PrivilegeCredential => {
             serde_json::from_value::<PrivilegeCredentialRecordValue>(value.clone())
                 .context("failed to encode privilege credential vault record")?;
+        }
+        VaultRecordKind::LocalTerminal => {
+            serde_json::from_value::<LocalTerminalRecordValue>(value.clone())
+                .context("failed to encode local terminal vault record")?;
+        }
+        VaultRecordKind::Serial => {
+            serde_json::from_value::<SerialRecordValue>(value.clone())
+                .context("failed to encode serial vault record")?;
+        }
+        VaultRecordKind::Container => {
+            serde_json::from_value::<ContainerRecordValue>(value.clone())
+                .context("failed to encode container vault record")?;
+        }
+        VaultRecordKind::Ble => {
+            serde_json::from_value::<BleRecordValue>(value.clone())
+                .context("failed to encode BLE vault record")?;
+        }
+        VaultRecordKind::Telnet => {
+            serde_json::from_value::<TelnetRecordValue>(value.clone())
+                .context("failed to encode telnet vault record")?;
+        }
+        VaultRecordKind::Mosh => {
+            serde_json::from_value::<MoshRecordValue>(value.clone())
+                .context("failed to encode Mosh vault record")?;
+        }
+        VaultRecordKind::StandaloneSftp => {
+            serde_json::from_value::<StandaloneSftpRecordValue>(value.clone())
+                .context("failed to encode standalone SFTP vault record")?;
+        }
+        VaultRecordKind::Ftp => {
+            serde_json::from_value::<FtpRecordValue>(value.clone())
+                .context("failed to encode FTP vault record")?;
+        }
+        VaultRecordKind::RemoteDesktop => {
+            serde_json::from_value::<RemoteDesktopRecordValue>(value.clone())
+                .context("failed to encode remote desktop vault record")?;
+        }
+        VaultRecordKind::Plugin => {
+            serde_json::from_value::<PluginRecordValue>(value.clone())
+                .context("failed to encode plugin connection vault record")?;
         }
     }
     Ok(value)

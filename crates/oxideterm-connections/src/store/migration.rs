@@ -21,7 +21,10 @@ use anyhow::{Context, Result, bail};
 use super::backend_vault::VaultBackend;
 use super::vault_partition::{ConnectionSecrets, CredentialSources};
 use super::vault_record::VaultRecordSet;
-use super::{ConnectionStore, ConnectionStoreData};
+use super::{
+    ConnectionStore, ConnectionStoreData, SavedAuth, SavedProxyCommand, SavedUpstreamProxyConfig,
+    SavedUpstreamProxyPolicy,
+};
 use crate::SecretString;
 /// 迁移的结果。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,7 +68,12 @@ pub fn migrate_data_to_vault(
         return Ok(MigrationOutcome::NothingToMigrate);
     }
 
-    let records = super::vault_partition::partition(data, sources)?;
+    // 各类配置的凭据值先从受保护存储取出来，放进对象的明文字段。
+    // 分区时凭据值从对象上读——不取这一步，记录会写成没有凭据的样子，
+    // 密码从有变成无。
+    let data = inline_profile_credentials(store, data);
+
+    let records = super::vault_partition::partition(&data, sources)?;
     if records.is_empty() {
         return Ok(MigrationOutcome::NothingToMigrate);
     }
@@ -127,13 +135,26 @@ fn verify_records_round_trip(vault: &VaultBackend, records: &VaultRecordSet) -> 
     Ok(())
 }
 
-/// 四类实体里有没有需要迁移的数据。
+/// vault 托管的数据里有没有需要迁移的内容。
+///
+/// 各类配置整体搬进记录后，迁移范围也扩到它们：只要有一份配置存在，
+/// 整文件里就留着业务数据，得搬进记录才算迁完。
 fn has_vault_managed_data(data: &ConnectionStoreData) -> bool {
     !data.connections.is_empty()
         || !data.totp_credentials.is_empty()
         || !data.managed_ssh_keys.is_empty()
         || !data.local_privilege_credentials.is_empty()
         || !data.ssh_common_privilege_credentials.is_empty()
+        || !data.local_terminal_profiles.is_empty()
+        || !data.serial_profiles.is_empty()
+        || !data.container_profiles.is_empty()
+        || !data.ble_profiles.is_empty()
+        || !data.telnet_profiles.is_empty()
+        || !data.mosh_profiles.is_empty()
+        || !data.standalone_sftp_profiles.is_empty()
+        || !data.ftp_profiles.is_empty()
+        || !data.remote_desktop_profiles.is_empty()
+        || !data.plugin_profiles.is_empty()
         || data
             .connections
             .iter()
@@ -181,6 +202,157 @@ fn read_secret(secret: Result<Option<SecretString>>) -> Option<String> {
         .ok()
         .flatten()
         .map(|secret| secret.expose_secret().to_string())
+}
+
+/// 把各类配置里的凭据值从受保护存储取出来，放进对象的明文字段。
+///
+/// 迁移前各类配置的凭据都在 OS 钥匙串里，对象上只有引用。分区时凭据值
+/// 从对象的明文字段读——不先取出来，记录就会写成没有凭据的样子，密码
+/// 从有变成无。
+///
+/// 取不出来的值保持原样（没有明文字段）：那是「读不出值」而不是「没有
+/// 值」，迁移后照样读不出，不会伪造出一个空凭据。
+fn inline_profile_credentials(
+    store: &ConnectionStore,
+    data: &ConnectionStoreData,
+) -> ConnectionStoreData {
+    let mut data = data.clone();
+
+    for profile in &mut data.mosh_profiles {
+        profile.auth = inline_auth(store, &profile.auth);
+        for hop in &mut profile.proxy_chain {
+            hop.auth = inline_auth(store, &hop.auth);
+        }
+    }
+
+    for profile in &mut data.standalone_sftp_profiles {
+        profile.auth = inline_auth(store, &profile.auth);
+        for hop in &mut profile.proxy_chain {
+            hop.auth = inline_auth(store, &hop.auth);
+        }
+        profile.upstream_proxy = inline_policy(store, &profile.upstream_proxy);
+        profile.proxy_command = inline_proxy_command(store, profile.proxy_command.as_ref());
+        if let Some(endpoint) = &mut profile.secondary_endpoint {
+            endpoint.auth = inline_auth(store, &endpoint.auth);
+            for hop in &mut endpoint.proxy_chain {
+                hop.auth = inline_auth(store, &hop.auth);
+            }
+            endpoint.upstream_proxy = inline_policy(store, &endpoint.upstream_proxy);
+            endpoint.proxy_command = inline_proxy_command(store, endpoint.proxy_command.as_ref());
+        }
+    }
+
+    for profile in &mut data.telnet_profiles {
+        profile.upstream_proxy = inline_policy(store, &profile.upstream_proxy);
+    }
+
+    for profile in &mut data.ftp_profiles {
+        if profile.plaintext_password.is_none()
+            && let Some(reference) = profile.password_keychain_id.as_deref()
+        {
+            profile.plaintext_password = store
+                .keychain
+                .get_optional(reference)
+                .ok()
+                .flatten();
+        }
+        profile.upstream_proxy = inline_policy(store, &profile.upstream_proxy);
+    }
+
+    for profile in &mut data.remote_desktop_profiles {
+        if profile.plaintext_password.is_none()
+            && let Some(reference) = profile.credential_ref.as_deref()
+        {
+            profile.plaintext_password = store
+                .keychain
+                .get_optional(reference)
+                .ok()
+                .flatten();
+        }
+        profile.upstream_proxy = inline_policy(store, &profile.upstream_proxy);
+    }
+
+    for profile in &mut data.plugin_profiles {
+        for (field, reference) in &profile.credential_refs {
+            let Some(reference) = reference else {
+                continue;
+            };
+            if profile.plaintext_credentials.contains_key(field) {
+                continue;
+            }
+            // 插件凭据可能带换行，取值时要保留原始形态。
+            if let Ok(secret) = store.keychain.get_preserving_multiline(reference) {
+                profile
+                    .plaintext_credentials
+                    .insert(field.clone(), secret);
+            }
+        }
+    }
+
+    data
+}
+
+/// 取一份 `SavedAuth` 的凭据值放进明文字段。
+fn inline_auth(store: &ConnectionStore, auth: &SavedAuth) -> SavedAuth {
+    if super::vault_codec::extract_inline_auth_secret(auth).is_some() {
+        return auth.clone();
+    }
+    let Some(secret) = store.read_auth_secret(auth).ok().flatten() else {
+        return auth.clone();
+    };
+    super::vault_credentials::store_auth_secret(
+        super::vault_credentials::CredentialPlacement::Inline,
+        auth.clone(),
+        Some(&secret),
+    )
+}
+
+/// 取一份上游代理策略的口令放进明文字段。
+fn inline_policy(
+    store: &ConnectionStore,
+    policy: &SavedUpstreamProxyPolicy,
+) -> SavedUpstreamProxyPolicy {
+    let SavedUpstreamProxyPolicy::Custom { proxy } = policy else {
+        return policy.clone();
+    };
+    if super::vault_codec::extract_inline_proxy_secret(proxy).is_some() {
+        return policy.clone();
+    }
+    let Some(secret) = store.read_upstream_proxy_secret(proxy).ok().flatten() else {
+        return policy.clone();
+    };
+    SavedUpstreamProxyPolicy::Custom {
+        proxy: SavedUpstreamProxyConfig {
+            auth: super::vault_credentials::store_upstream_proxy_secret(
+                super::vault_credentials::CredentialPlacement::Inline,
+                proxy.auth.clone(),
+                Some(&secret),
+            ),
+            ..proxy.clone()
+        },
+    }
+}
+
+/// 取一份 ProxyCommand 的文本放进明文字段。
+fn inline_proxy_command(
+    store: &ConnectionStore,
+    command: Option<&SavedProxyCommand>,
+) -> Option<SavedProxyCommand> {
+    let command = command?;
+    if command.plaintext_command.is_some() {
+        return Some(command.clone());
+    }
+    let Some(reference) = command.keychain_id.as_deref() else {
+        return Some(command.clone());
+    };
+    let Ok(Some(secret)) = store.keychain.get_optional(reference) else {
+        return Some(command.clone());
+    };
+    super::vault_credentials::store_proxy_command_secret(
+        super::vault_credentials::CredentialPlacement::Inline,
+        Some(command.clone()),
+        Some(&secret),
+    )
 }
 
 #[cfg(test)]

@@ -169,6 +169,7 @@ impl WorkspaceApp {
                 created_at: now,
                 updated_at: now,
                 last_used_at: None,
+                plaintext_credentials: Default::default(),
             });
         self.prepare_modal_interaction_boundary(cx);
         self.close_plugin_connection_form(cx);

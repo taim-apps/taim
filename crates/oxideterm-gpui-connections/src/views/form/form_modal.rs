@@ -21,7 +21,7 @@ struct ConnectionFormModalSnapshot {
     local_profile_id: Option<String>,
     telnet_profile_id: Option<String>,
     ble_profile_id: Option<String>,
-    saved_password_keychain_id: Option<String>,
+    saved_credential_present: bool,
     password_loaded: bool,
     key_path: String,
     managed_key_id: String,
@@ -99,7 +99,7 @@ impl ConnectionFormModalSnapshot {
             ble_profile_id: form.ble.profile_id.clone(),
             container_can_open: form.container.selected_container_index.is_some(),
             container_profile_saved: form.container.profile_id.is_some(),
-            saved_password_keychain_id: form.saved_password_keychain_id.clone(),
+            saved_credential_present: form.saved_credential_present,
             password_loaded: form.password_loaded,
             key_path: form.key_path.clone(),
             managed_key_id: form.managed_key_id.clone(),
@@ -458,7 +458,7 @@ impl ConnectionFormView {
                 && (remote_desktop_edit_mode
                     || form.empty_password
                     || form.password_present
-                    || form.saved_password_keychain_id.is_some())
+                    || form.saved_credential_present)
                 && form.port.trim().parse::<u16>().is_ok_and(|port| port > 0)
         } else if remote_desktop_mode {
             !form.host.trim().is_empty()
@@ -1104,9 +1104,7 @@ impl ConnectionFormView {
                                             content.child(self.render_connection_totp_select(false, cx))
                                         })
                                 .when(form.auth_tab == SshAuthTab::Password, |content| {
-                                    if edit_properties_mode
-                                        && form.saved_password_keychain_id.is_some()
-                                    {
+                                    if edit_properties_mode && form.saved_credential_present {
                                         let content = if form.password_loaded {
                                             content.child(self.render_connection_secret_field(
                                                 self.i18n.t(
@@ -1155,16 +1153,13 @@ impl ConnectionFormView {
                                                 NewConnectionField::Password,
                                                 cx,
                                             ))
-                                            .when(
-                                                form.saved_password_keychain_id.is_some(),
-                                                |content| {
-                                                    content.child(self.render_connection_hint(
-                                                        self.i18n.t(
-                                                            "sessionManager.edit_properties.password_hint",
-                                                        ),
-                                                    ))
-                                                },
-                                            )
+                                            .when(form.saved_credential_present, |content| {
+                                                content.child(self.render_connection_hint(
+                                                    self.i18n.t(
+                                                        "sessionManager.edit_properties.password_hint",
+                                                    ),
+                                                ))
+                                            })
                                     } else {
                                         content.child(self.render_connection_secret_field(
                                             self.i18n.t("ssh.form.password"),
@@ -1188,6 +1183,9 @@ impl ConnectionFormView {
                                             form.empty_password = !form.empty_password;
                                             form.field_focused = false;
                                             form.saved_password_keychain_id = None;
+                                            // 明示用空口令后，既存凭据不再算数——
+                                            // 本地模式靠清引用表达同一件事。
+                                            form.saved_credential_present = false;
                                             form.password_from_store = false;
                                             form.password_loaded = true;
                                             if form.empty_password {

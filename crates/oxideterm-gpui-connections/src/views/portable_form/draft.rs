@@ -313,12 +313,12 @@ macro_rules! endpoint {
             save_password: f.save_password,
             hops: f.proxy_hops.iter().map(hop).collect::<Result<_, _>>()?,
             proxy_command: if f.proxy_command_enabled {
-                if f.proxy_command.trim().is_empty() && f.proxy_command_keychain_id.is_none() {
+                if f.proxy_command.trim().is_empty() && !f.proxy_command_configured {
                     return Err("ssh.form.validation_required");
                 }
                 Some(PortableCredential::from_field(
                     &f.proxy_command,
-                    f.proxy_command_keychain_id.is_some(),
+                    f.proxy_command_configured,
                 ))
             } else {
                 None
@@ -375,7 +375,7 @@ impl PortableConnectionDraft {
                             f,
                             f.sftp_initial_remote_path,
                             f.totp_credential_id.clone(),
-                            f.saved_password_keychain_id.is_some()
+                            f.saved_credential_present
                                 && (f.password_from_store
                                     || !f.password_loaded && f.password.is_empty())
                         ),
@@ -399,7 +399,7 @@ impl PortableConnectionDraft {
                                 f,
                                 f.sftp_initial_remote_path,
                                 f.totp_credential_id.clone(),
-                                f.saved_password_keychain_id.is_some()
+                                f.saved_credential_present
                                     && (f.password_from_store
                                         || !f.password_loaded && f.password.is_empty())
                             ),
@@ -410,7 +410,7 @@ impl PortableConnectionDraft {
                                     s,
                                     s.initial_remote_path,
                                     None,
-                                    s.password_keychain_id.is_some() && s.password.is_empty()
+                                    s.saved_credential_present && s.password.is_empty()
                                 ))
                             } else {
                                 None
@@ -426,7 +426,7 @@ impl PortableConnectionDraft {
                         username: required(&f.username)?,
                         password: PortableCredential::from_field(
                             &f.password,
-                            f.saved_password_keychain_id.is_some() && !f.empty_password,
+                            f.saved_credential_present && !f.empty_password,
                         ),
                         tls: f.ftp_tls,
                         save_password: f.save_password,
@@ -448,7 +448,7 @@ impl PortableConnectionDraft {
                             f,
                             f.sftp_initial_remote_path,
                             f.totp_credential_id.clone(),
-                            f.saved_password_keychain_id.is_some()
+                            f.saved_credential_present
                                 && (f.password_from_store
                                     || !f.password_loaded && f.password.is_empty())
                         ),
@@ -493,7 +493,7 @@ impl PortableConnectionDraft {
                             username: f.username.clone(),
                             password: PortableCredential::from_field(
                                 &f.password,
-                                f.saved_password_keychain_id.is_some() && !f.empty_password,
+                                f.saved_credential_present && !f.empty_password,
                             ),
                             empty_password: f.empty_password,
                             save_password: f.save_password,

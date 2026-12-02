@@ -43,6 +43,7 @@ mod tests {
                         )]
                         .into(),
                         credential_refs: Default::default(),
+                        plaintext_credentials: Default::default(),
                         created_at: now,
                         updated_at: now,
                         last_used_at: None,
@@ -160,6 +161,7 @@ mod tests {
             ]
             .into(),
             credential_refs: Default::default(),
+            plaintext_credentials: Default::default(),
             created_at: now,
             updated_at: now,
             last_used_at: None,
@@ -656,6 +658,7 @@ mod tests {
                 group: None,
                 config: [("root/host".into(), serde_json::json!("remote.device"))].into(),
                 credential_refs: Default::default(),
+                plaintext_credentials: Default::default(),
                 created_at: now,
                 updated_at: now,
                 last_used_at: None,

@@ -96,7 +96,7 @@ impl StandaloneSftpModalSnapshot {
             gssapi_server_identity: form.gssapi_server_identity.clone(),
             gssapi_delegate_credentials: form.gssapi_delegate_credentials,
             agent_available: form.agent_available,
-            saved_credential_present: form.saved_password_keychain_id.is_some(),
+            saved_credential_present: form.saved_credential_present,
             save_password: form.save_password,
             empty_password: form.empty_password,
             initial_remote_path: form.sftp_initial_remote_path.clone(),
@@ -128,8 +128,7 @@ impl StandaloneSftpModalSnapshot {
             secondary_agent_available: form.standalone_sftp_secondary.agent_available,
             secondary_saved_credential_present: form
                 .standalone_sftp_secondary
-                .password_keychain_id
-                .is_some(),
+                .saved_credential_present,
             secondary_save_password: form.standalone_sftp_secondary.save_password,
             secondary_empty_password: form.standalone_sftp_secondary.empty_password,
             secondary_initial_remote_path: form

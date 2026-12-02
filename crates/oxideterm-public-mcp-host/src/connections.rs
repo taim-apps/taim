@@ -965,19 +965,10 @@ fn credential_status(store: &oxideterm_connections::ConnectionStore, key: &str) 
 
 fn auth_status(slot_kind: &str, index: Option<u32>, auth: &SavedAuth) -> Value {
     let (credential_kind, configured, writable) = match auth.conventional_fallback() {
-        SavedAuth::Password { keychain_id, .. } => ("password", keychain_id.is_some(), true),
-        SavedAuth::Key {
-            passphrase_keychain_id,
-            ..
+        SavedAuth::Password { .. } => ("password", auth.has_configured_secret(), true),
+        SavedAuth::Key { .. } | SavedAuth::Certificate { .. } | SavedAuth::ManagedKey { .. } => {
+            ("passphrase", auth.has_configured_secret(), true)
         }
-        | SavedAuth::Certificate {
-            passphrase_keychain_id,
-            ..
-        }
-        | SavedAuth::ManagedKey {
-            passphrase_keychain_id,
-            ..
-        } => ("passphrase", passphrase_keychain_id.is_some(), true),
         SavedAuth::KeyboardInteractive => ("interactive", false, false),
         SavedAuth::Agent => ("agent", false, false),
         SavedAuth::KerberosPreferred { .. } => unreachable!("fallback auth is conventional"),

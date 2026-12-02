@@ -19,6 +19,13 @@ pub struct FtpProfile {
     pub connect_timeout_seconds: u64,
     pub upstream_proxy: SavedUpstreamProxyPolicy,
     pub password_keychain_id: Option<String>,
+    /// vault 模式下的 FTP 口令明文。
+    ///
+    /// 本地模式口令在受保护存储里，对象只留 `password_keychain_id`。vault
+    /// 模式口令随记录走，与主机密码同一套落点，因此要有一个随对象携带
+    /// 的位置。序列化时跳过：明文不该落进整文件。
+    #[serde(default, rename = "password", skip_serializing)]
+    pub plaintext_password: Option<SecretString>,
     pub group: Option<String>,
     pub notes: Option<String>,
     pub icon: Option<String>,
@@ -30,6 +37,13 @@ pub struct FtpProfile {
 }
 
 impl FtpProfile {
+    /// 这条配置是否已经配好了口令。
+    ///
+    /// 引用字段在 vault 模式下恒空，判断时必须同时看明文字段。
+    pub fn has_configured_password(&self) -> bool {
+        self.password_keychain_id.is_some() || self.plaintext_password.is_some()
+    }
+
     pub fn new(name: String, host: String, username: String, security: FtpSecurity) -> Self {
         let now = Utc::now();
         Self {
@@ -43,6 +57,7 @@ impl FtpProfile {
             connect_timeout_seconds: 30,
             upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             password_keychain_id: None,
+            plaintext_password: None,
             group: None,
             notes: None,
             icon: None,
@@ -172,21 +187,36 @@ impl ConnectionStore {
         let old_reference = existing
             .as_ref()
             .and_then(|old| old.password_keychain_id.clone());
-        profile.password_keychain_id = if request.clear_password {
-            None
+        let requested_password = request.password.clone();
+        // vault 模式口令随记录走：引用恒空，值放对象的明文字段上。
+        if self.is_vault_mode() {
+            profile.password_keychain_id = None;
+            profile.plaintext_password = if request.clear_password {
+                None
+            } else {
+                match requested_password {
+                    Some(password) => Some(password),
+                    None => existing.as_ref().and_then(|old| old.plaintext_password.clone()),
+                }
+            };
         } else {
-            old_reference.clone()
-        };
+            profile.password_keychain_id = if request.clear_password {
+                None
+            } else {
+                old_reference.clone()
+            };
+            if let Some(password) = &requested_password {
+                let reference = profile
+                    .password_keychain_id
+                    .get_or_insert_with(|| format!("ftp-{}", profile.id));
+                self.keychain.store(reference, password)?;
+            }
+            profile.plaintext_password = None;
+        }
         profile.upstream_proxy = self.materialize_upstream_proxy_policy(
             profile.upstream_proxy,
             existing.as_ref().map(|old| &old.upstream_proxy),
         )?;
-        if let Some(password) = request.password {
-            let reference = profile
-                .password_keychain_id
-                .get_or_insert_with(|| format!("ftp-{}", profile.id));
-            self.keychain.store(reference, &password)?;
-        }
         if let Some(old) = self
             .data
             .ftp_profiles
@@ -236,8 +266,16 @@ impl ConnectionStore {
     }
 
     pub fn get_ftp_password(&self, id: &str) -> Result<Option<SecretString>> {
-        self.get_ftp_profile(id)
-            .and_then(|p| p.password_keychain_id.as_deref())
+        let Some(profile) = self.get_ftp_profile(id) else {
+            return Ok(None);
+        };
+        // vault 模式口令在对象的明文字段上：引用恒空。
+        if let Some(password) = profile.plaintext_password.as_ref() {
+            return Ok(Some(password.clone()));
+        }
+        profile
+            .password_keychain_id
+            .as_deref()
             .map(|id| self.keychain.get(id))
             .transpose()
     }

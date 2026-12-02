@@ -141,6 +141,7 @@ pub fn form_from_saved_connection(
         SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
         _ => None,
     };
+    form.saved_credential_present = conn.auth.has_configured_secret();
     // Only keychain-backed saved passwords start locked. Other auth modes
     // need an editable password draft if the user switches to password auth.
     form.password_loaded = !connection_has_unloaded_keychain_password(conn);
@@ -166,6 +167,10 @@ pub fn form_from_saved_connection(
         .proxy_command
         .as_ref()
         .and_then(|command| command.keychain_id.clone());
+    form.proxy_command_configured = conn
+        .proxy_command
+        .as_ref()
+        .is_some_and(|command| command.has_configured_command());
     form.upstream_proxy_policy = upstream_proxy_form.policy;
     form.upstream_proxy_protocol = upstream_proxy_form.protocol;
     form.upstream_proxy_host = upstream_proxy_form.host;
@@ -261,9 +266,14 @@ pub fn form_from_standalone_sftp_profile(
         SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
         _ => None,
     };
+    form.saved_credential_present = profile.auth.has_configured_secret();
     form.password_loaded = true;
     form.save_password = match profile.auth.conventional_fallback() {
-        SavedAuth::Password { keychain_id, .. } => keychain_id.is_some(),
+        SavedAuth::Password {
+            empty_password,
+            keychain_id,
+            plaintext_password,
+        } => *empty_password || keychain_id.is_some() || plaintext_password.is_some(),
         SavedAuth::Key {
             has_passphrase,
             passphrase_keychain_id,
@@ -316,6 +326,10 @@ pub fn form_from_standalone_sftp_profile(
         .proxy_command
         .as_ref()
         .and_then(|command| command.keychain_id.clone());
+    form.proxy_command_configured = profile
+        .proxy_command
+        .as_ref()
+        .is_some_and(|command| command.has_configured_command());
     form.upstream_proxy_policy = upstream_proxy_form.policy;
     form.upstream_proxy_protocol = upstream_proxy_form.protocol;
     form.upstream_proxy_host = upstream_proxy_form.host;
@@ -343,8 +357,13 @@ pub fn form_from_standalone_sftp_profile(
             SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
             _ => None,
         };
+        secondary.saved_credential_present = endpoint.auth.has_configured_secret();
         secondary.save_password = match endpoint.auth.conventional_fallback() {
-            SavedAuth::Password { keychain_id, .. } => keychain_id.is_some(),
+            SavedAuth::Password {
+                empty_password,
+                keychain_id,
+                plaintext_password,
+            } => *empty_password || keychain_id.is_some() || plaintext_password.is_some(),
             SavedAuth::Key {
                 has_passphrase,
                 passphrase_keychain_id,
@@ -399,6 +418,10 @@ pub fn form_from_standalone_sftp_profile(
             .proxy_command
             .as_ref()
             .and_then(|command| command.keychain_id.clone());
+        secondary.proxy_command_configured = endpoint
+            .proxy_command
+            .as_ref()
+            .is_some_and(|command| command.has_configured_command());
         secondary.upstream_proxy_policy = secondary_upstream_proxy_form.policy;
         secondary.upstream_proxy_protocol = secondary_upstream_proxy_form.protocol;
         secondary.upstream_proxy_host = secondary_upstream_proxy_form.host;
@@ -565,7 +588,7 @@ fn validate_save_form_non_secret(
     }
     if form.proxy_command_enabled
         && form.proxy_command.trim().is_empty()
-        && form.proxy_command_keychain_id.is_none()
+        && !form.proxy_command_configured
     {
         anyhow::bail!("ProxyCommand value is required");
     }

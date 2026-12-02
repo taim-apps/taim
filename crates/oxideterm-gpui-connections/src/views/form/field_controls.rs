@@ -3380,8 +3380,7 @@ impl ConnectionFormView {
                 form.host.clone(),
                 form.port.clone(),
                 form.username.clone(),
-                form.remote_desktop_profile_id.is_some()
-                    && form.saved_password_keychain_id.is_some(),
+                form.remote_desktop_profile_id.is_some() && form.saved_credential_present,
                 form.save_password,
                 form.empty_password,
                 form.group.clone(),

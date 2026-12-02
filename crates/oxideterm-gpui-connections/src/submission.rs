@@ -1813,7 +1813,9 @@ pub fn prepare_remote_desktop_form(
         .as_deref()
         .and_then(|id| store.get_remote_desktop_profile(id))
         .cloned();
-    let has_saved_credential = form.saved_password_keychain_id.is_some();
+    // 凭据是否就位看表单记下的判定：vault 模式下引用恒空，只有这个判定
+    // 知道记录明文里带着口令。
+    let has_saved_credential = form.saved_credential_present;
     if protocol == RemoteDesktopProtocol::Rdp
         && action != NewConnectionSubmitAction::Save
         && form.password.is_empty()
@@ -2151,7 +2153,9 @@ pub fn prepare_ftp_form(
         }
         profile.upstream_proxy =
             saved_upstream_proxy_policy_from_form(form).map_err(|e| e.to_string())?;
-        let password = if form.password.is_empty() && profile.password_keychain_id.is_some() {
+        // vault 模式下引用恒空，口令在记录的明文字段上；只看引用会取到空口令，
+        // 再把它存回去就把既有密码抹掉了。
+        let password = if form.password.is_empty() && profile.has_configured_password() {
             store
                 .get_ftp_password(&profile.id)
                 .map_err(|e| e.to_string())?

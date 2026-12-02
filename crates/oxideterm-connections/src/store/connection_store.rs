@@ -2491,6 +2491,22 @@ impl ConnectionStore {
             let Some(profile) = self.get_mosh_profile(id) else {
                 return Ok(false);
             };
+            // vault 模式值随对象走：引用恒空，不写钥匙串。
+            if self.is_vault_mode() {
+                let placement = self.credential_placement();
+                let auth = profile.auth.clone();
+                let profile = self
+                    .data
+                    .mosh_profiles
+                    .iter_mut()
+                    .find(|profile| profile.id == id)
+                    .expect("Mosh profile checked above");
+                profile.auth =
+                    self::vault_credentials::store_auth_secret(placement, auth, Some(secret));
+                profile.updated_at = Utc::now();
+                self.save()?;
+                return Ok(true);
+            }
             let (next_auth, reference) = auth_with_protected_credential(profile.auth.clone())?;
             self.keychain.store(&reference, secret)?;
             let profile = self
@@ -2522,26 +2538,46 @@ impl ConnectionStore {
         );
         audit.summary(&format!("mosh_proxy_hop:index={hop_index}"));
         let audit_result = (|| {
-        let Some(profile) = self.get_mosh_profile(id) else {
-            return Ok(false);
-        };
-        let auth = profile
-            .proxy_chain
-            .get(hop_index)
-            .map(|hop| hop.auth.clone())
-            .ok_or_else(|| anyhow::anyhow!("Mosh proxy hop credential slot not found"))?;
-        let (next_auth, reference) = auth_with_protected_credential(auth)?;
-        self.keychain.store(&reference, secret)?;
-        let profile = self
-            .data
-            .mosh_profiles
-            .iter_mut()
-            .find(|profile| profile.id == id)
-            .expect("Mosh profile checked above");
-        profile.proxy_chain[hop_index].auth = next_auth;
-        profile.updated_at = Utc::now();
-        self.save()?;
-        Ok(true)
+            let Some(profile) = self.get_mosh_profile(id) else {
+                return Ok(false);
+            };
+            // vault 模式值随对象走：引用恒空，不写钥匙串。
+            if self.is_vault_mode() {
+                let placement = self.credential_placement();
+                let hop_auth = profile
+                    .proxy_chain
+                    .get(hop_index)
+                    .map(|hop| hop.auth.clone())
+                    .ok_or_else(|| anyhow::anyhow!("Mosh proxy hop credential slot not found"))?;
+                let profile = self
+                    .data
+                    .mosh_profiles
+                    .iter_mut()
+                    .find(|profile| profile.id == id)
+                    .expect("Mosh profile checked above");
+                profile.proxy_chain[hop_index].auth =
+                    self::vault_credentials::store_auth_secret(placement, hop_auth, Some(secret));
+                profile.updated_at = Utc::now();
+                self.save()?;
+                return Ok(true);
+            }
+            let auth = profile
+                .proxy_chain
+                .get(hop_index)
+                .map(|hop| hop.auth.clone())
+                .ok_or_else(|| anyhow::anyhow!("Mosh proxy hop credential slot not found"))?;
+            let (next_auth, reference) = auth_with_protected_credential(auth)?;
+            self.keychain.store(&reference, secret)?;
+            let profile = self
+                .data
+                .mosh_profiles
+                .iter_mut()
+                .find(|profile| profile.id == id)
+                .expect("Mosh profile checked above");
+            profile.proxy_chain[hop_index].auth = next_auth;
+            profile.updated_at = Utc::now();
+            self.save()?;
+            Ok(true)
         })();
         audit.changed(&audit_result);
         audit_result
@@ -2561,6 +2597,23 @@ impl ConnectionStore {
             let Some(profile) = self.get_mosh_profile(id) else {
                 return Ok(false);
             };
+            // vault 模式值随对象走：引用恒空，清掉明文字段即可。
+            if self.is_vault_mode() {
+                let placement = self.credential_placement();
+                let auth = profile.auth.clone();
+                let profile = self
+                    .data
+                    .mosh_profiles
+                    .iter_mut()
+                    .find(|profile| profile.id == id)
+                    .expect("Mosh profile checked above");
+                profile.auth =
+                    self::vault_credentials::store_auth_secret(placement, auth, None);
+                profile.updated_at = Utc::now();
+                self.record_cleared_credentials(previous_credentials);
+                self.save()?;
+                return Ok(true);
+            }
             let (next_auth, reference) = auth_without_protected_credential(&profile.auth);
             let Some(reference) = reference else {
                 return Ok(false);
@@ -2599,6 +2652,27 @@ impl ConnectionStore {
         let Some(profile) = self.get_mosh_profile(id) else {
             return Ok(false);
         };
+        // vault 模式值随对象走：引用恒空，清掉明文字段即可。
+        if self.is_vault_mode() {
+            let placement = self.credential_placement();
+            let hop_auth = profile
+                .proxy_chain
+                .get(hop_index)
+                .map(|hop| hop.auth.clone())
+                .ok_or_else(|| anyhow::anyhow!("Mosh proxy hop credential slot not found"))?;
+            let profile = self
+                .data
+                .mosh_profiles
+                .iter_mut()
+                .find(|profile| profile.id == id)
+                .expect("Mosh profile checked above");
+            profile.proxy_chain[hop_index].auth =
+                self::vault_credentials::store_auth_secret(placement, hop_auth, None);
+            profile.updated_at = Utc::now();
+            self.record_cleared_credentials(previous_credentials);
+            self.save()?;
+            return Ok(true);
+        }
         let auth = profile
             .proxy_chain
             .get(hop_index)
@@ -2981,14 +3055,27 @@ impl ConnectionStore {
                 None => !request.clear_credential && requested_credential_ref.is_none()
                     && existing.as_ref().is_some_and(|profile| profile.empty_password),
             };
-            let mut credential_ref = if empty_password || request.clear_credential {
-                None
+            // vault 模式口令随记录走：引用恒空，值放对象的明文字段上。
+            let (credential_ref, plaintext_password) = if self.is_vault_mode() {
+                let plaintext_password = match &request.credential {
+                    Some(value) => Some(value.clone()),
+                    None if request.clear_credential || empty_password => None,
+                    None => existing
+                        .as_ref()
+                        .and_then(|profile| profile.plaintext_password.clone()),
+                };
+                (None, plaintext_password)
             } else {
-                requested_credential_ref.or_else(|| old_credential_ref.clone())
+                let mut credential_ref = if empty_password || request.clear_credential {
+                    None
+                } else {
+                    requested_credential_ref.or_else(|| old_credential_ref.clone())
+                };
+                if !empty_password && request.credential.is_some() && credential_ref.is_none() {
+                    credential_ref = Some(remote_desktop_credential_ref(&id));
+                }
+                (credential_ref, None)
             };
-            if !empty_password && request.credential.is_some() && credential_ref.is_none() {
-                credential_ref = Some(remote_desktop_credential_ref(&id));
-            }
 
             let mut profile = existing.unwrap_or_else(|| {
                 let mut profile = RemoteDesktopProfile::new(
@@ -3014,6 +3101,7 @@ impl ConnectionStore {
             profile.ssh_gateway_connection_id =
                 normalize_optional_text(request.ssh_gateway_connection_id);
             profile.credential_ref = credential_ref.clone();
+            profile.plaintext_password = plaintext_password.clone();
             profile.empty_password = empty_password;
             profile.upstream_proxy = policy;
             profile.read_only = request.read_only;
@@ -3033,7 +3121,6 @@ impl ConnectionStore {
                 // Validation runs first; only the protected backend receives a valid asset's secret.
                 self.keychain.store(reference, credential)?;
             }
-
             if let Some(existing) = self
                 .data
                 .remote_desktop_profiles
@@ -3170,6 +3257,21 @@ impl ConnectionStore {
             .credential_ref
             .clone();
         audit.summary(if existing_ref.is_some() { "credential:updated" } else { "credential:created" });
+        // vault 模式口令随记录走：引用恒空，值放对象的明文字段上。
+        if self.is_vault_mode() {
+            let profile = self
+                .data
+                .remote_desktop_profiles
+                .iter_mut()
+                .find(|profile| profile.id == profile_id)
+                .expect("remote desktop profile checked above");
+            profile.credential_ref = None;
+            profile.plaintext_password = Some(credential.clone());
+            profile.empty_password = false;
+            profile.updated_at = Utc::now();
+            self.save()?;
+            return Ok(String::new());
+        }
         let reference =
             existing_ref.unwrap_or_else(|| remote_desktop_credential_ref(profile_id));
         // Persist the secret before publishing its reference in profile metadata.
@@ -3197,6 +3299,10 @@ impl ConnectionStore {
         if profile.empty_password {
             return Ok(Some(SecretString::default()));
         }
+        // vault 模式口令在对象的明文字段上：引用恒空。
+        if let Some(password) = profile.plaintext_password.as_ref() {
+            return Ok(Some(password.clone()));
+        }
         let Some(reference) = profile.credential_ref.as_deref() else {
             return Ok(None);
         };
@@ -3221,7 +3327,9 @@ impl ConnectionStore {
             return Ok(false);
         };
         let reference = profile.credential_ref.take();
-        if !std::mem::take(&mut profile.empty_password) && reference.is_none() {
+        // vault 模式口令在对象的明文字段上：清掉那个值即可。
+        let had_plaintext = profile.plaintext_password.take().is_some();
+        if !std::mem::take(&mut profile.empty_password) && reference.is_none() && !had_plaintext {
             return Ok(false);
         }
         profile.updated_at = Utc::now();
@@ -4431,6 +4539,22 @@ impl ConnectionStore {
                         Some(password),
                     ))
                 } else {
+                    // vault 模式值随对象走：请求没有新值时沿用既有对象上的旧值。
+                    // 表单不加载明文，「只改个名字」的编辑请求里没有新值——
+                    // 不沿用就等于把密码清空。
+                    if self.is_vault_mode()
+                        && let Some(existing) = existing_inline_auth_secret(existing_auth)
+                    {
+                        return Ok((
+                            SavedAuth::Password {
+                                empty_password: false,
+
+                                keychain_id: None,
+                                plaintext_password: Some(existing),
+                            },
+                            None,
+                        ));
+                    }
                     Ok((
                         SavedAuth::Password {
                             empty_password: false,
@@ -4478,6 +4602,20 @@ impl ConnectionStore {
                 } else if let Some((has_passphrase, passphrase_keychain_id)) =
                     matching_key_passphrase(existing_auth, &key_path)
                 {
+                    // vault 模式值随对象走：请求没有新口令时沿用既有对象上的旧值。
+                    if self.is_vault_mode()
+                        && let Some(existing) = existing_key_passphrase(existing_auth, &key_path)
+                    {
+                        return Ok((
+                            SavedAuth::Key {
+                                key_path,
+                                has_passphrase: true,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(existing),
+                            },
+                            None,
+                        ));
+                    }
                     Ok((
                         SavedAuth::Key {
                             key_path,
@@ -4540,6 +4678,22 @@ impl ConnectionStore {
                 } else if let Some((has_passphrase, passphrase_keychain_id)) =
                     matching_certificate_passphrase(existing_auth, &key_path, &cert_path)
                 {
+                    // vault 模式值随对象走：请求没有新口令时沿用既有对象上的旧值。
+                    if self.is_vault_mode()
+                        && let Some(existing) =
+                            existing_certificate_passphrase(existing_auth, &key_path, &cert_path)
+                    {
+                        return Ok((
+                            SavedAuth::Certificate {
+                                key_path,
+                                cert_path,
+                                has_passphrase: true,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(existing),
+                            },
+                            None,
+                        ));
+                    }
                     Ok((
                         SavedAuth::Certificate {
                             key_path,
@@ -4597,6 +4751,19 @@ impl ConnectionStore {
                 } else if let Some(passphrase_keychain_id) =
                     matching_managed_key_passphrase_id(existing_auth, &key_id)
                 {
+                    // vault 模式值随对象走：请求没有新口令时沿用既有对象上的旧值。
+                    if self.is_vault_mode()
+                        && let Some(existing) = existing_managed_key_passphrase(existing_auth, &key_id)
+                    {
+                        return Ok((
+                            SavedAuth::ManagedKey {
+                                key_id,
+                                passphrase_keychain_id: None,
+                                plaintext_passphrase: Some(existing),
+                            },
+                            None,
+                        ));
+                    }
                     Ok((
                         SavedAuth::ManagedKey {
                             key_id,
@@ -4732,6 +4899,21 @@ impl ConnectionStore {
                         Some(password),
                     ))
                 } else {
+                    // vault 模式值随对象走：请求没有新口令时沿用既有对象上的旧值。
+                    // 表单不加载明文，「只改个名字」的编辑请求里没有新值——
+                    // 不沿用就等于把代理口令清空。
+                    if self.is_vault_mode()
+                        && let Some(existing) = existing_inline_proxy_secret(existing_policy)
+                    {
+                        return Ok((
+                            SavedUpstreamProxyAuth::Password {
+                                username,
+                                keychain_id: None,
+                                plaintext_password: Some(existing),
+                            },
+                            None,
+                        ));
+                    }
                     Ok((
                         SavedUpstreamProxyAuth::Password {
                             username,
@@ -4777,6 +4959,23 @@ impl ConnectionStore {
                 }),
                 Some(plaintext_command),
             ));
+        }
+
+        // vault 模式值随对象走：请求没有新文本时沿用既有对象上的旧值。
+        if self.is_vault_mode() {
+            let plaintext_command = command
+                .plaintext_command
+                .clone()
+                .or_else(|| existing_inline_proxy_command(existing_command));
+            let next = self::vault_credentials::store_proxy_command_secret(
+                self.credential_placement(),
+                Some(SavedProxyCommand {
+                    keychain_id: None,
+                    plaintext_command: None,
+                }),
+                plaintext_command.as_ref(),
+            );
+            return Ok((next, plaintext_command));
         }
 
         let keychain_id = command

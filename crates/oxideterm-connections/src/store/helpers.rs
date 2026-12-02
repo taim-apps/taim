@@ -413,6 +413,93 @@ fn existing_password_keychain_id(auth: Option<&SavedAuth>) -> Option<String> {
     }
 }
 
+/// 取一份既有 `SavedAuth` 自带的明文凭据值。
+///
+/// vault 模式下凭据值就在对象上：编辑表单不加载明文，保存请求里因此没有
+/// 新值，得从既有对象上把旧值沿用下来——否则「只改个名字」就会把密码清空。
+fn existing_inline_auth_secret(auth: Option<&SavedAuth>) -> Option<SecretString> {
+    match auth?.conventional_fallback() {
+        SavedAuth::Password {
+            plaintext_password, ..
+        } => plaintext_password.clone(),
+        SavedAuth::Key {
+            plaintext_passphrase, ..
+        }
+        | SavedAuth::Certificate {
+            plaintext_passphrase, ..
+        }
+        | SavedAuth::ManagedKey {
+            plaintext_passphrase, ..
+        } => plaintext_passphrase.clone(),
+        _ => None,
+    }
+}
+
+/// 取一份既有 SSH 密钥配置自带的明文口令。
+///
+/// 密钥换了路径就是换了一把钥匙：口令不跟着搬。
+fn existing_key_passphrase(auth: Option<&SavedAuth>, key_path: &str) -> Option<SecretString> {
+    match auth?.conventional_fallback() {
+        SavedAuth::Key {
+            key_path: existing_key_path,
+            plaintext_passphrase,
+            ..
+        } if existing_key_path == key_path => plaintext_passphrase.clone(),
+        _ => None,
+    }
+}
+
+/// 取一份既有证书配置自带的明文口令。
+fn existing_certificate_passphrase(
+    auth: Option<&SavedAuth>,
+    key_path: &str,
+    cert_path: &str,
+) -> Option<SecretString> {
+    match auth?.conventional_fallback() {
+        SavedAuth::Certificate {
+            key_path: existing_key_path,
+            cert_path: existing_cert_path,
+            plaintext_passphrase,
+            ..
+        } if existing_key_path == key_path && existing_cert_path == cert_path => {
+            plaintext_passphrase.clone()
+        }
+        _ => None,
+    }
+}
+
+/// 取一份既有托管密钥配置自带的明文口令。
+fn existing_managed_key_passphrase(auth: Option<&SavedAuth>, key_id: &str) -> Option<SecretString> {
+    match auth?.conventional_fallback() {
+        SavedAuth::ManagedKey {
+            key_id: existing_key_id,
+            plaintext_passphrase,
+            ..
+        } if existing_key_id == key_id => plaintext_passphrase.clone(),
+        _ => None,
+    }
+}
+
+/// 取一份既有上游代理策略自带的明文口令。
+fn existing_inline_proxy_secret(
+    policy: Option<&SavedUpstreamProxyPolicy>,
+) -> Option<SecretString> {
+    match policy {
+        Some(SavedUpstreamProxyPolicy::Custom { proxy }) => match &proxy.auth {
+            SavedUpstreamProxyAuth::Password {
+                plaintext_password, ..
+            } => plaintext_password.clone(),
+            SavedUpstreamProxyAuth::None => None,
+        },
+        _ => None,
+    }
+}
+
+/// 取一份既有 ProxyCommand 自带的明文文本。
+fn existing_inline_proxy_command(command: Option<&SavedProxyCommand>) -> Option<SecretString> {
+    command.and_then(|command| command.plaintext_command.clone())
+}
+
 fn existing_upstream_proxy_password_keychain_id(
     policy: Option<&SavedUpstreamProxyPolicy>,
 ) -> Option<String> {

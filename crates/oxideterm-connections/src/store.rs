@@ -52,6 +52,8 @@ mod vault_credentials;
 mod vault_partition;
 #[cfg(test)]
 mod vault_partition_tests;
+#[cfg(test)]
+mod vault_profile_tests;
 mod vault_payload;
 mod vault_persistence;
 mod vault_record;

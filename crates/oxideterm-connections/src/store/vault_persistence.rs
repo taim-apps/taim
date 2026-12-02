@@ -21,7 +21,7 @@ use super::vault_partition::{
     ConnectionSecrets, CredentialSources, apply_secrets, merge, partition, privilege_entity_id,
 };
 use super::vault_record::{VaultRecordEntry, VaultRecordSet};
-use super::{ConnectionStoreData, SavedPrivilegeCredential};
+use super::{ConnectionStoreData, LocalProfileState, LocalProfileStateKind, SavedPrivilegeCredential};
 
 /// 把领域数据拆成 vault 记录集。
 ///
@@ -105,10 +105,14 @@ pub fn merge_records(
     Ok(data)
 }
 
-/// 把整文件里的四类实体剥掉，只留其余数据。
+/// 把整文件里的 vault 托管数据剥掉，只留其余数据。
 ///
 /// 剥掉的是「权威来源已经换到 vault 记录」的那些数据。留着它们等于让
 /// 同一份数据有两个权威来源——下次保存会互相覆盖。
+///
+/// 各类配置整体搬进记录后，它们身上的本机状态字段（前置命令、使用痕迹）
+/// 也要跟着搬到整文件的影子表：记录里没有这些字段，而整文件里已经不再有
+/// 配置本身。少了这一步，本机的前置命令会在下一次保存时消失。
 pub fn strip_vault_kinds(data: &ConnectionStoreData) -> ConnectionStoreData {
     let mut stripped = data.clone();
     stripped.connections.clear();
@@ -116,7 +120,72 @@ pub fn strip_vault_kinds(data: &ConnectionStoreData) -> ConnectionStoreData {
     stripped.managed_ssh_keys.clear();
     stripped.local_privilege_credentials.clear();
     stripped.ssh_common_privilege_credentials.clear();
+    stripped.local_terminal_profiles.clear();
+    stripped.serial_profiles.clear();
+    stripped.container_profiles.clear();
+    stripped.ble_profiles.clear();
+    stripped.telnet_profiles.clear();
+    stripped.mosh_profiles.clear();
+    stripped.standalone_sftp_profiles.clear();
+    stripped.ftp_profiles.clear();
+    stripped.remote_desktop_profiles.clear();
+    stripped.plugin_profiles.clear();
+    stripped.local_profile_states = collect_local_profile_states(data);
     stripped
+}
+
+/// 收集各类配置的本机状态。
+///
+/// 字段组合按类型区分：容器与 FTP 没有前置命令，插件没有前置命令但有
+/// 使用痕迹。分别收集——统一的宏会读到并不存在的字段。
+fn collect_local_profile_states(data: &ConnectionStoreData) -> Vec<LocalProfileState> {
+    let mut states = Vec::new();
+    // 有前置命令的类型：本地终端、串口、BLE、Telnet、Mosh、独立 SFTP、远程桌面。
+    macro_rules! collect_with_command {
+        ($kind:expr, $profiles:expr) => {
+            for profile in $profiles {
+                states.push(LocalProfileState {
+                    id: profile.id.clone(),
+                    kind: $kind,
+                    pre_connect_command: profile.pre_connect_command.clone(),
+                    last_used_at: profile.last_used_at,
+                });
+            }
+        };
+    }
+    // 没有前置命令的类型：容器、FTP、插件。它们只有使用痕迹。
+    macro_rules! collect_without_command {
+        ($kind:expr, $profiles:expr) => {
+            for profile in $profiles {
+                states.push(LocalProfileState {
+                    id: profile.id.clone(),
+                    kind: $kind,
+                    pre_connect_command: None,
+                    last_used_at: profile.last_used_at,
+                });
+            }
+        };
+    }
+    collect_with_command!(
+        LocalProfileStateKind::LocalTerminal,
+        &data.local_terminal_profiles
+    );
+    collect_with_command!(LocalProfileStateKind::Serial, &data.serial_profiles);
+    collect_without_command!(LocalProfileStateKind::Container, &data.container_profiles);
+    collect_with_command!(LocalProfileStateKind::Ble, &data.ble_profiles);
+    collect_with_command!(LocalProfileStateKind::Telnet, &data.telnet_profiles);
+    collect_with_command!(LocalProfileStateKind::Mosh, &data.mosh_profiles);
+    collect_with_command!(
+        LocalProfileStateKind::StandaloneSftp,
+        &data.standalone_sftp_profiles
+    );
+    collect_without_command!(LocalProfileStateKind::Ftp, &data.ftp_profiles);
+    collect_with_command!(
+        LocalProfileStateKind::RemoteDesktop,
+        &data.remote_desktop_profiles
+    );
+    collect_without_command!(LocalProfileStateKind::Plugin, &data.plugin_profiles);
+    states
 }
 
 /// 明文长度上限。

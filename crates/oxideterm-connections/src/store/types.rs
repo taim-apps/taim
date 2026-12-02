@@ -99,6 +99,40 @@ impl SavedAuth {
         )
     }
 
+    /// 这份认证是否已经配好了可用的凭据。
+    ///
+    /// 引用字段指向本机受保护存储，vault 模式下恒空，值改由明文字段
+    /// 携带。判断「凭据是否就位」必须同时看两个落点，只看引用会把
+    /// vault 模式里已经配好密码的连接判成没有凭据。
+    pub fn has_configured_secret(&self) -> bool {
+        match self.conventional_fallback() {
+            Self::Password {
+                empty_password,
+                keychain_id,
+                plaintext_password,
+            } => *empty_password || keychain_id.is_some() || plaintext_password.is_some(),
+            Self::Key {
+                has_passphrase,
+                passphrase_keychain_id,
+                plaintext_passphrase,
+                ..
+            }
+            | Self::Certificate {
+                has_passphrase,
+                passphrase_keychain_id,
+                plaintext_passphrase,
+                ..
+            } => *has_passphrase || passphrase_keychain_id.is_some() || plaintext_passphrase.is_some(),
+            Self::ManagedKey {
+                passphrase_keychain_id,
+                plaintext_passphrase,
+                ..
+            } => passphrase_keychain_id.is_some() || plaintext_passphrase.is_some(),
+            // `conventional_fallback` 已经解开 KerberosPreferred，这条分支不会命中。
+            _ => false,
+        }
+    }
+
     pub fn auth_type(&self) -> AuthType {
         match self {
             Self::Password { .. } => AuthType::Password,
@@ -631,6 +665,20 @@ impl SavedUpstreamProxyAuth {
             Self::None => None,
         }
     }
+
+    /// 这份代理认证是否已经配好了口令。
+    ///
+    /// 引用字段在 vault 模式下恒空，判断时必须同时看明文字段。
+    pub fn has_configured_password(&self) -> bool {
+        match self {
+            Self::Password {
+                keychain_id,
+                plaintext_password,
+                ..
+            } => keychain_id.is_some() || plaintext_password.is_some(),
+            Self::None => false,
+        }
+    }
 }
 
 
@@ -640,6 +688,15 @@ pub struct SavedProxyCommand {
     pub keychain_id: Option<String>,
     #[serde(skip)]
     pub plaintext_command: Option<SecretString>,
+}
+
+impl SavedProxyCommand {
+    /// 这条 ProxyCommand 是否已经配好了命令文本。
+    ///
+    /// 引用字段在 vault 模式下恒空，判断时必须同时看明文字段。
+    pub fn has_configured_command(&self) -> bool {
+        self.keychain_id.is_some() || self.plaintext_command.is_some()
+    }
 }
 
 impl fmt::Debug for SavedProxyCommand {
@@ -2052,6 +2109,12 @@ pub struct RemoteDesktopProfile {
     /// Stable protected-store reference; the credential value is never serialized here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential_ref: Option<String>,
+    /// vault 模式下的桌面口令明文。
+    ///
+    /// 本地模式口令在受保护存储里，对象只留 `credential_ref`。vault 模式口令
+    /// 随记录走，因此要有一个随对象携带的位置。
+    #[serde(default, rename = "password", skip_serializing)]
+    pub plaintext_password: Option<SecretString>,
     /// An explicit empty password travels with the profile even when credential sync is disabled.
     #[serde(default, skip_serializing_if = "is_false")]
     pub empty_password: bool,
@@ -2405,7 +2468,8 @@ fn default_remote_desktop_proxy() -> SavedUpstreamProxyPolicy {
 
 impl RemoteDesktopProfile {
     pub fn has_configured_password(&self) -> bool {
-        self.empty_password || self.credential_ref.is_some()
+        // vault 模式口令随记录走：引用恒空，凭据是否就位看明文字段。
+        self.empty_password || self.credential_ref.is_some() || self.plaintext_password.is_some()
     }
 
     pub fn new(
@@ -2431,6 +2495,7 @@ impl RemoteDesktopProfile {
             ssh_gateway_connection_id: None,
             upstream_proxy: SavedUpstreamProxyPolicy::Direct,
             credential_ref: None,
+            plaintext_password: None,
             empty_password: false,
             read_only: false,
             session_options: RemoteDesktopSessionOptions::default(),
@@ -2653,6 +2718,49 @@ pub struct ConnectionStoreData {
     pub pending_keychain_cleanup: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_privilege_keychain_cleanup: Vec<String>,
+    /// vault 模式下各类配置的本机状态影子。
+    ///
+    /// 各类配置整体搬进 vault 记录后，本机语义的字段（前置命令、使用痕迹）
+    /// 仍要留在本机。整文件里不再有这些配置本身，只能靠这张影子表承载：
+    /// 保存时把它从配置对象上摘下来，合并时再贴回去。判定依据见
+    /// `taim-doc/鉴权和用户数据加密/端到端加密/detail/解锁与记录粒度.md §4`。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_profile_states: Vec<LocalProfileState>,
+}
+
+/// 一类配置的本机状态。
+///
+/// 按配置编号索引，`kind` 区分是哪一类配置——不同类型的本机字段组合
+/// 不一样（容器与 FTP 没有前置命令，插件没有前置命令但有使用痕迹），
+/// 用一张按类型分派的表承载，避免为每种类型各开一个字段。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LocalProfileState {
+    /// 配置编号。
+    pub id: String,
+    /// 配置种类。
+    pub kind: LocalProfileStateKind,
+    /// 前置命令。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_connect_command: Option<String>,
+    /// 使用痕迹。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+/// 本机状态影子对应的配置种类。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalProfileStateKind {
+    LocalTerminal,
+    Serial,
+    Container,
+    Ble,
+    Telnet,
+    Mosh,
+    StandaloneSftp,
+    Ftp,
+    RemoteDesktop,
+    Plugin,
 }
 
 impl Default for ConnectionStoreData {
@@ -2694,6 +2802,7 @@ impl Default for ConnectionStoreData {
             ssh_common_privilege_credentials: Vec::new(),
             pending_keychain_cleanup: Vec::new(),
             pending_privilege_keychain_cleanup: Vec::new(),
+            local_profile_states: Vec::new(),
         }
     }
 }

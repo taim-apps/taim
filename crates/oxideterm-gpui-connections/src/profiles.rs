@@ -290,7 +290,7 @@ fn saved_standalone_sftp_secondary_route_from_form(
         }
     };
     let proxy_command = if form.proxy_command_enabled {
-        if form.proxy_command.trim().is_empty() && form.proxy_command_keychain_id.is_none() {
+        if form.proxy_command.trim().is_empty() && !form.proxy_command_configured {
             anyhow::bail!("ProxyCommand value is required");
         }
         Some(SavedProxyCommand {

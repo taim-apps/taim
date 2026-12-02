@@ -14,22 +14,35 @@
 //! | 一条 TOTP 凭据 | `Totp` |
 //! | 一把托管 SSH 密钥 | `ManagedKey` |
 //! | 一条提权凭据 | `PrivilegeCredential` |
+//! | 一份本地终端 / 串口 / 容器 / BLE 配置 | `LocalTerminal` 等 |
+//! | 一份 Telnet / Mosh / 独立 SFTP / FTP 配置 | `Telnet` 等 |
+//! | 一份远程桌面配置 | `RemoteDesktop` |
+//! | 一份插件连接配置 | `Plugin` |
 //!
 //! 不按种类聚合：一条主机连接的明文含 `ConnectionOptions`（约 50 个
 //! 字段）、代理链与上游代理，序列化后轻易超过服务端 4080 字节的密文
 //! 上限。按种类聚合意味着一个主机就能撑爆整类记录。
+//!
+//! **本机状态留在整文件**。`last_used_at`、`pre_connect_command` 这类字段
+//! 因机而异，不进记录；合并时从本地那份取回——与 Cloud Sync 的
+//! `apply_*_snapshot` 保留本机字段的做法一致。
 
 use anyhow::{Context, Result};
 
 use super::vault_codec::{
-    apply_auth_secret, apply_proxy_secret, connection_to_record, managed_key_to_record,
-    privilege_credential_to_record, record_to_connection, record_to_managed_key,
-    record_to_privilege_credential, record_to_totp, totp_to_record,
+    apply_auth_secret, apply_proxy_secret, ble_to_record, container_to_record,
+    connection_to_record, ftp_to_record, local_terminal_to_record, managed_key_to_record,
+    mosh_to_record, plugin_to_record, privilege_credential_to_record, record_to_ble,
+    record_to_container, record_to_connection, record_to_ftp, record_to_local_terminal,
+    record_to_managed_key, record_to_mosh, record_to_plugin, record_to_privilege_credential,
+    record_to_remote_desktop, record_to_serial, record_to_standalone_sftp, record_to_telnet,
+    record_to_totp, remote_desktop_to_record, serial_to_record, standalone_sftp_to_record,
+    telnet_to_record, totp_to_record,
 };
 use super::vault_record::{VaultRecordEntry, VaultRecordKind, VaultRecordSet};
 use super::{
-    ConnectionStoreData, LOCAL_SHELL_PRIVILEGE_CONNECTION_ID, SSH_COMMON_PRIVILEGE_SCOPE_ID,
-    SavedPrivilegeCredential,
+    ConnectionStoreData, LOCAL_SHELL_PRIVILEGE_CONNECTION_ID, LocalProfileStateKind,
+    SSH_COMMON_PRIVILEGE_SCOPE_ID, SavedPrivilegeCredential,
 };
 
 /// 一条主机的全部凭据值。
@@ -60,6 +73,8 @@ pub struct CredentialSources {
     pub managed_key_secrets: std::collections::HashMap<String, Option<String>>,
     /// 提权凭据口令，键是「作用域:凭据编号」。
     pub privilege_secrets: std::collections::HashMap<String, Option<String>>,
+    /// 插件凭据值，键是插件配置编号。
+    pub plugin_credentials: std::collections::HashMap<String, std::collections::BTreeMap<String, String>>,
 }
 
 /// 把提权凭据的作用域与编号拼成业务标识。
@@ -109,7 +124,58 @@ pub fn partition(data: &ConnectionStoreData, sources: &CredentialSources) -> Res
         records.upsert(privilege_credential_to_record(&credential, secret.as_deref())?);
     }
 
+    // 其余各类配置各占一条记录。凭据值随对象走（vault 模式下对象上的
+    // `plaintext_*` 字段带值），因此这里不需要 `sources` 补充——来源只在
+    // 「值已被取出、对象只剩引用」时才有意义，而那类对象不进 vault 模式。
+    for profile in &data.local_terminal_profiles {
+        records.upsert(local_terminal_to_record(profile)?);
+    }
+    for profile in &data.serial_profiles {
+        records.upsert(serial_to_record(profile)?);
+    }
+    for profile in &data.container_profiles {
+        records.upsert(container_to_record(profile)?);
+    }
+    for profile in &data.ble_profiles {
+        records.upsert(ble_to_record(profile)?);
+    }
+    for profile in &data.telnet_profiles {
+        records.upsert(telnet_to_record(profile)?);
+    }
+    for profile in &data.mosh_profiles {
+        records.upsert(mosh_to_record(profile)?);
+    }
+    for profile in &data.standalone_sftp_profiles {
+        records.upsert(standalone_sftp_to_record(profile)?);
+    }
+    for profile in &data.ftp_profiles {
+        records.upsert(ftp_to_record(profile)?);
+    }
+    for profile in &data.remote_desktop_profiles {
+        records.upsert(remote_desktop_to_record(profile)?);
+    }
+    for profile in &data.plugin_profiles {
+        let credentials = match sources.plugin_credentials.get(&profile.id) {
+            Some(credentials) => credentials.clone(),
+            None => plugin_credentials_of(profile),
+        };
+        records.upsert(plugin_to_record(profile, &credentials)?);
+    }
+
     Ok(records)
+}
+
+/// 取一份插件配置自带的明文凭据值。
+///
+/// 插件凭据没有现成的明文字段可挂，值存在 `plaintext_credentials` 上。
+fn plugin_credentials_of(
+    profile: &super::PluginConnectionProfile,
+) -> std::collections::BTreeMap<String, String> {
+    profile
+        .plaintext_credentials
+        .iter()
+        .map(|(field, secret)| (field.clone(), secret.expose_secret().to_string()))
+        .collect()
 }
 
 /// 取对象自带的明文凭据值。
@@ -196,11 +262,23 @@ pub fn merge(
     // 这四类实体的权威来源是记录集，合并的结果要从零重建：
     // 记录里的实体按记录恢复，本地独有的追加。直接以 base 为底会留下
     // 重复——base 的实体既在底里，又会被追加一次。
+    //
+    // 各类配置同理：它们也整类搬进了 vault 记录。
     data.connections.clear();
     data.totp_credentials.clear();
     data.managed_ssh_keys.clear();
     data.local_privilege_credentials.clear();
     data.ssh_common_privilege_credentials.clear();
+    data.local_terminal_profiles.clear();
+    data.serial_profiles.clear();
+    data.container_profiles.clear();
+    data.ble_profiles.clear();
+    data.telnet_profiles.clear();
+    data.mosh_profiles.clear();
+    data.standalone_sftp_profiles.clear();
+    data.ftp_profiles.clear();
+    data.remote_desktop_profiles.clear();
+    data.plugin_profiles.clear();
 
     // 记录按种类分开归集。凭据记录要挂到它所属的连接上，而记录集合的
     // 遍历顺序不保证连接先到——先归集再挂载，顺序才不会影响结果。
@@ -220,6 +298,12 @@ pub fn merge(
     for entry in records.of_kind(VaultRecordKind::PrivilegeCredential) {
         record_privilege_credentials.push(entry);
     }
+
+    // 本机状态从 base 取回：记录里没有这些字段，取回来才有。
+    //
+    // `last_used_at` 与 `pre_connect_command` 因机而异，不进记录。合并时
+    // 用本机那份——与 Cloud Sync 的 `apply_*_snapshot` 保留本机字段一致。
+    let local_state = LocalState::of(base);
 
     // 记录里出现过的业务标识：同名以记录为准，本地独有的才追加。
     let mut merged_connection_ids = std::collections::HashSet::new();
@@ -306,7 +390,248 @@ pub fn merge(
         attach_privilege_credential(&mut data, credential);
     }
 
+    // 各类配置按记录恢复，本机状态从本地那份取回。
+    merge_profiles(&mut data, records, base, &local_state, &mut sources)?;
+
     Ok((data, sources))
+}
+
+/// 把各类配置的记录合并回领域数据。
+///
+/// 规则与主机一致：同名以记录为准，本地独有的追加。本机状态字段不在记录
+/// 里，从本地那份取回。
+fn merge_profiles(
+    data: &mut ConnectionStoreData,
+    records: &VaultRecordSet,
+    base: &ConnectionStoreData,
+    local_state: &LocalState,
+    sources: &mut CredentialSources,
+) -> Result<()> {
+    // 每类配置一份：记录恢复的在前，本地独有的追加在后。
+    macro_rules! merge_kind {
+        ($kind:expr, $from_record:expr, $target:expr, $local:expr) => {{
+            let mut merged_ids = std::collections::HashSet::new();
+            for entry in records.of_kind($kind) {
+                let profile = $from_record(entry)?;
+                merged_ids.insert(profile.id.clone());
+                $target.push(profile);
+            }
+            for profile in $local {
+                if !merged_ids.contains(&profile.id) {
+                    $target.push(profile.clone());
+                }
+            }
+        }};
+    }
+
+    merge_kind!(
+        VaultRecordKind::LocalTerminal,
+        record_to_local_terminal,
+        data.local_terminal_profiles,
+        &base.local_terminal_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Serial,
+        record_to_serial,
+        data.serial_profiles,
+        &base.serial_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Container,
+        record_to_container,
+        data.container_profiles,
+        &base.container_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Ble,
+        record_to_ble,
+        data.ble_profiles,
+        &base.ble_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Telnet,
+        record_to_telnet,
+        data.telnet_profiles,
+        &base.telnet_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Mosh,
+        record_to_mosh,
+        data.mosh_profiles,
+        &base.mosh_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::StandaloneSftp,
+        record_to_standalone_sftp,
+        data.standalone_sftp_profiles,
+        &base.standalone_sftp_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::Ftp,
+        record_to_ftp,
+        data.ftp_profiles,
+        &base.ftp_profiles
+    );
+    merge_kind!(
+        VaultRecordKind::RemoteDesktop,
+        record_to_remote_desktop,
+        data.remote_desktop_profiles,
+        &base.remote_desktop_profiles
+    );
+
+    // 插件配置的凭据值随记录走，值单独交给调用方。
+    let mut merged_plugin_ids = std::collections::HashSet::new();
+    for entry in records.of_kind(VaultRecordKind::Plugin) {
+        let (profile, credentials) = record_to_plugin(entry)?;
+        merged_plugin_ids.insert(profile.id.clone());
+        sources
+            .plugin_credentials
+            .insert(profile.id.clone(), credentials);
+        data.plugin_profiles.push(profile);
+    }
+    for profile in &base.plugin_profiles {
+        if !merged_plugin_ids.contains(&profile.id) {
+            data.plugin_profiles.push(profile.clone());
+        }
+    }
+
+    // 本机状态回填：记录里没有这些字段。
+    for profile in data.local_terminal_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::LocalTerminal, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::LocalTerminal, &profile.id);
+    }
+    for profile in data.serial_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Serial, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::Serial, &profile.id);
+    }
+    for profile in data.container_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Container, &profile.id);
+    }
+    for profile in data.ble_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Ble, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::Ble, &profile.id);
+    }
+    for profile in data.telnet_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Telnet, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::Telnet, &profile.id);
+    }
+    for profile in data.mosh_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Mosh, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::Mosh, &profile.id);
+    }
+    for profile in data.standalone_sftp_profiles.iter_mut() {
+        profile.last_used_at =
+            local_state.last_used_at(LocalProfileStateKind::StandaloneSftp, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::StandaloneSftp, &profile.id);
+    }
+    for profile in data.ftp_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Ftp, &profile.id);
+    }
+    for profile in data.remote_desktop_profiles.iter_mut() {
+        profile.last_used_at =
+            local_state.last_used_at(LocalProfileStateKind::RemoteDesktop, &profile.id);
+        profile.pre_connect_command =
+            local_state.pre_connect_command(LocalProfileStateKind::RemoteDesktop, &profile.id);
+    }
+    for profile in data.plugin_profiles.iter_mut() {
+        profile.last_used_at = local_state.last_used_at(LocalProfileStateKind::Plugin, &profile.id);
+    }
+    Ok(())
+}
+
+/// 一类配置的本机状态。
+///
+/// `last_used_at` 与 `pre_connect_command` 因机而异，不进记录。合并时从
+/// 本机那份取回，否则远端同步来的配置会把本机的使用痕迹与前置命令抹掉。
+///
+/// 本机状态有两处来源：整文件里的影子表（vault 模式下配置整体搬进记录
+/// 后，本机状态靠影子表承载），以及配置对象自身（本地模式）。
+/// 两者取并集：影子表优先，因为它是被显式摘下来的那一份。
+struct LocalState {
+    /// 使用痕迹，按「种类 + 配置编号」索引。
+    last_used_at: std::collections::HashMap<(LocalProfileStateKind, String), Option<chrono::DateTime<chrono::Utc>>>,
+    /// 前置命令，按「种类 + 配置编号」索引。
+    pre_connect_command: std::collections::HashMap<(LocalProfileStateKind, String), Option<String>>,
+}
+
+impl LocalState {
+    /// 从整文件那份数据里收集本机状态。
+    fn of(data: &ConnectionStoreData) -> Self {
+        let mut last_used_at = std::collections::HashMap::new();
+        let mut pre_connect_command = std::collections::HashMap::new();
+        // 有前置命令的类型：本地终端、串口、BLE、Telnet、Mosh、独立 SFTP、远程桌面。
+        macro_rules! collect_with_command {
+            ($kind:expr, $profiles:expr) => {
+                for profile in $profiles {
+                    let key = ($kind, profile.id.clone());
+                    last_used_at.insert(key.clone(), profile.last_used_at);
+                    pre_connect_command.insert(key, profile.pre_connect_command.clone());
+                }
+            };
+        }
+        // 没有前置命令的类型：容器、FTP、插件。它们只有使用痕迹。
+        macro_rules! collect_without_command {
+            ($kind:expr, $profiles:expr) => {
+                for profile in $profiles {
+                    last_used_at.insert(($kind, profile.id.clone()), profile.last_used_at);
+                }
+            };
+        }
+        collect_with_command!(
+            LocalProfileStateKind::LocalTerminal,
+            &data.local_terminal_profiles
+        );
+        collect_with_command!(LocalProfileStateKind::Serial, &data.serial_profiles);
+        collect_without_command!(LocalProfileStateKind::Container, &data.container_profiles);
+        collect_with_command!(LocalProfileStateKind::Ble, &data.ble_profiles);
+        collect_with_command!(LocalProfileStateKind::Telnet, &data.telnet_profiles);
+        collect_with_command!(LocalProfileStateKind::Mosh, &data.mosh_profiles);
+        collect_with_command!(
+            LocalProfileStateKind::StandaloneSftp,
+            &data.standalone_sftp_profiles
+        );
+        collect_without_command!(LocalProfileStateKind::Ftp, &data.ftp_profiles);
+        collect_with_command!(
+            LocalProfileStateKind::RemoteDesktop,
+            &data.remote_desktop_profiles
+        );
+        collect_without_command!(LocalProfileStateKind::Plugin, &data.plugin_profiles);
+
+        // 影子表是被显式摘下来的那一份，优先于配置对象上的残留。
+        for state in &data.local_profile_states {
+            let key = (state.kind, state.id.clone());
+            last_used_at.insert(key.clone(), state.last_used_at);
+            pre_connect_command.insert(key, state.pre_connect_command.clone());
+        }
+
+        Self {
+            last_used_at,
+            pre_connect_command,
+        }
+    }
+
+    /// 某份配置的使用痕迹。
+    fn last_used_at(
+        &self,
+        kind: LocalProfileStateKind,
+        id: &str,
+    ) -> Option<chrono::DateTime<chrono::Utc>> {
+        self.last_used_at.get(&(kind, id.to_string())).copied().flatten()
+    }
+
+    /// 某份配置的前置命令。
+    fn pre_connect_command(&self, kind: LocalProfileStateKind, id: &str) -> Option<String> {
+        self.pre_connect_command
+            .get(&(kind, id.to_string()))
+            .cloned()
+            .flatten()
+    }
 }
 
 /// 从连接记录里取出凭据值。
@@ -384,6 +709,17 @@ pub fn apply_secrets(data: &mut ConnectionStoreData, sources: &CredentialSources
                 credential.plaintext_secret = Some(super::SecretString::from(secret.clone()));
             }
         }
+    }
+    // 插件凭据没有现成的明文字段可挂，值放回 `plaintext_credentials`，
+    // 映射形状（配置项 ↔ 凭据）保持不变。
+    for profile in data.plugin_profiles.iter_mut() {
+        let Some(credentials) = sources.plugin_credentials.get(&profile.id) else {
+            continue;
+        };
+        profile.plaintext_credentials = credentials
+            .iter()
+            .map(|(field, secret)| (field.clone(), super::SecretString::from(secret.clone())))
+            .collect();
     }
 }
 

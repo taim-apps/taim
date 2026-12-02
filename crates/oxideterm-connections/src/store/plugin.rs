@@ -8,6 +8,13 @@ pub struct PluginConnectionProfile {
     pub group: Option<String>,
     pub config: std::collections::BTreeMap<String, serde_json::Value>,
     pub credential_refs: std::collections::BTreeMap<String, Option<String>>,
+    /// vault 模式下的插件凭据值。
+    ///
+    /// 键是配置项名，与 `credential_refs` 一一对应；值是凭据本身。本地模式
+    /// 凭据在宿主密钥串，对象只留引用；vault 模式凭据随记录走，因此要有
+    /// 一个随对象携带的位置。序列化时跳过：明文不该落进整文件。
+    #[serde(default, skip)]
+    pub plaintext_credentials: std::collections::BTreeMap<String, SecretString>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub last_used_at: Option<DateTime<Utc>>,
@@ -293,6 +300,25 @@ impl ConnectionStore {
         mut profile: PluginConnectionProfile,
         secrets: std::collections::BTreeMap<String, SecretString>,
     ) -> Result<()> {
+        // vault 模式凭据随记录走：值放对象的明文字段上，不写钥匙串。
+        if self.is_vault_mode() {
+            for (field, secret) in secrets {
+                profile.config.remove(&field);
+                // 键集合要跟着更新：它标明了哪些配置项是凭据项。
+                profile.credential_refs.entry(field.clone()).or_insert(None);
+                if secret.expose_secret().is_empty() {
+                    profile.plaintext_credentials.remove(&field);
+                    continue;
+                }
+                profile.plaintext_credentials.insert(field, secret);
+            }
+            // 引用恒空，但键集合要留着。
+            profile
+                .credential_refs
+                .values_mut()
+                .for_each(|reference| *reference = None);
+            return self.save_plugin_profile(profile);
+        }
         let mut created: Vec<String> = Vec::new();
         let old = self.data.clone();
         for (field, secret) in secrets {
@@ -338,6 +364,15 @@ impl ConnectionStore {
             .iter()
             .find(|p| p.id == id)
             .ok_or_else(|| anyhow::anyhow!("Plugin connection no longer exists"))?;
+        // vault 模式凭据在对象的明文字段上：引用恒空。
+        if !profile.plaintext_credentials.is_empty() {
+            return Ok(profile
+                .plaintext_credentials
+                .iter()
+                .filter(|(field, _)| accepts(field))
+                .map(|(field, secret)| (field.clone(), secret.clone()))
+                .collect());
+        }
         profile
             .credential_refs
             .iter()

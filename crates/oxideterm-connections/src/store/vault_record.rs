@@ -17,9 +17,8 @@ use serde::{Deserialize, Serialize};
 
 /// 一条 vault 记录的业务种类。
 ///
-/// 种类决定 `record_id` 前缀与明文的反序列化目标。它必须与云端
-/// `ResourceKind` 一一对应，但**不依赖** cloud-sync 的类型——那是另一套
-/// 同步机制，两者的枚举各自独立。
+/// 种类决定 `record_id` 前缀与明文的反序列化目标。种类**只由客户端
+/// 承载**——服务端表里没有种类列，`record_id` 的前缀是判种类的唯一依据。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VaultRecordKind {
@@ -31,6 +30,26 @@ pub enum VaultRecordKind {
     ManagedKey,
     /// 提权凭据记录。
     PrivilegeCredential,
+    /// 本地终端配置记录。
+    LocalTerminal,
+    /// 串口配置记录。
+    Serial,
+    /// 容器配置记录。
+    Container,
+    /// BLE 配置记录。
+    Ble,
+    /// Telnet 配置记录。
+    Telnet,
+    /// Mosh 配置记录。
+    Mosh,
+    /// 独立 SFTP 配置记录。
+    StandaloneSftp,
+    /// FTP 配置记录。
+    Ftp,
+    /// 远程桌面配置记录。
+    RemoteDesktop,
+    /// 插件连接配置记录。
+    Plugin,
 }
 
 impl VaultRecordKind {
@@ -41,6 +60,16 @@ impl VaultRecordKind {
             Self::Totp => "totp",
             Self::ManagedKey => "key",
             Self::PrivilegeCredential => "priv",
+            Self::LocalTerminal => "lterm",
+            Self::Serial => "serial",
+            Self::Container => "container",
+            Self::Ble => "ble",
+            Self::Telnet => "telnet",
+            Self::Mosh => "mosh",
+            Self::StandaloneSftp => "sftp",
+            Self::Ftp => "ftp",
+            Self::RemoteDesktop => "rdp",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -55,6 +84,16 @@ impl VaultRecordKind {
             "totp" => Some(Self::Totp),
             "key" => Some(Self::ManagedKey),
             "priv" => Some(Self::PrivilegeCredential),
+            "lterm" => Some(Self::LocalTerminal),
+            "serial" => Some(Self::Serial),
+            "container" => Some(Self::Container),
+            "ble" => Some(Self::Ble),
+            "telnet" => Some(Self::Telnet),
+            "mosh" => Some(Self::Mosh),
+            "sftp" => Some(Self::StandaloneSftp),
+            "ftp" => Some(Self::Ftp),
+            "rdp" => Some(Self::RemoteDesktop),
+            "plugin" => Some(Self::Plugin),
             _ => None,
         }
     }
@@ -283,10 +322,47 @@ mod tests {
             VaultRecordKind::Totp,
             VaultRecordKind::ManagedKey,
             VaultRecordKind::PrivilegeCredential,
+            VaultRecordKind::LocalTerminal,
+            VaultRecordKind::Serial,
+            VaultRecordKind::Container,
+            VaultRecordKind::Ble,
+            VaultRecordKind::Telnet,
+            VaultRecordKind::Mosh,
+            VaultRecordKind::StandaloneSftp,
+            VaultRecordKind::Ftp,
+            VaultRecordKind::RemoteDesktop,
+            VaultRecordKind::Plugin,
         ] {
             let record_id = vault_record_id(kind, "550e8400-e29b-41d4-a716-446655440000").unwrap();
             assert_eq!(VaultRecordKind::from_record_id(&record_id), Some(kind));
         }
+    }
+
+    #[test]
+    fn every_kind_has_a_distinct_prefix() {
+        // 前缀是判种类的唯一依据：两个种类共用前缀会让先匹配的那个吞掉
+        // 另一个的记录，服务端拉回来的记录会被解成错的业务对象。
+        let kinds = [
+            VaultRecordKind::Connection,
+            VaultRecordKind::Totp,
+            VaultRecordKind::ManagedKey,
+            VaultRecordKind::PrivilegeCredential,
+            VaultRecordKind::LocalTerminal,
+            VaultRecordKind::Serial,
+            VaultRecordKind::Container,
+            VaultRecordKind::Ble,
+            VaultRecordKind::Telnet,
+            VaultRecordKind::Mosh,
+            VaultRecordKind::StandaloneSftp,
+            VaultRecordKind::Ftp,
+            VaultRecordKind::RemoteDesktop,
+            VaultRecordKind::Plugin,
+        ];
+        let mut prefixes: Vec<&str> = kinds.iter().map(|kind| kind.prefix()).collect();
+        prefixes.sort_unstable();
+        let before = prefixes.len();
+        prefixes.dedup();
+        assert_eq!(prefixes.len(), before, "记录种类的前缀必须互不相同");
     }
 
     #[test]

@@ -67,8 +67,9 @@ pub fn form_from_remote_desktop_profile(
     form.remote_desktop_ssh_gateway_connection_id = profile.ssh_gateway_connection_id.clone();
     apply_saved_upstream_proxy_to_form(&mut form, &profile.upstream_proxy);
     form.saved_password_keychain_id = profile.credential_ref.clone();
+    form.saved_credential_present = profile.has_configured_password();
     form.empty_password = profile.empty_password;
-    form.save_password = profile.credential_ref.is_some();
+    form.save_password = profile.has_configured_password();
     form.group = profile.group.clone().unwrap_or(ungrouped_label);
     form.notes = profile.notes.clone().unwrap_or_default();
     form.icon = profile.icon.clone().unwrap_or_default();
@@ -94,6 +95,7 @@ pub fn form_from_mosh_profile(profile: &MoshProfile, ungrouped_label: String) ->
         SavedAuth::Password { keychain_id, .. } => keychain_id.clone(),
         _ => None,
     };
+    form.saved_credential_present = profile.auth.has_configured_secret();
     // Password-profile editors default to persisting a replacement credential.
     form.save_password = matches!(
         profile.auth.conventional_fallback(),
