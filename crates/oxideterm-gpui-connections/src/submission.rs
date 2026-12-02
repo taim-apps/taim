@@ -320,8 +320,14 @@ impl ConnectionFlowEntity {
             return None;
         }
         let expected = (!duplicate).then_some(form.saved_identity).flatten();
-        match prepare_ssh_profile_update(form, store, &source, duplicate, i18n)
-            .and_then(|request| store.upsert_confirmed_profile_edit(request, expected))
+        match prepare_ssh_profile_update(form, store, &source, duplicate, i18n).and_then(|mut request| {
+            // 用户选中的私钥文件在落盘前读入托管密钥：连接只保留托管密钥编号。
+            request.auth = crate::profiles::import_key_file_auth(store, request.auth)?;
+            request.proxy_chain =
+                crate::profiles::import_key_file_auths_in_hops(store, request.proxy_chain)?;
+            Ok(request)
+        })
+        .and_then(|request| store.upsert_confirmed_profile_edit(request, expected))
         {
             Ok(saved) => {
                 let reconnect_node = self
@@ -789,7 +795,16 @@ impl ConnectionFlowEntity {
                 persisted: false,
             });
         }
-        let (profile, secrets) = match store.upsert_mosh_profile_with_runtime_secrets(request?) {
+        let mut request = request?;
+        // 用户选中的私钥文件在落盘前读入托管密钥：连接只保留托管密钥编号。
+        match crate::profiles::import_key_file_auth(store, request.auth.clone()) {
+            Ok(auth) => request.auth = auth,
+            Err(error) => {
+                self.profile_error(i18n, "mosh.form.save_failed", error, cx);
+                return None;
+            }
+        }
+        let (profile, secrets) = match store.upsert_mosh_profile_with_runtime_secrets(request) {
             Ok(saved) => saved,
             Err(error) => {
                 self.profile_error(i18n, "mosh.form.save_failed", error, cx);
@@ -838,6 +853,24 @@ impl ConnectionFlowEntity {
         let prepared = prepare_standalone_sftp_form(self.form.form.as_mut()?, store, i18n, action);
         cx.notify();
         let (request, auth, secondary_auth) = prepared?;
+        let mut request = request;
+        // 用户选中的私钥文件在落盘前读入托管密钥：连接只保留托管密钥编号。
+        match crate::profiles::import_key_file_auth(store, request.auth.clone()) {
+            Ok(imported) => request.auth = imported,
+            Err(error) => {
+                self.profile_error(i18n, "sftp.standalone.save_failed", error, cx);
+                return None;
+            }
+        }
+        if let Some(endpoint) = request.secondary_endpoint.as_mut() {
+            match crate::profiles::import_key_file_auth(store, endpoint.auth.clone()) {
+                Ok(imported) => endpoint.auth = imported,
+                Err(error) => {
+                    self.profile_error(i18n, "sftp.standalone.save_failed", error, cx);
+                    return None;
+                }
+            }
+        }
         let (profile, secrets) =
             match store.upsert_standalone_sftp_profile_with_runtime_secrets(request) {
                 Ok(saved) => saved,
@@ -992,6 +1025,10 @@ fn persist_ssh_form(
         let prefix_len = prefix.len();
         let mut request = save_request_from_form_with_proxy_hop_prefix(form, &mut prefix, None)?;
         apply_saved_proxy_hop_auth_copies(&mut request, prefix_len, copies);
+        // 用户选中的私钥文件在落盘前读入托管密钥：连接只保留托管密钥编号。
+        request.auth = crate::profiles::import_key_file_auth(store, request.auth)?;
+        request.proxy_chain =
+            crate::profiles::import_key_file_auths_in_hops(store, request.proxy_chain)?;
         Ok::<_, anyhow::Error>(request)
     })();
     let request = match request {

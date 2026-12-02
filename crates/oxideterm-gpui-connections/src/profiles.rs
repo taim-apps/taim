@@ -35,6 +35,66 @@ fn saved_authentication_plan(
     )
 }
 
+/// 把「用户指定私钥文件」的认证读入托管密钥。
+///
+/// 文件路径不是凭据的稳定标识：路径不可达时认证直接失败，源文件挪动位置
+/// 也会让已保存的连接失效。读入一次之后私钥材料由托管密钥承载，连接只保留
+/// 托管密钥编号，源文件后续变化不再影响连接。
+///
+/// 证书认证与默认密钥不在此列：证书是公钥材料且与私钥路径成对使用，默认
+/// 密钥按约定目录自动探测，两者都不承载用户选择的私钥路径。
+pub fn import_key_file_auth(
+    store: &mut ConnectionStore,
+    auth: SavedAuth,
+) -> anyhow::Result<SavedAuth> {
+    match auth {
+        SavedAuth::Key {
+            key_path,
+            plaintext_passphrase,
+            ..
+        } if !key_path.trim().is_empty() => {
+            // 口令有两份用途：导入时用于解开加密的私钥，运行时用于解锁私钥
+            // 材料。前者由导入消费，后者仍由连接侧保管。
+            let runtime_passphrase = plaintext_passphrase.clone();
+            let mut imported =
+                store.import_managed_ssh_key_auth(key_path.trim(), None, plaintext_passphrase)?;
+            if let SavedAuth::ManagedKey {
+                plaintext_passphrase, ..
+            } = &mut imported
+            {
+                *plaintext_passphrase = runtime_passphrase;
+            }
+            Ok(imported)
+        }
+        // GSSAPI 首选会把回退认证包进一层，回退里同样可能是私钥文件。
+        SavedAuth::KerberosPreferred {
+            server_identity,
+            delegate_credentials,
+            fallback,
+        } => Ok(SavedAuth::KerberosPreferred {
+            server_identity,
+            delegate_credentials,
+            fallback: Box::new(import_key_file_auth(store, *fallback)?),
+        }),
+        other => Ok(other),
+    }
+}
+
+/// 把代理链上的私钥文件认证读入托管密钥。
+pub fn import_key_file_auths_in_hops(
+    store: &mut ConnectionStore,
+    hops: Vec<SavedProxyHop>,
+) -> anyhow::Result<Vec<SavedProxyHop>> {
+    let mut imported = Vec::with_capacity(hops.len());
+    for hop in hops {
+        imported.push(SavedProxyHop {
+            auth: import_key_file_auth(store, hop.auth)?,
+            ..hop
+        });
+    }
+    Ok(imported)
+}
+
 fn runtime_authentication_plan(
     fallback: AuthMethod,
     enabled: bool,
@@ -1139,5 +1199,86 @@ mod saved_connection_open_tests {
         let store = ConnectionStore::load(path).expect("empty connection store");
 
         assert!(store.get("removed-connection").is_none());
+    }
+
+    #[test]
+    fn key_file_auth_becomes_managed_key_reference_after_import() {
+        let path = std::env::temp_dir().join(format!(
+            "taim-key-file-import-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut store = ConnectionStore::load(path).expect("empty connection store");
+        let key_path = std::env::temp_dir().join(format!(
+            "taim-key-file-import-{}.key",
+            uuid::Uuid::new_v4()
+        ));
+        let private_key = crate::test_support::generated_private_key_text();
+        std::fs::write(&key_path, &private_key).expect("write private key file");
+
+        let auth = import_key_file_auth(
+            &mut store,
+            SavedAuth::Key {
+                key_path: key_path.to_string_lossy().to_string(),
+                has_passphrase: false,
+                passphrase_keychain_id: None,
+                plaintext_passphrase: None,
+            },
+        )
+        .expect("a readable private key file should import");
+
+        let key_id = auth
+            .managed_key_id()
+            .expect("the imported key file must resolve to a managed key reference")
+            .to_string();
+        assert_eq!(auth.key_path(), None);
+        assert_eq!(
+            store.managed_ssh_key_metadata(&key_id).unwrap().origin,
+            oxideterm_connections::ManagedSshKeyOrigin::ImportedFile
+        );
+
+        // 再次打开该主机时，表单落在托管密钥上，而不是退回密钥文件来源。
+        assert_eq!(
+            crate::form_state::ssh_auth_tab_from_saved_auth(&auth),
+            SshAuthTab::ManagedKey
+        );
+    }
+
+    #[test]
+    fn kerberos_preferred_fallback_key_file_also_becomes_managed_key() {
+        let path = std::env::temp_dir().join(format!(
+            "taim-key-file-import-kerberos-{}.json",
+            uuid::Uuid::new_v4()
+        ));
+        let mut store = ConnectionStore::load(path).expect("empty connection store");
+        let key_path = std::env::temp_dir().join(format!(
+            "taim-key-file-import-kerberos-{}.key",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&key_path, crate::test_support::generated_private_key_text())
+            .expect("write private key file");
+
+        let auth = import_key_file_auth(
+            &mut store,
+            SavedAuth::KerberosPreferred {
+                server_identity: Some("host@realm".to_string()),
+                delegate_credentials: true,
+                fallback: Box::new(SavedAuth::Key {
+                    key_path: key_path.to_string_lossy().to_string(),
+                    has_passphrase: false,
+                    passphrase_keychain_id: None,
+                    plaintext_passphrase: None,
+                }),
+            },
+        )
+        .expect("a readable private key file should import");
+
+        let SavedAuth::KerberosPreferred { fallback, .. } = &auth else {
+            panic!("the GSSAPI wrapper must be preserved");
+        };
+        assert_eq!(fallback.key_path(), None);
+        assert!(
+            fallback.managed_key_id().is_some(),
+            "the nested fallback must resolve to a managed key reference"
+        );
     }
 }

@@ -1330,6 +1330,9 @@ impl ConnectionFormView {
                                                     ))
                                                 },
                                             )
+                                            .child(self.render_connection_hint(
+                                                self.i18n.t("ssh.form.key_file_import_hint"),
+                                            ))
                                     },
                                 )
                                 .when(form.auth_tab == SshAuthTab::ManagedKey, |content| {

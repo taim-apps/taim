@@ -2214,6 +2214,7 @@ impl ConnectionFormView {
                         passphrase_field,
                         cx,
                     ))
+                    .child(self.render_connection_hint(self.i18n.t("ssh.form.key_file_import_hint")))
             })
             .when(active_tab == SshAuthTab::ManagedKey, |content| {
                 let managed_key = if secondary {

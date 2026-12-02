@@ -8078,6 +8078,8 @@ dependencies = [
  "oxideterm-terminal-triggers",
  "oxideterm-theme",
  "oxideterm-workspace",
+ "rand 0.10.2",
+ "russh",
  "serde",
  "serde_json",
  "tempfile",

@@ -4211,6 +4211,70 @@ mod tests {
     }
 
     #[test]
+    fn import_managed_ssh_key_auth_reads_file_into_managed_key_and_drops_path() {
+        let mut store = load_empty_store("managed-key-import-file");
+        let private_key = generated_private_key_text(None);
+        let key_path = temp_store_path("managed-key-import-source").with_extension("key");
+        fs::write(&key_path, &private_key).unwrap();
+
+        let auth = store
+            .import_managed_ssh_key_auth(&key_path, None, None)
+            .expect("a readable private key file should import");
+
+        let SavedAuth::ManagedKey { key_id, .. } = &auth else {
+            panic!("imported key file must resolve to a managed key reference");
+        };
+        let info = store.managed_ssh_key_metadata(key_id).unwrap();
+        assert_eq!(info.origin, ManagedSshKeyOrigin::ImportedFile);
+        assert!(
+            store
+                .resolve_managed_ssh_key_private_key(key_id)
+                .unwrap()
+                .expose_secret()
+                .contains("PRIVATE KEY")
+        );
+        // 路径不是凭据的稳定标识：导入之后连接只保留托管密钥编号。
+        assert_eq!(auth.key_path(), None);
+        assert_eq!(auth.managed_key_id(), Some(key_id.as_str()));
+    }
+
+    #[test]
+    fn import_managed_ssh_key_auth_reuses_existing_managed_key_for_same_fingerprint() {
+        let mut store = load_empty_store("managed-key-import-reuse");
+        let private_key = generated_private_key_text(None);
+        let key_path = temp_store_path("managed-key-import-reuse-source").with_extension("key");
+        fs::write(&key_path, &private_key).unwrap();
+
+        let first = store
+            .import_managed_ssh_key_auth(&key_path, None, None)
+            .unwrap();
+        let second = store
+            .import_managed_ssh_key_auth(&key_path, None, None)
+            .unwrap();
+
+        assert_eq!(first.managed_key_id(), second.managed_key_id());
+        assert_eq!(
+            store.managed_ssh_keys().len(),
+            1,
+            "the same private key must not produce a duplicate managed key"
+        );
+    }
+
+    #[test]
+    fn import_managed_ssh_key_auth_reports_unreadable_file_without_creating_managed_key() {
+        let mut store = load_empty_store("managed-key-import-missing");
+        let key_path = temp_store_path("managed-key-import-missing-source").with_extension("key");
+
+        let error = store
+            .import_managed_ssh_key_auth(&key_path, None, None)
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("failed to read SSH private key file"));
+        assert!(store.managed_ssh_keys().is_empty());
+    }
+
+    #[test]
     fn managed_key_create_detects_passphrase_protected_key() {
         let mut store = load_empty_store("managed-key-passphrase");
         let private_key = generated_private_key_text(Some("secret-passphrase"));

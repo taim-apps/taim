@@ -43,6 +43,8 @@ pub enum SavedAuth {
         #[serde(default, rename = "password", skip_serializing)]
         plaintext_password: Option<SecretString>,
     },
+    /// 密钥认证：私钥材料由托管密钥承载，`key_path` 只在导入导出格式中
+    /// 出现，用于保留外部来源的原始路径表达。
     Key {
         key_path: String,
         #[serde(default)]

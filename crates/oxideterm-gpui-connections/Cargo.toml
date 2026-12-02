@@ -50,4 +50,6 @@ tokio-util.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+rand10.workspace = true
+russh.workspace = true
 tempfile = "3.23"

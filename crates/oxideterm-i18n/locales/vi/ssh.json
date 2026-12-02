@@ -188,6 +188,7 @@
       "managed_key": "Khóa SSH được quản lý",
       "managed_key_placeholder": "Chọn khóa được quản lý",
       "managed_key_hint": "Khóa được quản lý nằm trong keychain cục bộ. Kết nối này chỉ lưu tham chiếu khóa và passphrase tùy chọn.",
+      "key_file_import_hint": "Tệp khóa được đọc vào khóa được quản lý khi lưu. Kết nối này chỉ lưu tham chiếu khóa được quản lý, nên tệp có thể di chuyển hoặc xóa sau đó.",
       "managed_key_required": "Cần khóa SSH được quản lý để xác thực bằng khóa được quản lý.",
       "ssh_algorithms": "Thuật toán SSH",
       "ssh_algorithms_hint": "Xem thứ tự thương lượng và ghi đè từng nhóm thuật toán.",

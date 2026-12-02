@@ -188,6 +188,7 @@
       "managed_key": "管理対象 SSH 鍵",
       "managed_key_placeholder": "管理対象鍵を選択",
       "managed_key_hint": "管理対象鍵はローカルキーチェーンに保存されます。この接続には鍵参照と任意のパスフレーズだけが保存されます。",
+      "key_file_import_hint": "保存時に鍵ファイルが管理対象鍵として読み込まれます。この接続には管理対象鍵の参照だけが保存されるため、ファイルは後から移動または削除できます。",
       "managed_key_required": "管理対象鍵認証には管理対象 SSH 鍵が必要です。",
       "ssh_algorithms": "SSH アルゴリズム",
       "ssh_algorithms_hint": "ネゴシエーション順序を確認し、カテゴリごとに既定値を上書きします。",

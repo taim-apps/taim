@@ -188,6 +188,7 @@
       "managed_key": "관리형 SSH 키",
       "managed_key_placeholder": "관리형 키 선택",
       "managed_key_hint": "관리형 키는 로컬 키체인에 보관됩니다. 이 연결은 키 참조와 선택적 패스프레이즈만 저장합니다.",
+      "key_file_import_hint": "저장할 때 키 파일이 관리형 키로 읽어들여집니다. 이 연결은 관리형 키 참조만 저장하므로 파일은 나중에 이동하거나 삭제할 수 있습니다.",
       "managed_key_required": "관리형 키 인증에는 관리형 SSH 키가 필요합니다.",
       "ssh_algorithms": "SSH 알고리즘",
       "ssh_algorithms_hint": "협상 순서를 확인하고 알고리즘 범주별 기본값을 재정의합니다.",

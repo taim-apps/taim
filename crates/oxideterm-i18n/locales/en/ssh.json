@@ -188,6 +188,7 @@
       "managed_key": "Managed SSH key",
       "managed_key_placeholder": "Select a managed key",
       "managed_key_hint": "Managed keys stay in the local keychain. This connection stores only the key reference and optional passphrase.",
+      "key_file_import_hint": "The key file is read into a managed key when you save. This connection keeps only the managed key reference, so the file can be moved or removed afterwards.",
       "managed_key_required": "Managed SSH key is required for managed-key authentication.",
       "ssh_algorithms": "SSH Algorithms",
       "ssh_algorithms_hint": "Review negotiation order and override individual algorithm categories.",

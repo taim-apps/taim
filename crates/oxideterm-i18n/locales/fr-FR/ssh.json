@@ -188,6 +188,7 @@
       "managed_key": "Clé SSH gérée",
       "managed_key_placeholder": "Sélectionner une clé gérée",
       "managed_key_hint": "Les clés gérées restent dans le trousseau local. Cette connexion ne stocke que la référence de clé et la phrase secrète facultative.",
+      "key_file_import_hint": "Le fichier de clé est lu dans une clé gérée lors de l'enregistrement. Cette connexion ne conserve que la référence de la clé gérée : le fichier peut ensuite être déplacé ou supprimé.",
       "managed_key_required": "Une clé SSH gérée est requise pour l'authentification par clé gérée.",
       "ssh_algorithms": "Algorithmes SSH",
       "ssh_algorithms_hint": "Vérifiez l’ordre de négociation et remplacez des catégories d’algorithmes précises.",

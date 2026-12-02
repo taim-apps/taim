@@ -4287,6 +4287,53 @@ impl ConnectionStore {
         audit_result
     }
 
+    /// 把用户选中的私钥文件读入托管密钥，返回可直接被连接引用的认证形态。
+    ///
+    /// 私钥材料自此由托管密钥承载：连接只保留托管密钥编号，不再保存文件路径。
+    /// 文件路径在读入后即失去作用，源文件后续变化不影响已建立的连接。
+    ///
+    /// 同一把私钥重复导入时复用已有的托管密钥：指纹相同即同一把钥匙，创建
+    /// 第二份只会让托管密钥列表出现重复项，并让引用计数失去意义。
+    pub fn import_managed_ssh_key_auth(
+        &mut self,
+        path: impl AsRef<Path>,
+        name: Option<String>,
+        passphrase: Option<SecretString>,
+    ) -> Result<SavedAuth> {
+        let path = path.as_ref();
+        let private_key = SecretString::from(fs::read_to_string(path).with_context(|| {
+            format!("failed to read SSH private key file {}", path.display())
+        })?);
+        let fallback_name = fallback_name_from_path(path);
+        let display_name = managed_key_display_name(name, &fallback_name);
+        let prepared = prepare_managed_ssh_key(
+            private_key,
+            display_name,
+            passphrase.as_ref(),
+            ManagedSshKeyOrigin::ImportedFile,
+            false,
+        )?;
+        if let Some(existing) = self
+            .data
+            .managed_ssh_keys
+            .iter()
+            .find(|existing| existing.fingerprint == prepared.key.fingerprint)
+        {
+            return Ok(SavedAuth::ManagedKey {
+                key_id: existing.id.clone(),
+                passphrase_keychain_id: None,
+                plaintext_passphrase: None,
+            });
+        }
+        let ImportedManagedSshKey { key, secret } = prepared;
+        let key_id = self.store_managed_ssh_key(key, secret)?;
+        Ok(SavedAuth::ManagedKey {
+            key_id,
+            passphrase_keychain_id: None,
+            plaintext_passphrase: None,
+        })
+    }
+
     pub fn managed_ssh_keys(&self) -> Vec<ManagedSshKeyInfo> {
         self.data
             .managed_ssh_keys
@@ -4434,7 +4481,22 @@ impl ConnectionStore {
         {
             bail!("Managed SSH key already exists: {}", existing.name);
         }
+        let id = self.store_managed_ssh_key(key, secret)?;
+        Ok(ManagedSshKeyInfo::from(
+            self.data
+                .managed_ssh_keys
+                .iter()
+                .find(|key| key.id == id)
+                .expect("just stored the managed key"),
+        ))
+    }
 
+    /// 把已解析的托管密钥与其私钥材料写入存储，返回托管密钥编号。
+    ///
+    /// 私钥材料的落点由存储模式决定：vault 模式随记录走，本地模式进受保护
+    /// 存储。写盘失败时回滚刚写入的条目与受保护存储项，不留下半成品。
+    fn store_managed_ssh_key(&mut self, key: ManagedSshKey, secret: SecretString) -> Result<String> {
+        let id = key.id.clone();
         // vault 模式值随对象走：私钥进密文记录，不写受保护存储。
         let (secret_id, plaintext_private_key, secret_write) = if self.is_vault_mode() {
             (
@@ -4460,7 +4522,6 @@ impl ConnectionStore {
             },
             plaintext_private_key.as_ref(),
         );
-        let info = ManagedSshKeyInfo::from(&key);
         self.data.managed_ssh_keys.push(key);
         if let Err(error) = self.save() {
             if let Some(removed) = self.data.managed_ssh_keys.pop() {
@@ -4474,7 +4535,7 @@ impl ConnectionStore {
             }
             return Err(error);
         }
-        Ok(info)
+        Ok(id)
     }
 
     fn materialize_auth(
