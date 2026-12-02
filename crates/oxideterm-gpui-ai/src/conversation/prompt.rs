@@ -15,7 +15,7 @@ use crate::{
 };
 
 use super::{
-    ai_model_context_window, build_ai_base_system_prompt, build_ai_memory_context_prompt,
+    ai_active_model_context_window, build_ai_base_system_prompt, build_ai_memory_context_prompt,
     build_ai_turn_context_prompt,
 };
 
@@ -63,7 +63,12 @@ fn insert_transcript_lookup(history: &mut Vec<AiChatMessage>, content: String) {
 
 impl<Skills: AiSkillCatalogHost + ?Sized> AiConversationPrompt<'_, Skills> {
     fn context_window(&self, config: &AiChatStreamConfig) -> usize {
-        ai_model_context_window(self.settings, config.provider_id.as_deref(), &config.model)
+        ai_active_model_context_window(
+            self.settings,
+            config.provider_id.as_deref(),
+            config.context_window_provider.as_deref(),
+            &config.model,
+        )
     }
 
     pub fn should_force_ai_pre_send_compaction(

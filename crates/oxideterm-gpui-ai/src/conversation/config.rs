@@ -44,21 +44,16 @@ impl AiMemoryScope<'_> {
     }
 }
 
+/// 取指定 provider 维度下模型生效的上下文窗口。
+///
+/// 维度缺失时不回落默认值：内置窗口表按模型名匹配，与维度无关。直接回落 8192
+/// 会把 200K 级模型当成 8K，让上下文用量、预算等级与压缩阈值全部失真。
 pub fn ai_model_context_window(
     settings: &AiSettings,
     provider: Option<&str>,
     model: &str,
 ) -> usize {
-    provider
-        .and_then(|id| {
-            ai_context_window_from_maps(
-                &settings.user_context_windows,
-                &settings.model_context_windows,
-                id,
-                model,
-            )
-        })
-        .unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
+    ai_context_window_for_dimension(settings, provider, model)
 }
 
 /// 取当前模型生效的上下文窗口。
@@ -71,8 +66,16 @@ pub fn ai_active_model_context_window(
     context_window_provider: Option<&str>,
     model: &str,
 ) -> usize {
-    context_window_provider
-        .or(provider)
+    ai_context_window_for_dimension(settings, context_window_provider.or(provider), model)
+}
+
+/// 按 provider 维度取窗口；维度缺失时仍按模型名匹配内置窗口表。
+fn ai_context_window_for_dimension(
+    settings: &AiSettings,
+    dimension: Option<&str>,
+    model: &str,
+) -> usize {
+    dimension
         .and_then(|id| {
             ai_context_window_from_maps(
                 &settings.user_context_windows,
@@ -81,7 +84,17 @@ pub fn ai_active_model_context_window(
                 model,
             )
         })
-        .unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
+        .unwrap_or_else(|| {
+            usize::try_from(oxideterm_ai::model_context_window(
+                model,
+                &settings.model_context_windows,
+                None,
+                &settings.user_context_windows,
+            ))
+            .ok()
+            .filter(|tokens| *tokens > 0)
+            .unwrap_or(AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
+        })
 }
 
 pub fn ai_tool_use_policy_from_settings(
@@ -410,8 +423,12 @@ pub fn build_ai_base_system_prompt(
         "\nYou are currently the model \"{}\", provided by {}.",
         safe_model, safe_provider_label
     ));
-    let context_window =
-        ai_model_context_window(settings, config.provider_id.as_deref(), &config.model);
+    let context_window = ai_active_model_context_window(
+        settings,
+        config.provider_id.as_deref(),
+        config.context_window_provider.as_deref(),
+        &config.model,
+    );
     if context_window >= 8192 {
         prompt.push_str(AI_SUGGESTIONS_INSTRUCTION);
     }
@@ -449,8 +466,12 @@ pub fn build_ai_memory_context_prompt(
     settings: &AiSettings,
     config: &AiChatStreamConfig,
 ) -> Option<String> {
-    let context_window =
-        ai_model_context_window(settings, config.provider_id.as_deref(), &config.model);
+    let context_window = ai_active_model_context_window(
+        settings,
+        config.provider_id.as_deref(),
+        config.context_window_provider.as_deref(),
+        &config.model,
+    );
     let memory_character_budget = context_window
         .saturating_mul(4)
         .saturating_div(8)
@@ -485,4 +506,72 @@ pub fn build_ai_turn_context_prompt(
         parts.push(oxideterm_ai::sanitize_for_ai(task_system_prompt));
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ai_active_model_context_window, ai_model_context_window};
+    use oxideterm_ai::stream_state::AI_COMPACTION_DEFAULT_CONTEXT_WINDOW;
+    use oxideterm_settings::AiSettings;
+
+    /// 托管路径的窗口不得退化成 8192。
+    ///
+    /// 托管路径没有自管 provider id，窗口值挂在平台维度上；早前按 `provider_id`
+    /// 取值时该字段为 None，于是直接回落默认值，200K 级模型被当成 8K，
+    /// 上下文用量、预算等级与压缩阈值全部失真。
+    #[test]
+    fn managed_path_context_window_uses_the_platform_dimension() {
+        let settings = AiSettings::default();
+        assert_eq!(
+            ai_active_model_context_window(
+                &settings,
+                None,
+                Some("managed:ZhiPu"),
+                "GLM-5.3-Flash",
+            ),
+            200_000
+        );
+    }
+
+    /// 平台维度缺失时仍按模型名匹配，不能回落默认值。
+    #[test]
+    fn context_window_falls_back_to_the_model_pattern_without_a_dimension() {
+        let settings = AiSettings::default();
+        assert_eq!(
+            ai_model_context_window(&settings, None, "GLM-5.3-Flash"),
+            200_000
+        );
+        assert_eq!(
+            ai_active_model_context_window(&settings, None, None, "GLM-5.3-Flash"),
+            200_000
+        );
+    }
+
+    /// 模型名也匹配不上时才回落默认值。
+    #[test]
+    fn context_window_uses_the_default_only_for_an_unknown_model() {
+        let settings = AiSettings::default();
+        assert_eq!(
+            ai_model_context_window(&settings, None, "some-unlisted-model"),
+            AI_COMPACTION_DEFAULT_CONTEXT_WINDOW
+        );
+    }
+
+    /// 用户按平台维度配的窗口值必须生效，且优先于内置模型匹配。
+    #[test]
+    fn a_user_configured_platform_window_overrides_the_model_pattern() {
+        let mut settings = AiSettings::default();
+        settings
+            .user_context_windows
+            .insert("managed:ZhiPu".into(), serde_json::json!({ "GLM-5.3-Flash": 131_072 }));
+        assert_eq!(
+            ai_active_model_context_window(
+                &settings,
+                None,
+                Some("managed:ZhiPu"),
+                "GLM-5.3-Flash",
+            ),
+            131_072
+        );
+    }
 }

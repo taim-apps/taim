@@ -725,7 +725,17 @@ mod agent_loop_tests {
                     .contains("MIDDLE EVIDENCE: port 9000 is occupied")
             );
             assert_eq!(requests[0].get("tools"), None);
-            assert_eq!(requests[0]["max_output_tokens"], 250);
+            // 压缩请求的上限必须给思考留出空间，否则开思考的模型会把额度用尽、
+            // 正文为空，压缩必然失败。
+            assert_eq!(
+                requests[0]["max_output_tokens"],
+                crate::agent::checkpoint_request_token_budget(8000)
+            );
+            assert!(
+                requests[0]["max_output_tokens"].as_i64().unwrap()
+                    > crate::agent::checkpoint_output_budget(8000) as i64,
+                "请求上限必须大于摘要正文预算"
+            );
         }
     }
 

@@ -917,3 +917,31 @@ fn owned_resources_report_cleanup_and_restore_running_work_as_unknown() {
         OwnedResourceState::Completed
     );
 }
+
+/// 压缩请求的输出上限必须给思考留出空间。
+///
+/// 默认开启思考的模型把 `max_tokens` 当作思考与正文的共享上限：思考吃光额度时
+/// 正文为空，压缩必然失败。上限等于正文预算时就是这个失效配置。
+#[test]
+fn checkpoint_request_budget_leaves_room_for_reasoning_tokens() {
+    for context_window in [8_192usize, 32_768, 200_000] {
+        let output_budget = checkpoint_output_budget(context_window);
+        let request_budget = checkpoint_request_token_budget(context_window);
+        assert!(
+            request_budget > output_budget,
+            "窗口 {context_window} 的请求上限 {request_budget} 必须大于正文预算 {output_budget}"
+        );
+        assert!(
+            request_budget >= 1_024,
+            "窗口 {context_window} 的请求上限 {request_budget} 必须容得下思考开销"
+        );
+    }
+}
+
+/// 小窗口模型也要留出思考空间，不能把正文预算原样当作请求上限。
+#[test]
+fn checkpoint_request_budget_does_not_pass_through_a_tiny_output_budget() {
+    // 8192 窗口的正文预算只有 256 token，开思考的模型会把它全部用于思考。
+    assert_eq!(checkpoint_output_budget(8_192), 256);
+    assert_eq!(checkpoint_request_token_budget(8_192), 1_024);
+}

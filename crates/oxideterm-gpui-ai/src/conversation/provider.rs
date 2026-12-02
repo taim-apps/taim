@@ -65,9 +65,10 @@ impl super::AiConversationPrompt<'_> {
             task_system_prompt.clone(),
             rag_system_prompt.clone(),
         )?;
-        let context_window = super::ai_model_context_window(
+        let context_window = super::ai_active_model_context_window(
             self.settings,
             config.provider_id.as_deref(),
+            config.context_window_provider.as_deref(),
             &config.model,
         );
         let (budget_decision, budget_diagnostic_payload) = self.state
@@ -100,7 +101,7 @@ impl super::AiConversationPrompt<'_> {
                     "requestKind": "chat",
                     "budgetLevel": 0,
                     "nextLevel": 0,
-                    "contextWindow": super::ai_model_context_window(self.settings, config.provider_id.as_deref(), &config.model),
+                    "contextWindow": context_window,
                     "responseReserve": config.max_response_tokens,
                     "trimmedCount": trimmed_count,
                 });

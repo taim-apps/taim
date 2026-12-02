@@ -150,6 +150,16 @@ pub fn checkpoint_output_budget(context_window: usize) -> usize {
     (context_window / 32).clamp(1, 8192)
 }
 
+/// 压缩请求的输出上限。
+///
+/// 默认开启思考的模型把 `max_tokens` 当作思考与正文的共享上限，思考吃光额度时
+/// 正文为空，压缩必然失败。上限必须给思考留出与正文同量级的空间。
+pub fn checkpoint_request_token_budget(context_window: usize) -> usize {
+    checkpoint_output_budget(context_window)
+        .saturating_mul(2)
+        .clamp(1_024, 16_384)
+}
+
 pub fn ambient_context_budget(context_window: usize) -> usize {
     // Bound UI capture memory even for multi-million-token models; this is not the conversation limit.
     (context_window / 8).saturating_mul(2).clamp(1, 128 * 1024)

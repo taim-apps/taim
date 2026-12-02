@@ -76,7 +76,11 @@ impl WorkspaceApp {
             .active_ssh_terminal_node_id(cx)
             .and_then(|node_id| self.node_router.resolve_connection_now(&node_id).ok())
             .map(|connection| connection.connection_id);
-        let (memory_context, memory_entry_ids) = self.ai_scoped_memory_context(None, &model, cx);
+        // 托管路径的 provider 维度是后端平台加前缀，窗口值与推理档位都挂在该维度上。
+        let provider_type = cloud_ai::platform_provider_type(&entry.taim_platform);
+        let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
+        let (memory_context, memory_entry_ids) =
+            self.ai_scoped_memory_context(Some(&provider_dimension), &model, cx);
         let tools = ai_stream_tool_definitions(
             tool_policy.enabled,
             settings.ai.skills.enabled,
@@ -84,9 +88,6 @@ impl WorkspaceApp {
             &tool_policy,
             self.ai.state.read(cx).mcp_registry(),
         );
-        // 推理档位按「平台 + 模型」维度存放；托管路径的 provider 维度是后端平台加前缀。
-        let provider_type = cloud_ai::platform_provider_type(&entry.taim_platform);
-        let provider_dimension = cloud_ai::managed_provider_dimension(&entry.taim_platform);
         let configured_reasoning_effort = settings
             .ai
             .reasoning_model_overrides
@@ -221,24 +222,21 @@ impl WorkspaceApp {
 
     /// 作用域记忆的上下文与条目 id。
     ///
-    /// 托管路径没有自管 provider id，窗口值挂在后端平台维度上，因此按模型兜底。
+    /// 托管路径没有自管 provider id，窗口值挂在后端平台维度上，因此按平台维度取值。
     fn ai_scoped_memory_context(
         &self,
-        provider_id: Option<&str>,
+        context_window_provider: Option<&str>,
         model: &str,
         cx: &App,
     ) -> (Option<String>, Vec<String>) {
         let settings = &self.settings_store.settings().ai;
-        let characters = provider_id
-            .and_then(|provider_id| {
-                oxideterm_ai::stream_state::ai_context_window_from_maps(
-                    &settings.user_context_windows,
-                    &settings.model_context_windows,
-                    provider_id,
-                    model,
-                )
-            })
-            .unwrap_or(oxideterm_ai::stream_state::AI_COMPACTION_DEFAULT_CONTEXT_WINDOW)
+        let window = oxideterm_gpui_ai::conversation::ai_active_model_context_window(
+            settings,
+            None,
+            context_window_provider,
+            model,
+        );
+        let characters = window
             .saturating_mul(4)
             .saturating_div(8)
             .clamp(4_000, 32_000);
