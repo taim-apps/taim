@@ -221,6 +221,32 @@ mod tests {
         assert_eq!(parsed.vault_version, 9);
     }
 
+    /// 记录列表的响应里每条记录都必须带整数形态的 vault 版本号。
+    ///
+    /// <p>服务端把该字段声明成可空的 `Integer`，漏填时序列化成
+    /// `"vault_version": null`。这里把它声明成非空整数，整个列表会因此
+    /// 反序列化失败——一次同步都发不出去，本地新增的记录永远传不上云。
+    ///
+    /// <p>因此这里断言的是"缺了或为 null 时必须解析失败"：把字段改成
+    /// `Option` 看起来更宽容，实际会让服务端的漏填静默通过，客户端拿着
+    /// 版本号 0 去写，云端每次都判版本冲突。
+    #[test]
+    fn a_record_list_with_a_missing_vault_version_fails_to_parse() {
+        let raw = serde_json::json!([{
+            "record_id": "r1",
+            "ciphertext": b64_encode(&[1u8; 32]),
+            "nonce": b64_encode(&[2u8; 24]),
+            "version": 5,
+            "vault_version": null,
+        }]);
+
+        let parsed = serde_json::from_value::<Vec<VaultRecord>>(raw);
+        assert!(
+            parsed.is_err(),
+            "vault_version 为 null 时必须解析失败,不能让列表带着空版本号进入同步"
+        );
+    }
+
     #[test]
     fn status_response_reads_the_snake_case_status_literal() {
         let raw = serde_json::json!({"vault_status": "not_initialized", "vault_version": 0});

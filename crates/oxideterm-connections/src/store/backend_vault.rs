@@ -193,14 +193,6 @@ impl VaultBackend {
         &self.records_dir
     }
 
-    /// 数据密钥。
-    ///
-    /// 迁移后要重建后端时需要同一把密钥。返回的是副本，调用方负责缩短
-    /// 它的存活期。
-    pub fn encryption_key(&self) -> zeroize::Zeroizing<[u8; 32]> {
-        zeroize::Zeroizing::new(*self.encryption_key)
-    }
-
     /// 读一条记录的**原始密文**。
     ///
     /// 云端上传要「密文原样」：本地那份已经是 `encryption_key` 加密的，

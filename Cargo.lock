@@ -7652,6 +7652,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.20",
  "totp-rs",
+ "tracing",
  "uuid",
  "whoami",
  "zeroize",

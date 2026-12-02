@@ -27,9 +27,29 @@ use oxideterm_connections::{
 
 /// 单条记录的同步重试上限。
 ///
-/// 重试只针对版本冲突：那是并发写的正常结果，重拉版本后多半能成功。
-/// 其它错误（网络、拒绝）重试没有意义，直接上报。
+/// 重试针对两类错误：版本冲突是并发写的正常结果，重拉版本后多半能成功；
+/// 后端系统异常（服务端未捕获异常，事务已回滚）重试同样可能成功。
+/// 其余错误（网络、拒绝、无资格）重试没有意义，直接上报。
 const VAULT_SYNC_MAX_ATTEMPTS: u32 = 3;
+
+/// yudao 的系统异常码。
+///
+/// `GlobalErrorCodeConstants.INTERNAL_SERVER_ERROR` 的码值是 500，落在
+/// 保留的「系统异常编码段」（0-999）里，与业务码（十位 `1_xxx_xxx_xxx`）
+/// 不会撞上。服务端兜底异常时回的就是它。
+const BACKEND_SYSTEM_ERROR_CODE: i32 = 500;
+
+/// 这类错误重试还有意义吗。
+///
+/// 版本冲突要重拉版本后重试；后端系统异常事务已回滚，重试即可。两者都要
+/// 重拉一次版本：系统异常与并发写可能叠在一起，版本号未必还是手里那个。
+fn retryable(error: &VaultError) -> bool {
+    match error {
+        VaultError::VersionConflict(_) => true,
+        VaultError::BackendRejected(code) => *code == BACKEND_SYSTEM_ERROR_CODE,
+        _ => false,
+    }
+}
 
 /// 云端同步器。
 ///
@@ -99,6 +119,19 @@ impl VaultSyncRunner {
         let local = self.vault.list_raw_records()?;
         let tombstones = self.vault.list_tombstones()?;
         let installs = plan_pull(&local, &remote, &tombstones);
+        // 摘要进日志：同步失败时要能分辨"云端没有新东西"与"云端有但本地装不回"。
+        // 只记记录标识与密文长度，不记密文内容。
+        tracing::debug!(
+            local = local.len(),
+            remote = remote.len(),
+            tombstones = tombstones.len(),
+            installs = installs.len(),
+            install_ids = ?installs
+                .iter()
+                .map(|r| r.record_id.as_str())
+                .collect::<Vec<_>>(),
+            "vault 拉取规划完成"
+        );
         let mut installed = 0;
         for record in &installs {
             let kind = kind_of(&record.record_id)?;
@@ -131,6 +164,21 @@ impl VaultSyncRunner {
             .map(remote_of)
             .collect::<Result<Vec<_>>>()?;
         let plan = plan_upload(&local, &remote, &tombstones);
+        // 摘要进日志：同步失败时要能分辨"没有要传的变更"与"传了但云端拒收"。
+        // 只记记录标识与密文长度，不记密文内容。
+        tracing::debug!(
+            local = local.len(),
+            remote = remote.len(),
+            tombstones = tombstones.len(),
+            uploads = plan.uploads.len(),
+            upload_ids = ?plan
+                .uploads
+                .iter()
+                .map(|u| u.record_id.as_str())
+                .collect::<Vec<_>>(),
+            deletes = ?plan.deletes,
+            "vault 上传规划完成"
+        );
         if plan.uploads.is_empty() && plan.deletes.is_empty() {
             return Ok(0);
         }
@@ -148,7 +196,7 @@ impl VaultSyncRunner {
         Ok(uploaded)
     }
 
-    /// 写一条记录，遇版本冲突重拉版本后重试。
+    /// 写一条记录，遇版本冲突或后端系统异常时重试。
     async fn put_with_retry(&self, upload: &VaultUpload, mut version: u32) -> Result<u32> {
         for attempt in 0..VAULT_SYNC_MAX_ATTEMPTS {
             match self
@@ -163,9 +211,9 @@ impl VaultSyncRunner {
                 .await
             {
                 Ok(record) => return Ok(record.vault_version),
-                Err(VaultError::VersionConflict(_)) if attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
-                    // 冲突说明别的设备刚改过云端：重拉版本后重试这一条，
-                    // 不整批放弃。
+                Err(error) if retryable(&error) && attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
+                    // 冲突说明别的设备刚改过云端，系统异常说明服务端自己炸了：
+                    // 两种都要先确认云端现在的版本号，再决定用哪个 If-Match 重发。
                     version = self.client.get_vault_status().await?.vault_version;
                 }
                 Err(error) => return Err(error.into()),
@@ -174,12 +222,12 @@ impl VaultSyncRunner {
         anyhow::bail!("vault 记录 {} 上传重试次数耗尽", upload.record_id)
     }
 
-    /// 删一条记录，遇版本冲突重拉版本后重试。
+    /// 删一条记录，遇版本冲突或后端系统异常时重试。
     async fn delete_with_retry(&self, record_id: &str, mut version: u32) -> Result<u32> {
         for attempt in 0..VAULT_SYNC_MAX_ATTEMPTS {
             match self.client.delete_record(record_id, version).await {
                 Ok(result) => return Ok(result.vault_version),
-                Err(VaultError::VersionConflict(_)) if attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
+                Err(error) if retryable(&error) && attempt + 1 < VAULT_SYNC_MAX_ATTEMPTS => {
                     version = self.client.get_vault_status().await?.vault_version;
                 }
                 Err(error) => return Err(error.into()),
@@ -313,5 +361,33 @@ mod tests {
             "connection reset"
         )));
         assert_eq!(VaultSyncFailure::classify(&error), VaultSyncFailure::Other);
+    }
+
+    /// 重试只对「再试一次可能成功」的失败开放。
+    ///
+    /// 拦截的错误：把后端系统异常当成不可重试的拒绝——服务端未捕获异常时
+    /// 事务已回滚，重试通常能成功；不重试等于让一次瞬态故障把整批上传
+    /// 永久丢掉。反过来，业务拒绝与无资格重试一万次也是同一结果，重试只是
+    /// 白等。
+    #[test]
+    fn only_conflicts_and_backend_system_errors_are_retried() {
+        let cases = [
+            (VaultError::VersionConflict(1_004_003_102), true),
+            // 后端兜底异常：码值 500 落在保留的系统异常段，与业务码不撞。
+            (VaultError::BackendRejected(500), true),
+            // 业务拒绝：重试没有意义。
+            (VaultError::BackendRejected(1_004_002_001), false),
+            (VaultError::SubscriptionRequired(1_004_003_105), false),
+            (VaultError::NotInitialized, false),
+            (VaultError::Transport(anyhow::anyhow!("connection reset")), false),
+        ];
+
+        for (error, expected) in cases {
+            assert_eq!(
+                retryable(&error),
+                expected,
+                "错误 {error:?} 的可重试判定应为 {expected}"
+            );
+        }
     }
 }
