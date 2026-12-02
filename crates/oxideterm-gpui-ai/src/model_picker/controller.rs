@@ -116,6 +116,13 @@ impl AiWorkspaceEntity {
             self.expand_model_selector_provider(provider.id.clone());
             ai_acp_agent_id_from_provider_id(&provider.id).map(str::to_owned)
         });
+        // 选中的云端平台分组也要展开：它不在自管 provider 列表里，
+        // 不展开的话用户打开选择器看不到自己当前用的是哪个模型。
+        if let Some(provider_id) = active_model_picker_provider(settings)
+            && oxideterm_ai::is_managed_cloud_provider_id(&provider_id)
+        {
+            self.expand_model_selector_provider(provider_id);
+        }
         self.blur_chat_input(false);
         self.terminal_inline_panel_mut().prompt_focused = false;
         Some(agent)
@@ -328,22 +335,61 @@ impl AiWorkspaceEntity {
         let providers = self.picker_providers(settings, i18n);
         let ui = self.model_ui();
         let searching = !ui.selector_search_query.trim().is_empty();
-        // Keyboard navigation follows the expanded, selectable model rows.
-        model_selector_visible_provider_groups(&providers, &ui.selector_search_query)
+        let mut rows: Vec<(String, String)> = model_selector_visible_provider_groups(
+            &providers,
+            &ui.selector_search_query,
+        )
+        .into_iter()
+        .filter(|group| {
+            searching || ui.selector_expanded_providers.contains(&group.provider.id)
+        })
+        .filter(|group| {
+            self.picker_has_key(&group.provider)
+                && self.picker_online(&group.provider, settings, &plugin_available)
+        })
+        .flat_map(|group| {
+            let provider_id = group.provider.id;
+            group
+                .visible_models
+                .into_iter()
+                .map(move |model| (provider_id.clone(), model))
+        })
+        .collect();
+        // 云端平台分组也要进键盘导航列表：否则方向键够不到云端模型，
+        // 用户只能用鼠标点，键盘用户等于没有这个选择。
+        rows.extend(self.picker_cloud_visible_model_keys(&ui.selector_search_query));
+        rows
+    }
+
+    /// 云端平台分组里当前可见的模型键。
+    ///
+    /// 与渲染侧的筛选规则一致：搜索时按平台名、模型标识与展示名匹配，
+    /// 非搜索时按展开状态取。
+    fn picker_cloud_visible_model_keys(&self, search_query: &str) -> Vec<(String, String)> {
+        let Some(catalog) = self.backend_catalog() else {
+            return Vec::new();
+        };
+        let normalized = search_query.trim().to_ascii_lowercase();
+        let searching = !normalized.is_empty();
+        let expanded = self.model_ui().selector_expanded_providers.clone();
+        catalog
+            .cloud_provider_groups()
             .into_iter()
-            .filter(|group| {
-                searching || ui.selector_expanded_providers.contains(&group.provider.id)
-            })
-            .filter(|group| {
-                self.picker_has_key(&group.provider)
-                    && self.picker_online(&group.provider, settings, &plugin_available)
-            })
+            .filter(|group| searching || expanded.contains(&group.id))
             .flat_map(|group| {
-                let provider_id = group.provider.id;
+                let group_id = group.id;
+                let platform_matches = group.name.to_ascii_lowercase().contains(&normalized);
+                let query = normalized.clone();
                 group
-                    .visible_models
+                    .models
                     .into_iter()
-                    .map(move |model| (provider_id.clone(), model))
+                    .filter(move |(model_id, label)| {
+                        !searching
+                            || platform_matches
+                            || model_id.to_ascii_lowercase().contains(&query)
+                            || label.to_ascii_lowercase().contains(&query)
+                    })
+                    .map(move |(model_id, _)| (group_id.clone(), model_id))
             })
             .collect()
     }

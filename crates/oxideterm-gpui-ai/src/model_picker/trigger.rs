@@ -11,7 +11,9 @@ impl AiModelPickerView {
             .filter(|provider| provider.enabled)
             .cloned()
             .collect::<Vec<_>>();
-        if enabled_providers.is_empty() {
+        // 云端平台分组也算可选来源：只有自管 provider 全被禁用、但目录里
+        // 有云端模型时，选择器仍然有东西可选，不该退化成「去设置里配一个」。
+        if enabled_providers.is_empty() && self.display().cloud_groups.is_empty() {
             return ai_model_selector_no_provider_button(
                 &self.display().tokens,
                 render_lucide_icon(
@@ -51,17 +53,30 @@ impl AiModelPickerView {
             self.display()
                 .i18n
                 .t("ai.model_selector.agent_model_unavailable")
+        } else if let Some(label) = self.active_cloud_model_label() {
+            // 云端模型显示目录给的展示名：模型标识是发请求用的参数，
+            // 直接显示它会让触发器上出现一串不友好的 id。
+            label
         } else {
             model_selector_display_name(self.display().active_model.as_deref())
                 .unwrap_or_else(|| self.display().i18n.t("ai.model_selector.select_model"))
         };
         let selector_open = self.state.read(cx).model_selector_is_open(scope);
-        let ready = active_provider
-            .map(|provider| {
-                self.ai_model_selector_has_key(provider, cx)
-                    && self.ai_model_selector_provider_is_online(provider, cx)
-            })
-            .unwrap_or(false);
+        // 云端模型的凭据在服务端，本机既没有 Key 也没有可探测的地址：
+        // 按自管 provider 的判定算出来的「未就绪」是误导，目录在手即就绪。
+        let ready = if active_provider_id
+            .as_deref()
+            .is_some_and(oxideterm_ai::is_managed_cloud_provider_id)
+        {
+            !self.display().cloud_groups.is_empty()
+        } else {
+            active_provider
+                .map(|provider| {
+                    self.ai_model_selector_has_key(provider, cx)
+                        && self.ai_model_selector_provider_is_online(provider, cx)
+                })
+                .unwrap_or(false)
+        };
         let trigger = ai_model_selector_trigger_compact(
             &self.display().tokens,
             model_selector_truncated_label(&display),

@@ -58,6 +58,44 @@ fn platform_groups_keep_backend_order_and_split_by_platform() {
 }
 
 #[test]
+fn cloud_provider_groups_carry_the_managed_dimension_key_and_display_names() {
+    let catalog = BackendModelCatalog::from_entries(vec![
+        BackendModelEntry {
+            taim_platform: "ZhiPu".to_string(),
+            taim_display_name: "GLM-5.3-Flash".to_string(),
+            ..entry("glm-5.3-flash", BackendProtocol::OpenaiCompatible, 21)
+        },
+        BackendModelEntry {
+            taim_platform: "ZhiPu".to_string(),
+            taim_display_name: "GLM-5.3".to_string(),
+            ..entry("glm-5.3", BackendProtocol::OpenaiCompatible, 22)
+        },
+    ]);
+
+    let groups = catalog.cloud_provider_groups();
+    assert_eq!(groups.len(), 1);
+    // 分组 id 必须与托管维度键一致：选中后写回 `active_provider_id`，
+    // 两侧算法不同就会让云端模型选不中。
+    assert_eq!(
+        groups[0].id,
+        crate::catalog::managed_provider_dimension("ZhiPu"),
+        "分组 id 必须与托管维度键同源"
+    );
+    assert!(
+        oxideterm_ai::is_managed_cloud_provider_id(&groups[0].id),
+        "分组 id 必须落在托管前缀内"
+    );
+    // 模型标识是发请求用的，展示名是给人看的：两者不同，必须分别带出。
+    assert_eq!(
+        groups[0].models,
+        vec![
+            ("glm-5.3-flash".to_string(), "GLM-5.3-Flash".to_string()),
+            ("glm-5.3".to_string(), "GLM-5.3".to_string()),
+        ]
+    );
+}
+
+#[test]
 fn catalog_parses_openai_list_and_rejects_unknown_model() {
     let body = serde_json::json!({
         "object": "list",

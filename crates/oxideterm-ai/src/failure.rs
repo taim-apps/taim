@@ -205,6 +205,29 @@ mod tests {
     }
 
     #[test]
+    fn a_managed_gateway_error_reaches_the_failure_classification() {
+        // 托管网关错误不在传输标记表里：只查传输表会让它落到「未知错误」，
+        // 用户看不到「未登录」这类能引导动作的结论。
+        let error = "cloud_gateway:401";
+        assert_eq!(
+            crate::stream_error_label(error),
+            None,
+            "托管网关错误不该出现在传输标记表里"
+        );
+        let outcome = ai_failure_outcome(error, UNKNOWN_FAILURE_LABEL);
+        assert_eq!(outcome.label_key, "settings_view.ai.cloud_not_logged_in");
+        assert_eq!(outcome.action, AiFailureAction::SignIn);
+    }
+
+    #[test]
+    fn an_unclassified_error_keeps_the_caller_supplied_fallback() {
+        // 传输标记与网关错误码都不命中时，兜底文案由调用路径自己给。
+        let outcome = ai_failure_outcome("provider raw text", UNKNOWN_FAILURE_LABEL);
+        assert_eq!(outcome.label_key, UNKNOWN_FAILURE_LABEL);
+        assert_eq!(outcome.action, AiFailureAction::None);
+    }
+
+    #[test]
     fn known_transport_marker_keeps_its_fixed_label() {
         let category = AiFailureCategory::classify("agent_compaction_failed");
         assert_eq!(

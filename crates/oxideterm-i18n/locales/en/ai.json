@@ -231,6 +231,7 @@
       "no_key": "No Key",
       "no_key_warning": "Please configure API Key first",
       "offline": "Offline",
+      "cloud_hosted": "Cloud hosted",
       "manage_providers": "Manage Providers",
       "manage_acp_agents": "Manage ACP agents",
       "add_custom_acp_agent": "Add custom agent",

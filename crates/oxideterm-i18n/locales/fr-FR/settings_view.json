@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "Jeton refusé",
       "vault_enabled_label": "Chiffrement de bout en bout",
       "vault_checking": "Vérification de l'état du chiffrement…",
+      "vault_check_failed": "Impossible de vérifier l'état du chiffrement",
       "vault_setup_skip": "Ignorer",
       "grant_group_subscription": "Quota d’abonnement",
       "subscription_period_unknown": "—",

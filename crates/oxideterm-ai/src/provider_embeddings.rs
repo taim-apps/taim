@@ -28,6 +28,18 @@ const MANAGED_EMBEDDING_TIMEOUT: Duration = Duration::from_secs(120);
 /// 用独立 id 与自管 provider id 区分，配置里选中它即表示「向量计算走云端」。
 pub const MANAGED_BACKEND_PROVIDER_ID: &str = "taim-backend";
 
+/// 托管路径的 provider 维度前缀。
+///
+/// 托管模型在选择器里按平台分组，选中后写回 `active_provider_id`。这个前缀
+/// 保证托管维度与自管 provider id（形如 `custom-openai-1756…`）不可能撞键：
+/// 撞键会让用户选一次云端模型就把自管 provider 的选中态覆盖掉。
+pub const MANAGED_PROVIDER_PREFIX: &str = "taim-cloud:";
+
+/// provider id 是否是托管路径的平台维度键。
+pub fn is_managed_cloud_provider_id(provider_id: &str) -> bool {
+    provider_id.starts_with(MANAGED_PROVIDER_PREFIX)
+}
+
 /// 托管向量请求的目标：后端透传端点 + 后端模型编号 + provider 模型标识。
 ///
 /// `model` 是给 provider 的模型标识，由后端按 `taim_model_id` 查表改写；这里仍按后端

@@ -8,8 +8,8 @@ mod tests;
 
 pub use catalog::{
     BackendModelCatalog, BackendModelEntry, BackendPlatformGroup, BackendProtocol, CloudAiError,
-    MANAGED_PROVIDER_PREFIX, backend_error_code, backend_error_label, managed_provider_dimension,
-    platform_provider_type,
+    CloudProviderGroup, MANAGED_PROVIDER_PREFIX, backend_error_code, backend_error_label,
+    managed_provider_dimension, platform_provider_type,
 };
 pub use client::{build_managed_client, fetch_backend_catalog, fetch_backend_embedding_catalog};
 pub use config::{

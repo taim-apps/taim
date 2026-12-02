@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "토큰이 거부됨",
       "vault_enabled_label": "종단 간 암호화",
       "vault_checking": "암호화 상태를 확인하는 중…",
+      "vault_check_failed": "암호화 상태를 확인할 수 없습니다",
       "vault_setup_skip": "건너뛰기",
       "grant_group_subscription": "구독 할당량",
       "subscription_period_unknown": "—",

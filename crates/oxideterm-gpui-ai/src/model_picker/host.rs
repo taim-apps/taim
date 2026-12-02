@@ -5,7 +5,8 @@ use crate::{
 };
 use gpui::{App, Window};
 use oxideterm_ai::{
-    AiProviderView, AiReasoningLevel, select_provider_model as ai_select_provider_model,
+    AiProviderView, AiReasoningLevel, is_managed_cloud_provider_id,
+    select_provider_model as ai_select_provider_model,
 };
 use oxideterm_settings::{AcpAgentConfig, AiActiveBackend, PersistedSettings};
 use oxideterm_settings_model::set_ai_model_reasoning_override;
@@ -244,6 +245,28 @@ pub trait AiModelPickerHost: AiChatActions {
                 return;
             }
             AiPickerSelection::Provider => {}
+        }
+        // 云端平台分组用托管维度键当 provider id：选中它意味着切到托管
+        // 后端，凭据与模型归属都由服务端承担，本机不配 Key。
+        if is_managed_cloud_provider_id(&provider_id) {
+            self.write_picker_settings(
+                |settings| {
+                    settings.ai.active_backend = AiActiveBackend::Backend;
+                    ai_select_provider_model(
+                        &mut settings.ai.active_provider_id,
+                        &mut settings.ai.active_model,
+                        &provider_id,
+                        model.clone(),
+                    );
+                },
+                cx,
+            );
+            if previous_model.as_deref() != Some(model.as_str()) {
+                self.update_ai_model_switch_warning(&provider_id, &model, cx);
+            }
+            self.close_ai_model_selector(cx);
+            self.redraw_chat_chrome(cx);
+            return;
         }
         self.write_picker_settings(
             |settings| {

@@ -37,10 +37,33 @@ pub struct AiModelPickerStatus {
     pub acp_options: Option<Vec<AcpSessionConfigOption>>,
 }
 
+/// 选择器里的一个云端平台分组。
+///
+/// 云端模型不进自管 provider 列表：它们的凭据在服务端，本机没有 API Key，
+/// 也没有 `base_url` 可探测。分成独立的一组后，选择器可以按平台展示目录
+/// 里的模型，而不必给自管 provider 的形态硬套一个假的来源。
+///
+/// `id` 是托管维度键（平台名加前缀），与自管 provider id 不可能撞键，
+/// 因此选中云端模型写回 `active_provider_id` 时不会覆盖自管的选中态。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AiCloudModelGroup {
+    /// 托管维度键，同时也是选择器里的 provider id。
+    pub id: String,
+    /// 平台展示名。
+    pub name: String,
+    /// 平台下的模型：`(模型标识, 展示名)`。
+    ///
+    /// 标识是发请求用的，展示名是给人看的；两者不一定相同
+    /// （目录里 `id` 是 `gpt-4o`，展示名是 `GPT-4o`）。
+    pub models: Vec<(String, String)>,
+}
+
 pub struct AiModelPickerFrame {
     pub tokens: ThemeTokens,
     pub i18n: I18n,
     pub providers: Vec<AiProviderView>,
+    /// 云端平台分组；目录未到手时为空。
+    pub cloud_groups: Vec<AiCloudModelGroup>,
     pub status: HashMap<String, AiModelPickerStatus>,
     pub active_provider: Option<String>,
     pub active_model: Option<String>,
@@ -127,6 +150,29 @@ impl AiModelPickerView {
 
     fn ai_active_model_selector_provider_id(&self) -> Option<String> {
         self.display().active_provider.clone()
+    }
+
+    /// 当前选中的云端模型的展示名。
+    ///
+    /// 只有选中的 provider 确实是云端平台分组时才返回：自管 provider 的
+    /// 模型标识按既有约定取末段显示，不能走这条路径。
+    fn active_cloud_model_label(&self) -> Option<String> {
+        let provider_id = self.display().active_provider.as_deref()?;
+        if !oxideterm_ai::is_managed_cloud_provider_id(provider_id) {
+            return None;
+        }
+        let model_id = self.display().active_model.as_deref()?;
+        self.display()
+            .cloud_groups
+            .iter()
+            .find(|group| group.id == provider_id)
+            .and_then(|group| {
+                group
+                    .models
+                    .iter()
+                    .find(|(id, _)| id == model_id)
+                    .map(|(_, label)| label.clone())
+            })
     }
 
     fn active_ai_acp_session_state(&self, agent_id: &str, cx: &App) -> Option<AiAcpSessionState> {
@@ -245,10 +291,27 @@ impl AiModelPickerFrame {
                 )
             })
             .collect();
+        // 云端分组来自托管目录：目录未到手时没有分组可选，用户看到的
+        // 就是空列表而不是一个失败的占位。
+        let cloud_groups = ai
+            .backend_catalog()
+            .map(|catalog| {
+                catalog
+                    .cloud_provider_groups()
+                    .into_iter()
+                    .map(|group| AiCloudModelGroup {
+                        id: group.id,
+                        name: group.name,
+                        models: group.models,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             tokens,
             i18n,
             providers,
+            cloud_groups,
             status,
             active_provider: active_model_picker_provider(settings),
             active_model: settings.active_model.clone(),

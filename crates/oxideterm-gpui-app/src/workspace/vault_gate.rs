@@ -24,9 +24,12 @@ use zeroize::{Zeroize, Zeroizing};
 pub(in crate::workspace) enum VaultGateStage {
     /// 尚未判定：还没有拿到用户编号，或还没发出状态查询。
     ///
-    /// 这个阶段**不放行**应用——用户登录后必须先过门禁，未判定不等于已通过。
+    /// 这个阶段**不挡住应用**——还没有结论可依据，用一个空遮罩盖住界面
+    /// 只会让用户看着一张卡片却什么都做不了。
     Undetermined,
     /// 正在查询 vault 状态。
+    ///
+    /// 查询在后台跑，界面照常可用：等待期不是门禁。
     Checking,
     /// vault 未初始化：必须设置加密口令，不可跳过。
     RequireSetup,
@@ -39,9 +42,8 @@ pub(in crate::workspace) enum VaultGateStage {
     /// 这个阶段与 [`Self::Unlocked`] 的区别在于**没有数据密钥**：本地数据
     /// 由设备密钥保护，不是 `encryption_key`。
     Skipped,
-    /// 查询失败。此时不能放行——放行等于绕过了门禁。
-    ///
-    /// 失败要可见且可重试，用户不应被永久挡在门外。
+    /// 查询失败。此时**不挡住应用**：网络失败不该让用户永久进不去，
+    /// 失败要可见且可重试，但不该把用户锁在外面。
     Failed,
 }
 
@@ -241,13 +243,22 @@ impl Drop for VaultGateState {
 
 /// 门禁阶段是否允许进入应用。
 ///
-/// [`VaultGateStage::Unlocked`] 与 [`VaultGateStage::Skipped`] 放行——后者
-/// 是用户自己选的「不启用 E2EE」，不是绕过。
+/// 门禁只在**结论要求用户动作**时挡住：`RequireSetup` 与 `RequireUnlock`
+/// 表示服务端已经给出了确定结论——要么必须设口令，要么必须解锁，这两条
+/// 路径挡住才守得住「启用 E2EE 的账号必须走完口令流程」这条约束。
 ///
-/// 其余阶段（含 `Undetermined` 与 `Failed`）都要挡住：放行等于让「必须设
-/// 口令才能进入应用」这条约束存在绕过路径。
+/// `Undetermined` 与 `Checking` 是**尚未得出结论**：后台还在查 vault 状态，
+/// 此时挡住等于用一段网络等待把用户锁在应用外面。`Failed` 是**查不出
+/// 结论**：网络失败不该让用户永久进不去，它降级为非阻塞提示，用户可以
+/// 继续用应用，之后再重试。
+///
+/// `Unlocked` 与 `Skipped` 放行——后者是用户自己选的「不启用 E2EE」，
+/// 不是绕过。
 pub(in crate::workspace) fn vault_gate_allows_entry(stage: VaultGateStage) -> bool {
-    matches!(stage, VaultGateStage::Unlocked | VaultGateStage::Skipped)
+    !matches!(
+        stage,
+        VaultGateStage::RequireSetup | VaultGateStage::RequireUnlock
+    )
 }
 
 #[cfg(test)]
@@ -255,21 +266,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_unlocked_and_skipped_stages_allow_entry() {
-        // 其余阶段都必须挡住：放行等于让门禁存在绕过路径。
-        assert!(vault_gate_allows_entry(VaultGateStage::Unlocked));
-        // 用户自己选择不启用 E2EE，这是他做的决定，不是绕过。
-        assert!(vault_gate_allows_entry(VaultGateStage::Skipped));
-        for stage in [
-            VaultGateStage::Undetermined,
-            VaultGateStage::Checking,
-            VaultGateStage::RequireSetup,
-            VaultGateStage::RequireUnlock,
-            VaultGateStage::Failed,
-        ] {
+    fn only_the_stages_demanding_a_password_block_entry() {
+        // 结论要求用户动作的两档必须挡住：放行等于让「启用 E2EE 的账号
+        // 必须走完口令流程」这条约束存在绕过路径。
+        for stage in [VaultGateStage::RequireSetup, VaultGateStage::RequireUnlock] {
             assert!(
                 !vault_gate_allows_entry(stage),
                 "{stage:?} 必须挡住,不能放行进入应用"
+            );
+        }
+    }
+
+    #[test]
+    fn the_waiting_and_failed_stages_do_not_lock_the_user_out() {
+        // 还没查出结论（后台在查）与查不出结论（网络失败）都不该挡住用户：
+        // 前者是用一段网络等待锁人，后者会让用户永久进不去。
+        for stage in [
+            VaultGateStage::Undetermined,
+            VaultGateStage::Checking,
+            VaultGateStage::Failed,
+            VaultGateStage::Unlocked,
+            // 用户自己选择不启用 E2EE，这是他做的决定，不是绕过。
+            VaultGateStage::Skipped,
+        ] {
+            assert!(
+                vault_gate_allows_entry(stage),
+                "{stage:?} 不该挡住进入应用"
             );
         }
     }

@@ -2473,6 +2473,7 @@
       "vault_notify_token_rejected": "令牌被拒",
       "vault_enabled_label": "端到端加密",
       "vault_checking": "正在检查加密状态…",
+      "vault_check_failed": "无法检查加密状态",
       "vault_setup_skip": "跳过",
       "grant_group_subscription": "订阅额度",
       "subscription_period_unknown": "—",

@@ -1,4 +1,24 @@
 impl WorkspaceApp {
+    /// 托管路径发送前的目录闸门。
+    ///
+    /// 目录是发请求的前置条件：模型标识到后端模型编号的映射只在目录里。
+    /// 目录不在手时把这次发送挂起并发起拉取，目录到手后重放。
+    ///
+    /// 返回 `false` 表示这次发送已被挂起，调用方应直接返回，不要继续解析
+    /// 请求配置：目录不在手时解析必然失败，那条错误信息没有意义。
+    pub(in crate::workspace) fn gate_ai_backend_send(
+        &mut self,
+        action: oxideterm_gpui_ai::state::backend_catalog::AiPendingBackendAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.ai_backend_catalog_ready(cx) {
+            return true;
+        }
+        self.refresh_ai_backend_catalog(cx);
+        self.ai.state.update(cx, |ai, _cx| ai.push_pending_backend_send(action));
+        false
+    }
+
     /// 启动后按持久化配置预热托管目录。
     ///
     /// 目录只存在内存里，冷启动后必然缺失。用户已经选了托管模型就直接发消息时，

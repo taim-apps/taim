@@ -1,10 +1,28 @@
 impl WorkspaceApp {
+    /// 一条流式失败在界面上显示的文案。
+    ///
+    /// 两级判定：先查传输类别的固定标记（`chat_timeout` 之类），再查失败类别
+    /// （托管网关错误码、余额不足、未登录）。托管网关错误码不在传输标记表里，
+    /// 只查传输表会让它落到「未知错误」兜底——用户看到的是一句没有信息量的
+    /// 提示，而不是「未登录」或「余额不足」这种能引导动作的结论。
     pub(in crate::workspace) fn ai_stream_error_text(&self, error: &str) -> Option<String> {
-        let text = self.i18n.t(oxideterm_ai::stream_error_label(error)?);
-        Some(match oxideterm_ai::stream_error_http_status(error) {
-            Some(status) => format!("{text} (HTTP {status})"),
-            None => text,
-        })
+        if let Some(label) = oxideterm_ai::stream_error_label(error) {
+            let text = self.i18n.t(label);
+            return Some(match oxideterm_ai::stream_error_http_status(error) {
+                Some(status) => format!("{text} (HTTP {status})"),
+                None => text,
+            });
+        }
+        let outcome = oxideterm_ai::ai_failure_outcome(
+            error,
+            "settings_view.ai.acp_agent_error_unknown",
+        );
+        // 兜底类别没有可展示的信息：让它继续落到调用方的兜底文案，
+        // 不要在这里就把「未知错误」当成一个已知结论返回。
+        if outcome.label_key == "settings_view.ai.acp_agent_error_unknown" {
+            return None;
+        }
+        Some(self.i18n.t(outcome.label_key))
     }
 
     pub(in crate::workspace) fn apply_ai_stream_event(

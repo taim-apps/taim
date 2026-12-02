@@ -231,6 +231,7 @@
       "no_key": "无密钥",
       "no_key_warning": "请先配置 API Key",
       "offline": "离线",
+      "cloud_hosted": "云端托管",
       "manage_providers": "管理提供商",
       "manage_acp_agents": "管理 ACP 代理",
       "add_custom_acp_agent": "添加自定义代理",
