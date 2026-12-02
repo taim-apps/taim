@@ -19,8 +19,8 @@ use crate::crypto::{
 };
 use crate::status::VaultOp;
 use crate::types::{
-    VaultCredentials, VaultCredentialsReq, VaultRecord, VaultRecordReq, VaultStatusResp,
-    VaultVersion,
+    VaultCredentials, VaultCredentialsReq, VaultRecord, VaultRecordReq, VaultResetReq,
+    VaultStatusResp, VaultVersion,
 };
 
 /// 加密列端点客户端。
@@ -153,6 +153,31 @@ impl VaultClient {
                 &self.config.vault_record_url(record_id),
                 &if_match_headers(if_match)?,
                 "delete_record",
+            )
+            .await
+            .map_err(Into::into)
+    }
+    /// `DELETE /app-api/member/vault/credentials`
+    ///
+    /// 清空保险箱:服务端删掉凭据行与全部记录行,回到未初始化状态。
+    /// `if_match` 是客户端持有的版本号,服务端按版本门禁拒绝并发改动的请求。
+    ///
+    /// `confirmation` 是协议字面量确认短语,服务端会再校验一次:客户端的
+    /// 判断不可信。
+    pub async fn delete_credentials(
+        &self,
+        if_match: u32,
+        confirmation: &str,
+    ) -> Result<VaultVersion, VaultError> {
+        let body = VaultResetReq {
+            confirmation: confirmation.to_string(),
+        };
+        self.http
+            .delete_json_with_decode_without_body_logging::<VaultVersion>(
+                &self.config.vault_credentials_url(),
+                &body,
+                &if_match_headers(if_match)?,
+                "delete_credentials",
             )
             .await
             .map_err(Into::into)

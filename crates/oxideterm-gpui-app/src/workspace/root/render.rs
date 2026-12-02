@@ -467,6 +467,17 @@ impl WorkspaceApp {
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // 加密口令门禁不可跳过：它先于所有背景路由拿到按键，
                 // 否则快捷键和终端输入会在门禁还没通过时就把字打出去。
+                //
+                // 重置保险箱弹层是门禁之上的又一层模态：用户从解锁门禁的
+                // 「忘记加密口令」进来时，门禁仍在挡着输入，但这一层的
+                // 按键必须归重置弹层——否则确认短语那屏收不到任何字符。
+                if this.vault_gate.reset_stage != super::super::vault_gate::VaultResetStage::Idle {
+                    if this.capture_active_window_modal_key(event, window, cx) {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
                 if this.vault_gate_blocks_entry() {
                     this.handle_vault_gate_key(event, window, cx);
                     return;
@@ -1582,6 +1593,10 @@ impl WorkspaceApp {
                 root.child(dialog)
             })
             .when_some(self.render_vault_dialog(cx), |root, dialog| {
+                root.child(dialog)
+            })
+            .at(DesktopPortal::VaultResetDialog as u16)
+            .when_some(self.render_vault_reset_dialog(cx), |root, dialog| {
                 root.child(dialog)
             })
             .at(DesktopPortal::MermaidZoom as u16)

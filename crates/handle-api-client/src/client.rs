@@ -307,6 +307,31 @@ impl ApiClient {
             })
     }
 
+    /// `DELETE` with a JSON body.
+    ///
+    /// 既有 `delete` 变体不带 body,而清空保险箱端点的请求体带确认短语,
+    /// 故另开一个带 body 的变体。请求体不打印:加密列域约定密文材料与
+    /// 确认材料都不落日志,确认短语按同一条约定处理。
+    pub async fn delete_json<T: serde::Serialize + ?Sized>(
+        &self,
+        url: &str,
+        body: &T,
+        headers: &HeaderMap,
+    ) -> Result<reqwest::Response, ApiError> {
+        let mut builder = self.inner.delete(url);
+        if !headers.is_empty() {
+            builder = builder.headers(headers.clone());
+        }
+        builder
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| ApiError::Transport {
+                context: format!("DELETE {url}"),
+                source: anyhow::anyhow!(e),
+            })
+    }
+
     /// `http_status` is captured before the body drain because
     /// [`reqwest::Response::text`] consumes the response.
     pub async fn post_json_with_decode<T: DeserializeOwned + Send>(
@@ -402,6 +427,29 @@ impl ApiClient {
         let context = context.into();
         self.decode_with_renewal(
             || self.delete(url, headers),
+            || format!("{context}: DELETE {url}"),
+            &context,
+            |response, context| Box::pin(Self::read_body_without_body_logging(response, context)),
+            true,
+        )
+        .await
+    }
+
+    /// `DELETE` with a JSON body, decoding the envelope, **without** logging
+    /// the response body.
+    ///
+    /// 清空保险箱端点用这个变体:请求体带确认短语、响应体是版本号,两者都
+    /// 按加密列域的约定不落日志。
+    pub async fn delete_json_with_decode_without_body_logging<T: DeserializeOwned + Send>(
+        &self,
+        url: &str,
+        body: &(impl serde::Serialize + ?Sized),
+        headers: &HeaderMap,
+        context: impl Into<String>,
+    ) -> ApiResult<T> {
+        let context = context.into();
+        self.decode_with_renewal(
+            || self.delete_json(url, body, headers),
             || format!("{context}: DELETE {url}"),
             &context,
             |response, context| Box::pin(Self::read_body_without_body_logging(response, context)),

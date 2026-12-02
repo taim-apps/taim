@@ -20,7 +20,7 @@ use oxideterm_connections::VaultBackend;
 use oxideterm_gpui_settings_view::SettingsInput;
 use zeroize::Zeroize;
 
-use super::vault_gate::{VaultDialog, VaultGateStage};
+use super::vault_gate::{VaultDialog, VaultGateStage, VaultResetStage};
 use super::vault_notify::NotificationAction;
 use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
 use oxideterm_workspace::delivery::ActiveDeliveryWake;
@@ -111,6 +111,26 @@ fn stage_for_error(error: &VaultError) -> VaultGateStage {
     }
 }
 
+/// 把重置保险箱的服务端错误翻译成用户可见的提示键。
+///
+/// 三类失败的处置完全不同，必须分开：确认短语不匹配说明请求体被改动，
+/// 身份层复核没过说明会话不够新鲜，两者都要用户重新走一遍流程；版本冲突
+/// 说明云端状态已经变了，要重新同步后再来。
+fn vault_reset_error_key(error: &VaultError) -> String {
+    match error {
+        VaultError::ResetConfirmationMismatch(_) => {
+            "settings_view.account.vault_reset_confirmation_mismatch".to_string()
+        }
+        VaultError::ResetReauthRequired(_) => {
+            "settings_view.account.vault_reset_reauth_failed".to_string()
+        }
+        VaultError::VersionConflict(_) => {
+            "settings_view.account.vault_reset_version_conflict".to_string()
+        }
+        _ => "settings_view.account.vault_operation_failed".to_string(),
+    }
+}
+
 impl super::WorkspaceApp {
     /// 取走加密口令输入框当前的值。
     ///
@@ -126,6 +146,7 @@ impl super::WorkspaceApp {
             SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
             SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
             SettingsInput::VaultCurrentPassword => &mut self.vault_gate.current_password,
+            SettingsInput::VaultResetConfirmation => &mut self.vault_gate.reset_confirmation,
             _ => return None,
         };
         Some(std::mem::take(target))
@@ -143,6 +164,7 @@ impl super::WorkspaceApp {
             SettingsInput::VaultConfirmPassword => &mut self.vault_gate.confirm_password,
             SettingsInput::VaultUnlockPassword => &mut self.vault_gate.unlock_password,
             SettingsInput::VaultCurrentPassword => &mut self.vault_gate.current_password,
+            SettingsInput::VaultResetConfirmation => &mut self.vault_gate.reset_confirmation,
             _ => return false,
         };
         // 先擦掉旧副本再写入：否则同一份口令在内存里出现两次。
@@ -162,6 +184,7 @@ impl super::WorkspaceApp {
                     | SettingsInput::VaultConfirmPassword
                     | SettingsInput::VaultUnlockPassword
                     | SettingsInput::VaultCurrentPassword
+                    | SettingsInput::VaultResetConfirmation
             )
         }) else {
             return;
@@ -1080,6 +1103,265 @@ impl super::WorkspaceApp {
             });
         });
         self.vault_gate_task = Some(task);
+    }
+
+    /// 发起重置保险箱：进入不可逆告知阶段。
+    ///
+    /// 两个入口（设置页的「重置保险箱」与解锁提示页的「忘记加密口令」）
+    /// 都调它：它们指向同一个流程，只是可及时机不同。
+    pub(in crate::workspace) fn begin_vault_reset(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.pending {
+            return;
+        }
+        self.vault_gate.begin_vault_reset();
+        cx.notify();
+    }
+
+    /// 推进到下一道确认。
+    ///
+    /// 从不可逆告知推进时进入身份层复核：用户要重新走一次 Apple 登录
+    /// （Face ID）。这一步证明发起者是账号持有人，而不是持有泄露令牌的人。
+    ///
+    /// 复核这一步**不能靠点按钮跳过**：在复核阶段再点「继续」是重试复核，
+    /// 不是承认复核已通过。只有复核成功的回调才会推进到打短语那一步。
+    pub(in crate::workspace) fn advance_vault_reset(&mut self, cx: &mut gpui::Context<Self>) {
+        match self.vault_gate.reset_stage {
+            VaultResetStage::Warning => {
+                self.vault_gate.advance_vault_reset();
+                self.reauthenticate_for_vault_reset(cx);
+            }
+            VaultResetStage::Reauth => {
+                // 复核未完成：再点「继续」是重新发起复核，不是跳过它。
+                self.reauthenticate_for_vault_reset(cx);
+            }
+            VaultResetStage::Confirmation | VaultResetStage::Idle => {}
+        }
+        cx.notify();
+    }
+
+    /// 放弃重置流程。
+    pub(in crate::workspace) fn cancel_vault_reset(&mut self, cx: &mut gpui::Context<Self>) {
+        self.vault_gate.cancel_vault_reset();
+        cx.notify();
+    }
+
+    /// 处理重置弹层上的按键。
+    ///
+    /// 回车提交当前阶段的动作；其余按键走既有的输入处理，让 IME 合成、
+    /// 选区与删除都能用——确认短语那一屏要能逐字核对。
+    ///
+    /// 方向键与编辑快捷键必须走共享的文本输入处理：`handle_settings_input_key`
+    /// 只认 escape/enter/退格，方向键落到它那里就被吞掉，光标因此不动。
+    /// 顺序与门禁、应用锁一致，见 `handle_vault_gate_key` 与 `app_lock.rs`。
+    pub(in crate::workspace) fn handle_vault_reset_dialog_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if self.vault_gate.reset_stage == VaultResetStage::Idle {
+            return;
+        }
+        if self.defer_active_ime_key(&event.keystroke, window, cx) {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        match key {
+            "escape" => self.cancel_vault_reset(cx),
+            "enter" | "return" => match self.vault_gate.reset_stage {
+                VaultResetStage::Warning | VaultResetStage::Reauth => {
+                    self.advance_vault_reset(cx)
+                }
+                VaultResetStage::Confirmation => self.submit_vault_reset(cx),
+                VaultResetStage::Idle => {}
+            },
+            _ => {
+                if self.handle_active_text_input_edit_shortcut(&event.keystroke, cx)
+                    || self.handle_active_text_input_delete_selection(&event.keystroke, cx)
+                    || self.handle_active_text_input_navigation(&event.keystroke, cx)
+                {
+                } else {
+                    let _ = self.handle_settings_input_key(event, cx);
+                }
+            }
+        }
+    }
+
+    /// 身份层复核：重新走一次 Apple 登录。
+    ///
+    /// 复用既有的登录流程而不是另发明一套：登录桥接票据、Apple 凭据请求、
+    /// 会话落盘都在 `AccountState::run_sign_in` 里，重写一套等于绕过
+    /// 既有的一条路径。复用之后，登录成功签发的访问令牌就是服务端判定
+    /// 「刚刚重新认证过」的凭据。
+    ///
+    /// 登录失败时流程停在这一步：用户还没过身份层复核，不能继续打短语。
+    fn reauthenticate_for_vault_reset(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.signin_task.is_some() {
+            // 已有登录在途：不能叠发第二个 Apple 登录面板。
+            return;
+        }
+        let Some(state) = self.account.take() else {
+            // 账号状态缺失时拿不到登录配置，此时没法做身份层复核。
+            self.vault_gate.error = Some(
+                "settings_view.account.vault_reset_reauth_failed".to_string(),
+            );
+            return;
+        };
+        self.vault_gate.pending = true;
+        let task = cx.spawn(async move |weak, cx| {
+            let (state, outcome) = state.run_sign_in().await;
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.account = Some(state);
+                workspace.vault_gate.pending = false;
+                match outcome {
+                    crate::workspace::member::SignInOutcome::Success(_) => {
+                        // 复核通过：推进到打短语那一步。这里走状态机层的
+                        // 推进而不是工作区层的：工作区层在复核阶段会再发起
+                        // 一次复核，那样就成了自己等自己的死循环。
+                        workspace.vault_gate.advance_vault_reset();
+                    }
+                    _ => {
+                        // 复核没通过：流程停在这里，不推进。
+                        workspace.vault_gate.error = Some(
+                            "settings_view.account.vault_reset_reauth_failed".to_string(),
+                        );
+                    }
+                }
+                // 在途标记必须清：不清的话用户走完这一次复核后就再也发不起
+                // 登录，也发不起下一次复核——槽位一直被占着。
+                workspace.signin_task = None;
+                cx.notify();
+            });
+        });
+        self.signin_task = Some(task);
+    }
+
+    /// 执行重置：删云端、删本机、把状态置回未启用。
+    ///
+    /// 三道确认在到达这里之前已经全部走完：不可逆告知、身份层复核、
+    /// 手打确认短语。短语在本地先校验一次，服务端再校验一次。
+    ///
+    /// 清理顺序有讲究：**云端先删，本机后清**。反过来会出现「本机已清空、
+    /// 云端还在」的中途态——那时用户以为数据没了，实际上云端还有一份，
+    /// 而云端那一份已经再也解不开了。
+    pub(in crate::workspace) fn submit_vault_reset(&mut self, cx: &mut gpui::Context<Self>) {
+        if self.vault_gate.pending {
+            return;
+        }
+        // 校验前必须把聚焦中的草稿交回门禁状态：短语的副本只在焦点所在的
+        // 那一处存在，不交回就等于拿空串去比对。
+        self.commit_focused_vault_input();
+        if self.vault_gate.validate_reset_confirmation().is_err() {
+            cx.notify();
+            return;
+        }
+        let Some(version) = self.vault_status_ready().then_some(self.vault_gate.vault_version)
+        else {
+            // 没有服务端版本号就构造不出合法的 CAS 请求：不能凭猜测写版本。
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        let Some(user_id) = self.vault_user_id() else {
+            self.vault_gate.note_operation_failure();
+            cx.notify();
+            return;
+        };
+        self.vault_gate.pending = true;
+        self.vault_gate.error = None;
+        let task = cx.spawn(async move |weak, cx| {
+            let result = match vault_client() {
+                Some(client) => {
+                    let handle = e2ee_vault::runtime::spawn_delete_credentials(
+                        client,
+                        version,
+                        super::vault_gate::VAULT_RESET_CONFIRMATION,
+                    );
+                    e2ee_vault::runtime::flatten_join(handle.await)
+                }
+                None => Err(VaultError::Transport(anyhow::anyhow!(
+                    "无法构造 vault 客户端"
+                ))),
+            };
+            let _ = weak.update(cx, |workspace, cx| {
+                workspace.vault_gate.pending = false;
+                match result {
+                    Ok(_) => {
+                        workspace.purge_local_vault_after_reset(user_id, cx);
+                    }
+                    Err(error) => {
+                        workspace.vault_gate.error = Some(vault_reset_error_key(&error));
+                    }
+                }
+                cx.notify();
+            });
+        });
+        self.vault_gate_task = Some(task);
+    }
+
+    /// 清空本机的保险箱数据，并把 E2EE 状态置回未启用。
+    ///
+    /// 清理范围：本机 vault 记录文件与墓碑、钥匙串的数据密钥项与根密钥
+    /// 密文项。**令牌项保留**——身份层没有结束，重置的是加密层。
+    ///
+    /// 内存里的数据密钥由 vault 后端持有：把后端摘掉即可，随之丢掉
+    /// 那份密钥。`purge_all` 不记脏：本机已无任何可上传的内容，记脏会让
+    /// 同步空跑一轮，还可能把空的删除集发到云端。
+    fn purge_local_vault_after_reset(
+        &mut self,
+        user_id: VaultUserId,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        // 先清本机记录再摘后端：后端持有数据密钥的副本，摘掉它内存里的
+        // 那份密钥就没有别的持有者了；而清记录要经由后端，摘了就够不着。
+        if let Some(backend) = self.connection_store.vault_backend() {
+            if let Err(error) = backend.purge_all() {
+                // 记录删不掉时不能谎报成功：本机还有解不开的密文。
+                eprintln!("failed to purge the local vault records: {error:#}");
+                self.vault_gate.note_operation_failure();
+                return;
+            }
+        }
+        // 后端摘掉后本机不再持有数据密钥：内存里的那份随之消失。
+        if let Err(error) = self.connection_store.set_vault_backend(None) {
+            // 摘不掉后端时本机数据还在加密态，状态不能谎报成「未启用」。
+            eprintln!("failed to detach the vault backend after the reset: {error:#}");
+            self.vault_gate.note_operation_failure();
+            return;
+        }
+        // 内存里的主机列表也要清：记录文件删了，内存那份还在，界面上仍会
+        // 显示旧的主机，而下次保存会把它们按非加密格式写回磁盘——那正是
+        // 「已删除」与「明文重新落盘」互相矛盾。重新装载时已没有 vault
+        // 后端，装出来的是整文件里的内容，四类业务数据在迁移时已从整文件
+        // 剥掉，结果为空集。与登出清理同一条路径。
+        //
+        // 重载失败要当失败处理：内存里那份还在，而 vault 后端已经摘掉，
+        // 此时状态若报成「未启用」，用户以为数据没了，下一次保存却会把
+        // 它们明文写回磁盘。
+        match self.connection_store.reload_preserving_vault() {
+            Ok(store) => self.connection_store = store,
+            Err(error) => {
+                eprintln!("failed to reload the connections after the vault reset: {error:#}");
+                self.vault_gate.note_operation_failure();
+                return;
+            }
+        }
+        // 钥匙串三项全删：数据密钥、根密钥密文、密文 nonce。
+        let keychain = VaultKeychain::new();
+        if let Err(error) = keychain.clear(user_id) {
+            eprintln!("failed to clear the vault keychain after the reset: {error:#}");
+        }
+        // 状态置回未启用：服务端已没有凭据行，本机也没有可用的密钥。
+        self.vault_gate.status = Some(VaultStatus::NotInitialized);
+        self.vault_gate.vault_version = 0;
+        self.vault_gate.stage = VaultGateStage::RequireSetup;
+        self.vault_gate.cancel_vault_reset();
+        self.vault_gate.dialog = None;
+        self.push_vault_notification(
+            "settings_view.account.vault_reset_done",
+            oxideterm_notification_center::NotificationSeverity::Info,
+        );
+        cx.notify();
     }
 
     /// 清理当前账号在钥匙串里的加密列缓存。

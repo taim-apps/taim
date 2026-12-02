@@ -183,6 +183,7 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
     },
     Shortcuts,
     AppLockDialog,
+    VaultResetDialog,
     MermaidZoom,
     SubscriptionPaywall,
     SignInPrompt,
@@ -253,6 +254,7 @@ pub(super) enum DesktopPortal {
     NativeUpdateReleaseNotes,
     Shortcuts,
     AppLockDialog,
+    VaultResetDialog,
     MermaidZoom,
     SubscriptionPaywall,
     SignInPrompt,
@@ -331,6 +333,7 @@ impl ActiveWindowModalOwner {
             Self::NativeUpdateReleaseNotes { .. } => DesktopPortal::NativeUpdateReleaseNotes,
             Self::Shortcuts => DesktopPortal::Shortcuts,
             Self::AppLockDialog => DesktopPortal::AppLockDialog,
+            Self::VaultResetDialog => DesktopPortal::VaultResetDialog,
             Self::MermaidZoom => DesktopPortal::MermaidZoom,
             Self::SubscriptionPaywall => DesktopPortal::SubscriptionPaywall,
             Self::SignInPrompt => DesktopPortal::SignInPrompt,
@@ -402,6 +405,7 @@ impl ActiveWindowModalOwner {
             | Self::Onboarding
             | Self::Shortcuts
             | Self::AppLockDialog
+            | Self::VaultResetDialog
             | Self::MermaidZoom
             | Self::SubscriptionPaywall
             | Self::SignInPrompt => oxideterm_gpui_ui::motion::ExitPhase::Visible,
@@ -445,6 +449,7 @@ impl ActiveWindowModalOwner {
                 | Self::CommandPalette
                 | Self::Shortcuts
                 | Self::AppLockDialog
+                | Self::VaultResetDialog
                 | Self::Onboarding
         )
     }
@@ -519,6 +524,7 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) onboarding_open: bool,
     pub(in crate::workspace) shortcuts_open: bool,
     pub(in crate::workspace) app_lock_dialog_open: bool,
+    pub(in crate::workspace) vault_reset_open: bool,
     pub(in crate::workspace) mermaid_zoom_open: bool,
     pub(in crate::workspace) subscription_paywall_open: bool,
     pub(in crate::workspace) sign_in_prompt_open: bool,
@@ -728,6 +734,11 @@ impl ActiveWindowModalProjection {
         let app_lock_owner = self
             .app_lock_dialog_open
             .then_some(ActiveWindowModalOwner::AppLockDialog);
+        // 重置保险箱的弹层由门禁状态机的阶段决定：阶段非 Idle 就有一层模态
+        // 在上面，它要独占窗口键盘输入。
+        let vault_reset_owner = self
+            .vault_reset_open
+            .then_some(ActiveWindowModalOwner::VaultResetDialog);
         let mermaid_owner = self
             .mermaid_zoom_open
             .then_some(ActiveWindowModalOwner::MermaidZoom);
@@ -787,6 +798,7 @@ impl ActiveWindowModalProjection {
                 onboarding_owner,
                 shortcuts_owner,
                 app_lock_owner,
+                vault_reset_owner,
                 mermaid_owner,
                 subscription_paywall_owner,
                 sign_in_prompt_owner,
@@ -998,6 +1010,7 @@ impl WorkspaceApp {
                         .is_some_and(|tab| tab.kind == TabKind::Onboarding)),
             shortcuts_open: self.shortcuts_modal.open,
             app_lock_dialog_open: self.app_lock.dialog.is_some(),
+            vault_reset_open: self.vault_gate.reset_stage != vault_gate::VaultResetStage::Idle,
             mermaid_zoom_open: self.mermaid_zoom.as_ref().is_some_and(|state| {
                 self.window_registry
                     .handle_for_role(window_registry::WindowRole::Main)
@@ -1695,6 +1708,9 @@ impl WorkspaceApp {
             }
             ActiveWindowModalOwner::AppLockDialog => {
                 let _ = self.handle_app_lock_dialog_key(event, cx);
+            }
+            ActiveWindowModalOwner::VaultResetDialog => {
+                self.handle_vault_reset_dialog_key(event, window, cx);
             }
             ActiveWindowModalOwner::MermaidZoom => {
                 if event.keystroke.key.as_str() == "escape" {

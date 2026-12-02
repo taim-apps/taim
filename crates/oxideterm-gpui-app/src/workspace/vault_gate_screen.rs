@@ -323,6 +323,38 @@ impl super::WorkspaceApp {
                 matches!(stage, VaultGateStage::RequireSetup),
                 |actions| actions.child(self.render_vault_setup_prompt_dismissal(cx)),
             )
+            // 「忘记加密口令」只在解锁阶段给：那是用户忘了口令时的唯一出路。
+            // 设口令阶段没有这回事——用户还没设过口令。
+            .when(
+                matches!(stage, VaultGateStage::RequireUnlock),
+                |actions| actions.child(self.render_vault_forgot_passphrase(cx)),
+            )
+            .into_any_element()
+    }
+
+    /// 「忘记加密口令」出口。
+    ///
+    /// 口令忘了就没有找回这条路：真端到端加密下服务端没有可解密的材料。
+    /// 这个出口给的是**清空重建**——销毁现有保险箱，回到未启用状态。
+    ///
+    /// 它是文字链接而不是按钮：这是一条要走过三道确认的破坏性路径，
+    /// 摆在「解锁」旁边时不应该看起来和解锁一样重。
+    fn render_vault_forgot_passphrase(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .text_size(px(self.tokens.metrics.ui_text_xs))
+            .text_color(rgb(self.tokens.ui.text_muted))
+            .cursor_pointer()
+            .child(
+                self.i18n
+                    .t("settings_view.account.vault_forgot_passphrase"),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _event, _window, cx| {
+                    this.begin_vault_reset(cx);
+                    cx.stop_propagation();
+                }),
+            )
             .into_any_element()
     }
 

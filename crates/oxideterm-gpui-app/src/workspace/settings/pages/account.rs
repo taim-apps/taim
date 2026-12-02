@@ -585,6 +585,15 @@ impl WorkspaceApp {
             ));
         }
 
+        // 「重置保险箱」只在已启用时出现：保险箱没启用时没有可重置的东西，
+        // 给一个清空入口只会让人以为点下去有东西会被删。
+        //
+        // 入口独立成行而不是并进操作行：它是破坏性操作，与「改密」这种
+        // 可逆操作并排会让两个按钮的重量一样，用户容易误点。
+        if enabled {
+            rows.push(self.vault_reset_row(cx));
+        }
+
         self.settings_card("settings_view.account.vault_section_title", "", rows)
     }
 
@@ -730,6 +739,37 @@ impl WorkspaceApp {
             self.vault_gate.pending,
             move |this, _event, _window, cx| {
                 this.open_vault_dialog(dialog, cx);
+                cx.stop_propagation();
+            },
+            cx,
+        );
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(div().flex_none().child(button))
+            .into_any_element()
+    }
+
+    /// 「重置保险箱」的入口行。
+    ///
+    /// 破坏性入口独立成行并靠左：与「改密」这类可逆操作并排会让两个
+    /// 按钮的视觉重量一样，用户容易误点。形态复用既有的
+    /// `help_outline_button_with_disabled`，与同卡其它入口一致。
+    ///
+    /// 入口只在已启用时出现（见 `vault_card`）：没有保险箱可重置时，
+    /// 一个清空入口只会让人以为点下去有东西会被删。
+    fn vault_reset_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let button = self.help_outline_button_with_disabled(
+            self.i18n.t("settings_view.account.vault_reset").to_string(),
+            LucideIcon::AlertTriangle,
+            self.vault_gate.pending,
+            |this, _event, _window, cx| {
+                this.begin_vault_reset(cx);
                 cx.stop_propagation();
             },
             cx,

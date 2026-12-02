@@ -131,6 +131,19 @@ pub fn spawn_get_credentials(
     spawn(async move { client.get_credentials().await })
 }
 
+/// 在 Tokio 上清空保险箱（服务端销毁凭据与全部记录）。
+///
+/// `confirmation` 是协议字面量确认短语，由服务端再校验一次：客户端的
+/// 判断不可信。这条请求删除的是数据，故走不带响应体日志的路径。
+pub fn spawn_delete_credentials(
+    client: &'static VaultClient,
+    if_match: u32,
+    confirmation: &str,
+) -> tokio::task::JoinHandle<Result<VaultVersion, VaultError>> {
+    let confirmation = confirmation.to_string();
+    spawn(async move { client.delete_credentials(if_match, &confirmation).await })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,19 +158,54 @@ mod tests {
     #[test]
     fn http_entries_are_join_handles_not_bare_futures() {
         // 用函数指针钉住返回类型：签名里出现 `JoinHandle` 就不会有人把它
-        // 悄悄改回裸 future。
-        let _: fn(&'static VaultClient) -> tokio::task::JoinHandle<_> = spawn_vault_status;
-        let _: fn(&'static VaultClient, Zeroizing<String>) -> tokio::task::JoinHandle<_> =
+        // 悄悄改回裸 future。这几条绑定本身就是编译期断言——返回类型一旦
+        // 被改回裸 future，这里立刻编译不过。
+        let status: fn(&'static VaultClient) -> tokio::task::JoinHandle<_> = spawn_vault_status;
+        let initialize: fn(&'static VaultClient, Zeroizing<String>) -> tokio::task::JoinHandle<_> =
             spawn_initialize_vault;
-        let _: fn(&'static VaultClient, Zeroizing<String>) -> tokio::task::JoinHandle<_> =
+        let unlock: fn(&'static VaultClient, Zeroizing<String>) -> tokio::task::JoinHandle<_> =
             spawn_unlock_vault;
-        let _: fn(
+        let change_password: fn(
             &'static VaultClient,
             Zeroizing<String>,
             Zeroizing<String>,
             u32,
         ) -> tokio::task::JoinHandle<_> = spawn_change_password;
-        let _: fn(&'static VaultClient) -> tokio::task::JoinHandle<_> = spawn_get_credentials;
+        let get_credentials: fn(&'static VaultClient) -> tokio::task::JoinHandle<_> =
+            spawn_get_credentials;
+        let delete_credentials: fn(&'static VaultClient, u32, &str) -> tokio::task::JoinHandle<_> =
+            spawn_delete_credentials;
+
+        // 运行期证据：句柄是「已在 Tokio 上跑的任务」的句柄，调用方能
+        // 接管它并 await 出结果，输出原样传出。裸 future 没有这个句柄，
+        // 只能被就地 poll——那正是这一层要拦掉的用法。
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("build a current-thread runtime");
+        let handle = runtime.spawn(async { 7u32 });
+        let output = runtime
+            .block_on(handle)
+            .expect("the spawned task must complete");
+        assert_eq!(output, 7);
+
+        // 六个入口都必须还在：任何一个被删掉，上面的类型绑定就编译不过。
+        // 这里确认它们的运行期地址互不相同——地址重复说明某个入口被指向
+        // 了同一个实现，签名里的参数被悄悄吞掉了。
+        let mut addresses = vec![
+            status as usize,
+            initialize as usize,
+            unlock as usize,
+            change_password as usize,
+            get_credentials as usize,
+            delete_credentials as usize,
+        ];
+        addresses.sort_unstable();
+        addresses.dedup();
+        assert_eq!(
+            addresses.len(),
+            6,
+            "六个入口必须指向不同的实现:地址重复说明某个入口被指向了同一个函数"
+        );
     }
 
     #[test]

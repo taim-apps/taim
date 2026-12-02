@@ -129,6 +129,15 @@ pub struct VaultVersion {
     pub vault_version: u32,
 }
 
+/// 请求体:`DELETE /app-api/member/vault/credentials`。
+///
+/// 只带确认短语：重置不传任何密钥材料——服务端要删的就是那些材料。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultResetReq {
+    /// 用户手打的确认短语。协议字面量，不随界面语言变化。
+    pub confirmation: String,
+}
+
 /// 响应体:`GET /app-api/member/auth/vault-status`。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct VaultStatusResp {

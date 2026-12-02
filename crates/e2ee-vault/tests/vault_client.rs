@@ -395,3 +395,79 @@ async fn an_uninitialized_vault_surfaces_as_the_not_initialized_variant() {
         "未初始化必须落到 VaultNotInitialized,实际: {err:?}"
     );
 }
+
+#[tokio::test]
+async fn delete_credentials_issues_a_delete_with_a_bare_if_match_and_the_phrase() {
+    let (addr, captured) = spawn_mock_backend(vec![envelope(json!({"vault_version": 0}))]).await;
+    let client = vault_client_for(addr);
+
+    let version = client
+        .delete_credentials(6, "delete-all-my-data")
+        .await
+        .expect("delete_credentials must succeed");
+    assert_eq!(version.vault_version, 0);
+
+    let requests = captured.lock().expect("capture sink is not poisoned");
+    let request = &requests[0];
+    assert_eq!(request.method, "DELETE");
+    assert_eq!(request.path, "/app-api/member/vault/credentials");
+    // 裸整数:服务端用 `Integer` 解析,加引号会走类型转换失败变成 400。
+    assert_eq!(request.header("if-match"), Some("6"));
+
+    // 短语必须原样送达:服务端会自己再校验一次,客户端改写它等于让
+    // 服务端的复核校验比对的是另一个字符串。
+    let body: Value = serde_json::from_str(&request.body).expect("the body must be JSON");
+    assert_eq!(body["confirmation"], Value::String("delete-all-my-data".to_string()));
+}
+
+#[tokio::test]
+async fn a_reset_phrase_mismatch_surfaces_as_its_own_variant() {
+    let (addr, _captured) = spawn_mock_backend(vec![json!({
+        "code": 1_004_003_106,
+        "data": null,
+        "msg": "vault reset confirmation mismatch",
+        "success": false,
+    })
+    .to_string()])
+    .await;
+    let client = vault_client_for(addr);
+
+    let err = client
+        .delete_credentials(1, "delete-all-my-data")
+        .await
+        .expect_err("短语不一致必须报错");
+    assert!(
+        matches!(
+            err,
+            e2ee_vault::error::VaultError::ResetConfirmationMismatch(code)
+                if code == 1_004_003_106
+        ),
+        "短语不一致必须落到 ResetConfirmationMismatch,实际: {err:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_stale_session_on_reset_surfaces_as_the_reauth_variant() {
+    let (addr, _captured) = spawn_mock_backend(vec![json!({
+        "code": 1_004_003_107,
+        "data": null,
+        "msg": "vault reset requires fresh authentication",
+        "success": false,
+    })
+    .to_string()])
+    .await;
+    let client = vault_client_for(addr);
+
+    let err = client
+        .delete_credentials(1, "delete-all-my-data")
+        .await
+        .expect_err("会话不够新必须报错");
+    assert!(
+        matches!(
+            err,
+            e2ee_vault::error::VaultError::ResetReauthRequired(code)
+                if code == 1_004_003_107
+        ),
+        "会话不够新必须落到 ResetReauthRequired,实际: {err:?}"
+    );
+}

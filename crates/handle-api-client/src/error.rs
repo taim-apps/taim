@@ -46,6 +46,15 @@ pub const VAULT_CREDENTIALS_INVALID: i32 = 1_004_003_104;
 /// 与同段的另外五个码分开：它不是加密列自身的问题，而是「这个账号没有
 /// 云端写入资格」。调用方的处置是引导订阅，不是重新同步。
 pub const VAULT_SUBSCRIPTION_REQUIRED: i32 = 1_004_003_105;
+/// 重置保险箱时确认短语不匹配。
+///
+/// 与同段的另外几个码分开：它的处置是"改短语重新提交"，不是"重新同步"，
+/// 也不是"重新登录"。合并会让调用方走错分支。
+pub const VAULT_RESET_CONFIRMATION_MISMATCH: i32 = 1_004_003_106;
+/// 重置保险箱时身份层复核未通过：当前会话不是刚重新登录出来的。
+///
+/// 处置是"重新走一次登录"，与短语不匹配完全不同，两者必须分开。
+pub const VAULT_RESET_REAUTH_REQUIRED: i32 = 1_004_003_107;
 
 /// Apple-side validation codes. Enumerated rather than a range so a future
 /// fourth code does not silently flip onto the identity-token path.
@@ -67,6 +76,8 @@ fn is_vault_error(code: i32) -> bool {
             | VAULT_OP_UNSUPPORTED
             | VAULT_CREDENTIALS_INVALID
             | VAULT_SUBSCRIPTION_REQUIRED
+            | VAULT_RESET_CONFIRMATION_MISMATCH
+            | VAULT_RESET_REAUTH_REQUIRED
     )
 }
 
@@ -289,6 +300,8 @@ mod tests {
             VAULT_OP_UNSUPPORTED,
             VAULT_CREDENTIALS_INVALID,
             VAULT_SUBSCRIPTION_REQUIRED,
+            VAULT_RESET_CONFIRMATION_MISMATCH,
+            VAULT_RESET_REAUTH_REQUIRED,
         ] {
             let err = map_envelope(200, code, Some("vault"), "put_credentials");
             assert!(
@@ -326,9 +339,9 @@ mod tests {
     #[test]
     fn vault_code_range_boundaries_are_not_swept_in() {
         // 区间两端的相邻码不属于加密列,必须落回通用分支。
-        // 上界随新增码上移:`VAULT_SUBSCRIPTION_REQUIRED` 占了 `105`,
-        // 因此紧邻它的 `106` 才是区间外的码。
-        for code in [1_004_003_099, 1_004_003_106] {
+        // 上界随新增码上移:`VAULT_RESET_REAUTH_REQUIRED` 占了 `107`,
+        // 因此紧邻它的 `108` 才是区间外的码。
+        for code in [1_004_003_099, 1_004_003_108] {
             let err = map_envelope(200, code, Some("other"), "put_credentials");
             assert!(
                 matches!(err, ApiError::BackendRejected { code: c } if c == code),

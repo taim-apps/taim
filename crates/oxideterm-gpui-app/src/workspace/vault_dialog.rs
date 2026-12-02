@@ -24,7 +24,7 @@ use oxideterm_gpui_ui::{
 use super::new_connection::{
     SECRET_VISIBILITY_BUTTON_OFFSET, SECRET_VISIBILITY_BUTTON_SIZE, SECRET_VISIBILITY_ICON_SIZE,
 };
-use super::vault_gate::VaultDialog;
+use super::vault_gate::{VaultDialog, VaultResetStage};
 
 /// 对话框宽度。
 const VAULT_DIALOG_WIDTH: f32 = 460.0;
@@ -33,6 +33,10 @@ impl super::WorkspaceApp {
     /// 渲染设置页的加密口令对话框。
     ///
     /// 没有打开对话框时返回 `None`：调用方按"有对话框才盖一层"处理。
+    ///
+    /// 重置保险箱走**另一个**弹层：它是一串三道确认，不是一个表单。
+    /// 与口令对话框混在一起会让「设置口令」和「删掉全部数据」出现在
+    /// 同一个模态里，用户分不清自己在填什么。
     pub(in crate::workspace) fn render_vault_dialog(
         &self,
         cx: &mut Context<Self>,
@@ -269,7 +273,200 @@ impl super::WorkspaceApp {
             SettingsInput::VaultConfirmPassword => self.vault_gate.confirm_password.clone(),
             SettingsInput::VaultUnlockPassword => self.vault_gate.unlock_password.clone(),
             SettingsInput::VaultCurrentPassword => self.vault_gate.current_password.clone(),
+            SettingsInput::VaultResetConfirmation => self.vault_gate.reset_confirmation.clone(),
             _ => String::new(),
         }
+    }
+
+    /// 渲染重置保险箱的弹层。
+    ///
+    /// 三道确认分三屏，不合并成一屏：三道确认的作用就是让破坏性操作
+    /// 不能被一次点击完成，合并会让「随手点了确认」变成「随手点了三下」。
+    ///
+    /// 形态复用设置页的加密口令对话框：同一套卡片、同一套底部按钮。
+    pub(in crate::workspace) fn render_vault_reset_dialog(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let stage = self.vault_gate.reset_stage;
+        if stage == VaultResetStage::Idle {
+            return None;
+        }
+        let pending = self.vault_gate.pending;
+
+        let (title_key, body_key) = match stage {
+            VaultResetStage::Warning => (
+                "settings_view.account.vault_reset_warning_title",
+                "settings_view.account.vault_reset_warning_body",
+            ),
+            VaultResetStage::Reauth => (
+                "settings_view.account.vault_reset_reauth_title",
+                "settings_view.account.vault_reset_reauth_body",
+            ),
+            VaultResetStage::Confirmation => (
+                "settings_view.account.vault_reset_confirmation_title",
+                "settings_view.account.vault_reset_confirmation_body",
+            ),
+            VaultResetStage::Idle => return None,
+        };
+
+        let mut fields = div()
+            .px(px(24.0))
+            .py(px(18.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .w_full()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(self.i18n.t(body_key)),
+            );
+
+        if stage == VaultResetStage::Confirmation {
+            fields = fields.child(self.vault_reset_confirmation_field(cx));
+        }
+        fields = fields.when_some(self.vault_gate.error.clone(), |fields, error| {
+            fields.child(self.vault_gate_error_message(error))
+        });
+
+        // 确认短语那一步之外，按钮是「继续」；短语那一步是「清空重建」。
+        let (submit_key, is_destructive) = match stage {
+            VaultResetStage::Confirmation => (
+                "settings_view.account.vault_reset_confirm",
+                true,
+            ),
+            _ => ("settings_view.account.vault_reset_continue", false),
+        };
+
+        let form = dialog_content(&self.tokens)
+            .w(px(VAULT_DIALOG_WIDTH))
+            .max_w(relative(0.92))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                cx.stop_propagation();
+            })
+            .child(
+                dialog_header(&self.tokens)
+                    .child(dialog_title(&self.tokens, self.i18n.t(title_key))),
+            )
+            .child(fields)
+            .child(
+                dialog_footer(&self.tokens)
+                    .child(self.standard_footer_action_button(
+                        self.i18n.t("common.actions.cancel"),
+                        ButtonVariant::Outline,
+                        ConfirmDialogAction::Cancel,
+                        pending,
+                        |this, _event, _window, cx| this.cancel_vault_reset(cx),
+                        cx,
+                    ))
+                    .child(self.standard_footer_action_button(
+                        if pending {
+                            self.i18n.t("settings_view.account.vault_pending")
+                        } else {
+                            self.i18n.t(submit_key)
+                        },
+                        if is_destructive {
+                            ButtonVariant::Destructive
+                        } else {
+                            ButtonVariant::Default
+                        },
+                        ConfirmDialogAction::Confirm,
+                        pending,
+                        move |this, _event, _window, cx| {
+                            if is_destructive {
+                                this.submit_vault_reset(cx);
+                            } else {
+                                this.advance_vault_reset(cx);
+                            }
+                        },
+                        cx,
+                    )),
+            );
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .child(
+                    dismissible_dialog_backdrop().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _event, _window, cx| {
+                            this.cancel_vault_reset(cx);
+                            cx.stop_propagation();
+                        }),
+                    ),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(form),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// 重置流程里的确认短语输入框。
+    ///
+    /// 短语是**协议字面量**，明文显示且不进语言包：用户要能逐字核对
+    /// 自己打出来的东西，藏起来或翻译都会让这道确认失去意义。
+    fn vault_reset_confirmation_field(&self, cx: &mut Context<Self>) -> AnyElement {
+        let input = SettingsInput::VaultResetConfirmation;
+        let value = self.vault_dialog_input_value(input);
+        let focused = self.focused_settings_input == Some(input);
+        let display_value = if focused {
+            self.settings_input_draft.as_str()
+        } else {
+            value.as_str()
+        };
+        let target = WorkspaceImeTarget::Settings(input);
+        let control = self.text_input_with_workspace_ime(
+            target,
+            self.workspace_text_input(
+                target,
+                TextInputView {
+                    value: display_value,
+                    placeholder: super::vault_gate::VAULT_RESET_CONFIRMATION.to_string(),
+                    focused,
+                    caret_visible: self.input_caret.visible(),
+                    secret: false,
+                    selected_all: false,
+                    selected_range: self.ime_selected_range_for_target(target, cx),
+                    marked_text: self.marked_text_for_target(target, cx),
+                },
+            )
+            .w_full(),
+            move |this, cx| {
+                this.focus_settings_input(input, String::new(), cx);
+            },
+            cx,
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(
+                        self.i18n
+                            .t("settings_view.account.vault_reset_confirmation_label"),
+                    ),
+            )
+            .child(control)
+            .into_any_element()
     }
 }

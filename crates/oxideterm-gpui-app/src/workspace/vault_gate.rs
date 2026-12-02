@@ -47,6 +47,29 @@ pub(in crate::workspace) enum VaultGateStage {
     Failed,
 }
 
+/// 重置保险箱的确认阶段。
+///
+/// 三道确认各自是一个阶段，顺序固定：不可逆告知 → 身份层复核 → 手打
+/// 确认短语。合并成一个对话框会让用户在一屏之内连点三次，把三道确认
+/// 退化成一次点击。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum VaultResetStage {
+    /// 尚未开始重置流程。
+    Idle,
+    /// 第一道：不可逆告知。告知「云端与本机数据将被永久删除」。
+    Warning,
+    /// 第二道：身份层复核。重新走一次 Apple 登录（Face ID）。
+    Reauth,
+    /// 第三道：手打确认短语。
+    Confirmation,
+}
+
+/// 重置保险箱的确认短语。
+///
+/// **协议字面量**，客户端与服务端使用同一份，不随界面语言变化——它不是
+/// 文案而是协议的一部分。服务端会独立再校验一次：客户端的判断不可信。
+pub(in crate::workspace) const VAULT_RESET_CONFIRMATION: &str = "delete-all-my-data";
+
 /// 加密口令的强度下限。
 ///
 /// 与应用锁的 6 位不同：加密口令是数据密钥的唯一来源，失口令等于数据永久
@@ -100,6 +123,16 @@ pub(in crate::workspace) struct VaultGateState {
     /// 遮罩门禁与设置页共用同一批口令输入框，但两者的可见性由不同的
     /// 东西决定：遮罩由阶段驱动，设置页由这个对话框驱动。
     pub(in crate::workspace) dialog: Option<VaultDialog>,
+    /// 重置保险箱的当前阶段。
+    ///
+    /// 与 [`Self::dialog`] 分开：重置是一串阶段，不是一个对话框形态。
+    /// 解锁提示页与设置页都能发起重置，两处共用这一个阶段机。
+    pub(in crate::workspace) reset_stage: VaultResetStage,
+    /// 重置保险箱的确认短语输入。
+    ///
+    /// 短语本身不是秘密，但它是破坏性操作的最后一道闸门，关闭时清空：
+    /// 留在内存里等于让下一次误触少打一串字。
+    pub(in crate::workspace) reset_confirmation: String,
 }
 
 /// 设置页里的加密口令对话框。
@@ -132,6 +165,8 @@ impl Default for VaultGateState {
             visible_inputs: std::collections::HashSet::new(),
             dismiss_setup_prompt_checked: false,
             dialog: None,
+            reset_stage: VaultResetStage::Idle,
+            reset_confirmation: String::new(),
         }
     }
 }
@@ -228,6 +263,51 @@ impl VaultGateState {
     pub(in crate::workspace) fn validate_current_password(&mut self) -> Result<(), ()> {
         if self.current_password.is_empty() {
             self.error = Some("settings_view.account.vault_current_password_required".to_string());
+            return Err(());
+        }
+        self.error = None;
+        Ok(())
+    }
+
+    /// 开启重置流程：从不可逆告知开始。
+    ///
+    /// 从第一道确认起步而不是直接跳到打短语：三道确认少一道就可能被误触
+    /// 或被静默执行，见 `taim-doc/鉴权和用户数据加密/端到端加密/detail/重置保险箱.md` §4。
+    pub(in crate::workspace) fn begin_vault_reset(&mut self) {
+        self.reset_stage = VaultResetStage::Warning;
+        self.reset_confirmation.clear();
+        self.error = None;
+    }
+
+    /// 推进到下一道确认。
+    ///
+    /// 阶段只前进不后退：用户可以随时取消重来，但不能让阶段倒退把已经
+    /// 过的确认又过一遍。
+    pub(in crate::workspace) fn advance_vault_reset(&mut self) {
+        self.reset_stage = match self.reset_stage {
+            VaultResetStage::Warning => VaultResetStage::Reauth,
+            VaultResetStage::Reauth => VaultResetStage::Confirmation,
+            VaultResetStage::Confirmation | VaultResetStage::Idle => self.reset_stage,
+        };
+        self.error = None;
+    }
+
+    /// 结束重置流程，回到未开始状态。
+    ///
+    /// 确认短语一并清掉：留在内存里等于让下一次误触少打一串字。
+    pub(in crate::workspace) fn cancel_vault_reset(&mut self) {
+        self.reset_stage = VaultResetStage::Idle;
+        self.reset_confirmation.clear();
+        self.error = None;
+    }
+
+    /// 校验确认短语与协议字面量完全一致。
+    ///
+    /// 完全一致，不做大小写折叠也不去掉空白：短语的作用是让用户确认
+    /// 自己读到了那句话，折算过就不是那句话了。
+    pub(in crate::workspace) fn validate_reset_confirmation(&mut self) -> Result<(), ()> {
+        if self.reset_confirmation != VAULT_RESET_CONFIRMATION {
+            self.error = Some("settings_view.account.vault_reset_confirmation_mismatch".to_string());
             return Err(());
         }
         self.error = None;
@@ -351,5 +431,57 @@ mod tests {
             state.error.as_deref(),
             Some("settings_view.account.vault_unlock_failed")
         );
+    }
+
+    #[test]
+    fn the_reset_flow_walks_through_the_three_confirmations_in_order() {
+        // 三道确认的顺序是协议的一部分:不可逆告知 → 身份层复核 → 手打短语。
+        // 少了任何一道,破坏性操作就可能被误触或被静默执行。
+        let mut state = VaultGateState::default();
+        state.begin_vault_reset();
+        assert_eq!(state.reset_stage, VaultResetStage::Warning);
+
+        state.advance_vault_reset();
+        assert_eq!(state.reset_stage, VaultResetStage::Reauth);
+
+        state.advance_vault_reset();
+        assert_eq!(state.reset_stage, VaultResetStage::Confirmation);
+
+        // 短语阶段之后不得再往前推:没有第四道确认。
+        state.advance_vault_reset();
+        assert_eq!(state.reset_stage, VaultResetStage::Confirmation);
+    }
+
+    #[test]
+    fn only_the_exact_confirmation_phrase_is_accepted() {
+        // 短语是协议字面量,不是文案:大小写不同、多一个空格、少一个字符
+        // 都不算通过。折算过就不是用户读到的那句话了。
+        let mut state = VaultGateState::default();
+        state.reset_confirmation = "Delete-All-My-Data".to_string();
+        assert!(state.validate_reset_confirmation().is_err());
+        assert_eq!(
+            state.error.as_deref(),
+            Some("settings_view.account.vault_reset_confirmation_mismatch")
+        );
+
+        state.reset_confirmation = "delete-all-my-data ".to_string();
+        assert!(state.validate_reset_confirmation().is_err());
+
+        state.reset_confirmation = VAULT_RESET_CONFIRMATION.to_string();
+        assert!(state.validate_reset_confirmation().is_ok());
+        assert!(state.error.is_none());
+    }
+
+    #[test]
+    fn cancelling_the_reset_clears_the_confirmation_phrase() {
+        // 取消后短语必须消失:留着它等于让下一次误触少打一串字。
+        let mut state = VaultGateState::default();
+        state.begin_vault_reset();
+        state.reset_confirmation = VAULT_RESET_CONFIRMATION.to_string();
+
+        state.cancel_vault_reset();
+
+        assert_eq!(state.reset_stage, VaultResetStage::Idle);
+        assert!(state.reset_confirmation.is_empty());
     }
 }

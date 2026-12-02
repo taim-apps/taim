@@ -486,6 +486,7 @@ impl WorkspaceApp {
                 | SettingsInput::VaultConfirmPassword
                 | SettingsInput::VaultUnlockPassword
                 | SettingsInput::VaultCurrentPassword
+                | SettingsInput::VaultResetConfirmation
         );
         let cloud_sync_input = {
             // Cloud Sync 缺席时不存在同步表单输入,聚焦判定退化为只看保险库口令。
@@ -526,6 +527,7 @@ impl WorkspaceApp {
                     | SettingsInput::VaultConfirmPassword
                     | SettingsInput::VaultUnlockPassword
                     | SettingsInput::VaultCurrentPassword
+                    | SettingsInput::VaultResetConfirmation
             ) {
                 self.commit_focused_vault_input();
             } else if self.commit_focused_cloud_sync_input(previous_input, cx) {

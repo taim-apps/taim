@@ -82,6 +82,10 @@ impl WorkspaceApp {
                         | SettingsInput::AppLockConfirmPassword
                 )
             }),
+            Owner::VaultResetDialog => {
+                // 重置弹层只在确认短语那一屏有输入框，其余屏幕没有。
+                settings(|i| i == SettingsInput::VaultResetConfirmation)
+            }
             Owner::KeyboardInteractiveChallenge => self
                 .connections
                 .flow

@@ -44,6 +44,19 @@ pub enum VaultError {
     #[error("Session expired or missing (code {0})")]
     SessionExpired(i32),
 
+    /// 清空保险箱的确认短语与服务端约定不一致。
+    ///
+    /// 服务端不信任客户端的校验结果,故短语在服务端被再校验一次;不一致
+    /// 说明请求体被改动过,不是用户输错。
+    #[error("Vault reset confirmation phrase mismatch (code {0})")]
+    ResetConfirmationMismatch(i32),
+
+    /// 本次请求的会话令牌签发时间不够新,未通过身份层复核。
+    ///
+    /// 处置是重新走一次登录拿新令牌,不是重试同一个令牌。
+    #[error("Vault reset requires fresh authentication (code {0})")]
+    ResetReauthRequired(i32),
+
     /// 后端拒绝了请求,且业务码不属于加密列的五个已知码。
     #[error("Backend rejected the vault request (code {0})")]
     BackendRejected(i32),
@@ -90,7 +103,8 @@ impl From<handle_api_client::ApiError> for VaultError {
 fn map_vault_code(code: i32) -> VaultError {
     use handle_api_client::error::{
         VAULT_ALREADY_INITIALIZED, VAULT_CREDENTIALS_INVALID, VAULT_NOT_INITIALIZED,
-        VAULT_OP_UNSUPPORTED, VAULT_SUBSCRIPTION_REQUIRED, VAULT_VERSION_CONFLICT,
+        VAULT_OP_UNSUPPORTED, VAULT_RESET_CONFIRMATION_MISMATCH, VAULT_RESET_REAUTH_REQUIRED,
+        VAULT_SUBSCRIPTION_REQUIRED, VAULT_VERSION_CONFLICT,
     };
     match code {
         VAULT_NOT_INITIALIZED => VaultError::NotInitialized,
@@ -99,6 +113,8 @@ fn map_vault_code(code: i32) -> VaultError {
         VAULT_OP_UNSUPPORTED => VaultError::OpUnsupported(code),
         VAULT_CREDENTIALS_INVALID => VaultError::CredentialsInvalid(code),
         VAULT_SUBSCRIPTION_REQUIRED => VaultError::SubscriptionRequired(code),
+        VAULT_RESET_CONFIRMATION_MISMATCH => VaultError::ResetConfirmationMismatch(code),
+        VAULT_RESET_REAUTH_REQUIRED => VaultError::ResetReauthRequired(code),
         // 401 走会话失效分支:调用方要重新登录,不是重试加密列操作。
         handle_api_client::error::UNAUTHORIZED => VaultError::SessionExpired(code),
         _ => VaultError::BackendRejected(code),
@@ -139,6 +155,22 @@ mod tests {
         assert!(matches!(
             map_vault_code(VAULT_SUBSCRIPTION_REQUIRED),
             VaultError::SubscriptionRequired(_)
+        ));
+    }
+
+    #[test]
+    fn reset_codes_map_to_their_own_variants() {
+        use handle_api_client::error::{
+            VAULT_RESET_CONFIRMATION_MISMATCH, VAULT_RESET_REAUTH_REQUIRED,
+        };
+        // 确认短语错与版本冲突必须可区分：前者是请求体被改，后者是并发改动。
+        assert!(matches!(
+            map_vault_code(VAULT_RESET_CONFIRMATION_MISMATCH),
+            VaultError::ResetConfirmationMismatch(_)
+        ));
+        assert!(matches!(
+            map_vault_code(VAULT_RESET_REAUTH_REQUIRED),
+            VaultError::ResetReauthRequired(_)
         ));
     }
 
