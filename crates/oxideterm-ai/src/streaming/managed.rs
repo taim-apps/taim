@@ -73,10 +73,14 @@ pub(crate) fn managed_envelope_error(
 /// 未登录的错误码是全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`）。
 /// 后端把它放在 `CommonResult` 信封的 `code` 字段里，HTTP 状态仍是 200。
 ///
+/// 传入的是**托管错误串**（`cloud_gateway:<code>`），不是响应体：调用方拿到的
+/// 已经是编码后的错误串，再按信封解析会得到「不是后端错误」的结论，未登录
+/// 于是永远进不了续期分支。
+///
 /// 只认托管错误串：provider 的错误体是 provider 自己的形态，它自带的 401
 /// 不代表会话失效——那是 provider 侧的凭据问题，重试没有意义。
 pub(crate) fn is_not_logged_in_code(error: &str) -> bool {
-    gateway_error_code(error) == Some(401)
+    crate::gateway_error::is_not_logged_in(error)
 }
 
 /// 托管路径换一次会话令牌。

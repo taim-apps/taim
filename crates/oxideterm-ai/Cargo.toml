@@ -79,6 +79,10 @@ zstd = "0.13"
 uuid = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
+# 托管路径的续期重发用例需要一个续期器替身：它要实现
+# `handle_api_client::SessionRenewer`，并注册进进程期槽位。
+async-trait.workspace = true
+handle-api-client = { path = "../handle-api-client" }
 tempfile = "3.23"
 
 [target.'cfg(windows)'.dependencies]

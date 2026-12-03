@@ -85,6 +85,11 @@ impl From<handle_api_client::ApiError> for VaultError {
             | External::SessionExpired { code }
             | External::BackendRejected { code }
             | External::VaultError { code } => map_vault_code(code),
+            // 续期的可恢复失败不是会话失效：降级成 `SessionExpired` 会让工作区
+            // 清会话并弹登录引导，而网络抖动时重新登录依然失败。
+            External::RenewalRetryable { source } => {
+                VaultError::Transport(anyhow::anyhow!("session renewal failed: {source:#}"))
+            }
             External::Transport { context, source } => {
                 // 上游的 `source` 已是 `anyhow::Error`,重新包一层让上下文链读起来干净。
                 VaultError::Transport(anyhow::anyhow!("{context}: {source:#}"))

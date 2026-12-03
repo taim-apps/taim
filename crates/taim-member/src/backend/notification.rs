@@ -364,7 +364,13 @@ impl NotificationChannel {
                     )));
                     match self.force_renew().await {
                         Ok(_) => {}
-                        Err(_) => {
+                        Err(handle_api_client::RenewError::Retryable) => {
+                            // 可重试的续期失败：令牌可能只是暂时换不出来。
+                            // 引导登录是误打扰——用户被要求重新登录，重新登录后
+                            // 紧接着的那次握手同样会失败，而真正的原因（网络抖动）
+                            // 没有被处理。退避后重连即可。
+                        }
+                        Err(handle_api_client::RenewError::Fatal) => {
                             // 不可重试：登录已不可恢复，走登录引导。
                             let _ = sink.send(NotificationEvent::SessionExpired);
                             return;
@@ -407,15 +413,22 @@ impl NotificationChannel {
     /// 不用「按需续期」：服务端已经明说令牌无效，这时再判断「是否临近过期」
     /// 会跳过续期，等于放弃这次重连。
     ///
+    /// 返回值带**分级**：可重试的失败（网络抖动、超时、服务端 5xx）与不可重试的
+    /// 失败（刷新令牌失效）后果相反——后者要引导登录，前者退避重连即可。
+    /// 把可重试的失败当成成功会让通道拿着仍然失效的令牌反复重连。
+    ///
     /// 没有续期器时按「不可重试」处理：通道自己换不了令牌，让上层走登录
     /// 引导比在这里反复退避重连更直接。
-    async fn force_renew(&self) -> Result<(), crate::error::TaimMemberError> {
+    async fn force_renew(&self) -> Result<(), handle_api_client::RenewError> {
         let Some(renewal) = self.renewal.as_ref() else {
-            return Err(crate::error::TaimMemberError::Other(anyhow::anyhow!(
-                "the notification channel has no session renewer"
-            )));
+            return Err(handle_api_client::RenewError::Fatal);
         };
-        renewal.force_renew_now().await.map(|_| ())
+        match renewal.force_renew_now().await {
+            Ok(true) => Ok(()),
+            // 可重试的失败：不能当成成功。
+            Ok(false) => Err(handle_api_client::RenewError::Retryable),
+            Err(_) => Err(handle_api_client::RenewError::Fatal),
+        }
     }
 
     /// 建立连接。

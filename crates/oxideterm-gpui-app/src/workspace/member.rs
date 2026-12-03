@@ -297,6 +297,12 @@ fn map_error(err: &TaimMemberError) -> SignInOutcome {
         TaimMemberError::Timeout(_) => SignInOutcome::Timeout,
         TaimMemberError::IdentityTokenRejected(_) => SignInOutcome::IdentityTokenRejected,
         TaimMemberError::SessionExpired(_) => SignInOutcome::BackendRejected,
+        // 续期的可恢复失败是网络类问题：按通用失败上报，不走「后端拒绝」。
+        // 它更不能走会话失效——那会让工作区清会话并弹登录引导，而网络抖动时
+        // 重新登录依然失败。
+        TaimMemberError::RenewalRetryable(error) => {
+            SignInOutcome::Other(format!("{error:#}"))
+        }
         TaimMemberError::BackendRejected(_) => SignInOutcome::BackendRejected,
         TaimMemberError::Misconfigured(_) => SignInOutcome::Misconfigured,
         TaimMemberError::Platform(_) => SignInOutcome::Platform,

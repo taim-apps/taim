@@ -161,7 +161,12 @@ impl SessionRenewer for SessionRenewal {
     async fn renew(&self) -> Result<(), RenewError> {
         match self.renew_now().await {
             // 续期成功，或者本来就不需要续期：都算「令牌现在是好的」。
-            Ok(_) => Ok(()),
+            Ok(true) => Ok(()),
+            // 可重试的失败（网络抖动、超时、服务端 5xx）：不能当成成功。
+            // 当成成功会让调用方带着一个仍然失效的令牌去重放，重放再被拒一次，
+            // 于是每一次网络抖动都被放大成「必须重新登录」。
+            Ok(false) => Err(RenewError::Retryable),
+            // 刷新令牌失效或没有刷新令牌：重试一万次也是同一结果。
             Err(_) => Err(RenewError::Fatal),
         }
     }
@@ -320,6 +325,130 @@ mod tests {
         let mut config = TaimMemberConfig::for_env(base_config::TaimEnv::Prod).expect("config resolves");
         config.api.backend_base_url = base.to_string();
         (client, config)
+    }
+
+    /// 起一个只应答一次指定响应体的最小 HTTP 服务。
+    ///
+    /// 续期分级用例要区分的是「刷新端点回了什么」：回 400/401 的刷新令牌无效
+    /// 不可重试，回 5xx 的服务端故障可重试。两者都必须从服务端侧产生，
+    /// 不能由测试替身直接构造 `RenewError`——那样测的是替身而不是分级逻辑。
+    async fn serve_one_response(
+        response: String,
+    ) -> (String, tokio::task::JoinHandle<usize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind an ephemeral port");
+        let addr = listener.local_addr().expect("read the bound address");
+        let handle = tokio::spawn(async move {
+            let mut count = 0usize;
+            loop {
+                let accepted =
+                    match tokio::time::timeout(Duration::from_millis(500), listener.accept()).await {
+                        Ok(Ok((stream, _))) => stream,
+                        Ok(Err(_)) => break,
+                        Err(_) => break,
+                    };
+                let mut stream = accepted;
+                count += 1;
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = stream.read(&mut buf).await.expect("read the request head");
+                    if n == 0 {
+                        break;
+                    }
+                    if String::from_utf8_lossy(&buf[..n]).contains("\r\n\r\n") {
+                        break;
+                    }
+                }
+                let _ = stream.write_all(response.as_bytes()).await;
+                let _ = stream.flush().await;
+                // 只应答一次：分级用例只关心这一次续期的结果。
+                break;
+            }
+            count
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    /// 装一份「临近过期、带刷新令牌」的会话。
+    ///
+    /// 临近过期是必需的：会话新鲜时续期会被跳过，测不到刷新端点的响应。
+    fn install_expiring_session() {
+        let blob = token_store::SessionBlob {
+            token: zeroize::Zeroizing::new("stale-access-token".into()),
+            refresh_token: Some(zeroize::Zeroizing::new("refresh-token".into())),
+            expires_at: Utc::now() + ChronoDuration::minutes(10),
+            issued_at: Utc::now(),
+            tenant_id: 162,
+        };
+        let _ = token_store::install_session(&blob);
+    }
+
+    /// 服务端故障（5xx）必须报成可重试，不能报成「未登录」。
+    ///
+    /// 拦截的具体错误：续期失败被当成不可重试，调用方一律引导登录。服务端
+    /// 抖动时重新登录依然失败，而真正的原因（服务端故障）没有被处理——
+    /// 用户被拉去重新登录却解决不了问题。
+    ///
+    /// 断言落在**错误级别**上：与下面那条用例的输入不同、结论必须相反。
+    #[tokio::test]
+    async fn a_server_side_failure_is_reported_as_retryable() {
+        let _guard = session_lock().lock().await;
+        install_expiring_session();
+
+        let body = serde_json::json!({"code": 500, "msg": "internal error", "data": null})
+            .to_string();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len(),
+        );
+        let (base, server) = serve_one_response(response).await;
+        let (client, config) = mock_client_and_config(&base);
+        let renewal = SessionRenewal::new(client, config);
+
+        let outcome = renewal.renew().await;
+
+        assert_eq!(
+            outcome,
+            Err(RenewError::Retryable),
+            "服务端故障必须报成可重试：被当成不可重试时用户会被引去重新登录，\
+             而重新登录后同样的请求依然失败"
+        );
+        let _ = server.await.expect("server task must finish");
+        let _ = token_store::clear();
+    }
+
+    /// 刷新令牌无效（业务码 400）必须报成不可重试。
+    ///
+    /// 拦截的具体错误：刷新令牌已失效被当成可重试，调用方不再引导登录，
+    /// 用户被留在一个永远好不了的会话里反复失败。
+    ///
+    /// 判据是服务端业务码，不是 HTTP 状态：后端对「无效的刷新令牌」回的就是
+    /// 400，而响应体的 HTTP 状态仍是 200。
+    #[tokio::test]
+    async fn an_invalid_refresh_token_is_reported_as_fatal() {
+        let _guard = session_lock().lock().await;
+        install_expiring_session();
+
+        let body =
+            serde_json::json!({"code": 400, "msg": "无效的刷新令牌", "data": null}).to_string();
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len(),
+        );
+        let (base, server) = serve_one_response(response).await;
+        let (client, config) = mock_client_and_config(&base);
+        let renewal = SessionRenewal::new(client, config);
+
+        let outcome = renewal.renew().await;
+
+        assert_eq!(
+            outcome,
+            Err(RenewError::Fatal),
+            "刷新令牌无效必须报成不可重试：当成可重试时用户永远等不到登录引导"
+        );
+        let _ = server.await.expect("server task must finish");
+        let _ = token_store::clear();
     }
 
     #[tokio::test]

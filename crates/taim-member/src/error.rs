@@ -25,6 +25,13 @@ pub enum TaimMemberError {
     #[error("Session expired or missing (code {0})")]
     SessionExpired(i32),
 
+    /// 续期失败，但失败是**可恢复**的：网络抖动、超时、服务端 5xx。
+    ///
+    /// 它与 [`TaimMemberError::SessionExpired`] 必须分开：后者意味着刷新令牌
+    /// 本身失效，调用方要清会话走登录引导；前者重试即可，引导登录是误打扰。
+    #[error("Session renewal failed but is retryable: {0:#}")]
+    RenewalRetryable(#[source] anyhow::Error),
+
     #[error("Login bridge expired before session was delivered")]
     BridgeExpired,
 
@@ -48,6 +55,11 @@ impl From<handle_api_client::ApiError> for TaimMemberError {
         match err {
             External::IdentityTokenRejected { code } => TaimMemberError::IdentityTokenRejected(code),
             External::SessionExpired { code } => TaimMemberError::SessionExpired(code),
+            // 续期的可恢复失败不是会话失效：降级成 `SessionExpired` 会让工作区
+            // 清会话并弹登录引导，而网络抖动时重新登录依然失败。
+            External::RenewalRetryable { source } => {
+                TaimMemberError::RenewalRetryable(anyhow::anyhow!("{source:#}"))
+            }
             External::BackendRejected { code } => TaimMemberError::BackendRejected(code),
             // 加密列的错误码由 `e2ee-vault` 自己的错误类型承接。会员登录链路
             // 不会调加密列端点,这里的码值只是"后端拒绝"的一种,不需要细分。

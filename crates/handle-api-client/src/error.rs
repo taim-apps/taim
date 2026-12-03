@@ -98,6 +98,18 @@ pub enum ApiError {
     #[error("Backend rejected the request (code {code})")]
     BackendRejected { code: i32 },
 
+    /// 续期失败，但失败是**可恢复**的：网络抖动、超时、服务端 5xx。
+    ///
+    /// 它与 [`ApiError::SessionExpired`] 必须分开：后者意味着刷新令牌本身失效，
+    /// 调用方要清会话走登录引导；前者重试即可，引导登录是误打扰——用户被要求
+    /// 重新登录，重新登录后紧接着的那次请求同样会失败，而真正的原因（网络不通）
+    /// 没有被处理。
+    #[error("Session renewal failed but is retryable: {source}")]
+    RenewalRetryable {
+        #[source]
+        source: anyhow::Error,
+    },
+
     /// E2EE 加密列端点拒绝了请求。码值保留在变体里,由调用方决定是"重新同步"
     /// 还是"提示用户"——同一个码在不同上下文里的处置并不相同。
     #[error("Vault request rejected (code {code})")]

@@ -22,3 +22,7 @@ include!("ai/model_selector.rs");
 include!("ai/actions.rs");
 include!("ai/helpers.rs");
 include!("ai/terminal_inline.rs");
+
+#[cfg(test)]
+#[path = "ai/failure_action_tests.rs"]
+mod failure_action_tests;

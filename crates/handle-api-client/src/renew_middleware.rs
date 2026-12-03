@@ -61,7 +61,16 @@ impl Middleware for SessionRenewMiddleware {
         }
         // 续期失败就是续期失败：把未授权原样交回调用方，它会走登录引导。
         // 吞掉错误并重放只会让用户多等一次往返后看到同样的结果。
-        if self.renewer.renew().await.is_err() {
+        //
+        // 但两级失败的后果相反：不可恢复的（刷新令牌失效）确实要引导登录，
+        // 可恢复的（网络抖动、超时、服务端 5xx）引导登录是误打扰——用户被要求
+        // 重新登录，重新登录后紧接着的那次请求同样会失败，而真正的原因
+        // （网络不通）没有被处理。可恢复的这一级挂上标记，调用方据此分流。
+        let mut response = response;
+        if let Err(error) = self.renewer.renew().await {
+            if error.is_retryable() {
+                response.extensions_mut().insert(crate::renew::RenewalRetryable);
+            }
             return Ok(response);
         }
         // 重放前必须换掉 Authorization 头：`AuthHeaderMiddleware` 只在请求没带
@@ -105,6 +114,14 @@ mod tests {
             Arc::new(Self {
                 renewals: AtomicUsize::new(0),
                 outcome: Err(crate::renew::RenewError::Fatal),
+            })
+        }
+
+        /// 可重试的续期失败：网络抖动、超时、服务端 5xx。
+        fn failing_retryably() -> Arc<Self> {
+            Arc::new(Self {
+                renewals: AtomicUsize::new(0),
+                outcome: Err(crate::renew::RenewError::Retryable),
             })
         }
     }
@@ -370,6 +387,69 @@ mod tests {
             renewer.renewals.load(Ordering::SeqCst),
             1,
             "未授权必须尝试续期一次"
+        );
+
+        let heads = server.await.expect("the mock server finishes");
+        assert_eq!(heads.len(), 1, "续期失败时不得重放请求");
+    }
+
+    /// 可恢复的续期失败必须被标出来，让调用方能区分「重新登录」与「稍后重试」。
+    ///
+    /// 拦截的具体错误：裸中间件客户端只有响应可交回，两级续期失败长得一模一样，
+    /// 调用方于是把网络抖动也当成「未登录」，把用户拉去重新登录——重新登录后
+    /// 紧接着的那次请求同样会失败，而真正的原因（网络不通）没有被处理。
+    ///
+    /// 断言：可重试的失败在响应上带标记；不可重试的那条（上一条用例）不带。
+    #[tokio::test]
+    async fn a_retryable_renewal_failure_is_marked_on_the_response() {
+        let (base, server) = serve_unauthorized_then_ok().await;
+        let renewer = CountingRenewer::failing_retryably();
+        let client = client_with(renewer.clone());
+
+        let response = client
+            .get(format!("{base}/models"))
+            .send()
+            .await
+            .expect("the request completes");
+
+        assert_eq!(
+            response.status().as_u16(),
+            401,
+            "续期失败时未授权必须原样交回调用方"
+        );
+        assert!(
+            crate::renew::RenewalRetryable::is_marked(&response),
+            "可恢复的续期失败必须被标记，调用方据此不得引导登录"
+        );
+
+        let heads = server.await.expect("the mock server finishes");
+        assert_eq!(heads.len(), 1, "续期失败时不得重放请求");
+    }
+
+    /// 不可恢复的续期失败**不得**带可重试标记。
+    ///
+    /// 拦截的具体错误：标记挂反了，不可恢复的失败被当成「稍后重试」，
+    /// 调用方不再引导登录，用户被留在一个永远好不了的会话里反复失败。
+    #[tokio::test]
+    async fn a_fatal_renewal_failure_is_not_marked_as_retryable() {
+        let (base, server) = serve_unauthorized_then_ok().await;
+        let renewer = CountingRenewer::failing();
+        let client = client_with(renewer.clone());
+
+        let response = client
+            .get(format!("{base}/models"))
+            .send()
+            .await
+            .expect("the request completes");
+
+        assert_eq!(
+            response.status().as_u16(),
+            401,
+            "续期失败时未授权必须原样交回调用方"
+        );
+        assert!(
+            !crate::renew::RenewalRetryable::is_marked(&response),
+            "刷新令牌失效必须按「未登录」处理，不得被标成可重试"
         );
 
         let heads = server.await.expect("the mock server finishes");

@@ -10,7 +10,7 @@ use crate::streaming::{
 };
 use crate::{AiPolicySafetyMode, AiToolChoice, AiToolUsePolicy};
 
-fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
+pub(crate) fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
     AiChatStreamConfig {
         api_protocol: crate::AiApiProtocol::default(),
         image_input: Default::default(),
@@ -45,7 +45,7 @@ fn test_stream_config(provider_type: &str) -> AiChatStreamConfig {
     }
 }
 
-fn chat_message(id: &str, role: AiChatRole, content: &str) -> AiChatMessage {
+pub(crate) fn chat_message(id: &str, role: AiChatRole, content: &str) -> AiChatMessage {
     AiChatMessage {
         id: id.to_string(),
         role,
@@ -2442,6 +2442,9 @@ mod responses;
 
 #[path = "managed_tests.rs"]
 mod managed;
+
+#[path = "protocol_family_tests.rs"]
+mod protocol_family;
 
 #[test]
 fn provider_token_limits_are_not_reported_as_completed_turns() {

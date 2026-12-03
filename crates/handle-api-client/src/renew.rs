@@ -48,6 +48,25 @@ pub trait SessionRenewer: Send + Sync {
 /// 续期钩子的共享句柄。
 pub type SharedSessionRenewer = Arc<dyn SessionRenewer>;
 
+/// 裸中间件客户端上「续期失败但可重试」的标记。
+///
+/// 裸中间件客户端只能交回一个 `reqwest::Response`，没有错误类型可分流。
+/// 它把标记挂在响应的扩展里：调用方读到 401 时据此知道这次失败是**可恢复**的
+/// （网络抖动、超时、服务端 5xx），按可重试处理，不得引导登录——网络不通时
+/// 重新登录依然失败，而真正的原因没有被处理。
+///
+/// 不可恢复的续期失败不挂这个标记：它仍是「必须重新登录」的会话失效，
+/// 调用方按原有的未授权处理。
+#[derive(Debug, Clone, Copy)]
+pub struct RenewalRetryable;
+
+impl RenewalRetryable {
+    /// 响应是否带着「续期失败但可重试」的标记。
+    pub fn is_marked(response: &reqwest::Response) -> bool {
+        response.extensions().get::<Self>().is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

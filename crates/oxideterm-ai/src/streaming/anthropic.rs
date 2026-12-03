@@ -58,9 +58,49 @@ pub(crate) async fn stream_anthropic_completion(
     .await?;
     // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，不会产生任何 SSE 帧；
     // 不问一次信封就会退化成"流被中断"，用户看不到真正的失败原因。
+    //
+    // 未登录时换一次令牌再重发一次：与 OpenAI 兼容、Responses 两个协议族对齐，
+    // 否则同一次会话失效在这四个协议族上的结果不同——前两个能救回来，
+    // Anthropic 直接产出「未登录」。
+    //
+    // 续期与重发各只做一次，不循环：重发后仍未登录说明续期没能解决令牌失效，
+    // 再放行只会把同一个错误反复放大。
     if let StreamParseResult::Empty { raw } = &result
         && let Some(error) = super::managed::managed_envelope_error(&config, raw)
     {
+        if super::managed::is_not_logged_in_code(&error) {
+            super::managed::renew_managed_session().await;
+            let retried = anthropic_stream_request(&client, &url, &config, &body, api_key)
+                .send()
+                .await
+                .map_err(|error| anyhow::Error::new(error.without_url()))?;
+            if !retried.status().is_success() {
+                super::retry::check_transient_response(&retried)?;
+                let status = retried.status().as_u16();
+                let error_text = retried.text().await.unwrap_or_default();
+                return Err(anyhow!(super::managed::managed_error_text(
+                    &config,
+                    &error_text,
+                    parse_anthropic_error(status, &error_text),
+                )));
+            }
+            let mut retried_accumulator = AnthropicToolAccumulator::default();
+            let retried_result = stream_sse_response(retried, &events, |line| {
+                parse_anthropic_data_line_with_accumulator(line, &mut retried_accumulator)
+            })
+            .await?;
+            // 重发后仍是后端错误：按该错误返回（未登录时就是未登录）。
+            if let StreamParseResult::Empty { raw } = &retried_result
+                && let Some(error) = super::managed::managed_envelope_error(&config, raw)
+            {
+                return Err(anyhow!(error));
+            }
+            if !matches!(retried_result, StreamParseResult::Done) {
+                return Err(anyhow!("ai_stream_interrupted"));
+            }
+            let _ = events.send(AiStreamEvent::Done);
+            return Ok(());
+        }
         return Err(anyhow!(error));
     }
     if !matches!(result, StreamParseResult::Done) {

@@ -515,6 +515,11 @@ impl ApiClient {
     ///
     /// 只重放一次：重放后仍是未授权说明续期没能解决令牌失效，再放行只会把
     /// 同一个错误反复放大。
+    ///
+    /// 续期失败按两级分流：不可恢复的（刷新令牌失效）产出 `SessionExpired`，
+    /// 调用方据此清会话走登录引导；可恢复的（网络抖动、超时、服务端 5xx）产出
+    /// `RenewalRetryable`，调用方按可重试处理，不得引导登录——网络不通时
+    /// 重新登录依然失败，而真正的原因没有被处理。
     async fn renew_and_replay<'a, T, F, Fut>(
         &'a self,
         send: F,
@@ -532,9 +537,14 @@ impl ApiClient {
                 code: crate::error::UNAUTHORIZED,
             });
         };
-        if renewer.renew().await.is_err() {
-            return Err(ApiError::SessionExpired {
-                code: crate::error::UNAUTHORIZED,
+        if let Err(error) = renewer.renew().await {
+            return Err(match error {
+                crate::renew::RenewError::Retryable => ApiError::RenewalRetryable {
+                    source: anyhow::anyhow!("session renewal failed: {error:?}"),
+                },
+                crate::renew::RenewError::Fatal => ApiError::SessionExpired {
+                    code: crate::error::UNAUTHORIZED,
+                },
             });
         }
         let response = send()
@@ -567,6 +577,7 @@ impl ApiError {
     fn with_context(self, context: String) -> Self {
         match self {
             ApiError::Transport { source, .. } => ApiError::Transport { context, source },
+            ApiError::RenewalRetryable { source } => ApiError::RenewalRetryable { source },
             other => other,
         }
     }
@@ -1048,6 +1059,88 @@ mod tests {
         assert!(
             result.is_err(),
             "续期失败必须把错误交给调用方,不能吞掉"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "续期只应尝试一次");
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            1,
+            "续期失败不得重放请求,实际请求数: {}",
+            heads.len()
+        );
+    }
+
+    /// 可恢复的续期失败（网络抖动、超时、服务端 5xx）不得被报成会话失效。
+    ///
+    /// 拦截的具体错误：续期失败一律产出 `SessionExpired`，工作区据此清会话并
+    /// 弹登录引导。网络不通时重新登录依然失败，而真正的原因没有被处理——
+    /// 用户被拉去重新登录却解决不了问题。
+    ///
+    /// 断言落在**错误类别**上：产出「未登录」的那一类与下面那条用例产出的是
+    /// 不同变体，两条用例的输入不同（可重试 / 不可重试），结论必须相反。
+    #[tokio::test]
+    async fn a_retryable_renewal_failure_is_not_reported_as_a_session_expiry() {
+        let (base, server) = serve_responses(vec![r#"{"code":401,"msg":"expired"}"#.to_string()])
+            .await;
+        let client = test_client();
+        let calls = Arc::new(AtomicUsize::new(0));
+        client.set_session_renewer(Arc::new(CountingRenewer {
+            calls: calls.clone(),
+            outcome: RenewOutcome::Err(RenewError::Retryable),
+        }));
+
+        let result = client
+            .get_json_with_decode::<serde_json::Value>(&format!("{base}/member/user/get"), None, "fetch")
+            .await;
+
+        let error = result.expect_err("可重试的续期失败必须把错误交给调用方");
+        assert!(
+            matches!(error, ApiError::RenewalRetryable { .. }),
+            "可恢复的续期失败必须落在可重试类别,不能报成会话失效,实际: {error}"
+        );
+        assert!(
+            !matches!(error, ApiError::SessionExpired { .. }),
+            "可恢复的续期失败不得产出「未登录」,实际: {error}"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "续期只应尝试一次");
+        let heads = server.await.expect("server task must finish");
+        assert_eq!(
+            heads.len(),
+            1,
+            "续期失败不得重放请求,实际请求数: {}",
+            heads.len()
+        );
+    }
+
+    /// 不可恢复的续期失败（刷新令牌失效、没有刷新令牌）必须产出「未登录」。
+    ///
+    /// 拦截的具体错误：续期失败被当成可重试，调用方不再引导登录，用户被留在
+    /// 一个永远好不了的会话里反复失败。
+    ///
+    /// 这条用例与上面那条的输入不同、结论必须相反：两者不能由同一个输入同时满足。
+    #[tokio::test]
+    async fn a_fatal_renewal_failure_is_reported_as_a_session_expiry() {
+        let (base, server) = serve_responses(vec![r#"{"code":401,"msg":"expired"}"#.to_string()])
+            .await;
+        let client = test_client();
+        let calls = Arc::new(AtomicUsize::new(0));
+        client.set_session_renewer(Arc::new(CountingRenewer {
+            calls: calls.clone(),
+            outcome: RenewOutcome::Err(RenewError::Fatal),
+        }));
+
+        let result = client
+            .get_json_with_decode::<serde_json::Value>(&format!("{base}/member/user/get"), None, "fetch")
+            .await;
+
+        let error = result.expect_err("不可重试的续期失败必须把错误交给调用方");
+        assert!(
+            matches!(error, ApiError::SessionExpired { .. }),
+            "刷新令牌失效必须产出「未登录」,实际: {error}"
+        );
+        assert!(
+            !matches!(error, ApiError::RenewalRetryable { .. }),
+            "不可重试的续期失败不得落在可重试类别,实际: {error}"
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1, "续期只应尝试一次");
         let heads = server.await.expect("server task must finish");
