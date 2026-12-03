@@ -102,7 +102,11 @@ pub struct ProductListPayload {
     ///
     /// 一次性额度包是 1:1 发放，订阅赠送额度低于 1：客户端据此判断
     /// 能否把「买到多少额度」直接告诉用户。
-    #[serde(default)]
+    ///
+    /// 后端下发的是 JSON **数字**（`BigDecimal` 序列化成 `0.3800`），
+    /// 这里按字符串收：比例只用于比较与展示，字符串形态避免浮点误差，
+    /// 数字与字符串两种下发形态都要能解。
+    #[serde(default, deserialize_with = "deci_or_string")]
     pub grant_ratio: Option<String>,
     /// 有效天数：为空表示永不过期。
     #[serde(default)]
@@ -120,6 +124,36 @@ pub struct ProductOfferingPayload {
     pub channel_code: String,
     /// 渠道侧商品 ID（Apple 的 StoreKit ID）。
     pub channel_product_id: String,
+}
+
+/// 把后端下发的十进制值解成字符串。
+///
+/// 后端字段是 `BigDecimal`：序列化成 JSON 数字（`0.3800`），
+/// 而按字符串声明会让整个目录数组解析失败——**一个字段的类型不匹配
+/// 会让整份商品目录拿不到**，付费墙只能显示「暂无可购买的商品」。
+///
+/// 数字与字符串两种形态都接受：数据库里存的是十进制字符串，
+/// 而 JSON 序列化后是数字，两种都可能是后端的下发形态。
+///
+/// 数字的尾随零会丢（`0.3800` 变 `0.38`）：比例只用于数值比较，
+/// 尾随零不影响取值，因此不做原样保留。
+fn deci_or_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Deci {
+        Number(serde_json::Number),
+        Text(String),
+    }
+
+    let value = Option::<Deci>::deserialize(deserializer)?;
+    Ok(match value {
+        None => None,
+        Some(Deci::Number(number)) => Some(number.to_string()),
+        Some(Deci::Text(text)) => Some(text),
+    })
 }
 
 /// 一条可售商品：渠道无关的商品定义 + 各渠道报价。
@@ -254,7 +288,7 @@ mod tests {
             "productType": "SUBSCRIPTION",
             "title": "AI 订阅",
             "description": "每月 100 美元额度",
-            "grantRatio": "0.3800",
+            "grantRatio": 0.3800,
             "validityDays": 30,
             "offerings": [
                 {
@@ -286,8 +320,66 @@ mod tests {
         // 客户端要告诉用户「买到多少额度、额度多久过期」，
         // 这两项只能来自商品定义：漏了下发就只剩价格。
         let entry = to_catalog_entry(payload(), "apple_app").unwrap();
-        assert_eq!(entry.grant_ratio.as_deref(), Some("0.3800"));
+        // 后端下发的是数字：`0.3800` 的尾随零在 JSON 里没有意义，
+        // 解出来是 `0.38`。比例只用于数值比较，取值不受影响。
+        assert_eq!(entry.grant_ratio.as_deref(), Some("0.38"));
         assert_eq!(entry.validity_days, Some(30));
+    }
+
+    #[test]
+    fn a_numeric_grant_ratio_does_not_break_the_whole_catalog() {
+        // 后端字段是 BigDecimal，序列化成 JSON 数字。按字符串声明时
+        // 整个目录数组解析失败，付费墙只剩「暂无可购买的商品」，
+        // 而后端返回的 200 与商品内容都是对的——症状与「商品没配」完全一样。
+        let raw = r#"[
+            {"productKey":"taim_month_pro","productType":"SUBSCRIPTION",
+             "title":"taim month pro","description":"","grantRatio":0.3800,
+             "validityDays":null,
+             "offerings":[{"channelCode":"apple_app","channelProductId":"taim_month_pro"}]},
+            {"productKey":"taim_ai_pack_small","productType":"ONE_TIME",
+             "title":"AI Pack Small","description":"","grantRatio":1.0000,
+             "validityDays":365,
+             "offerings":[{"channelCode":"apple_app","channelProductId":"taim_ai_pack_small"}]}
+        ]"#;
+        let parsed: Vec<ProductListPayload> = serde_json::from_str(raw).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].grant_ratio.as_deref(), Some("0.38"));
+        assert_eq!(parsed[0].validity_days, None);
+        assert_eq!(parsed[1].grant_ratio.as_deref(), Some("1.0"));
+        assert_eq!(parsed[1].validity_days, Some(365));
+    }
+
+    #[test]
+    fn a_numeric_grant_ratio_stays_comparable_to_one() {
+        // 额度包的「1:1 发放」判断依赖比例数值：数字形态下尾随零被丢掉，
+        // `1.0000` 变 `1.0`，但两者都等于 1，判断结果不变。
+        let raw = r#"{"productKey":"p","productType":"ONE_TIME","title":"t",
+            "description":"","grantRatio":1.0000,"validityDays":365,"offerings":[]}"#;
+        let parsed: ProductListPayload = serde_json::from_str(raw).unwrap();
+        let ratio: f64 = parsed
+            .grant_ratio
+            .as_deref()
+            .expect("比例必须解出来")
+            .parse()
+            .expect("比例必须是数字");
+        assert!((ratio - 1.0).abs() <= f64::EPSILON);
+    }
+
+    #[test]
+    fn a_textual_grant_ratio_is_also_accepted() {
+        // 数据库里存的是十进制字符串，两种下发形态都要能解。
+        let mut value = serde_json::to_value(payload()).unwrap();
+        value["grantRatio"] = json!("0.3800");
+        let parsed: ProductListPayload = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.grant_ratio.as_deref(), Some("0.3800"));
+    }
+
+    #[test]
+    fn a_missing_grant_ratio_stays_absent() {
+        let mut value = serde_json::to_value(payload()).unwrap();
+        value.as_object_mut().unwrap().remove("grantRatio");
+        let parsed: ProductListPayload = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.grant_ratio, None);
     }
 
     #[test]

@@ -96,6 +96,22 @@ impl AppleProvider {
                 .flat_map(|entry| entry.offerings.iter())
                 .map(|offering| offering.channel_product_id.clone())
                 .collect();
+            // 目录侧的对照：后端给了哪些商品、各自有几个渠道报价。
+            // 这条必须打在 StoreKit 调用之前：StoreKit 那一步若失败或卡住，
+            // 打印在它后面的日志就永远不会出现。
+            for entry in &entries {
+                eprintln!(
+                    "[taim-pay] 后端目录商品: key={} kind={:?} title={} offerings={:?}",
+                    entry.product_key,
+                    entry.kind,
+                    entry.title,
+                    entry
+                        .offerings
+                        .iter()
+                        .map(|offering| offering.channel_product_id.as_str())
+                        .collect::<Vec<_>>()
+                );
+            }
             let products = storekit::fetch_products(&identifiers).await?;
             let localized: Vec<(String, String)> = products
                 .iter()
@@ -117,6 +133,22 @@ impl AppleProvider {
                 })
                 .collect();
             apply_billing_periods(&mut entries, &periods);
+            // 回填后的最终状态：display_price 为空的报价会被上层过滤掉，
+            // 「暂无可购买的商品」就是这里全空导致的。这行日志直接对应用户看到的结果。
+            // 必须打在两轮回填之后：计费周期此时才落到报价上，
+            // 提前打印的话 billing_period 恒为 None，看不出月付与年付是否区分开了。
+            for entry in &entries {
+                for offering in &entry.offerings {
+                    eprintln!(
+                        "[taim-pay] 回填后报价: key={} channel_product_id={} display_price={} numeric_price={} billing_period={:?}",
+                        entry.product_key,
+                        offering.channel_product_id,
+                        offering.display_price,
+                        offering.numeric_price,
+                        offering.billing_period
+                    );
+                }
+            }
         }
         #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
         {

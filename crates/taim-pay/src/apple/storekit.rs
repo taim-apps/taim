@@ -143,10 +143,40 @@ impl PendingTransaction for StoreKitTransaction {
 /// 后端目录给出的 `price` 只是参考值，展示一律用 StoreKit 的 `displayPrice`。
 pub async fn fetch_products(identifiers: &[String]) -> Result<Vec<StoreKitProduct>, PayError> {
     if identifiers.is_empty() {
+        // 空 ID 列表要单独打一条：它会跳过整个 StoreKit 查询，
+        // 没有这条日志时「后端没给渠道报价」与「StoreKit 查不到」长得一样。
+        eprintln!("[taim-pay] StoreKit 查询商品: identifiers 为空，跳过查询");
         return Ok(Vec::new());
     }
+    eprintln!("[taim-pay] StoreKit 查询商品: identifiers={identifiers:?}");
     let future = AsyncProducts::fetch(identifiers).map_err(map_storekit_error)?;
     let products = future.await.map_err(map_storekit_error)?;
+    // StoreKit 查不到商品时不报错，只是把商品从结果里去掉：
+    // 调用方拿到的是「少几个商品」而不是失败，因此必须在这里把原始返回打全，
+    // 否则「商品 ID 没配对」与「商品确实不存在」在日志里长得一模一样。
+    eprintln!("[taim-pay] StoreKit 返回商品数: {}/{}", products.len(), identifiers.len());
+    for product in &products {
+        eprintln!(
+            "[taim-pay] StoreKit 商品: id={} display_name={} display_price={} numeric_price={} currency={} billing_period={:?}",
+            product.id,
+            product.display_name,
+            product.display_price,
+            product.price,
+            product.currency_code.as_deref().unwrap_or_default(),
+            product.subscription.as_ref().map(|subscription| {
+                (
+                    subscription.subscription_period.unit.as_str().to_owned(),
+                    subscription.subscription_period.value,
+                )
+            }),
+        );
+    }
+    // 请求了但没回来的 ID：这是「商品 ID 与 App Store Connect 不匹配」的直接证据。
+    for identifier in identifiers {
+        if !products.iter().any(|product| product.id == *identifier) {
+            eprintln!("[taim-pay] StoreKit 未返回该商品 ID: {identifier}");
+        }
+    }
     Ok(products.into_iter().map(StoreKitProduct::from).collect())
 }
 

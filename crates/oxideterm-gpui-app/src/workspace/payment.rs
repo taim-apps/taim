@@ -683,8 +683,16 @@ impl WorkspaceApp {
                     );
                     return;
                 }
-                if let Some(entries) = result.ok().and_then(|inner| inner.ok()) {
-                    workspace.payment.catalog = entries;
+                match result {
+                    Ok(Ok(entries)) => workspace.payment.catalog = entries,
+                    // 目录取数失败此前完全静默：付费墙只显示「暂无可购买的商品」，
+                    // 用户与排查者都看不到原因。失败原因只写日志，不弹提示。
+                    Ok(Err(error)) => {
+                        eprintln!("[taim-pay] 商品目录取数失败: {error:?}");
+                    }
+                    Err(error) => {
+                        eprintln!("[taim-pay] 商品目录取数任务异常: {error:?}");
+                    }
                 }
                 cx.notify();
             });
