@@ -32,13 +32,12 @@ pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT: f32 = 16
 ///
 /// 比例缺失时按 1:1 处理：额度包本身就是一次性充值包，平台默认全额发放；
 /// 后端真按别的比例发放时，商品定义里会带着那个比例。
-pub(in crate::workspace) fn ai_pack_shows_quota_amount(grant_ratio: Option<&str>) -> bool {
-    let ratio: f64 = match grant_ratio {
-        Some(raw) => match raw.trim().parse::<f64>() {
-            Ok(value) if value.is_finite() && value > 0.0 => value,
-            // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
-            _ => return false,
-        },
+pub(in crate::workspace) fn ai_pack_shows_quota_amount(grant_ratio: Option<f64>) -> bool {
+    let ratio = match grant_ratio {
+        Some(value) if value.is_finite() && value > 0.0 => value,
+        // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
+        Some(_) => return false,
+        // 比例缺失时按 1:1 处理：额度包本身就是一次性充值包，平台默认全额发放。
         None => 1.0,
     };
     (ratio - 1.0).abs() <= f64::EPSILON
@@ -618,7 +617,7 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .gap(px(8.0));
-        if ai_pack_shows_quota_amount(entry.grant_ratio.as_deref()) {
+        if ai_pack_shows_quota_amount(entry.grant_ratio) {
             // 额度金额复用本地化价格：1:1 发放时两者数值相等，
             // 同一串价格既带币种符号又不会与价格对不上。
             let label = self
@@ -732,7 +731,7 @@ mod tests {
     fn a_one_to_one_pack_shows_the_quota_it_buys() {
         // 额度包是 1:1 发放：买到的额度与支付额相等，
         // 「含 ¥50.00 额度」告诉用户买到了什么，与价格一一对应。
-        assert!(ai_pack_shows_quota_amount(Some("1.0000")));
+        assert!(ai_pack_shows_quota_amount(Some(1.0)));
     }
 
     #[test]
@@ -745,14 +744,15 @@ mod tests {
     fn a_discounted_pack_does_not_show_a_quota_amount() {
         // 比例低于 1 的形态是订阅赠送额度那类：金额一旦出现，用户会算出
         // 「付 $5 得 $2，亏了」。因此这类商品只显示价格与百分比。
-        assert!(!ai_pack_shows_quota_amount(Some("0.3800")));
+        assert!(!ai_pack_shows_quota_amount(Some(0.38)));
     }
 
     #[test]
     fn a_broken_ratio_does_not_show_a_quota_amount() {
         // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
-        assert!(!ai_pack_shows_quota_amount(Some("abc")));
-        assert!(!ai_pack_shows_quota_amount(Some("0")));
-        assert!(!ai_pack_shows_quota_amount(Some("-1")));
+        assert!(!ai_pack_shows_quota_amount(Some(0.0)));
+        assert!(!ai_pack_shows_quota_amount(Some(-1.0)));
+        assert!(!ai_pack_shows_quota_amount(Some(f64::NAN)));
+        assert!(!ai_pack_shows_quota_amount(Some(f64::INFINITY)));
     }
 }

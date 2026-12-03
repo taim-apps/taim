@@ -950,7 +950,7 @@ mod tests {
             title: "A".to_owned(),
             description: String::new(),
             kind: taim_pay::catalog::ProductKind::Subscription,
-            grant_ratio: Some("0.38".to_owned()),
+            grant_ratio: Some(0.38),
             validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "a".to_owned(),
@@ -974,7 +974,7 @@ mod tests {
             title: "AI 订阅".to_owned(),
             description: String::new(),
             kind: taim_pay::catalog::ProductKind::Subscription,
-            grant_ratio: Some("0.38".to_owned()),
+            grant_ratio: Some(0.38),
             validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "ai_monthly_100".to_owned(),
@@ -1003,7 +1003,7 @@ mod tests {
                 title: "小额包".to_owned(),
                 description: String::new(),
                 kind: taim_pay::catalog::ProductKind::OneTime,
-                grant_ratio: Some("1".to_owned()),
+                grant_ratio: Some(1.0),
                 validity_days: Some(365),
                 offerings: vec![Offering {
                     product_key: "taim_ai_pack_small".to_owned(),
@@ -1031,7 +1031,7 @@ mod tests {
             title: "小额包".to_owned(),
             description: String::new(),
             kind: taim_pay::catalog::ProductKind::OneTime,
-            grant_ratio: Some("1".to_owned()),
+            grant_ratio: Some(1.0),
             validity_days: Some(365),
             offerings: vec![Offering {
                 product_key: "taim_ai_pack_small".to_owned(),
@@ -1051,7 +1051,7 @@ mod tests {
             title: "AI 订阅".to_owned(),
             description: String::new(),
             kind: taim_pay::catalog::ProductKind::Subscription,
-            grant_ratio: Some("0.38".to_owned()),
+            grant_ratio: Some(0.38),
             validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "ai_monthly_100".to_owned(),

@@ -316,7 +316,7 @@ mod tests {
                 title: "A".to_owned(),
                 description: String::new(),
                 kind: crate::catalog::ProductKind::Subscription,
-                grant_ratio: Some("0.38".to_owned()),
+                grant_ratio: Some(0.38),
                 validity_days: Some(30),
                 offerings: vec![Offering {
                     product_key: "a".to_owned(),
@@ -332,7 +332,7 @@ mod tests {
                 title: "B".to_owned(),
                 description: String::new(),
                 kind: crate::catalog::ProductKind::OneTime,
-                grant_ratio: Some("1".to_owned()),
+                grant_ratio: Some(1.0),
                 validity_days: Some(365),
                 offerings: vec![Offering {
                     product_key: "b".to_owned(),
