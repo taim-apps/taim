@@ -12951,6 +12951,7 @@ dependencies = [
  "percent-encoding",
  "process-runtime",
  "rand 0.8.6",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sha2 0.10.9",

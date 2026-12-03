@@ -11,8 +11,9 @@
 //! - 余额由 `taim-member` 查询（`/app-api/ai/balance`），它只给数字，
 //!   口径（可用余额 = 余额 - 欠费）在服务端算。
 //! - 商品目录与购买由 `taim-pay` 负责（StoreKit 2），它不认识余额。
-//! - 金额一律是**字符串**：后端是 `decimal(20,12)`，客户端只做展示，
-//!   不做浮点解析，因此这里用字符串裁剪而不是 `f64` 格式化。
+//! - 余额金额是**十进制**（`rust_decimal::Decimal`）：后端是 `decimal(20,12)`，
+//!   按字符串下发；客户端按十进制收，标度与有效位都不丢，零值判断直接用
+//!   `Decimal::is_zero`，不必再自己写一遍字符串解析。
 //!
 //! ## 线程归属
 //!
@@ -163,7 +164,7 @@ impl PaymentState {
 
     /// 某个币种账户是否有欠费。
     pub fn has_debt(account: &BalanceAccountPayload) -> bool {
-        !is_zero_amount(&account.debt_amount)
+        !account.debt_amount.is_zero()
     }
 
     /// 一次性商品（AI 额度包）的可售条目。
@@ -270,19 +271,6 @@ impl PaymentState {
         }
         Some(discount.clamp(1.0, 99.0) as u32)
     }
-}
-
-/// 金额是否为零。
-///
-/// 只认数字：后端不会给出别的字符，但空串与非法串都必须当作「非零」处理，
-/// 否则一笔取数失败的余额会显示成「没有欠费」。
-pub fn is_zero_amount(amount: &str) -> bool {
-    let digits: String = amount
-        .trim()
-        .chars()
-        .filter(|c| c.is_ascii_digit())
-        .collect();
-    !digits.is_empty() && digits.chars().all(|c| c == '0')
 }
 
 /// 解析 StoreKit 的数值价格，用于比较两个档位的相对关系。
@@ -908,37 +896,32 @@ impl WorkspaceApp {
 mod tests {
     use super::*;
     use rust_decimal::Decimal;
+    use std::str::FromStr;
 
     fn account(debt: &str, available: &str) -> BalanceAccountPayload {
         BalanceAccountPayload {
             currency: "USD".to_owned(),
-            balance: available.to_owned(),
-            debt_amount: debt.to_owned(),
-            available_balance: available.to_owned(),
-            total_granted: available.to_owned(),
-            total_used: "0.000000000000".to_owned(),
+            balance: Decimal::from_str(available).unwrap(),
+            debt_amount: Decimal::from_str(debt).unwrap(),
+            available_balance: Decimal::from_str(available).unwrap(),
+            total_granted: Decimal::from_str(available).unwrap(),
+            total_used: Decimal::ZERO,
         }
     }
 
     #[test]
-    fn zero_detection_covers_the_backend_shapes() {
-        assert!(is_zero_amount("0.000000000000"));
-        assert!(is_zero_amount("0"));
-        assert!(!is_zero_amount("0.000000000001"));
-        assert!(!is_zero_amount("10.000000000000"));
-    }
-
-    #[test]
-    fn a_blank_amount_is_not_treated_as_zero() {
-        // 空串是「取数失败」，不是「余额为零」：当零处理会抹掉欠费提示。
-        assert!(!is_zero_amount(""));
-        assert!(!is_zero_amount("   "));
-    }
-
-    #[test]
-    fn debt_is_detected_from_the_backend_amount() {
-        assert!(PaymentState::has_debt(&account("1.000000000000", "9")));
+    fn a_zero_debt_is_not_a_debt_in_any_scale() {
+        // 后端的 `toPlainString` 可能给「0.000000000000」，也可能给「0」：
+        // 标度不同不该让零值判断分裂成两个结论。
         assert!(!PaymentState::has_debt(&account("0.000000000000", "9")));
+        assert!(!PaymentState::has_debt(&account("0", "9")));
+    }
+
+    #[test]
+    fn any_non_zero_debt_counts_as_a_debt() {
+        // 欠费可能比展示精度更细：只要不是零就存在欠费。
+        assert!(PaymentState::has_debt(&account("0.000000000001", "9")));
+        assert!(PaymentState::has_debt(&account("1.000000000000", "9")));
     }
 
     #[test]

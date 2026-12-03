@@ -5,17 +5,22 @@
 //! prefix and are answered through yudao's standard `CommonResult<T>` envelope,
 //! so we go through [`handle_api_client::ApiClient::get_json_with_decode`].
 //!
-//! ## 金额一律用字符串承载
+//! ## 金额一律用十进制承载
 //!
 //! 后端余额是 `decimal(20,12)`，序列化成 JSON 数字会经过 Java 的
 //! `BigDecimal` 再落到各端的浮点解析而丢掉有效位。Rust 的 `serde_json` 对
-//! 无 `arbitrary_precision` 的 `f64` 同样会丢精度。因此这里只把金额当**字符串**
-//! 搬运，客户端也只做展示：余额的比较与格式化口径全在服务端。
+//! 无 `arbitrary_precision` 的 `f64` 同样会丢精度。因此后端把金额序列化成
+//! **字符串**，客户端用 [`rust_decimal::Decimal`] 收：十进制类型能精确承载
+//! `decimal(20,12)`，标度与有效位都不丢。
+//!
+//! 余额的比较与格式化口径全在服务端，客户端只做展示与「是不是零」的判断：
+//! [`Decimal::is_zero`] 就是这个判断，不需要客户端再写一遍字符串解析。
 //!
 //! 可用余额由服务端算好（未到期批次的剩余 - 欠费）后下发，客户端不自己减：
 //! 两处各自算一遍必然出现「显示有余额、实际扣不动」。
 
 use handle_api_client::ApiClient;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::config::TaimMemberConfig;
@@ -24,24 +29,32 @@ use crate::error::TaimMemberError;
 /// 一个币种的余额账户。
 ///
 /// 字段形状必须与 `ruoyi-pro` 的 `AppAiBalanceRespVO` 保持一致。
+///
+/// 金额用 [`Decimal`] 承载：后端以字符串下发（`BigDecimal::toPlainString`），
+/// 客户端按十进制收，标度与 12 位有效位都不丢。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BalanceAccountPayload {
     /// 币种（ISO 4217）。
     pub currency: String,
     /// 剩余余额。
-    pub balance: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub balance: Decimal,
     /// 欠费金额。
-    pub debt_amount: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub debt_amount: Decimal,
     /// 可用余额 = 未到期批次的剩余 - 欠费，由服务端算。
     ///
     /// 不是 `balance - debtAmount`：账户余额里可能含已到期但尚未被作废的订阅批次，
     /// 那部分钱扣不动，展示时必须排除。
-    pub available_balance: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub available_balance: Decimal,
     /// 累计发放。
-    pub total_granted: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub total_granted: Decimal,
     /// 累计消耗。
-    pub total_used: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub total_used: Decimal,
 }
 
 /// 一笔余额发放批次。
@@ -60,11 +73,14 @@ pub struct BalanceGrantPayload {
     #[serde(default)]
     pub product_key: String,
     /// 发放金额。
-    pub grant_amount: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub grant_amount: Decimal,
     /// 已消耗金额。
-    pub used_amount: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub used_amount: Decimal,
     /// 剩余金额 = 发放金额 - 已消耗金额，由服务端算。
-    pub remaining_amount: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub remaining_amount: Decimal,
     /// 已用百分比（0-100），按批次各算各的，由服务端算。
     ///
     /// 客户端不自己换算：各端实现不一致会出现「显示用了 10%、实际扣了 12%」。
@@ -97,9 +113,11 @@ pub struct BalanceTransactionPayload {
     /// 业务类型。
     pub biz_type: String,
     /// 变动金额。
-    pub amount: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub amount: Decimal,
     /// 变动后的余额。
-    pub balance_after: String,
+    #[serde(with = "rust_decimal::serde::str")]
+    pub balance_after: Decimal,
     /// 关联的发放批次。
     #[serde(default)]
     pub grant_id: Option<i64>,
@@ -107,14 +125,22 @@ pub struct BalanceTransactionPayload {
     #[serde(default)]
     pub pay_order_id: Option<i64>,
     /// 原币金额；本次没有换算时为空。
+    ///
+    /// `None` 的含义是「本次没有发生换算」，不是金额为零：
+    /// 后端对可空金额用 `plainOrNull`，为空时下发 JSON `null` 而不是补 0，
+    /// 补 0 会让人误以为经过了汇率表。
     #[serde(default)]
-    pub original_amount: Option<String>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub original_amount: Option<Decimal>,
     /// 原币币种。
     #[serde(default)]
     pub original_currency: Option<String>,
     /// 汇率快照；本次没有换算时为空。
+    ///
+    /// 语义同 [`Self::original_amount`]：为空表示本次没有换算。
     #[serde(default)]
-    pub exchange_rate: Option<String>,
+    #[serde(with = "rust_decimal::serde::str_option")]
+    pub exchange_rate: Option<Decimal>,
     /// 备注。
     #[serde(default)]
     pub remark: Option<String>,
@@ -206,6 +232,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 按「整数部分 + 标度」构造期望值，避免用被测的解析路径算预期结果。
+    fn decimal(mantissa: i64, scale: u32) -> Decimal {
+        Decimal::new(mantissa, scale)
+    }
+
     #[test]
     fn balance_account_reads_camel_case_keys() {
         let payload: BalanceAccountPayload = serde_json::from_value(json!({
@@ -218,13 +249,13 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(payload.currency, "USD");
-        assert_eq!(payload.available_balance, "9.000000000000");
-        assert_eq!(payload.total_granted, "20.000000000000");
+        assert_eq!(payload.available_balance, decimal(9_000_000_000_000, 12));
+        assert_eq!(payload.total_granted, decimal(20_000_000_000_000, 12));
     }
 
     #[test]
     fn balance_account_keeps_full_decimal_precision() {
-        // 金额是字符串：12 位小数不能被浮点截断。
+        // 金额有 12 位小数：走浮点会把有效位截断，1e-12 的余额会变成 0。
         let payload: BalanceAccountPayload = serde_json::from_value(json!({
             "currency": "USD",
             "balance": "0.000000000001",
@@ -234,8 +265,43 @@ mod tests {
             "totalUsed": "0.000000000000"
         }))
         .unwrap();
-        assert_eq!(payload.balance, "0.000000000001");
-        assert_eq!(payload.available_balance, "0.000000000001");
+        assert_eq!(payload.balance, decimal(1, 12));
+        assert_eq!(payload.available_balance, decimal(1, 12));
+    }
+
+    #[test]
+    fn balance_account_keeps_the_scale_the_backend_sent() {
+        // 后端是 `decimal(20,12)`，`toPlainString` 原样带标度。
+        // 标度本身是口径的一部分：归一化掉会让「10.000000000000」与
+        // 「10」在展示上无法区分。
+        let payload: BalanceAccountPayload = serde_json::from_value(json!({
+            "currency": "USD",
+            "balance": "10.000000000000",
+            "debtAmount": "0.000000000000",
+            "availableBalance": "10.000000000000",
+            "totalGranted": "10.000000000000",
+            "totalUsed": "0.000000000000"
+        }))
+        .unwrap();
+        assert_eq!(payload.balance.scale(), 12);
+        assert_eq!(payload.balance.to_string(), "10.000000000000");
+    }
+
+    #[test]
+    fn a_zero_balance_is_zero_in_any_scale() {
+        // 后端可能给「0.000000000000」，也可能给「0」：两者都是零。
+        // 标度不同不该让零值判断分裂成两个结论。
+        let payload: BalanceAccountPayload = serde_json::from_value(json!({
+            "currency": "USD",
+            "balance": "0",
+            "debtAmount": "0",
+            "availableBalance": "0",
+            "totalGranted": "0",
+            "totalUsed": "0"
+        }))
+        .unwrap();
+        assert!(payload.balance.is_zero());
+        assert!(payload.debt_amount.is_zero());
     }
 
     #[test]
@@ -310,6 +376,75 @@ mod tests {
         assert_eq!(payload.total, 1);
         assert_eq!(payload.list.len(), 1);
         assert_eq!(payload.list[0].biz_type, "CONSUME");
-        assert_eq!(payload.list[0].balance_after, "9.000000000000");
+        assert_eq!(payload.list[0].balance_after, decimal(9_000_000_000_000, 12));
+    }
+
+    #[test]
+    fn a_transaction_without_a_conversion_has_no_original_amount() {
+        // 同币种扣减时后端对原币扣减额与汇率下发 `null`：
+        // 含义是「本次没有发生换算」，不是金额为零。
+        // 把它折叠成 0 会让人误以为经过了汇率表。
+        let payload: BalancePagePayload = serde_json::from_value(json!({
+            "list": [{
+                "id": 7,
+                "currency": "USD",
+                "bizType": "CONSUME",
+                "amount": "-1.000000000000",
+                "balanceAfter": "9.000000000000",
+                "originalAmount": null,
+                "originalCurrency": null,
+                "exchangeRate": null
+            }],
+            "total": 1
+        }))
+        .unwrap();
+        let transaction = &payload.list[0];
+        assert_eq!(transaction.original_amount, None);
+        assert_eq!(transaction.exchange_rate, None);
+    }
+
+    #[test]
+    fn a_converted_transaction_keeps_its_rate_snapshot() {
+        // 跨币种扣减时原币扣减额与汇率快照都在：三者缺一就无法对账。
+        let payload: BalancePagePayload = serde_json::from_value(json!({
+            "list": [{
+                "id": 8,
+                "currency": "USD",
+                "bizType": "CONSUME",
+                "amount": "-1.100000000000",
+                "balanceAfter": "9.000000000000",
+                "originalAmount": "1.000000000000",
+                "originalCurrency": "EUR",
+                "exchangeRate": "1.100000000000"
+            }],
+            "total": 1
+        }))
+        .unwrap();
+        let transaction = &payload.list[0];
+        assert_eq!(transaction.original_amount, Some(decimal(1_000_000_000_000, 12)));
+        assert_eq!(transaction.exchange_rate, Some(decimal(1_100_000_000_000, 12)));
+        assert_eq!(transaction.original_currency.as_deref(), Some("EUR"));
+    }
+
+    #[test]
+    fn a_zero_original_amount_is_not_the_same_as_no_conversion() {
+        // 原币扣减额真的是 0 与「本次没有换算」是两件事：
+        // 前者是有值的零，后者是没有值。混淆会让对账口径失真。
+        let payload: BalancePagePayload = serde_json::from_value(json!({
+            "list": [{
+                "id": 9,
+                "currency": "USD",
+                "bizType": "CONSUME",
+                "amount": "0.000000000000",
+                "balanceAfter": "9.000000000000",
+                "originalAmount": "0.000000000000",
+                "exchangeRate": "0.000000000000"
+            }],
+            "total": 1
+        }))
+        .unwrap();
+        let transaction = &payload.list[0];
+        assert_eq!(transaction.original_amount, Some(Decimal::ZERO));
+        assert_eq!(transaction.exchange_rate, Some(Decimal::ZERO));
     }
 }

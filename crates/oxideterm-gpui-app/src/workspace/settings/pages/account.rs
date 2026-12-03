@@ -1406,6 +1406,7 @@ fn account_member_display_values(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::Decimal;
     use taim_member::AccountInfoPayload;
 
     #[test]
@@ -1449,9 +1450,9 @@ mod tests {
             currency: "CNY".to_string(),
             source_type: "SUBSCRIPTION".to_string(),
             product_key: String::new(),
-            grant_amount: "100".to_string(),
-            used_amount: "0".to_string(),
-            remaining_amount: "100".to_string(),
+            grant_amount: Decimal::from(100),
+            used_amount: Decimal::ZERO,
+            remaining_amount: Decimal::from(100),
             expires_at,
             status: status.to_string(),
             create_time: None,

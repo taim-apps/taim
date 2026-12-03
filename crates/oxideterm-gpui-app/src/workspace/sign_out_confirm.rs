@@ -70,6 +70,8 @@ pub(in crate::workspace) fn has_active_subscription_grant(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::Decimal;
+    use std::str::FromStr;
 
     fn grant(source_type: &str, status: &str, remaining: &str) -> taim_member::BalanceGrantPayload {
         taim_member::BalanceGrantPayload {
@@ -77,9 +79,9 @@ mod tests {
             currency: "CNY".to_string(),
             source_type: source_type.to_string(),
             product_key: String::new(),
-            grant_amount: "100".to_string(),
-            used_amount: "0".to_string(),
-            remaining_amount: remaining.to_string(),
+            grant_amount: Decimal::from_str("100").unwrap(),
+            used_amount: Decimal::ZERO,
+            remaining_amount: Decimal::from_str(remaining).unwrap(),
             expires_at: None,
             status: status.to_string(),
             create_time: None,
