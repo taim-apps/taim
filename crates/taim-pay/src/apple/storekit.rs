@@ -36,6 +36,10 @@ pub struct StoreKitProduct {
     pub display_name: String,
     /// StoreKit 给出的本地化价格：用户所在地区、货币的真实定价。
     pub display_price: String,
+    /// StoreKit 给出的数值价格：同一笔钱的数值形式。
+    ///
+    /// 只用于比较档位之间的相对关系（如年付折扣），不用于展示。
+    pub numeric_price: String,
     /// 定价币种（ISO 4217）。
     pub currency_code: String,
     /// 自动续期商品的计费周期；一次性商品没有周期。
@@ -374,6 +378,7 @@ impl From<Product> for StoreKitProduct {
             id: product.id,
             display_name: product.display_name,
             display_price: product.display_price,
+            numeric_price: product.price,
             currency_code: product.currency_code.unwrap_or_default(),
             billing_period,
         }

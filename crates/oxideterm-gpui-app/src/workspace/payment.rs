@@ -166,24 +166,22 @@ impl PaymentState {
         !is_zero_amount(&account.debt_amount)
     }
 
-    /// 一次性商品（AI 包）的报价。
+    /// 一次性商品（AI 额度包）的可售条目。
     ///
     /// 与订阅分开：一次性商品不是订阅档位，混进周期选择会让用户以为买的是订阅。
     /// AI 包按消耗型申报，额度在服务端记账，这里只负责给出可购买的入口。
-    pub fn one_time_offerings(&self) -> Vec<(String, &Offering)> {
+    ///
+    /// 返回整个商品条目而不是裸报价：额度包卡要显示「买到多少额度、
+    /// 额度多久过期」，这两项是商品属性（发放比例与有效天数），不在报价上。
+    pub fn one_time_products(&self) -> Vec<&CatalogEntry> {
         self.catalog
             .iter()
-            .flat_map(|entry| {
-                let title = entry.title.clone();
-                entry
-                    .offerings
-                    .iter()
-                    .filter(|offering| {
-                        offering.kind == taim_pay::catalog::ProductKind::OneTime
-                            && !offering.display_price.is_empty()
-                    })
-                    .map(move |offering| (title.clone(), offering))
-                    .collect::<Vec<_>>()
+            .filter(|entry| {
+                entry.kind == taim_pay::catalog::ProductKind::OneTime
+                    && entry
+                        .offerings
+                        .iter()
+                        .any(|offering| !offering.display_price.is_empty())
             })
             .collect()
     }
@@ -250,14 +248,14 @@ impl PaymentState {
 
     /// 年付相对月付的折扣百分比。
     ///
-    /// 用后端参考价算而不是解析本地化价格：本地化价格带货币符号与
+    /// 用 StoreKit 的数值价算而不是解析本地化价格：本地化价格带货币符号与
     /// 分隔符，解析它必须重新实现一遍数字格式化规则。
-    /// 参考价只用于比较两个档位的相对关系，不用于展示。
+    /// 数值价只用于比较两个档位的相对关系，不用于展示。
     pub fn annual_discount_percent(&self) -> Option<u32> {
         let monthly = self.subscription_offering_for(BillingPeriod::Monthly)?;
         let annual = self.subscription_offering_for(BillingPeriod::Annual)?;
-        let monthly_price = parse_reference_price(&monthly.1.reference_price)?;
-        let annual_price = parse_reference_price(&annual.1.reference_price)?;
+        let monthly_price = parse_numeric_price(&monthly.1.numeric_price)?;
+        let annual_price = parse_numeric_price(&annual.1.numeric_price)?;
         if monthly_price <= 0.0 || annual_price <= 0.0 {
             return None;
         }
@@ -287,11 +285,11 @@ pub fn is_zero_amount(amount: &str) -> bool {
     !digits.is_empty() && digits.chars().all(|c| c == '0')
 }
 
-/// 解析后端参考价格，用于比较两个档位的相对关系。
+/// 解析 StoreKit 的数值价格，用于比较两个档位的相对关系。
 ///
-/// 参考价只参与折扣计算，不用于展示：展示一律用 StoreKit 的本地化价格。
+/// 数值价只参与折扣计算，不用于展示：展示一律用 StoreKit 的本地化价格。
 /// 解析失败时返回 `None`：宁可不算折扣，也不给出一个错误的百分比。
-fn parse_reference_price(amount: &str) -> Option<f64> {
+fn parse_numeric_price(amount: &str) -> Option<f64> {
     let trimmed = amount.trim();
     if trimmed.is_empty() {
         return None;
@@ -936,20 +934,22 @@ mod tests {
 
     #[test]
     fn offerings_without_a_localized_price_are_not_purchasable() {
-        // 后端价格是参考值：展示它会让用户误判真实定价，
-        // 因此没有 StoreKit 本地化价格的报价不可购买。
+        // 没有 StoreKit 本地化价格就没有真实定价：展示参考价会让用户误判，
+        // 因此拿不到本地化价格的报价不可购买。
         let mut state = PaymentState::default();
         state.catalog = vec![CatalogEntry {
             product_key: "a".to_owned(),
             title: "A".to_owned(),
             description: String::new(),
+            kind: taim_pay::catalog::ProductKind::Subscription,
+            grant_ratio: Some("0.38".to_owned()),
+            validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "a".to_owned(),
                 channel_product_id: "com.a".to_owned(),
                 kind: taim_pay::catalog::ProductKind::Subscription,
-                reference_price: "9.990000000000".to_owned(),
-                currency: "USD".to_owned(),
                 display_price: String::new(),
+                numeric_price: "9.99".to_owned(),
                 billing_period: Some(BillingPeriod::Monthly),
             }],
         }];
@@ -965,13 +965,15 @@ mod tests {
             product_key: "ai_monthly_100".to_owned(),
             title: "AI 订阅".to_owned(),
             description: String::new(),
+            kind: taim_pay::catalog::ProductKind::Subscription,
+            grant_ratio: Some("0.38".to_owned()),
+            validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "ai_monthly_100".to_owned(),
                 channel_product_id: "com.a".to_owned(),
                 kind: taim_pay::catalog::ProductKind::Subscription,
-                reference_price: "9.990000000000".to_owned(),
-                currency: "USD".to_owned(),
                 display_price: "¥68.00".to_owned(),
+                numeric_price: "9.99".to_owned(),
                 billing_period: Some(BillingPeriod::Monthly),
             }],
         }];
@@ -981,18 +983,74 @@ mod tests {
         assert_eq!(products[0].1.display_price, "¥68.00");
     }
 
+    #[test]
+    fn ai_packs_are_listed_apart_from_subscriptions() {
+        // 额度包与订阅是两条产品线：混进周期选择会让用户以为买包是在选订阅周期。
+        // 付费墙因此按两类商品分别渲染。
+        let mut state = PaymentState::default();
+        state.catalog = vec![
+            subscription_catalog_entry(),
+            CatalogEntry {
+                product_key: "taim_ai_pack_small".to_owned(),
+                title: "小额包".to_owned(),
+                description: String::new(),
+                kind: taim_pay::catalog::ProductKind::OneTime,
+                grant_ratio: Some("1".to_owned()),
+                validity_days: Some(365),
+                offerings: vec![Offering {
+                    product_key: "taim_ai_pack_small".to_owned(),
+                    channel_product_id: "com.b".to_owned(),
+                    kind: taim_pay::catalog::ProductKind::OneTime,
+                        display_price: "$50.00".to_owned(),
+                    numeric_price: "50.00".to_owned(),
+                    billing_period: None,
+                }],
+            },
+        ];
+        let packs = state.one_time_products();
+        assert_eq!(packs.len(), 1);
+        assert_eq!(packs[0].product_key, "taim_ai_pack_small");
+        // 订阅不进额度包列表。
+        assert!(!packs.iter().any(|entry| entry.product_key == "ai_monthly_100"));
+    }
+
+    #[test]
+    fn an_ai_pack_without_a_localized_price_is_not_offered() {
+        // 拿不到 StoreKit 本地化价格就没有真实定价：额度包卡不展示这个商品。
+        let mut state = PaymentState::default();
+        state.catalog = vec![CatalogEntry {
+            product_key: "taim_ai_pack_small".to_owned(),
+            title: "小额包".to_owned(),
+            description: String::new(),
+            kind: taim_pay::catalog::ProductKind::OneTime,
+            grant_ratio: Some("1".to_owned()),
+            validity_days: Some(365),
+            offerings: vec![Offering {
+                product_key: "taim_ai_pack_small".to_owned(),
+                channel_product_id: "com.b".to_owned(),
+                kind: taim_pay::catalog::ProductKind::OneTime,
+                display_price: String::new(),
+                numeric_price: String::new(),
+                billing_period: None,
+            }],
+        }];
+        assert!(state.one_time_products().is_empty());
+    }
+
     fn subscription_catalog_entry() -> CatalogEntry {
         CatalogEntry {
             product_key: "ai_monthly_100".to_owned(),
             title: "AI 订阅".to_owned(),
             description: String::new(),
+            kind: taim_pay::catalog::ProductKind::Subscription,
+            grant_ratio: Some("0.38".to_owned()),
+            validity_days: Some(30),
             offerings: vec![Offering {
                 product_key: "ai_monthly_100".to_owned(),
                 channel_product_id: "com.a".to_owned(),
                 kind: taim_pay::catalog::ProductKind::Subscription,
-                reference_price: "9.990000000000".to_owned(),
-                currency: "USD".to_owned(),
                 display_price: "¥68.00".to_owned(),
+                numeric_price: "9.99".to_owned(),
                 billing_period: Some(BillingPeriod::Monthly),
             }],
         }

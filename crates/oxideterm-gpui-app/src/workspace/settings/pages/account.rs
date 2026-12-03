@@ -863,6 +863,10 @@ impl WorkspaceApp {
     /// 用户在这里看到额度不足，顺手买包；把它挪到订阅卡会让「买包」看起来
     /// 像是订阅的一部分。
     ///
+    /// 入口只给一个「购买」按钮，不逐个列出额度包：额度包的选择（买多少）
+    /// 属于付费墙的内容——付费墙是 App Store 审核要求的购买入口形态，
+    /// 档位、价格与权益要在那里面并排展示。账号页只负责把用户送到那里。
+    ///
     /// 恢复购买不在这里：一次性商品在苹果侧按消耗型申报，
     /// 不出现在 `currentEntitlements`，恢复不了它们；它恢复的只有订阅。
     ///
@@ -876,43 +880,16 @@ impl WorkspaceApp {
         let disabled = !signed_in || busy;
         let mut buttons: Vec<AnyElement> = Vec::new();
         if self.can_purchase_on_this_build() {
-            // 目录里可能有多个额度包：逐个列出，让用户按量选而不是被
-            // 系统替他挑第一个。
-            for (name, offering) in self.payment.one_time_offerings() {
-                let product_id = offering.channel_product_id.clone();
-                let label = self
-                    .i18n
-                    .t("settings_view.account.ai_pack_buy")
-                    .replace("{{name}}", &name);
-                let button = self.help_outline_button_with_disabled(
-                    label,
-                    LucideIcon::Zap,
-                    disabled,
-                    move |this, _, _, cx| {
-                        this.purchase_offering(product_id.clone(), cx);
-                    },
-                    cx,
-                );
-                buttons.push(div().flex_none().child(button).into_any_element());
-            }
-            if buttons.is_empty() {
-                // 目录为空可能是「还没取到」而不是「没有可售商品」：
-                // 目录由进入账号页签与登录后的预取负责补齐（见
-                // `prefetch_payment_catalog`），这里只读状态、不发请求——
-                // 渲染路径发起网络请求会在每次重渲染时重复触发，
-                // 请求失败时还会形成自我激励的请求风暴。
-                buttons.push(
-                    div()
-                        .text_size(px(self.tokens.metrics.ui_text_xs))
-                        .text_color(rgb(self.tokens.ui.text_muted))
-                        .child(
-                            self.i18n
-                                .t("settings_view.account.ai_pack_unavailable")
-                                .to_string(),
-                        )
-                        .into_any_element(),
-                );
-            }
+            let button = self.help_outline_button_with_disabled(
+                self.i18n.t("settings_view.account.ai_pack_buy_entry").to_string(),
+                LucideIcon::Zap,
+                disabled,
+                |this, _, _, cx| {
+                    this.open_payment_panel(cx);
+                },
+                cx,
+            );
+            buttons.push(div().flex_none().child(button).into_any_element());
         }
         div()
             .w_full()

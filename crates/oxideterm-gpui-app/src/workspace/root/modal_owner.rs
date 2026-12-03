@@ -187,6 +187,7 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
     MermaidZoom,
     SubscriptionPaywall,
     SignInPrompt,
+    AiQuotaExhausted,
 }
 
 #[derive(Clone, Copy)]
@@ -258,6 +259,7 @@ pub(super) enum DesktopPortal {
     MermaidZoom,
     SubscriptionPaywall,
     SignInPrompt,
+    AiQuotaExhausted,
 }
 
 impl ActiveWindowModalOwner {
@@ -337,6 +339,7 @@ impl ActiveWindowModalOwner {
             Self::MermaidZoom => DesktopPortal::MermaidZoom,
             Self::SubscriptionPaywall => DesktopPortal::SubscriptionPaywall,
             Self::SignInPrompt => DesktopPortal::SignInPrompt,
+            Self::AiQuotaExhausted => DesktopPortal::AiQuotaExhausted,
         }
     }
 
@@ -408,7 +411,8 @@ impl ActiveWindowModalOwner {
             | Self::VaultResetDialog
             | Self::MermaidZoom
             | Self::SubscriptionPaywall
-            | Self::SignInPrompt => oxideterm_gpui_ui::motion::ExitPhase::Visible,
+            | Self::SignInPrompt
+            | Self::AiQuotaExhausted => oxideterm_gpui_ui::motion::ExitPhase::Visible,
         }
     }
 
@@ -528,6 +532,7 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) mermaid_zoom_open: bool,
     pub(in crate::workspace) subscription_paywall_open: bool,
     pub(in crate::workspace) sign_in_prompt_open: bool,
+    pub(in crate::workspace) ai_quota_exhausted_open: bool,
 }
 
 impl ActiveWindowModalProjection {
@@ -748,6 +753,9 @@ impl ActiveWindowModalProjection {
         let sign_in_prompt_owner = self
             .sign_in_prompt_open
             .then_some(ActiveWindowModalOwner::SignInPrompt);
+        let ai_quota_exhausted_owner = self
+            .ai_quota_exhausted_open
+            .then_some(ActiveWindowModalOwner::AiQuotaExhausted);
 
         // Toasts, select popovers, context menus, drag previews, return
         // handoffs, the broadcast menu, and AI floating controls are excluded.
@@ -802,6 +810,7 @@ impl ActiveWindowModalProjection {
                 mermaid_owner,
                 subscription_paywall_owner,
                 sign_in_prompt_owner,
+                ai_quota_exhausted_owner,
             ]
             .into_iter()
             .flatten()
@@ -1018,6 +1027,8 @@ impl WorkspaceApp {
             }),
             subscription_paywall_open: self.payment.subscription_dialog_open,
             sign_in_prompt_open: self.sign_in_prompt != sign_in_prompt::SignInPromptState::Closed,
+            ai_quota_exhausted_open: self.ai_quota_exhausted
+                != ai_quota_exhausted::AiQuotaExhaustedState::Closed,
         }
         .top_owner();
         // The credential field is inline rather than a portal, so it may only
@@ -1726,6 +1737,11 @@ impl WorkspaceApp {
             ActiveWindowModalOwner::SignInPrompt => {
                 if event.keystroke.key.as_str() == "escape" {
                     self.close_sign_in_prompt(cx);
+                }
+            }
+            ActiveWindowModalOwner::AiQuotaExhausted => {
+                if event.keystroke.key.as_str() == "escape" {
+                    self.close_ai_quota_exhausted(cx);
                 }
             }
         }

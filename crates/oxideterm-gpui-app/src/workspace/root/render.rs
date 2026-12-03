@@ -1614,6 +1614,13 @@ impl WorkspaceApp {
                     root.child(self.render_sign_in_prompt_dialog(cx))
                 },
             )
+            .at(DesktopPortal::AiQuotaExhausted as u16)
+            .when(
+                self.ai_quota_exhausted != ai_quota_exhausted::AiQuotaExhaustedState::Closed,
+                |root| {
+                    root.child(self.render_ai_quota_exhausted_dialog(cx))
+                },
+            )
             .children(overlay_layers)
             .when(self.app_lock.unlock_exiting, |root| {
                 root.child(self.render_app_lock_exit_overlay(window, cx))

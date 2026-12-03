@@ -11,7 +11,7 @@
 
 use super::*;
 use gpui::{AnimationExt, StatefulInteractiveElement};
-use taim_pay::catalog::BillingPeriod;
+use taim_pay::catalog::{BillingPeriod, CatalogEntry};
 
 // 宽弹窗：双卡并排需要横向空间；高度随内容自适应，不再锁死纵向尺寸。
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_WIDTH: f32 = 760.0;
@@ -22,6 +22,28 @@ pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_DIM_OPACITY: f32 = 0.55;
 // 加载占位最小高度：通用值只防弹窗塌成一行小字，不硬凑双卡高度。
 pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT: f32 = 160.0;
 
+/// 额度包是否要显示「买到多少额度」。
+///
+/// 额度 = 支付额 × 发放比例。额度包是 1:1 发放，此时额度金额与支付额相等，
+/// 写出来是「买 ¥50 得 ¥50 额度」，与价格一一对应，不产生"亏了"的观感。
+///
+/// 比例不为 1 时不显示额度金额：订阅赠送额度正是这个形态，把它和一次性
+/// 额度包放进同一套展示里，用户会算出"付 $5 得 $2，亏了"。
+///
+/// 比例缺失时按 1:1 处理：额度包本身就是一次性充值包，平台默认全额发放；
+/// 后端真按别的比例发放时，商品定义里会带着那个比例。
+pub(in crate::workspace) fn ai_pack_shows_quota_amount(grant_ratio: Option<&str>) -> bool {
+    let ratio: f64 = match grant_ratio {
+        Some(raw) => match raw.trim().parse::<f64>() {
+            Ok(value) if value.is_finite() && value > 0.0 => value,
+            // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
+            _ => return false,
+        },
+        None => 1.0,
+    };
+    (ratio - 1.0).abs() <= f64::EPSILON
+}
+
 impl WorkspaceApp {
     pub(in crate::workspace) fn render_subscription_paywall_dialog(
         &self,
@@ -30,6 +52,7 @@ impl WorkspaceApp {
         let monthly = self.payment.subscription_offering_for(BillingPeriod::Monthly);
         let annual = self.payment.subscription_offering_for(BillingPeriod::Annual);
         let discount = self.payment.annual_discount_percent();
+        let packs = self.payment.one_time_products();
         let busy = self.payment.operation.is_some();
         let catalog_loading = self.payment.subscription_catalog_loading();
 
@@ -55,6 +78,7 @@ impl WorkspaceApp {
                     monthly.as_ref(),
                     annual.as_ref(),
                     discount,
+                    &packs,
                     busy,
                     catalog_loading,
                     cx,
@@ -124,12 +148,16 @@ impl WorkspaceApp {
     /// 双卡横排主体：卡内自带购买按钮，无底部操作区。
     ///
     /// 弹窗底用面板色、卡用卡片色：亮色下弹窗稍灰、卡更白；
-    /// 暗色下同理拉开层次不硬编码颜色全走主题。
+    /// 暗色下同理拉开层次，不硬编码颜色全走主题。
+    ///
+    /// 主体分两段：订阅档位（周期卡）与 AI 额度包（一次性商品卡）。
+    /// 两段各自成行、互不混排：混排会让用户以为买额度包就是在选订阅周期。
     fn subscription_paywall_body(
         &self,
         monthly: Option<&(String, &taim_pay::catalog::Offering)>,
         annual: Option<&(String, &taim_pay::catalog::Offering)>,
         discount: Option<u32>,
+        packs: &[&CatalogEntry],
         busy: bool,
         catalog_loading: bool,
         cx: &mut Context<Self>,
@@ -167,7 +195,7 @@ impl WorkspaceApp {
                     .to_string(),
                 SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT,
             ));
-        } else if monthly.is_none() && annual.is_none() {
+        } else if monthly.is_none() && annual.is_none() && packs.is_empty() {
             body = body.child(
                 div()
                     .w_full()
@@ -180,31 +208,40 @@ impl WorkspaceApp {
                     ),
             );
         } else {
-            let mut row = div()
-                .w_full()
-                .flex()
-                .flex_row()
-                .items_stretch()
-                .gap(px(20.0));
-            if let Some(offering) = monthly {
-                row = row.child(self.subscription_plan_card(
-                    BillingPeriod::Monthly,
-                    offering,
-                    None,
-                    busy,
-                    cx,
-                ));
+            if monthly.is_some() || annual.is_some() {
+                let mut row = div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .gap(px(20.0));
+                if let Some(offering) = monthly {
+                    row = row.child(self.subscription_plan_card(
+                        BillingPeriod::Monthly,
+                        offering,
+                        None,
+                        busy,
+                        cx,
+                    ));
+                }
+                if let Some(offering) = annual {
+                    row = row.child(self.subscription_plan_card(
+                        BillingPeriod::Annual,
+                        offering,
+                        discount,
+                        busy,
+                        cx,
+                    ));
+                }
+                body = body.child(row);
             }
-            if let Some(offering) = annual {
-                row = row.child(self.subscription_plan_card(
-                    BillingPeriod::Annual,
-                    offering,
-                    discount,
-                    busy,
-                    cx,
-                ));
+            // 额度包单独成段：它是另一条产品线，与订阅卡混排会让用户
+            // 把一次性充值当成选订阅周期。
+            if !packs.is_empty() {
+                body = body
+                    .child(self.ai_pack_section_title())
+                    .child(self.ai_pack_cards(packs, busy, cx));
             }
-            body = body.child(row);
         }
         body.into_any_element()
     }
@@ -464,5 +501,258 @@ impl WorkspaceApp {
             )
             .w_full();
         card.child(buy).into_any_element()
+    }
+
+    /// 额度包段的标题。
+    ///
+    /// 独立成行而不是并进卡片：它是另一条产品线（一次性充值），
+    /// 与订阅档位不同源，标题要让用户先分清再选。
+    fn ai_pack_section_title(&self) -> AnyElement {
+        div()
+            .w_full()
+            .text_size(px(self.tokens.metrics.ui_text_xs))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(self.tokens.ui.text_secondary))
+            .child(self.i18n.t("settings_view.account.ai_pack_section").to_string())
+            .into_any_element()
+    }
+
+    /// 额度包卡片行：每个额度包一张卡，与订阅卡同一套形态。
+    ///
+    /// 额度包没有计费周期，因此卡里不出现「每月 / 每年」这类单位；
+    /// 它显示的是买到的额度与有效期——用户买的是额度，不是订阅。
+    fn ai_pack_cards(
+        &self,
+        packs: &[&CatalogEntry],
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut row = div()
+            .w_full()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_stretch()
+            .gap(px(20.0));
+        for entry in packs {
+            row = row.child(self.ai_pack_card(entry, busy, cx));
+        }
+        row.into_any_element()
+    }
+
+    /// 单张额度包卡：档位名、价格、买到多少额度、有效期、购买按钮。
+    ///
+    /// 形态复用订阅卡的骨架（卡片底、边框、整宽购买按钮），
+    /// 差别在于没有周期、没有勾选权益列表：额度包的权益就是额度本身。
+    fn ai_pack_card(
+        &self,
+        entry: &CatalogEntry,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // 额度包取饱和紫：月付是饱和蓝、年付是饱和绿，额度包必须与两者都不同，
+        // 否则用户会把它当成第三个订阅档位，而不是另一条产品线。
+        let accent = self.tokens.ui.saturated_violet;
+        let button_text = self.tokens.ui.bg;
+        let button_hover = self.tokens.ui.saturated_violet;
+        // 额度包卡片可能不止一个渠道的报价，取第一个可购买的：
+        // Apple 渠道下同一商品只会有一个可售报价。
+        let offering = entry
+            .offerings
+            .iter()
+            .find(|offering| !offering.display_price.is_empty());
+        let Some(offering) = offering else {
+            return div().into_any_element();
+        };
+        let product_id = offering.channel_product_id.clone();
+        let cta = self
+            .i18n
+            .t("settings_view.account.ai_pack_cta")
+            .replace("{{price}}", &offering.display_price);
+
+        let mut card = div()
+            .id(format!("paywall-ai-pack-{}", entry.product_key))
+            .flex_1()
+            .min_w(px(220.0))
+            .rounded(px(self.tokens.radii.lg))
+            .border_1()
+            .border_color(rgb(self.tokens.ui.border))
+            .bg(rgb(self.tokens.ui.bg_card))
+            .p(px(21.0))
+            .flex()
+            .flex_col()
+            .items_stretch()
+            .gap(px(16.0));
+
+        // 档位名：取商品定义的展示名，不取商品键。
+        card = card.child(
+            div()
+                .w_full()
+                .text_size(px(15.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(accent))
+                .child(entry.title.clone()),
+        );
+
+        // 价格：与订阅卡一致的大字展示价。
+        card = card.child(
+            div()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(28.0))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgb(self.tokens.ui.text_heading))
+                        .child(offering.display_price.clone()),
+                ),
+        );
+
+        // 买到多少额度、额度多久过期。
+        // 额度金额只在 1:1 发放时给出（见 `ai_pack_shows_quota_amount`）：
+        // 比例低于 1 的形态是订阅赠送额度那类，不在这里比价。
+        let mut details = div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0));
+        if ai_pack_shows_quota_amount(entry.grant_ratio.as_deref()) {
+            // 额度金额复用本地化价格：1:1 发放时两者数值相等，
+            // 同一串价格既带币种符号又不会与价格对不上。
+            let label = self
+                .i18n
+                .t("settings_view.account.ai_pack_quota")
+                .replace("{{amount}}", &offering.display_price);
+            details = details.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .mt(px(3.0))
+                            .child(Self::render_lucide_icon(
+                                LucideIcon::Check,
+                                14.0,
+                                rgb(accent),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .text_color(rgb(self.tokens.ui.text))
+                            .child(label),
+                    ),
+            );
+        }
+        if let Some(days) = entry.validity_days.filter(|days| *days > 0) {
+            let label = self
+                .i18n
+                .t("settings_view.account.ai_pack_validity_days")
+                .replace("{{days}}", &days.to_string());
+            details = details.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .mt(px(3.0))
+                            .child(Self::render_lucide_icon(
+                                LucideIcon::Check,
+                                14.0,
+                                rgb(accent),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .text_color(rgb(self.tokens.ui.text))
+                            .child(label),
+                    ),
+            );
+        }
+        card = card.child(details);
+
+        // 购买按钮：与订阅卡同一套按钮形态。
+        let purchasing = self.payment.is_purchasing_channel(&offering.channel_product_id);
+        let buy_icon = if purchasing {
+            self.render_loading_icon(
+                "paywall-buy-ai-pack-loading",
+                14.0,
+                rgb(button_text),
+            )
+        } else {
+            Self::render_lucide_icon(LucideIcon::Zap, 14.0, rgb(button_text)).into_any_element()
+        };
+        let buy = self
+            .workspace_toolbar_action_button(
+                cta,
+                Some(buy_icon),
+                ToolbarButtonOptions {
+                    button: ButtonOptions {
+                        variant: ButtonVariant::Default,
+                        size: ButtonSize::Default,
+                        radius: ButtonRadius::Md,
+                        disabled: busy,
+                    },
+                    loading: purchasing,
+                    background: Some(rgb(accent)),
+                    text_color: Some(rgb(button_text)),
+                    hover_background: Some(rgb(button_hover)),
+                    ..ToolbarButtonOptions::default()
+                },
+                cx.listener(move |this, _event, _window, cx| {
+                    this.purchase_offering(product_id.clone(), cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .w_full();
+        card.child(buy).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_one_to_one_pack_shows_the_quota_it_buys() {
+        // 额度包是 1:1 发放：买到的额度与支付额相等，
+        // 「含 ¥50.00 额度」告诉用户买到了什么，与价格一一对应。
+        assert!(ai_pack_shows_quota_amount(Some("1.0000")));
+    }
+
+    #[test]
+    fn a_pack_without_a_ratio_is_treated_as_one_to_one() {
+        // 后端没给比例时按全额发放处理：额度包本身就是一次性充值包。
+        assert!(ai_pack_shows_quota_amount(None));
+    }
+
+    #[test]
+    fn a_discounted_pack_does_not_show_a_quota_amount() {
+        // 比例低于 1 的形态是订阅赠送额度那类：金额一旦出现，用户会算出
+        // 「付 $5 得 $2，亏了」。因此这类商品只显示价格与百分比。
+        assert!(!ai_pack_shows_quota_amount(Some("0.3800")));
+    }
+
+    #[test]
+    fn a_broken_ratio_does_not_show_a_quota_amount() {
+        // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
+        assert!(!ai_pack_shows_quota_amount(Some("abc")));
+        assert!(!ai_pack_shows_quota_amount(Some("0")));
+        assert!(!ai_pack_shows_quota_amount(Some("-1")));
     }
 }

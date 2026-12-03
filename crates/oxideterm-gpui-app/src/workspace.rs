@@ -26,6 +26,7 @@ mod graphics_vnc;
 mod history_quit;
 pub(crate) use history_quit::request_app_quit;
 mod acp_plugins;
+mod ai_quota_exhausted;
 mod ide;
 mod ime;
 mod knowledge;
@@ -629,6 +630,11 @@ pub(crate) struct WorkspaceApp {
     sign_in_prompt: sign_in_prompt::SignInPromptState,
     /// 登录引导上次关闭的时间；冷却期内不再弹出，避免后台轮询把弹窗反复顶上来。
     sign_in_prompt_closed_at: Option<std::time::Instant>,
+    /// AI 额度耗尽确认弹窗状态。
+    ///
+    /// 额度用完只影响云端 AI，订阅带来的其它能力照常可用，因此先问一句
+    /// 再开付费墙，而不是让用户一上来就看到购买面板。
+    ai_quota_exhausted: ai_quota_exhausted::AiQuotaExhaustedState,
     /// In-flight `/app-api/ai/balance` fetch. Held while a request is
     /// running so the account-page refresh and the transaction listener
     /// cannot stack duplicate balance requests.

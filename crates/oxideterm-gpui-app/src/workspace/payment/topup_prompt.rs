@@ -81,6 +81,11 @@ impl WorkspaceApp {
     /// 只在 App Store 分发形态下生效：其它形态没有 StoreKit，付费墙里的购买按钮
     /// 会直接返回「StoreKit 不可用」，弹出来只会让用户点到一个必然失败的按钮。
     /// 这类构建下余额不足仍然提示固定文案，但不弹窗。
+    ///
+    /// 已登录时先弹额度耗尽确认框（见 `ai_quota_exhausted`）：额度用完只影响
+    /// 云端 AI，直接开付费墙会让用户以为要续订才能用 AI，而额度包同样能解决。
+    /// 未登录时仍先登录：没有会员身份就没有 `appAccountToken`，
+    /// 购买会产出无归属的交易。
     pub(in crate::workspace) fn prompt_top_up_for_insufficient_balance(
         &mut self,
         cx: &mut Context<Self>,
@@ -92,8 +97,9 @@ impl WorkspaceApp {
         match decide_top_up_action(self.can_purchase_on_this_build(), signed_in) {
             TopUpAction::None => {}
             TopUpAction::OpenPaywall => {
-                // 已有会话：直接开付费墙。目录可能还没取到，付费墙内部会显示加载占位。
-                self.open_payment_panel(cx);
+                // 已有会话：先确认再买。确认框里说明额度用完只影响云端 AI，
+                // 订阅带来的其它能力照常可用。
+                self.prompt_ai_quota_exhausted(cx);
             }
             TopUpAction::AskSignIn => {
                 // 未登录：先问一次。没有会员身份就没有 `appAccountToken`，

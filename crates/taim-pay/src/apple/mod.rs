@@ -81,7 +81,7 @@ impl AppleProvider {
     /// 拉取 Apple 渠道的商品目录，并用 StoreKit 的本地化价格补齐。
     ///
     /// 展示价**只能**来自 StoreKit：它是用户所在地区、货币的真实定价。
-    /// 后端给的 `price` 只用于对账。
+    /// 后端不下发价格，商品目录只给商品键、类型与发放规则。
     pub async fn load_catalog(
         client: &'static ApiClient,
         config: &PayConfig,
@@ -101,7 +101,12 @@ impl AppleProvider {
                 .iter()
                 .map(|product| (product.id.clone(), product.display_price.clone()))
                 .collect();
-            apply_localized_prices(&mut entries, &localized);
+            // 数值价只用于比较档位之间的相对关系（如年付折扣），不用于展示。
+            let numeric: Vec<(String, String)> = products
+                .iter()
+                .map(|product| (product.id.clone(), product.numeric_price.clone()))
+                .collect();
+            apply_localized_prices(&mut entries, &localized, &numeric);
             // 计费周期只能来自 StoreKit：后端目录不表达周期，
             // 同一分组里的月付与年付要靠它区分。
             let periods: Vec<(String, crate::catalog::BillingPeriod)> = products
@@ -278,13 +283,15 @@ mod tests {
                 product_key: "a".to_owned(),
                 title: "A".to_owned(),
                 description: String::new(),
+                kind: crate::catalog::ProductKind::Subscription,
+                grant_ratio: Some("0.38".to_owned()),
+                validity_days: Some(30),
                 offerings: vec![Offering {
                     product_key: "a".to_owned(),
                     channel_product_id: "com.a".to_owned(),
                     kind: crate::catalog::ProductKind::Subscription,
-                    reference_price: "1".to_owned(),
-                    currency: "USD".to_owned(),
                     display_price: String::new(),
+                    numeric_price: String::new(),
                     billing_period: None,
                 }],
             },
@@ -292,13 +299,15 @@ mod tests {
                 product_key: "b".to_owned(),
                 title: "B".to_owned(),
                 description: String::new(),
+                kind: crate::catalog::ProductKind::OneTime,
+                grant_ratio: Some("1".to_owned()),
+                validity_days: Some(365),
                 offerings: vec![Offering {
                     product_key: "b".to_owned(),
                     channel_product_id: "com.b".to_owned(),
                     kind: crate::catalog::ProductKind::OneTime,
-                    reference_price: "2".to_owned(),
-                    currency: "USD".to_owned(),
                     display_price: String::new(),
+                    numeric_price: String::new(),
                     billing_period: None,
                 }],
             },

@@ -65,15 +65,16 @@ pub struct Offering {
     pub channel_product_id: String,
     /// 商品类型：订阅 / 一次性。
     pub kind: ProductKind,
-    /// 服务端下发的参考价格（字符串）。真实本地化价格以 StoreKit 为准。
-    pub reference_price: String,
-    /// 定价币种（ISO 4217）。
-    pub currency: String,
     /// 本地货币的格式化价格（StoreKit 已按用户地区本地化）。
     ///
-    /// 没有向 StoreKit 取到本地化价格时为空串：此时展示参考价格，
+    /// 没有向 StoreKit 取到本地化价格时为空串：此时不展示价格，
     /// 而不是把空价格显示给用户。
     pub display_price: String,
+    /// 本地货币的数值价格（StoreKit 的 `price`）。
+    ///
+    /// 只用于比较档位之间的相对关系（如年付折扣），不用于展示：
+    /// 用户看到的价格必须是本地化后的 `display_price`。
+    pub numeric_price: String,
     /// 订阅的计费周期（仅 StoreKit 可给出）。
     ///
     /// 后端目录不表达周期：同分组的月付与年付只能靠它区分，
@@ -97,6 +98,15 @@ pub struct ProductListPayload {
     /// 商品描述。
     #[serde(default)]
     pub description: String,
+    /// 发放比例：发放额 = 用户支付额 × 比例。
+    ///
+    /// 一次性额度包是 1:1 发放，订阅赠送额度低于 1：客户端据此判断
+    /// 能否把「买到多少额度」直接告诉用户。
+    #[serde(default)]
+    pub grant_ratio: Option<String>,
+    /// 有效天数：为空表示永不过期。
+    #[serde(default)]
+    pub validity_days: Option<i64>,
     /// 各渠道下的可售报价。
     #[serde(default)]
     pub offerings: Vec<ProductOfferingPayload>,
@@ -110,12 +120,6 @@ pub struct ProductOfferingPayload {
     pub channel_code: String,
     /// 渠道侧商品 ID（Apple 的 StoreKit ID）。
     pub channel_product_id: String,
-    /// 渠道定价（字符串承载，避免小数精度在 JSON 传输中丢失）。
-    #[serde(default)]
-    pub price: String,
-    /// 定价币种（ISO 4217）。
-    #[serde(default)]
-    pub currency: String,
 }
 
 /// 一条可售商品：渠道无关的商品定义 + 各渠道报价。
@@ -127,6 +131,12 @@ pub struct CatalogEntry {
     pub title: String,
     /// 商品描述。
     pub description: String,
+    /// 商品类型：订阅 / 一次性。
+    pub kind: ProductKind,
+    /// 发放比例：发放额 = 用户支付额 × 比例。
+    pub grant_ratio: Option<String>,
+    /// 有效天数：为空表示永不过期。
+    pub validity_days: Option<i64>,
     /// 该商品在各个渠道下的报价。
     pub offerings: Vec<Offering>,
 }
@@ -171,9 +181,8 @@ fn to_catalog_entry(payload: ProductListPayload, channel_code: &str) -> Option<C
             product_key: payload.product_key.clone(),
             channel_product_id: offering.channel_product_id,
             kind,
-            reference_price: offering.price,
-            currency: offering.currency,
             display_price: String::new(),
+            numeric_price: String::new(),
             // 周期只能由 StoreKit 回填：后端载荷不表达周期。
             billing_period: None,
         })
@@ -182,6 +191,9 @@ fn to_catalog_entry(payload: ProductListPayload, channel_code: &str) -> Option<C
         product_key: payload.product_key,
         title: payload.title,
         description: payload.description,
+        kind,
+        grant_ratio: payload.grant_ratio,
+        validity_days: payload.validity_days,
         offerings,
     })
 }
@@ -203,11 +215,16 @@ pub fn apply_billing_periods(entries: &mut [CatalogEntry], periods: &[(String, B
     }
 }
 
-/// 用 StoreKit 取到的本地化价格覆盖目录里的报价。
+/// 用 StoreKit 取到的价格覆盖目录里的报价。
 ///
 /// StoreKit 的 `display_price` 是用户所在地区、货币的真实定价，
-/// 展示一律用它；后端价格只用于校验与对账。
-pub fn apply_localized_prices(entries: &mut [CatalogEntry], localized: &[(String, String)]) {
+/// 展示一律用它；`price` 是同一笔钱的数值形式，只用于比较档位之间的
+/// 相对关系（如年付折扣），不用于展示。
+pub fn apply_localized_prices(
+    entries: &mut [CatalogEntry],
+    localized: &[(String, String)],
+    numeric: &[(String, String)],
+) {
     for entry in entries.iter_mut() {
         for offering in entry.offerings.iter_mut() {
             if let Some((_, display_price)) = localized
@@ -215,6 +232,12 @@ pub fn apply_localized_prices(entries: &mut [CatalogEntry], localized: &[(String
                 .find(|(id, _)| *id == offering.channel_product_id)
             {
                 offering.display_price = display_price.clone();
+            }
+            if let Some((_, price)) = numeric
+                .iter()
+                .find(|(id, _)| *id == offering.channel_product_id)
+            {
+                offering.numeric_price = price.clone();
             }
         }
     }
@@ -231,18 +254,16 @@ mod tests {
             "productType": "SUBSCRIPTION",
             "title": "AI 订阅",
             "description": "每月 100 美元额度",
+            "grantRatio": "0.3800",
+            "validityDays": 30,
             "offerings": [
                 {
                     "channelCode": "apple_app",
-                    "channelProductId": "com.betop.taim.sub.monthly",
-                    "price": "9.990000000000",
-                    "currency": "USD"
+                    "channelProductId": "com.betop.taim.sub.monthly"
                 },
                 {
                     "channelCode": "paypal",
-                    "channelProductId": "paypal_ai_monthly_100",
-                    "price": "9.990000000000",
-                    "currency": "USD"
+                    "channelProductId": "paypal_ai_monthly_100"
                 }
             ]
         }))
@@ -258,6 +279,15 @@ mod tests {
             "com.betop.taim.sub.monthly"
         );
         assert_eq!(entry.offerings[0].kind, ProductKind::Subscription);
+    }
+
+    #[test]
+    fn catalog_carries_grant_ratio_and_validity_days() {
+        // 客户端要告诉用户「买到多少额度、额度多久过期」，
+        // 这两项只能来自商品定义：漏了下发就只剩价格。
+        let entry = to_catalog_entry(payload(), "apple_app").unwrap();
+        assert_eq!(entry.grant_ratio.as_deref(), Some("0.3800"));
+        assert_eq!(entry.validity_days, Some(30));
     }
 
     #[test]
@@ -278,22 +308,28 @@ mod tests {
     }
 
     #[test]
-    fn localized_prices_override_reference_price_per_channel_product_id() {
+    fn localized_prices_are_applied_per_channel_product_id() {
         let mut entries = vec![to_catalog_entry(payload(), "apple_app").unwrap()];
         apply_localized_prices(
             &mut entries,
             &[("com.betop.taim.sub.monthly".to_owned(), "¥68.00".to_owned())],
+            &[("com.betop.taim.sub.monthly".to_owned(), "9.99".to_owned())],
         );
         assert_eq!(entries[0].offerings[0].display_price, "¥68.00");
-        // 参考价保留：它用于对账
-        assert_eq!(entries[0].offerings[0].reference_price, "9.990000000000");
+        // 数值价也一并回填：年付折扣靠它比较两个档位的相对关系。
+        assert_eq!(entries[0].offerings[0].numeric_price, "9.99");
     }
 
     #[test]
     fn localized_prices_leave_unknown_product_id_untouched() {
         let mut entries = vec![to_catalog_entry(payload(), "apple_app").unwrap()];
-        apply_localized_prices(&mut entries, &[("other".to_owned(), "1.00".to_owned())]);
+        apply_localized_prices(
+            &mut entries,
+            &[("other".to_owned(), "1.00".to_owned())],
+            &[("other".to_owned(), "1.00".to_owned())],
+        );
         assert_eq!(entries[0].offerings[0].display_price, "");
+        assert_eq!(entries[0].offerings[0].numeric_price, "");
     }
 
     #[test]
