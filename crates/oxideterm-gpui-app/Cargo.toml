@@ -64,6 +64,7 @@ chrono.workspace = true
 fs2.workspace = true
 gpui.workspace = true
 image.workspace = true
+rust_decimal.workspace = true
 oxideterm-ai = { path = "../oxideterm-ai" }
 oxideterm-gpui-ai = { path = "../oxideterm-gpui-ai" }
 oxideterm-ai-tasks = { path = "../oxideterm-ai-tasks" }

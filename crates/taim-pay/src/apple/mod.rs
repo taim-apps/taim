@@ -307,6 +307,7 @@ pub fn offerings_of(entries: &[CatalogEntry]) -> Vec<Offering> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::Decimal;
 
     #[test]
     fn offerings_of_flattens_every_entry() {
@@ -316,7 +317,7 @@ mod tests {
                 title: "A".to_owned(),
                 description: String::new(),
                 kind: crate::catalog::ProductKind::Subscription,
-                grant_ratio: Some(0.38),
+                grant_ratio: Some(Decimal::new(38, 2)),
                 validity_days: Some(30),
                 offerings: vec![Offering {
                     product_key: "a".to_owned(),
@@ -332,7 +333,7 @@ mod tests {
                 title: "B".to_owned(),
                 description: String::new(),
                 kind: crate::catalog::ProductKind::OneTime,
-                grant_ratio: Some(1.0),
+                grant_ratio: Some(Decimal::ONE),
                 validity_days: Some(365),
                 offerings: vec![Offering {
                     product_key: "b".to_owned(),

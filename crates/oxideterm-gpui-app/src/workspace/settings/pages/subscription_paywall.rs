@@ -11,6 +11,7 @@
 
 use super::*;
 use gpui::{AnimationExt, StatefulInteractiveElement};
+use rust_decimal::Decimal;
 use taim_pay::catalog::{BillingPeriod, CatalogEntry};
 
 // 宽弹窗：双卡并排需要横向空间；高度随内容自适应，不再锁死纵向尺寸。
@@ -32,15 +33,15 @@ pub(in crate::workspace) const SUBSCRIPTION_PAYWALL_LOADING_MIN_HEIGHT: f32 = 16
 ///
 /// 比例缺失时按 1:1 处理：额度包本身就是一次性充值包，平台默认全额发放；
 /// 后端真按别的比例发放时，商品定义里会带着那个比例。
-pub(in crate::workspace) fn ai_pack_shows_quota_amount(grant_ratio: Option<f64>) -> bool {
+pub(in crate::workspace) fn ai_pack_shows_quota_amount(grant_ratio: Option<Decimal>) -> bool {
     let ratio = match grant_ratio {
-        Some(value) if value.is_finite() && value > 0.0 => value,
+        Some(value) if value > Decimal::ZERO => value,
         // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
         Some(_) => return false,
         // 比例缺失时按 1:1 处理：额度包本身就是一次性充值包，平台默认全额发放。
-        None => 1.0,
+        None => Decimal::ONE,
     };
-    (ratio - 1.0).abs() <= f64::EPSILON
+    ratio == Decimal::ONE
 }
 
 impl WorkspaceApp {
@@ -731,7 +732,7 @@ mod tests {
     fn a_one_to_one_pack_shows_the_quota_it_buys() {
         // 额度包是 1:1 发放：买到的额度与支付额相等，
         // 「含 ¥50.00 额度」告诉用户买到了什么，与价格一一对应。
-        assert!(ai_pack_shows_quota_amount(Some(1.0)));
+        assert!(ai_pack_shows_quota_amount(Some(Decimal::ONE)));
     }
 
     #[test]
@@ -744,15 +745,23 @@ mod tests {
     fn a_discounted_pack_does_not_show_a_quota_amount() {
         // 比例低于 1 的形态是订阅赠送额度那类：金额一旦出现，用户会算出
         // 「付 $5 得 $2，亏了」。因此这类商品只显示价格与百分比。
-        assert!(!ai_pack_shows_quota_amount(Some(0.38)));
+        assert!(!ai_pack_shows_quota_amount(Some(
+            Decimal::new(38, 2)
+        )));
     }
 
     #[test]
     fn a_broken_ratio_does_not_show_a_quota_amount() {
         // 比例配错时宁可不显示：猜一个比例会给出错误的额度。
-        assert!(!ai_pack_shows_quota_amount(Some(0.0)));
-        assert!(!ai_pack_shows_quota_amount(Some(-1.0)));
-        assert!(!ai_pack_shows_quota_amount(Some(f64::NAN)));
-        assert!(!ai_pack_shows_quota_amount(Some(f64::INFINITY)));
+        assert!(!ai_pack_shows_quota_amount(Some(Decimal::ZERO)));
+        assert!(!ai_pack_shows_quota_amount(Some(Decimal::NEGATIVE_ONE)));
+    }
+
+    #[test]
+    fn a_ratio_with_trailing_zeros_is_still_one_to_one() {
+        // 后端的 BigDecimal 带标度：1.0000 与 1.00 与 1 是同一个比例。
+        // 用浮点比较会在这里出问题——按精度比较才能保证两者等价。
+        assert!(ai_pack_shows_quota_amount(Some(Decimal::new(10_000, 4))));
+        assert!(ai_pack_shows_quota_amount(Some(Decimal::new(100, 2))));
     }
 }

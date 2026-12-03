@@ -251,12 +251,19 @@ rand10 = { package = "rand", version = "0.10" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "socks", "stream", "system-proxy"] }
 rmcp = { version = "3.1.2", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rmp-serde = "1"
+# 十进制金额与比例：Rust 标准库没有十进制类型，后端的 decimal 列
+# 需要它才能精确承载。arbitrary_precision 让 JSON 数字按原样解析，
+# 不经过 f64 的归一化（0.3800 不会变成 0.38）。
+rust_decimal = { version = "1", default-features = false, features = ["serde", "serde-with-arbitrary-precision", "serde-with-str", "std"] }
 russh = { version = "=0.65.0", features = ["des"] }
 scap = { version = "0.0.8-zed", package = "zed-scap", default-features = false }
 schemars = { version = "1.0", features = ["indexmap2"] }
 semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
-serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
+# arbitrary_precision：数字按原样解析，不经过 f64 归一化。
+# 后端的 BigDecimal 序列化成 JSON 数字时带着标度（0.3800），走默认解析
+# 会变成 0.38，尾随零丢失。金额字段按字符串下发，不受此影响。
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value", "arbitrary_precision"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
 signature = "3.0.0-rc.10"

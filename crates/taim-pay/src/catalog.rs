@@ -6,6 +6,7 @@
 
 use handle_api_client::ApiClient;
 use handle_api_client::ApiError;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::config::PayConfig;
@@ -103,12 +104,12 @@ pub struct ProductListPayload {
     /// 一次性额度包是 1:1 发放，订阅赠送额度低于 1：客户端据此判断
     /// 能否把「买到多少额度」直接告诉用户。
     ///
-    /// 后端是 `BigDecimal`，序列化成 JSON 数字：按数值收，类型直接表达
-    /// 「这是比例」而不是一段需要解析的文本。后端计算发放额时用
-    /// `BigDecimal` 并按 12 位小数舍入，客户端只做展示判断，
-    /// 不参与金额计算，因此双精度足够。
+    /// 后端是 `BigDecimal`，序列化成 JSON 数字并带着标度（`0.3800`）：
+    /// 按十进制收，标度与尾随零都不丢。Rust 标准库没有十进制类型，
+    /// `f64` 会把 `0.3800` 归一化成 `0.38`，金额口径一旦分裂就难查。
     #[serde(default)]
-    pub grant_ratio: Option<f64>,
+    #[serde(with = "rust_decimal::serde::arbitrary_precision_option")]
+    pub grant_ratio: Option<Decimal>,
     /// 有效天数：为空表示永不过期。
     #[serde(default)]
     pub validity_days: Option<i64>,
@@ -128,7 +129,7 @@ pub struct ProductOfferingPayload {
 }
 
 /// 一条可售商品：渠道无关的商品定义 + 各渠道报价。
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogEntry {
     /// 渠道无关的商品键。
     pub product_key: String,
@@ -139,7 +140,7 @@ pub struct CatalogEntry {
     /// 商品类型：订阅 / 一次性。
     pub kind: ProductKind,
     /// 发放比例：发放额 = 用户支付额 × 比例。
-    pub grant_ratio: Option<f64>,
+    pub grant_ratio: Option<Decimal>,
     /// 有效天数：为空表示永不过期。
     pub validity_days: Option<i64>,
     /// 该商品在各个渠道下的报价。
@@ -291,7 +292,7 @@ mod tests {
         // 客户端要告诉用户「买到多少额度、额度多久过期」，
         // 这两项只能来自商品定义：漏了下发就只剩价格。
         let entry = to_catalog_entry(payload(), "apple_app").unwrap();
-        assert_eq!(entry.grant_ratio, Some(0.38));
+        assert_eq!(entry.grant_ratio, Some(Decimal::new(38, 2)));
         assert_eq!(entry.validity_days, Some(30));
     }
 
@@ -312,9 +313,9 @@ mod tests {
         ]"#;
         let parsed: Vec<ProductListPayload> = serde_json::from_str(raw).unwrap();
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].grant_ratio, Some(0.38));
+        assert_eq!(parsed[0].grant_ratio, Some(Decimal::new(38, 2)));
         assert_eq!(parsed[0].validity_days, None);
-        assert_eq!(parsed[1].grant_ratio, Some(1.0));
+        assert_eq!(parsed[1].grant_ratio, Some(Decimal::new(10_000, 4)));
         assert_eq!(parsed[1].validity_days, Some(365));
     }
 
@@ -324,6 +325,19 @@ mod tests {
         value.as_object_mut().unwrap().remove("grantRatio");
         let parsed: ProductListPayload = serde_json::from_value(value).unwrap();
         assert_eq!(parsed.grant_ratio, None);
+    }
+
+    #[test]
+    fn the_grant_ratio_keeps_the_scale_the_backend_sent() {
+        // 后端的 BigDecimal 带标度（decimal(5,4)），Jackson 原样输出 1.0000。
+        // 走 f64 会把尾随零归一化掉：1.0000 变 1.0、0.3800 变 0.38，
+        // 标度本身也一起丢了。十进制类型按原样收，标度不丢。
+        let raw = r#"{"productKey":"p","productType":"ONE_TIME","title":"t",
+            "description":"","grantRatio":1.0000,"validityDays":365,"offerings":[]}"#;
+        let parsed: ProductListPayload = serde_json::from_str(raw).unwrap();
+        let ratio = parsed.grant_ratio.expect("比例必须解出来");
+        assert_eq!(ratio.scale(), 4);
+        assert_eq!(ratio.to_string(), "1.0000");
     }
 
     #[test]
