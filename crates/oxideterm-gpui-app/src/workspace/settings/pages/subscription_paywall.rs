@@ -1,15 +1,20 @@
 // Copyright (C) 2026 AnalyseDeCircuit
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! 订阅弹窗：月付 / 年付双卡并排。
+//! 付费墙：订阅档位（月付 / 年付双卡）与 AI 额度包（一次性商品卡）。
 //!
-//! 形态对齐 Termius 式宽弹窗：标题 + 两张价格卡横排，
+//! 两条产品线各有入口，各自的弹窗里只出现自己那条线的商品：
+//! 入口决定 `payment.paywall_product_line`，渲染按它取商品。
+//!
+//! 订阅形态对齐 Termius 式宽弹窗：标题 + 两张价格卡横排，
 //! 每张卡自带档位名、价格、权益与购买按钮，整卡可点切换周期。
 //! 自动续订说明与条款链接不渲染：Apple 系统购买面板已明示，
 //! 弹窗内重复只会挤占价格与权益的空间。
+//!
 //! 弹窗是工作区级入口，由 `payment.subscription_dialog_open` 驱动挂载。
 
 use super::*;
+use crate::workspace::payment::PaywallProductLine;
 use gpui::{AnimationExt, StatefulInteractiveElement};
 use rust_decimal::Decimal;
 use taim_pay::catalog::{BillingPeriod, CatalogEntry};
@@ -49,10 +54,12 @@ impl WorkspaceApp {
         &self,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // 只取当前产品线的商品：订阅入口只列订阅档位，额度包入口只列额度包。
+        // 两条线混排会让用户在额度不足时先看到订阅档位，误以为必须续订才能用 AI。
         let monthly = self.payment.subscription_offering_for(BillingPeriod::Monthly);
         let annual = self.payment.subscription_offering_for(BillingPeriod::Annual);
         let discount = self.payment.annual_discount_percent();
-        let packs = self.payment.one_time_products();
+        let packs = self.payment.paywall_ai_pack_entries();
         let busy = self.payment.operation.is_some();
         let catalog_loading = self.payment.subscription_catalog_loading();
 
@@ -91,7 +98,20 @@ impl WorkspaceApp {
     ///
     /// 外壳用了大圆角，顶部也要跟随放大，
     /// 否则面板底色会从直角缝里露出来。
+    ///
+    /// 标题与副文案按产品线分开：订阅入口讲的是周期与权益，
+    /// 额度包入口讲的是买到的额度与有效期。
     fn subscription_paywall_header(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (title_key, subtitle_key) = match self.payment.paywall_product_line {
+            PaywallProductLine::Subscription => (
+                "settings_view.account.subscription_title",
+                "settings_view.account.subscription_subtitle",
+            ),
+            PaywallProductLine::AiPack => (
+                "settings_view.account.ai_pack_title",
+                "settings_view.account.ai_pack_subtitle",
+            ),
+        };
         div()
             .relative()
             .w_full()
@@ -128,7 +148,7 @@ impl WorkspaceApp {
             .child(
                 dialog_title(
                     &self.tokens,
-                    self.i18n.t("settings_view.account.subscription_title"),
+                    self.i18n.t(title_key),
                 )
                 .w_full()
                 .text_align(gpui::TextAlign::Center)
@@ -137,7 +157,7 @@ impl WorkspaceApp {
             .child(
                 dialog_description(
                     &self.tokens,
-                    self.i18n.t("settings_view.account.subscription_subtitle"),
+                    self.i18n.t(subtitle_key),
                 )
                 .w_full()
                 .text_align(gpui::TextAlign::Center),
@@ -150,8 +170,10 @@ impl WorkspaceApp {
     /// 弹窗底用面板色、卡用卡片色：亮色下弹窗稍灰、卡更白；
     /// 暗色下同理拉开层次，不硬编码颜色全走主题。
     ///
-    /// 主体分两段：订阅档位（周期卡）与 AI 额度包（一次性商品卡）。
-    /// 两段各自成行、互不混排：混排会让用户以为买额度包就是在选订阅周期。
+    /// 主体只展示当前产品线的商品：订阅档位（周期卡）或 AI 额度包（一次性商品卡）。
+    ///
+    /// 两条线各有入口，各自的弹窗里只该出现自己那条线的商品：混排会让用户
+    /// 在额度不足时先看到订阅档位，误以为必须续订才能用 AI。
     fn subscription_paywall_body(
         &self,
         monthly: Option<&(String, &taim_pay::catalog::Offering)>,
@@ -235,12 +257,10 @@ impl WorkspaceApp {
                 }
                 body = body.child(row);
             }
-            // 额度包单独成段：它是另一条产品线，与订阅卡混排会让用户
-            // 把一次性充值当成选订阅周期。
+            // 额度包是独立产品线，独占整个弹窗：不再额外加段标题，
+            // 标题已由弹窗头部承担（见 `subscription_paywall_header`）。
             if !packs.is_empty() {
-                body = body
-                    .child(self.ai_pack_section_title())
-                    .child(self.ai_pack_cards(packs, busy, cx));
+                body = body.child(self.ai_pack_cards(packs, busy, cx));
             }
         }
         body.into_any_element()
@@ -501,20 +521,6 @@ impl WorkspaceApp {
             )
             .w_full();
         card.child(buy).into_any_element()
-    }
-
-    /// 额度包段的标题。
-    ///
-    /// 独立成行而不是并进卡片：它是另一条产品线（一次性充值），
-    /// 与订阅档位不同源，标题要让用户先分清再选。
-    fn ai_pack_section_title(&self) -> AnyElement {
-        div()
-            .w_full()
-            .text_size(px(self.tokens.metrics.ui_text_xs))
-            .font_weight(gpui::FontWeight::SEMIBOLD)
-            .text_color(rgb(self.tokens.ui.text_secondary))
-            .child(self.i18n.t("settings_view.account.ai_pack_section").to_string())
-            .into_any_element()
     }
 
     /// 额度包卡片行：每个额度包一张卡，与订阅卡同一套形态。

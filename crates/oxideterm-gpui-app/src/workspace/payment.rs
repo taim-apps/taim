@@ -52,6 +52,19 @@ pub enum PaymentOperation {
     Restore,
 }
 
+/// 付费墙当前展示的产品线。
+///
+/// 订阅与 AI 额度包是两条独立的产品线，各自有入口：订阅卡上的「订阅」
+/// 只该看到订阅档位，用量卡上的「购买」只该看到额度包。把两条线混在一个
+/// 弹窗里，用户在额度不足时点进来却先看到订阅档位，会以为必须续订才能用 AI。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaywallProductLine {
+    /// 订阅档位：自动续期商品，按月付或年付展示。
+    Subscription,
+    /// AI 额度包：一次性商品，按买到多少额度展示。
+    AiPack,
+}
+
 /// 账号页的支付状态。
 pub struct PaymentState {
     /// 后端下发的余额账户（按币种）。
@@ -63,11 +76,17 @@ pub struct PaymentState {
     pub grants: Vec<taim_member::BalanceGrantPayload>,
     /// 商品目录（已按 Apple 渠道过滤）。
     pub catalog: Vec<CatalogEntry>,
-    /// 订阅弹窗是否打开。
+    /// 付费墙是否打开。
     ///
-    /// 订阅引导是 App Store 审核要求的购买入口：它必须是独立的弹窗，
+    /// 购买引导是 App Store 审核要求的购买入口：它必须是独立的弹窗，
     /// 账号页的可滚动列表无法承载「周期选择 + 权益 + 合规链接」这组结构。
     pub subscription_dialog_open: bool,
+    /// 付费墙当前展示哪条产品线。
+    ///
+    /// 与 `subscription_dialog_open` 分开：前者只回答「弹窗开没开」，
+    /// 这里回答「弹窗里该有哪些商品」。两条线各有入口，混在一处会让用户
+    /// 在额度不足时先看到订阅档位，误以为必须续订才能用 AI。
+    pub paywall_product_line: PaywallProductLine,
     /// 订阅弹窗里当前悬停的价格卡；`None` 表示都没有悬停。
     ///
     /// 兄弟卡联动淡化不能用 `group_hover`：组悬停只对父子层级有效，
@@ -101,7 +120,7 @@ pub struct PaymentState {
     /// 真正的监听任务句柄在 `WorkspaceApp` 上：它要被登出时直接取消。
     /// 这里只记「是否在跑」，用来避免重复启动。
     pub listener_running: bool,
-    /// 登录完成后要打开订阅弹窗。
+    /// 登录完成后要打开付费墙。
     ///
     /// 余额不足时若用户未登录，充值路径要先登录：会员身份既决定商品目录能不能取到，
     /// 也决定购买交易归属谁。把「登录后开付费墙」记成待办，而不是让登录回调去猜
@@ -124,6 +143,7 @@ impl Default for PaymentState {
             grants: Vec::new(),
             catalog: Vec::new(),
             subscription_dialog_open: false,
+            paywall_product_line: PaywallProductLine::Subscription,
             operation: None,
             purchasing_channel_product_id: None,
             pay_config: None,
@@ -187,6 +207,28 @@ impl PaymentState {
             .collect()
     }
 
+    /// 付费墙当前产品线该展示的订阅报价。
+    ///
+    /// 额度包入口不展示订阅档位：用户从额度不足的引导点进来，
+    /// 看到订阅档位会以为必须续订才能用 AI，而额度包同样能解决。
+    pub fn paywall_subscription_offerings(&self) -> Vec<(String, &Offering)> {
+        if self.paywall_product_line != PaywallProductLine::Subscription {
+            return Vec::new();
+        }
+        self.subscription_offerings()
+    }
+
+    /// 付费墙当前产品线该展示的额度包条目。
+    ///
+    /// 订阅入口不展示额度包：订阅卡与周期选择同属一条产品线，
+    /// 混进一次性商品会让用户以为买包也是在选订阅周期。
+    pub fn paywall_ai_pack_entries(&self) -> Vec<&CatalogEntry> {
+        if self.paywall_product_line != PaywallProductLine::AiPack {
+            return Vec::new();
+        }
+        self.one_time_products()
+    }
+
     /// 是否有有效订阅。
     ///
     /// 查不到订阅状态时按「未订阅」处理：未订阅的用户看到「需订阅」是正确的默认，
@@ -222,11 +264,13 @@ impl PaymentState {
     }
 
     /// 某个周期对应的订阅报价。
+    ///
+    /// 额度包入口不返回订阅报价：那条产品线里没有周期选择。
     pub fn subscription_offering_for(
         &self,
         period: BillingPeriod,
     ) -> Option<(String, &Offering)> {
-        self.subscription_offerings()
+        self.paywall_subscription_offerings()
             .into_iter()
             .find(|(_, offering)| offering.billing_period == Some(period))
     }
@@ -237,14 +281,22 @@ impl PaymentState {
             && self.purchasing_channel_product_id.as_deref() == Some(channel_product_id)
     }
 
-    /// 订阅目录是否正在加载：目录取数在途且尚无可展示的订阅报价。
+    /// 付费墙的商品目录是否正在加载：目录取数在途且当前产品线尚无可展示的商品。
     ///
     /// 弹窗据此区分「加载中」与「真的无商品」：加载中显示定高占位，
     /// 避免空态小高度与双卡大高度之间跳变；只有加载完仍无报价，
     /// 才显示「暂无可购买的商品」。
+    ///
+    /// 判据按当前产品线取：额度包入口的「正在加载」不能靠订阅报价是否为空判断，
+    /// 否则目录里只有订阅档位时会把额度包入口判成加载中并一直转下去。
     pub fn subscription_catalog_loading(&self) -> bool {
-        self.operation == Some(PaymentOperation::Catalog)
-            && self.subscription_offerings().is_empty()
+        if self.operation != Some(PaymentOperation::Catalog) {
+            return false;
+        }
+        match self.paywall_product_line {
+            PaywallProductLine::Subscription => self.subscription_offerings().is_empty(),
+            PaywallProductLine::AiPack => self.one_time_products().is_empty(),
+        }
     }
 
     /// 年付相对月付的折扣百分比。
@@ -309,7 +361,11 @@ pub(in crate::workspace) fn can_fetch_catalog(
 }
 
 impl WorkspaceApp {
-    /// 打开订阅弹窗，并按需拉一次商品目录。
+    /// 打开付费墙，并按需拉一次商品目录。
+    ///
+    /// `line` 决定弹窗里展示哪条产品线：订阅入口只列订阅档位，
+    /// 额度包入口只列额度包。两条线混排会让用户在额度不足时先看到
+    /// 订阅档位，误以为必须续订才能用 AI。
     ///
     /// 目录取数在途时弹窗显示定高加载占位，而不是「暂无可购买的商品」：
     /// 加载态与真正无商品是两个分支，由 `subscription_catalog_loading` 区分。
@@ -317,12 +373,18 @@ impl WorkspaceApp {
     /// 未登录时不打开付费墙：商品目录接口需要会员身份，没有会话时弹窗只能
     /// 显示「暂无可购买的商品」，而购买会产生无归属的交易。
     /// 这种场景走登录引导，由 `prompt_top_up_for_insufficient_balance` 决定。
-    pub(in crate::workspace) fn open_payment_panel(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn open_payment_panel(
+        &mut self,
+        line: PaywallProductLine,
+        cx: &mut Context<Self>,
+    ) {
         if !self
             .account
             .as_ref()
             .is_some_and(|account| account.is_signed_in())
         {
+            // 登录后要开的是同一个产品线：登录引导不改变用户想买什么。
+            self.payment.paywall_product_line = line;
             self.prompt_sign_in(
                 crate::workspace::sign_in_prompt::SignInPromptReason::TopUp,
                 cx,
@@ -330,6 +392,7 @@ impl WorkspaceApp {
             return;
         }
         self.payment.subscription_dialog_open = true;
+        self.payment.paywall_product_line = line;
         self.payment.subscription_hovered_period = None;
         if self.payment.catalog.is_empty() {
             self.refresh_payment_catalog(cx);
@@ -475,6 +538,9 @@ impl WorkspaceApp {
         // 待开付费墙的意图属于上一个会话：留着会让用户下次正常登录时
         // 莫名弹出付费墙。
         self.payment.open_paywall_after_sign_in = false;
+        // 付费墙产品线也是上一次购买的意图：与待办一起清掉，
+        // 免得下一个会话继承上一条线的展示目标。
+        self.payment.paywall_product_line = PaywallProductLine::Subscription;
         self.balance_fetch_task = None;
         self.payment.balance_fetch_in_flight = false;
         self.payment.balance_refresh_pending = false;
@@ -980,25 +1046,7 @@ mod tests {
         // 额度包与订阅是两条产品线：混进周期选择会让用户以为买包是在选订阅周期。
         // 付费墙因此按两类商品分别渲染。
         let mut state = PaymentState::default();
-        state.catalog = vec![
-            subscription_catalog_entry(),
-            CatalogEntry {
-                product_key: "taim_ai_pack_small".to_owned(),
-                title: "小额包".to_owned(),
-                description: String::new(),
-                kind: taim_pay::catalog::ProductKind::OneTime,
-                grant_ratio: Some(Decimal::ONE),
-                validity_days: Some(365),
-                offerings: vec![Offering {
-                    product_key: "taim_ai_pack_small".to_owned(),
-                    channel_product_id: "com.b".to_owned(),
-                    kind: taim_pay::catalog::ProductKind::OneTime,
-                        display_price: "$50.00".to_owned(),
-                    numeric_price: "50.00".to_owned(),
-                    billing_period: None,
-                }],
-            },
-        ];
+        state.catalog = vec![subscription_catalog_entry(), ai_pack_catalog_entry()];
         let packs = state.one_time_products();
         assert_eq!(packs.len(), 1);
         assert_eq!(packs[0].product_key, "taim_ai_pack_small");
@@ -1010,22 +1058,9 @@ mod tests {
     fn an_ai_pack_without_a_localized_price_is_not_offered() {
         // 拿不到 StoreKit 本地化价格就没有真实定价：额度包卡不展示这个商品。
         let mut state = PaymentState::default();
-        state.catalog = vec![CatalogEntry {
-            product_key: "taim_ai_pack_small".to_owned(),
-            title: "小额包".to_owned(),
-            description: String::new(),
-            kind: taim_pay::catalog::ProductKind::OneTime,
-            grant_ratio: Some(Decimal::ONE),
-            validity_days: Some(365),
-            offerings: vec![Offering {
-                product_key: "taim_ai_pack_small".to_owned(),
-                channel_product_id: "com.b".to_owned(),
-                kind: taim_pay::catalog::ProductKind::OneTime,
-                display_price: String::new(),
-                numeric_price: String::new(),
-                billing_period: None,
-            }],
-        }];
+        let mut entry = ai_pack_catalog_entry();
+        entry.offerings[0].display_price = String::new();
+        state.catalog = vec![entry];
         assert!(state.one_time_products().is_empty());
     }
 
@@ -1046,6 +1081,70 @@ mod tests {
                 billing_period: Some(BillingPeriod::Monthly),
             }],
         }
+    }
+
+    fn ai_pack_catalog_entry() -> CatalogEntry {
+        CatalogEntry {
+            product_key: "taim_ai_pack_small".to_owned(),
+            title: "小额包".to_owned(),
+            description: String::new(),
+            kind: taim_pay::catalog::ProductKind::OneTime,
+            grant_ratio: Some(Decimal::ONE),
+            validity_days: Some(365),
+            offerings: vec![Offering {
+                product_key: "taim_ai_pack_small".to_owned(),
+                channel_product_id: "com.b".to_owned(),
+                kind: taim_pay::catalog::ProductKind::OneTime,
+                display_price: "$50.00".to_owned(),
+                numeric_price: "50.00".to_owned(),
+                billing_period: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn the_subscription_paywall_lists_only_subscription_products() {
+        // 订阅入口只列订阅档位：额度包混进来会让用户以为买包也是在选订阅周期。
+        let mut state = PaymentState::default();
+        state.catalog = vec![subscription_catalog_entry(), ai_pack_catalog_entry()];
+        state.paywall_product_line = PaywallProductLine::Subscription;
+
+        let offerings = state.paywall_subscription_offerings();
+        assert_eq!(offerings.len(), 1);
+        assert_eq!(offerings[0].0, "AI 订阅");
+        // 额度包不在订阅弹窗里。
+        assert!(state.paywall_ai_pack_entries().is_empty());
+    }
+
+    #[test]
+    fn the_ai_pack_paywall_lists_only_ai_pack_products() {
+        // 额度包入口只列额度包：用户从额度不足的点进来，先看到订阅档位
+        // 会以为必须续订才能用 AI，而额度包同样能解决。
+        let mut state = PaymentState::default();
+        state.catalog = vec![subscription_catalog_entry(), ai_pack_catalog_entry()];
+        state.paywall_product_line = PaywallProductLine::AiPack;
+
+        let packs = state.paywall_ai_pack_entries();
+        assert_eq!(packs.len(), 1);
+        assert_eq!(packs[0].product_key, "taim_ai_pack_small");
+        // 订阅档位不在额度包弹窗里。
+        assert!(state.paywall_subscription_offerings().is_empty());
+        assert!(state.subscription_offering_for(BillingPeriod::Monthly).is_none());
+    }
+
+    #[test]
+    fn the_ai_pack_paywall_does_not_claim_the_catalog_is_loading_when_a_subscription_exists() {
+        // 加载判据必须按当前产品线取：目录里只有订阅档位时，
+        // 额度包入口若靠「订阅报价为空」判断，会一直显示加载中而永不出空态。
+        let mut state = PaymentState::default();
+        state.catalog = vec![subscription_catalog_entry()];
+        state.paywall_product_line = PaywallProductLine::AiPack;
+        state.operation = Some(PaymentOperation::Catalog);
+        assert!(state.subscription_catalog_loading());
+
+        // 额度包到位后不再显示加载中。
+        state.catalog.push(ai_pack_catalog_entry());
+        assert!(!state.subscription_catalog_loading());
     }
 
     #[test]

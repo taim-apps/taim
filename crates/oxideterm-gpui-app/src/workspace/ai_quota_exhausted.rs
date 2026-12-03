@@ -19,6 +19,7 @@ use oxideterm_gpui_ui::confirm::{
 use oxideterm_gpui_ui::motion::ExitPhase;
 
 use super::WorkspaceApp;
+use crate::workspace::payment::PaywallProductLine;
 
 /// 额度耗尽确认弹窗的当前状态。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -71,13 +72,14 @@ impl WorkspaceApp {
 
     /// 用户确认购买：关闭确认弹窗并打开付费墙。
     ///
-    /// 付费墙里的额度包与订阅档位并列，用户可以在那里选买哪一个。
+    /// 打开的是额度包那条产品线：确认框问的是「额度用完了怎么办」，
+    /// 答案就是买额度包。这里开订阅弹窗会让用户以为必须续订才能用 AI。
     pub(in crate::workspace) fn confirm_ai_quota_exhausted(&mut self, cx: &mut Context<Self>) {
         if self.ai_quota_exhausted == AiQuotaExhaustedState::Closed {
             return;
         }
         self.ai_quota_exhausted = AiQuotaExhaustedState::Closed;
-        self.open_payment_panel(cx);
+        self.open_payment_panel(PaywallProductLine::AiPack, cx);
     }
 
     /// 渲染额度耗尽确认弹窗；未展示时返回空元素。

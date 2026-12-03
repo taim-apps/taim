@@ -17,7 +17,7 @@
 
 use super::*;
 use crate::workspace::member::AccountState;
-use crate::workspace::payment::PaymentState;
+use crate::workspace::payment::{PaymentState, PaywallProductLine};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
 use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
 use oxideterm_gpui_ui::{CheckboxOptions, checkbox_with};
@@ -285,6 +285,9 @@ impl WorkspaceApp {
     /// 未订阅时给「订阅」，已订阅时给「续订」：两者开的是同一个付费墙，
     /// 区别只在文案——续订一次与首次订阅的用户心智不同。
     ///
+    /// 这个入口只开订阅那条产品线：订阅卡里出现额度包会让用户以为
+    /// 额度包也是订阅的一种。
+    ///
     /// 恢复购买放在这里而不是用量卡：一次性商品（AI 包）在苹果侧按消耗型申报，
     /// 不出现在 `currentEntitlements`，「恢复购买」恢复不了它们；
     /// 它恢复的只有订阅。
@@ -304,7 +307,7 @@ impl WorkspaceApp {
             self.i18n.t(label_key).to_string(),
             icon,
             disabled,
-            |this, _, _, cx| this.open_payment_panel(cx),
+            |this, _, _, cx| this.open_payment_panel(PaywallProductLine::Subscription, cx),
             cx,
         );
         let restore = self.help_outline_button_with_disabled(
@@ -867,6 +870,9 @@ impl WorkspaceApp {
     /// 属于付费墙的内容——付费墙是 App Store 审核要求的购买入口形态，
     /// 档位、价格与权益要在那里面并排展示。账号页只负责把用户送到那里。
     ///
+    /// 这个入口只开额度包那条产品线：额度不足时先看到订阅档位，用户会以为
+    /// 必须续订才能用 AI，而额度包同样能解决。
+    ///
     /// 恢复购买不在这里：一次性商品在苹果侧按消耗型申报，
     /// 不出现在 `currentEntitlements`，恢复不了它们；它恢复的只有订阅。
     ///
@@ -884,9 +890,7 @@ impl WorkspaceApp {
                 self.i18n.t("settings_view.account.ai_pack_buy_entry").to_string(),
                 LucideIcon::Zap,
                 disabled,
-                |this, _, _, cx| {
-                    this.open_payment_panel(cx);
-                },
+                |this, _, _, cx| this.open_payment_panel(PaywallProductLine::AiPack, cx),
                 cx,
             );
             buttons.push(div().flex_none().child(button).into_any_element());

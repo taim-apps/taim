@@ -122,6 +122,8 @@ impl WorkspaceApp {
     ///
     /// 由登录完成路径调用：登录成功且有待办时开付费墙；登录失败或取消时
     /// 清掉待办——它是**这一次**充值引导的意图，不属于账号。
+    ///
+    /// 开的仍是待办记着的那条产品线：登录前定下的意图不因登录而改变。
     pub(in crate::workspace) fn settle_paywall_after_sign_in(&mut self, cx: &mut Context<Self>) {
         let signed_in = self
             .account
@@ -129,7 +131,8 @@ impl WorkspaceApp {
             .is_some_and(|account| account.is_signed_in());
         if resolve_paywall_after_sign_in(self.payment.open_paywall_after_sign_in, signed_in) {
             self.payment.open_paywall_after_sign_in = false;
-            self.open_payment_panel(cx);
+            let line = self.payment.paywall_product_line;
+            self.open_payment_panel(line, cx);
             return;
         }
         self.payment.open_paywall_after_sign_in = false;
