@@ -781,6 +781,124 @@ async fn the_managed_client_carries_the_rotated_token_without_being_rebuilt() {
     let _ = token_store::clear();
 }
 
+/// 托管客户端的续期重放必须带上续期后的新令牌。
+///
+/// 拦截的具体错误：续期中间件挂在认证中间件的内层时，重放走内层链，不会再
+/// 经过认证中间件，而它自己又摘掉了旧头——重放就成了匿名请求，后端再拒一次。
+/// 续期做了，结果仍是「未登录」，而令牌其实已经换好了。
+///
+/// 断言：服务端第一次因旧令牌回 401，重放带新令牌后必须拿到 200。
+#[tokio::test]
+async fn the_managed_client_replays_with_the_renewed_token() {
+    let _guard = session_lock().lock().await;
+
+    // 装一个会把会话令牌轮转成 `renewed-token` 的续期器。
+    struct RotatingRenewer;
+    #[async_trait::async_trait]
+    impl handle_api_client::SessionRenewer for RotatingRenewer {
+        async fn renew(&self) -> Result<(), handle_api_client::RenewError> {
+            let blob = token_store::SessionBlob {
+                token: zeroize::Zeroizing::new("renewed-token".into()),
+                refresh_token: None,
+                expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+                issued_at: chrono::Utc::now(),
+                tenant_id: 162,
+            };
+            token_store::install_session(&blob)
+                .map_err(|_error| handle_api_client::RenewError::Fatal)
+        }
+    }
+    process_runtime::install_session_renewer(std::sync::Arc::new(RotatingRenewer));
+
+    let blob = token_store::SessionBlob {
+        token: zeroize::Zeroizing::new("stale-token".into()),
+        refresh_token: None,
+        expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        issued_at: chrono::Utc::now(),
+        tenant_id: 162,
+    };
+    let _ = token_store::install_session(&blob);
+
+    // 服务端第一次拒旧令牌,第二次必须见到新令牌才放行。
+    let (base, server) = serve_token_checking().await;
+    let client = crate::build_managed_client(162).expect("the managed client must build");
+
+    let response = client
+        .get(&base)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .expect("the request must reach the server");
+
+    assert_eq!(
+        response.status().as_u16(),
+        200,
+        "续期重放必须带上新令牌,否则后端会再拒一次"
+    );
+
+    let heads = server.await.expect("server task must finish");
+    assert_eq!(heads.len(), 2, "未授权后必须重放一次请求");
+    assert!(
+        heads[1].to_ascii_lowercase().contains("bearer renewed-token"),
+        "重放必须带续期后的令牌,实际请求头: {}",
+        heads[1]
+    );
+
+    let _ = token_store::clear();
+}
+
+/// 起一个校验 `Authorization` 的服务端,返回基地址与每次收到的请求头。
+///
+/// 第一次请求无论带不带头都回 401；第二次必须带 `Bearer renewed-token` 才回
+/// 200。这才是后端的真实行为：令牌不对就是拒绝。
+async fn serve_token_checking() -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind an ephemeral port");
+    let addr = listener.local_addr().expect("read the bound address");
+    let handle = tokio::spawn(async move {
+        let mut heads = Vec::new();
+        for round in 0..2 {
+            let Ok(accepted) = listener.accept().await else {
+                break;
+            };
+            let (mut stream, _) = accepted;
+            let mut buf = [0u8; 4096];
+            let mut head = String::new();
+            loop {
+                let n = stream.read(&mut buf).await.expect("read the request head");
+                if n == 0 {
+                    break;
+                }
+                head.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if head.contains("\r\n\r\n") {
+                    break;
+                }
+            }
+            heads.push(head.clone());
+            // 第二次请求必须带续期后的令牌,否则按未授权拒绝。
+            let authorized = round == 1 && head.contains("Bearer renewed-token");
+            let status = if authorized {
+                "200 OK"
+            } else {
+                "401 Unauthorized"
+            };
+            let _ = stream
+                .write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\n\r\n{{}}"
+                    )
+                    .as_bytes(),
+                )
+                .await;
+            let _ = stream.flush().await;
+        }
+        heads
+    });
+    (format!("http://{addr}"), handle)
+}
+
 /// 起一个只读一行请求头就应答的最小 HTTP 服务,返回基地址与收到的请求头。
 async fn serve_one_request_head() -> (String, tokio::task::JoinHandle<String>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -817,6 +935,5 @@ async fn serve_one_request_head() -> (String, tokio::task::JoinHandle<String>) {
 /// `token-store` 的当前会话是**进程级**的全局量：两个用例各自装上会话再清理，
 /// 并行跑时一个用例的清理会把另一个用例刚装上的会话抹掉。
 fn session_lock() -> &'static tokio::sync::Mutex<()> {
-    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }

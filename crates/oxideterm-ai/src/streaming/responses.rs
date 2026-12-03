@@ -53,13 +53,52 @@ pub(super) async fn stream_responses(
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.contains("application/json"))
         {
-            let response: serde_json::Value = response.json().await.map_err(|error| {
+            let mut response: serde_json::Value = response.json().await.map_err(|error| {
                 if error.is_decode() {
                     anyhow::anyhow!("responses_invalid_stream")
                 } else {
                     anyhow::Error::new(error.without_url())
                 }
             })?;
+            // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，
+            // 必须先问一次信封，否则会被当成 provider 的正常 JSON 响应。
+            //
+            // 未登录时换一次令牌再试一次：请求体是 `Bytes`，重放没有障碍。
+            // 重试仍失败就按未登录返回，让用户去登录。
+            if let Some(error) = super::managed::managed_envelope_error(&config, &response.to_string())
+            {
+                if !super::managed::is_not_logged_in_code(&error) {
+                    bail!("{error}");
+                }
+                super::managed::renew_managed_session().await;
+                let mut retried = super::managed::apply_extra_headers(
+                    client
+                        .post(url)
+                        .timeout(super::managed::chat_stream_timeout(&config))
+                        .header(reqwest::header::CONTENT_TYPE, "application/json")
+                        .header(reqwest::header::ACCEPT, "text/event-stream")
+                        .body(body.clone()),
+                    &config,
+                );
+                if let Some(key) = config.api_key.as_ref().filter(|key| !key.is_empty()) {
+                    retried = retried.bearer_auth(key.as_str());
+                }
+                let retried = retried
+                    .send()
+                    .await
+                    .map_err(|error| anyhow::Error::new(error.without_url()))?;
+                let retried: serde_json::Value = retried
+                    .json()
+                    .await
+                    .map_err(|error| anyhow::Error::new(error.without_url()))?;
+                // 重试后仍是后端错误：按该错误返回（未登录时就是未登录）。
+                if let Some(error) =
+                    super::managed::managed_envelope_error(&config, &retried.to_string())
+                {
+                    bail!("{error}");
+                }
+                response = retried;
+            }
             let kind = match response["status"].as_str() {
                 Some("completed") => "response.completed",
                 Some("incomplete") => "response.incomplete",

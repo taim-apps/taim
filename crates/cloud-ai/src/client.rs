@@ -1,4 +1,5 @@
 use handle_api_client::client::{AuthHeaderMiddleware, TenantHeaderMiddleware};
+use handle_api_client::SessionRenewMiddleware;
 
 use crate::catalog::{BackendModelCatalog, CloudAiError};
 
@@ -19,10 +20,30 @@ pub fn build_managed_client(
         .map_err(|error: oxideterm_network_proxy::ApplicationProxyError| {
             anyhow::anyhow!("failed to acquire managed AI client: {error}")
         })?;
-    Ok(reqwest_middleware::ClientBuilder::new(raw)
+    // 中间件顺序：挂载顺序即由外到内（`reqwest-middleware` 的
+    // `ClientBuilder::with` 是 `push`，`Next::run` 取 `split_first` 的头一个，
+    // 因此先挂的在最外层）。
+    //
+    // 托管路径没有 `ApiClient`，因此拿不到那套「收到未授权就续期并重放」的逻辑：
+    // 令牌过期时对话与向量透传都会直接把「未登录」抛给用户，而进程期的定时
+    // 任务其实已经换好了令牌。这里把续期器挂上，让托管路径与其它后端请求在
+    // 令牌失效时的表现一致。
+    //
+    // 续期中间件必须在**最外层**：它收到 401 后会摘掉已被拒绝的
+    // `Authorization` 头再重放，重放走的是它的内层链，不会再经过认证中间件。
+    // 只有把它放在最外层，重放才会重新进入认证中间件，由后者按续期后的新
+    // 令牌重新附加认证头。若它在最内层，重放就是个匿名请求——后端再拒一次，
+    // 续期等于没做，用户看到的仍是「未登录」，而令牌其实已经换好了。
+    //
+    // 目录端点后端是 `@PermitAll`（免登录），它走不走这条中间件都没有差别。
+    let mut builder = reqwest_middleware::ClientBuilder::new(raw);
+    if let Some(renewer) = process_runtime::session_renewer() {
+        builder = builder.with(SessionRenewMiddleware::new(renewer.clone()));
+    }
+    let builder = builder
         .with(AuthHeaderMiddleware)
-        .with(TenantHeaderMiddleware::new(tenant_id))
-        .build())
+        .with(TenantHeaderMiddleware::new(tenant_id));
+    Ok(builder.build())
 }
 
 /// 目录拉取超时：目录是普通小响应，不该沿用长流的 3600s。

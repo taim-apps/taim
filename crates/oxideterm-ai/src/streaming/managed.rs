@@ -68,6 +68,53 @@ pub(crate) fn managed_envelope_error(
     gateway_error_code(body).map(|code| format!("{MANAGED_ERROR_PREFIX}{code}"))
 }
 
+/// 托管错误串是不是「未登录」。
+///
+/// 未登录的错误码是全局 401（`GlobalErrorCodeConstants.UNAUTHORIZED`）。
+/// 后端把它放在 `CommonResult` 信封的 `code` 字段里，HTTP 状态仍是 200。
+///
+/// 只认托管错误串：provider 的错误体是 provider 自己的形态，它自带的 401
+/// 不代表会话失效——那是 provider 侧的凭据问题，重试没有意义。
+pub(crate) fn is_not_logged_in_code(error: &str) -> bool {
+    gateway_error_code(error) == Some(401)
+}
+
+/// 托管路径换一次会话令牌。
+///
+/// 换不了就静默继续：随后的请求会照样被判为未登录，用户看到的是「请登录」，
+/// 这比在这里抛一个续期错误更贴近用户能理解的现象。
+///
+/// 自管路径没有会话（provider 用自己的 API key），因此这里没有续期器可用。
+pub(crate) async fn renew_managed_session() {
+    let Some(renewer) = process_runtime::session_renewer() else {
+        return;
+    };
+    let _ = renewer.renew().await;
+}
+
+/// 托管路径的客户端必须是调用方注入的那一个。
+///
+/// 托管路径的认证、租户头与续期重放都挂在调用方注入的中间件客户端上
+/// （`cloud-ai::build_managed_client`）。少了它，请求会以匿名身份发出去：后端
+/// 回未登录，而且不会触发续期——令牌其实已经换好了，界面却一直提示要登录。
+///
+/// 自管路径没有 `backend_model_id`，它用自己的 provider key，不需要 Taim 会话。
+///
+/// 这个不变量由 `cloud-ai::select_backend_model` 维持：它是托管配置唯一的收口
+/// 点，客户端与 `backend_model_id` 在那里一起写入。断言放在发请求之前，
+/// 让漏注入在第一次请求时就被发现，而不是变成「一直提示未登录」。
+pub(crate) fn ensure_managed_client(config: &AiChatStreamConfig) -> Result<()> {
+    if config.backend_model_id.is_none() {
+        return Ok(());
+    }
+    if config.http_client.is_none() {
+        return Err(anyhow::anyhow!(
+            "managed path requires the injected client; build it via cloud_ai::build_managed_client"
+        ));
+    }
+    Ok(())
+}
+
 /// 托管路径的请求级超时：推理模型跑很久，请求级超时会把流掐断。
 ///
 /// reqwest 的请求级 timeout 覆盖客户端级、且管到响应体读完为止，因此托管路径必须用
@@ -168,6 +215,60 @@ mod tests {
         );
         config.provider_type = "xai".to_string();
         assert_eq!(chat_stream_timeout(&config), MANAGED_CHAT_TIMEOUT);
+    }
+
+    /// 托管路径漏注入客户端必须被拦住。
+    ///
+    /// 漏注入时请求以匿名身份发出：后端回未登录，而且不会触发续期——令牌其实
+    /// 已经换好了，界面却一直提示要登录。这个错误必须出现在第一次请求时，
+    /// 而不是变成一个查不出原因的现象。
+    #[test]
+    fn a_managed_path_without_the_injected_client_is_rejected() {
+        let mut config = test_config();
+        config.backend_model_id = Some(12);
+        config.http_client = None;
+        let error = ensure_managed_client(&config)
+            .expect_err("托管路径漏注入客户端必须被拦住");
+        assert!(
+            error.to_string().contains("requires the injected client"),
+            "错误必须点明是客户端没注入，而不是笼统的请求失败：{error}"
+        );
+    }
+
+    /// 判定依据是「托管还是自管」，不是「客户端有没有」。
+    ///
+    /// 这两个用例只差 `backend_model_id`，结论必须相反：
+    ///
+    /// - 自管路径（无 `backend_model_id`）：客户端本来就不由调用方注入，按客户端
+    ///   判定会把它误拦。
+    /// - 托管路径（有 `backend_model_id`）且已注入客户端：正常放行。
+    ///
+    /// 只断言「没报错」不足以说明边界落在正确的一侧——把它整个反过来，两侧同样
+    /// 「没报错」。因此这里断言的是两侧结论的差异本身。
+    #[test]
+    fn the_client_requirement_follows_the_managed_marker_not_the_client_presence() {
+        let mut self_hosted = test_config();
+        self_hosted.backend_model_id = None;
+        self_hosted.http_client = None;
+
+        let mut managed = test_config();
+        managed.backend_model_id = Some(12);
+        managed.http_client = Some(reqwest_middleware::ClientWithMiddleware::from(
+            reqwest::Client::builder().build().expect("test client builds"),
+        ));
+
+        assert!(
+            ensure_managed_client(&self_hosted).is_ok()
+                && ensure_managed_client(&managed).is_ok(),
+            "自管路径与已注入客户端的托管路径都该放行"
+        );
+
+        // 把托管路径的客户端拿掉，结论必须翻过来：判定看的是托管标记。
+        managed.http_client = None;
+        assert!(
+            ensure_managed_client(&managed).is_err(),
+            "托管标记在且客户端缺失时必须被拦住——判定依据是托管标记，不是客户端的有无"
+        );
     }
 
     fn test_config() -> AiChatStreamConfig {

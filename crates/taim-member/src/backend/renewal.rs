@@ -204,6 +204,9 @@ pub fn install_session_renewal(config: TaimMemberConfig) -> tokio::task::JoinHan
     ));
     let _ = INSTALLED.set(renewal.clone());
     renewal.client.set_session_renewer(renewal.clone());
+    // 进程期登记：托管路径用的裸中间件客户端拿不到 `ApiClient` 上的续期钩子，
+    // 由这里把续期器登记到进程期槽位，让请求侧自行取用。
+    process_runtime::install_session_renewer(renewal.clone());
     spawn_session_renewal_task(renewal)
 }
 

@@ -38,6 +38,10 @@ async fn mock_response_with_status(
 }
 
 /// 托管路径的请求配置：协议族与平台维度都要对上，否则分派不到 OpenAI 兼容分支。
+///
+/// 托管路径必须带注入的客户端（`backend_model_id` 在时断言会检查它）：真实调用
+/// 里那是 `cloud_ai::build_managed_client` 造的带认证中间件的客户端。这里给一个
+/// 裸客户端即可——本组用例只关心后端错误信封的识别，认证中间件不参与。
 fn managed_config(base_url: String) -> AiChatStreamConfig {
     let mut config = test_stream_config("openai");
     config.execution_backend = AiExecutionBackend::Backend;
@@ -47,6 +51,9 @@ fn managed_config(base_url: String) -> AiChatStreamConfig {
     config.base_url = base_url;
     config.model = "gpt-4o".to_string();
     config.backend_model_id = Some(12);
+    config.http_client = Some(reqwest_middleware::ClientWithMiddleware::from(
+        reqwest::Client::builder().build().expect("test client builds"),
+    ));
     config
 }
 
@@ -66,6 +73,42 @@ async fn collect_events(
         events.push(event);
     }
     events
+}
+
+/// 托管路径漏注入客户端时，请求不能发出去。
+///
+/// 这条断言接在 `stream_once` 的分派之前：漏注入时请求会以匿名身份发出，后端回
+/// 未登录，而且不会触发续期——令牌其实已经换好了，界面却一直提示要登录。
+/// 断言必须落在真正发请求的位置，否则它只是一段没人调用的检查。
+///
+/// 断言看的是「服务端有没有被访问过」这个可观察事实，而不是错误文案：错误文案
+/// 会被 `safe_chat_error` 掩码成固定文案（那是防止 provider 响应体外泄的边界，
+/// 不该为了一条诊断信息开口子）。
+#[tokio::test]
+async fn a_managed_stream_without_the_injected_client_never_reaches_the_network() {
+    // 服务端接受一个连接后立刻回一个正常信封：只要它被访问过，就说明请求发出去了。
+    let (url, server) = mock_json_response(json!({"code": 0}).to_string(), "application/json").await;
+
+    let mut config = managed_config(url);
+    config.http_client = None;
+
+    let events = collect_events(config).await;
+
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AiStreamEvent::Error(_))),
+        "漏注入客户端必须变成一条错误事件，而不是静默成功"
+    );
+
+    // 服务端任务若收到过连接，它会正常结束；这里超时返回说明没有任何连接到达。
+    let reached = tokio::time::timeout(std::time::Duration::from_secs(2), server)
+        .await
+        .is_ok();
+    assert!(
+        !reached,
+        "漏注入客户端时请求绝不能发出去：它会以匿名身份发出并得到误导性的未登录"
+    );
 }
 
 #[tokio::test]

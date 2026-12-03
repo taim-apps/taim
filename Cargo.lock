@@ -1685,10 +1685,12 @@ name = "cloud-ai"
 version = "2.4.2"
 dependencies = [
  "anyhow",
+ "async-trait",
  "chrono",
  "handle-api-client",
  "oxideterm-ai",
  "oxideterm-network-proxy",
+ "process-runtime",
  "reqwest",
  "reqwest-middleware",
  "serde",
@@ -7400,6 +7402,7 @@ dependencies = [
  "oxideterm-ssh",
  "oxideterm-workspace",
  "parking_lot",
+ "process-runtime",
  "rand 0.8.6",
  "redb",
  "regex",

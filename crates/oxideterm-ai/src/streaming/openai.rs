@@ -69,6 +69,18 @@ pub(crate) async fn stream_openai_completion(
             }
         }
 
+        // 令牌失效时换一次令牌再试。
+        //
+        // 托管路径的未登录有两种形态：HTTP 401（安全链拦截）与 HTTP 200 +
+        // `CommonResult` 信封里的 `code: 401`（后端业务异常）。前者由中间件在
+        // 不读响应体的情况下重放，这里只管后者。
+        //
+        // 信封形态的判定在下面 `StreamParseResult::Empty` 分支里做：那个分支
+        // 已经把响应体读成了 `raw`，不必在这里再读一次——响应体是流式的，读
+        // 一次就没了，这里读了会让正常回复的 SSE 内容丢失。
+        //
+        // 只重试一次：重试后仍未登录说明续期没能解决令牌失效，再放行只会把同一
+        // 个错误反复放大。
         match stream_openai_response(response, &events).await? {
             StreamParseResult::Done | StreamParseResult::SawEvent => {
                 let _ = events.send(AiStreamEvent::Done);
@@ -81,6 +93,31 @@ pub(crate) async fn stream_openai_completion(
                 // 托管路径的后端自身错误以 HTTP 200 + `CommonResult` 信封到达，
                 // 必须先问一次信封，否则会被当成"provider 返回了空响应"。
                 if let Some(error) = super::managed::managed_envelope_error(&config, &raw) {
+                    // 未登录：换一次令牌再试一次。
+                    if super::managed::is_not_logged_in_code(&error) {
+                        super::managed::renew_managed_session().await;
+                        let retried = match openai_stream_request(&client, url, &config, &body).await
+                        {
+                            Ok(response) => response,
+                            Err(_) if has_fallback => continue,
+                            Err(error) => return Err(error),
+                        };
+                        match stream_openai_response(retried, &events).await? {
+                            StreamParseResult::Done | StreamParseResult::SawEvent => {
+                                let _ = events.send(AiStreamEvent::Done);
+                                return Ok(());
+                            }
+                            StreamParseResult::Empty { raw } => {
+                                // 重试后仍未登录：按未登录返回，让用户去登录。
+                                if let Some(error) =
+                                    super::managed::managed_envelope_error(&config, &raw)
+                                {
+                                    return Err(anyhow!(error));
+                                }
+                                return Err(anyhow!("chat_invalid_stream"));
+                            }
+                        }
+                    }
                     return Err(anyhow!(error));
                 }
                 if raw.trim().is_empty() {

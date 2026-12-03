@@ -16,5 +16,7 @@
 mod api_client;
 mod tokio_runtime;
 
-pub use api_client::{api_client, install_api_client};
+pub use api_client::{
+    api_client, install_api_client, install_session_renewer, session_renewer,
+};
 pub use tokio_runtime::{handle, install_handle, spawn};

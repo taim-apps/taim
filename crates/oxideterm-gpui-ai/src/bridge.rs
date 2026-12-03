@@ -130,6 +130,7 @@ pub trait AiProviderHost {
     fn update_key(&self, provider_id: String, key: Option<Zeroizing<String>>) -> HostFuture<bool>;
 }
 
+#[derive(Debug)]
 pub enum ProviderKeyError {
     Missing,
     Unavailable,

@@ -122,6 +122,9 @@ async fn stream_once(
     events: tokio::sync::mpsc::UnboundedSender<AiStreamEvent>,
 ) -> anyhow::Result<()> {
     crate::images::validate_image_request(messages.iter().flat_map(crate::message_images))?;
+    // 托管路径的客户端与租户头都由调用方注入：漏注入会让请求以匿名身份发出，
+    // 且不会触发续期。在分派前拦住，避免它变成「一直提示未登录」。
+    managed::ensure_managed_client(&config)?;
     let responses = config.api_protocol == crate::AiApiProtocol::Responses;
     if responses {
         if config.uses_responses() {

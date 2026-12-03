@@ -12,6 +12,7 @@ anyhow.workspace = true
 handle-api-client = { path = "../handle-api-client" }
 oxideterm-ai = { path = "../oxideterm-ai" }
 oxideterm-network-proxy = { path = "../oxideterm-network-proxy" }
+process-runtime = { path = "../process-runtime" }
 reqwest.workspace = true
 reqwest-middleware = { version = "=0.4.2", features = ["json"] }
 serde.workspace = true
@@ -21,5 +22,6 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 chrono.workspace = true
 token-store = { path = "../token-store" }

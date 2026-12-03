@@ -14,8 +14,10 @@ pub mod client;
 pub mod envelope;
 pub mod error;
 pub mod renew;
+pub mod renew_middleware;
 
 pub use client::{ApiClient, ClientConfig, OmitAuthorization};
 pub use envelope::{Envelope, EnvelopeError};
 pub use error::{ApiError, ApiResult, decode, map_envelope, map_http_status};
 pub use renew::{RenewError, SessionRenewer, SharedSessionRenewer};
+pub use renew_middleware::SessionRenewMiddleware;

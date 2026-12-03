@@ -1,12 +1,25 @@
 use std::sync::OnceLock;
 
 use base_config::ApiProfile;
-use handle_api_client::{ApiClient, ApiError, ClientConfig};
+use handle_api_client::{ApiClient, ApiError, ClientConfig, SharedSessionRenewer};
 
 /// Single instance so every backend call in the process shares one
 /// connection pool. `AuthHeaderMiddleware` reads the bearer from
 /// `token-store` per request, so token rotation never rebuilds this client.
 static API_CLIENT: OnceLock<ApiClient> = OnceLock::new();
+
+/// Process-wide session renewer.
+///
+/// The renewer lives in `taim-member` (it owns the refresh endpoint and the
+/// session domain), but crates that only issue backend requests need to reach
+/// it — the managed cloud path uses a bare `reqwest_middleware` client that
+/// cannot renew on its own. Holding the handle here keeps that wiring out of
+/// every consumer: `taim-member` registers it once at startup, and the
+/// request-issuing crates read it.
+///
+/// `None` until the sign-in domain installs it: a process that never signs in
+/// has nothing to renew.
+static SESSION_RENEWER: OnceLock<SharedSessionRenewer> = OnceLock::new();
 
 /// Build the process-wide [`ApiClient`] for `profile`. A second call after a
 /// successful install returns the same client without rebuilding it.
@@ -29,6 +42,25 @@ pub fn api_client() -> &'static ApiClient {
         "process-runtime API client not installed. \
              Call `process_runtime::install_api_client` during app startup.",
     )
+}
+
+/// Register the process-wide session renewer.
+///
+/// Called once during startup by the sign-in domain, after the renewer that
+/// backs it has been built. A second call is ignored: the first registration
+/// wins, so the renewer a request path sees never changes underneath it.
+pub fn install_session_renewer(renewer: SharedSessionRenewer) {
+    let _ = SESSION_RENEWER.set(renewer);
+}
+
+/// The process-wide session renewer, if one has been installed.
+///
+/// `None` means the process has no renewer — either it never signed in, or
+/// startup has not reached the registration yet. Callers treat that as
+/// "cannot renew", not as "must fail": a request issued before sign-in is
+/// legitimately anonymous.
+pub fn session_renewer() -> Option<&'static SharedSessionRenewer> {
+    SESSION_RENEWER.get()
 }
 
 #[cfg(test)]

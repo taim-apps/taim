@@ -44,21 +44,25 @@ impl AiProviderHost for DesktopProvider {
         let runtime = self.runtime.clone();
         let keys = self.keys.clone();
         Box::pin(async move {
-            let required = oxideterm_ai::provider_chat_requires_key(&config.provider_type);
-            let result = if let Some(id) = config.provider_id.clone() {
-                runtime
+            // 没有 `provider_id` 就是托管路径：provider 凭据只存在后端，客户端
+            // 不索取也不携带。此时不得按「缺 key」失败——托管模型的会话摘要因此
+            // 一直报「找不到 API key」，而它本来就不需要本地 key。
+            //
+            // 判定与 `prepare_chat` 一致：那里整个取 key 分支都包在
+            // `if let Some(id)` 里，没有 provider id 时同样不查 key。
+            if let Some(id) = config.provider_id.clone() {
+                let required = oxideterm_ai::provider_chat_requires_key(&config.provider_type);
+                let result = runtime
                     .spawn_blocking(move || keys.get_provider_key(&id))
                     .await
                     .map_err(|_| ())
-                    .and_then(|r| r.map_err(|_| ()))
-            } else {
-                Ok(None)
-            };
-            match result {
-                Ok(None) if required => return Err(super::ProviderKeyError::Missing),
-                Err(()) if required => return Err(super::ProviderKeyError::Unavailable),
-                Ok(key) => config.api_key = key.map(oxideterm_ai::SharedAiProviderKey::new),
-                Err(()) => {}
+                    .and_then(|r| r.map_err(|_| ()));
+                match result {
+                    Ok(None) if required => return Err(super::ProviderKeyError::Missing),
+                    Err(()) if required => return Err(super::ProviderKeyError::Unavailable),
+                    Ok(key) => config.api_key = key.map(oxideterm_ai::SharedAiProviderKey::new),
+                    Err(()) => {}
+                }
             }
             let start: super::PreparedSummary = Box::new(move |reply| {
                 let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -425,5 +429,98 @@ impl AiMcpHost for DesktopMcp {
                 .spawn_blocking(move || registry.delete_auth_token(&id))
                 .await;
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 托管路径的会话摘要不得报「找不到 API key」。
+    ///
+    /// 拦截的具体错误：托管配置的 `provider_id` 是 `None`（provider 凭据只存在
+    /// 后端），而 `provider_chat_requires_key` 对 `anthropic` / `gemini` 这类
+    /// 平台级 `provider_type` 一律要求 key。把「要不要 key」与「有没有
+    /// provider 可查」解耦之后，托管模型的会话摘要直接失败并提示「找不到
+    /// API key」——它本来就不需要本地 key。
+    ///
+    /// 断言：托管配置的摘要准备必须成功，且不索取任何 provider key。
+    #[test]
+    fn a_managed_summary_does_not_demand_a_provider_key() {
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("the test runtime builds"),
+        );
+        let provider = DesktopProvider {
+            runtime,
+            keys: AiProviderKeyStore::new(),
+        };
+
+        // 托管配置：`provider_id` 为空，`provider_type` 是平台级取值。
+        let config = oxideterm_ai::AiChatStreamConfig {
+            provider_id: None,
+            provider_type: "anthropic".to_string(),
+            api_key: None,
+            ..managed_test_config()
+        };
+
+        // 运行时必须在自己的上下文里驱动，不能在异步上下文里 drop。
+        let result = provider
+            .runtime
+            .block_on(provider.prepare_summary(config, Vec::new()));
+
+        // 必须成功，且不能是「缺 key」——那条路径正是本用例拦截的缺陷。
+        //
+        // 断言具体变体而不是「有没有错」：托管配置过去返回的是 `Missing`
+        // （缺 API key），自管配置缺 key 时也应该返回 `Missing`。只断言
+        // 「没报错」的话，把判定整个反过来同样能通过。
+        match result {
+            Ok(_) => {}
+            Err(super::super::ProviderKeyError::Missing) => {
+                panic!("托管路径的会话摘要不得报「缺 API key」——它本来就不需要本地 key")
+            }
+            Err(error) => panic!("托管路径的会话摘要失败，但原因不是缺 key: {error:?}"),
+        }
+    }
+
+    /// 托管配置的最小可用形态。
+    ///
+    /// 只需要 `provider_id` / `provider_type` / `api_key` 之外的字段有合法值；
+    /// 摘要准备只读前三个字段，其余填占位即可。
+    fn managed_test_config() -> oxideterm_ai::AiChatStreamConfig {
+        oxideterm_ai::AiChatStreamConfig {
+            image_input: Default::default(),
+            omit_history_images: false,
+            api_protocol: oxideterm_ai::AiApiProtocol::default(),
+            execution_backend: oxideterm_ai::AiExecutionBackend::Backend,
+            provider_id: None,
+            acp_agent_id: None,
+            acp_session_id: None,
+            acp_config_selection: None,
+            provider_type: "anthropic".to_string(),
+            protocol_type: None,
+            context_window_provider: None,
+            context_window: None,
+            base_url: "https://api.example.test".to_string(),
+            model: "claude-sonnet-4-5".to_string(),
+            api_key: None,
+            max_response_tokens: None,
+            reasoning_effort: None,
+            safety_mode: oxideterm_ai::AiPolicySafetyMode::Default,
+            profile_id: None,
+            memory_context: None,
+            memory_entry_ids: Vec::new(),
+            input_usage: Default::default(),
+            prompt_cache_key: None,
+            tool_policy: oxideterm_ai::AiToolUsePolicy::default(),
+            tools: Vec::new(),
+            tool_choice: oxideterm_ai::AiToolChoice::Auto,
+            http_client: None,
+            extra_headers: Vec::new(),
+            backend_model_ids: std::collections::HashMap::new(),
+            backend_model_id: Some(12),
+        }
     }
 }
