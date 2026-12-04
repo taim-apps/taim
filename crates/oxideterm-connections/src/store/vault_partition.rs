@@ -710,6 +710,21 @@ pub fn apply_secrets(data: &mut ConnectionStoreData, sources: &CredentialSources
             }
         }
     }
+    // 托管 SSH 私钥与 TOTP 种子随 vault 记录走：合并时值已被取出、对象上
+    // 只剩引用，不放回明文字段就会在重启后取不到私钥。
+    //
+    // 来源里没有该实体的条目时保留对象自带的值——空来源不是「没有
+    // 凭据」，而是「没有额外来源」。
+    for key in data.managed_ssh_keys.iter_mut() {
+        if let Some(Some(secret)) = sources.managed_key_secrets.get(&key.id) {
+            key.plaintext_private_key = Some(super::SecretString::from(secret.clone()));
+        }
+    }
+    for credential in data.totp_credentials.iter_mut() {
+        if let Some(Some(secret)) = sources.totp_secrets.get(&credential.id) {
+            credential.plaintext_secret = Some(super::SecretString::from(secret.clone()));
+        }
+    }
     // 插件凭据没有现成的明文字段可挂，值放回 `plaintext_credentials`，
     // 映射形状（配置项 ↔ 凭据）保持不变。
     for profile in data.plugin_profiles.iter_mut() {

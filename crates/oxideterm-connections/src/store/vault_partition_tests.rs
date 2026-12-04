@@ -173,6 +173,71 @@ fn totp_and_managed_key_records_survive_the_round_trip() {
 }
 
 #[test]
+fn managed_key_private_key_and_totp_seed_are_written_back_to_the_objects() {
+    // 私钥与种子随 vault 记录走：合并时值被取出、对象上只剩引用，不放回
+    // 明文字段，重启后就取不到私钥。断言完整原文而不是「非空」——
+    // 空字符串也能通过非空断言。
+    const PRIVATE_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n";
+    const TOTP_SEED: &str = "JBSWY3DPEHPK3PXP";
+
+    let mut data = sample_data();
+    data.managed_ssh_keys[0].plaintext_private_key = Some(SecretString::from(PRIVATE_KEY));
+    data.totp_credentials[0].plaintext_secret = Some(SecretString::from(TOTP_SEED));
+
+    let records = vault_partition::partition_data(&data).unwrap();
+    let merged = vault_partition::merge_records(&records).unwrap();
+
+    assert_eq!(
+        merged.managed_ssh_keys[0]
+            .plaintext_private_key
+            .as_ref()
+            .map(|secret| secret.expose_secret().to_string()),
+        Some(PRIVATE_KEY.to_string()),
+        "托管私钥必须完整回到对象上"
+    );
+    assert_eq!(
+        merged.totp_credentials[0]
+            .plaintext_secret
+            .as_ref()
+            .map(|secret| secret.expose_secret().to_string()),
+        Some(TOTP_SEED.to_string()),
+        "TOTP 种子必须完整回到对象上"
+    );
+}
+
+#[test]
+fn a_source_without_an_entry_leaves_the_object_value_untouched() {
+    // 来源里没有该实体的条目时保留对象自带的值：空来源不是「没有
+    // 凭据」，而是「没有额外来源」。清空会让本机自带的值凭空消失。
+    const PRIVATE_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\nlocal-only\n-----END OPENSSH PRIVATE KEY-----\n";
+    const TOTP_SEED: &str = "GEZDGNBVGY3TQOJQ";
+
+    let mut data = sample_data();
+    data.managed_ssh_keys[0].plaintext_private_key = Some(SecretString::from(PRIVATE_KEY));
+    data.totp_credentials[0].plaintext_secret = Some(SecretString::from(TOTP_SEED));
+
+    let sources = vault_partition::CredentialSources::default();
+    vault_partition::apply_secrets(&mut data, &sources);
+
+    assert_eq!(
+        data.managed_ssh_keys[0]
+            .plaintext_private_key
+            .as_ref()
+            .map(|secret| secret.expose_secret().to_string()),
+        Some(PRIVATE_KEY.to_string()),
+        "来源没有该密钥的条目时，自带的私钥不能被清空"
+    );
+    assert_eq!(
+        data.totp_credentials[0]
+            .plaintext_secret
+            .as_ref()
+            .map(|secret| secret.expose_secret().to_string()),
+        Some(TOTP_SEED.to_string()),
+        "来源没有该凭据的条目时，自带的种子不能被清空"
+    );
+}
+
+#[test]
 fn each_business_entity_gets_its_own_record() {
     let data = sample_data();
     let records = vault_partition::partition_data(&data).unwrap();
