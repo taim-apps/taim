@@ -71,6 +71,7 @@ impl ConnectionStore {
         let mut store = Self::load_without_side_effects(path)?;
         let records = vault.list_records()?;
         store.data = self::vault_persistence::merge_records(&records, &store.data)?;
+        vault.register_in_path_registry();
         store.vault = Some(vault);
         store.normalize();
         Ok(store)
@@ -81,6 +82,9 @@ impl ConnectionStore {
         if let Some(vault) = &vault {
             let records = vault.list_records()?;
             self.data = self::vault_persistence::merge_records(&records, &self.data)?;
+            // 登记到全局表：按路径读取托管密钥的调用方要能找到这个后端，
+            // 而那些读取器可能早于挂载就已经创建出来了。
+            vault.register_in_path_registry();
             // 记下挂载后实际解出的实体数：挂载失败时数据会静默退回整文件，
             // 界面上看不出区别，只有这条日志能定位。
             tracing::info!(

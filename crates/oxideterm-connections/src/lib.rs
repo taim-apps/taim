@@ -94,6 +94,6 @@ pub use store::{
     SSH_COMMON_PRIVILEGE_SCOPE_ID, TotpBinding, TotpResolver, VaultBackend, VaultTombstone,
 };
 pub use store::{
-    MigrationOutcome, RawVaultRecord, RemoteVaultRecord, VaultSyncPlan, VaultUpload, kind_of,
-    migrate_to_vault, plan_pull, plan_upload,
+    ManagedKeyReader, MigrationOutcome, RawVaultRecord, RemoteVaultRecord, VaultSyncPlan,
+    VaultUpload, kind_of, migrate_to_vault, plan_pull, plan_upload,
 };

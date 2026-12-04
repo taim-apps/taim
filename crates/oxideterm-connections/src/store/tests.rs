@@ -5512,4 +5512,83 @@ mod tests {
             "本实例写入的主机必须留下"
         );
     }
+
+    /// vault 模式下托管密钥的私钥必须能按编号读回。
+    ///
+    /// 拦截的错误：vault 模式下托管密钥只在逐记录密文里，整文件里没有它。
+    /// 读取路径若只按整文件装载，就永远查不到这把密钥——表现为
+    /// 「Managed SSH key not found」，而密钥明明存着。
+    ///
+    /// 断言具体私钥原文而不是「非空」：空字符串也能通过非空断言。
+    #[test]
+    fn vault_mode_resolves_a_managed_key_private_key_from_the_record() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path.clone(), vault.clone()).unwrap();
+        let private_key = generated_private_key_text(None);
+        let info = store
+            .create_managed_ssh_key_from_text(
+                SecretString::from(private_key.clone()),
+                Some("Deploy Key".to_string()),
+                None,
+            )
+            .unwrap();
+
+        // 整文件里没有托管密钥这一类：它已被剥到记录里去了。
+        let reloaded = ConnectionStore::load_read_only(&path).unwrap();
+        assert!(
+            reloaded.managed_ssh_keys().is_empty(),
+            "整文件里不应还有托管密钥"
+        );
+
+        let reader = store.managed_key_reader();
+        let resolved = reader
+            .resolve_private_key(&info.id)
+            .expect("vault 记录里的托管密钥必须能读回");
+        assert_eq!(
+            resolved.expose_secret(),
+            private_key,
+            "读回的私钥必须与写入的原文一致"
+        );
+    }
+
+    /// 读取器早于 vault 后端挂载创建时，仍必须能按编号读回托管密钥。
+    ///
+    /// 拦截的错误：托管密钥的读取器在工作区启动时就创建好了，而 vault
+    /// 后端要等用户过完加密口令门禁才挂上。读取器若只在创建时拿一次
+    /// 后端，就永远看不到后来挂上的那个——挂载前创建的读取器读不出密钥。
+    #[test]
+    fn a_reader_created_before_the_vault_attach_still_reads_the_managed_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+
+        // 挂载前创建读取器：此时还没有后端，只能拿到路径。
+        let before_attach = ConnectionStore::load_read_only(&path).unwrap();
+        let reader = before_attach.managed_key_reader();
+
+        let mut store = ConnectionStore::load_with_vault(path, vault.clone()).unwrap();
+        let private_key = generated_private_key_text(None);
+        let info = store
+            .create_managed_ssh_key_from_text(
+                SecretString::from(private_key.clone()),
+                Some("Deploy Key".to_string()),
+                None,
+            )
+            .unwrap();
+
+        let resolved = reader
+            .resolve_private_key(&info.id)
+            .expect("挂载前创建的读取器也必须能读到记录里的密钥");
+        assert_eq!(
+            resolved.expose_secret(),
+            private_key,
+            "读回的私钥必须与写入的原文一致"
+        );
+    }
 }

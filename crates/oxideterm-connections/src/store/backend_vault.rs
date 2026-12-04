@@ -24,7 +24,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -191,6 +191,27 @@ impl VaultBackend {
     /// 记录目录。
     pub fn records_dir(&self) -> &Path {
         &self.records_dir
+    }
+
+    /// 把后端登记到全局表，让按路径找后端的调用方能拿到它。
+    ///
+    /// 登记是**幂等**的：同一路径重复登记时保留先登记的那个后端实例。
+    /// 重复登记必须保留同一个实例——同步层靠实例上的变更代号判断「本地
+    /// 有没有未上云的变更」，两个实例各记一份代号就会互相看不见。
+    pub(crate) fn register_in_path_registry(self: &Arc<Self>) {
+        registry::register(self.data_dir_key(), self);
+    }
+
+    /// 登记用的路径键。
+    ///
+    /// 键是数据根目录：记录目录名固定（`vault-records/`），由它能推回数据
+    /// 根目录。用数据根目录做键，同一份数据无论从哪条路径打开都归到同一
+    /// 个后端上。
+    fn data_dir_key(&self) -> PathBuf {
+        self.records_dir
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.records_dir.clone())
     }
 
     /// 读一条记录的**原始密文**。
@@ -830,6 +851,58 @@ impl std::fmt::Debug for VaultBackend {
             .field("encryption_key_len", &self.encryption_key.len())
             .finish()
     }
+}
+
+/// 按数据根目录索引已挂载的 vault 后端。
+///
+/// 后端是**按需查找**而不是按值传递：托管密钥的读取器在工作区启动时就被
+/// 创建，而 vault 后端要等用户过完加密口令门禁才挂上。读取器若只在创建
+/// 时拿一次后端，就永远看不到后来挂上的那个——而 vault 模式下托管密钥只
+/// 在记录里，于是读取以「密钥不存在」失败。
+///
+/// 按路径查找让读取器在**调用时**才解析后端，创建与挂载的先后顺序因此
+/// 不再重要。
+mod registry {
+    use std::{
+        collections::HashMap,
+        path::{Path, PathBuf},
+        sync::{Arc, LazyLock, Weak},
+    };
+
+    use parking_lot::Mutex;
+
+    use super::VaultBackend;
+
+    /// 已挂载的后端，键是数据根目录。
+    static BACKENDS: LazyLock<Mutex<HashMap<PathBuf, Weak<VaultBackend>>>> =
+        LazyLock::new(Default::default);
+
+    /// 登记一个后端。
+    ///
+    /// 键已存在时**不覆盖**：先登记的那个实例才是同步层记变更代号的那个，
+    /// 换实例会让「本地有没有未上云的变更」在两个实例之间各记一半。
+    pub(super) fn register(data_dir: PathBuf, backend: &Arc<VaultBackend>) {
+        let mut backends = BACKENDS.lock();
+        backends.retain(|_, registered| registered.strong_count() != 0);
+        match backends.get(&data_dir) {
+            Some(existing) if existing.strong_count() != 0 => {}
+            _ => {
+                backends.insert(data_dir, Arc::downgrade(backend));
+            }
+        }
+    }
+
+    /// 按数据根目录找后端。
+    pub(super) fn find(data_dir: &Path) -> Option<Arc<VaultBackend>> {
+        BACKENDS.lock().get(data_dir).and_then(Weak::upgrade)
+    }
+}
+
+/// 按数据根目录找已挂载的 vault 后端。
+///
+/// 数据根目录由记录目录推回：记录目录名固定，因此能推回。
+pub(crate) fn vault_backend_for_data_dir(data_dir: &Path) -> Option<Arc<VaultBackend>> {
+    registry::find(data_dir)
 }
 
 #[cfg(test)]

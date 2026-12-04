@@ -46,6 +46,7 @@ pub use credential_sync::{
 pub use totp::{TotpBinding, TotpResolver};
 
 mod backend_vault;
+mod managed_key;
 mod migration;
 mod vault_codec;
 mod vault_credentials;
@@ -60,6 +61,7 @@ mod vault_record;
 pub mod vault_sync;
 
 pub use backend_vault::{RawVaultRecord, VaultBackend};
+pub use managed_key::ManagedKeyReader;
 pub use migration::{MigrationOutcome, migrate_to_vault};
 pub use vault_credentials::CredentialPlacement;
 pub use vault_record::{

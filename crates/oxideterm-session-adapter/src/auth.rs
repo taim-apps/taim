@@ -86,17 +86,16 @@ pub fn auth_method_from_saved_auth(
 }
 
 pub fn managed_key_resolver_from_store(store: &ConnectionStore) -> ManagedKeyResolver {
-    let path = store.path().to_path_buf();
+    // 读取器要带着 vault 后端走：vault 模式下托管密钥只在逐记录密文里，
+    // 只带路径的读取路径只能看到整文件，而整文件里没有托管密钥——读取会
+    // 以「密钥不存在」失败。
+    let reader = store.managed_key_reader();
     Arc::new(move |key_id| {
-        let store = ConnectionStore::load_read_only(&path)
-            .map_err(|error| SshTransportError::AuthenticationFailed(error.to_string()))?;
-        store
-            .resolve_managed_ssh_key_private_key(key_id)
-            .and_then(|private_key| {
-                Ok(oxideterm_ssh::ManagedKeyMaterial {
-                    private_key: private_key.into_zeroizing(),
-                    certificate: store.managed_ssh_key_metadata(key_id)?.certificate,
-                })
+        reader
+            .resolve_material(key_id)
+            .map(|(private_key, certificate)| oxideterm_ssh::ManagedKeyMaterial {
+                private_key: private_key.into_zeroizing(),
+                certificate,
             })
             .map_err(|error| SshTransportError::AuthenticationFailed(error.to_string()))
     })
