@@ -7,7 +7,10 @@
 use handle_api_client::ApiClient;
 use handle_api_client::ApiError;
 use rust_decimal::Decimal;
+use serde::de::Deserializer;
+use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 use crate::config::PayConfig;
 use crate::error::PayError;
@@ -83,6 +86,61 @@ pub struct Offering {
     pub billing_period: Option<BillingPeriod>,
 }
 
+/// 按 JSON 数字的原始文本收十进制，保留后端下发的标度。
+///
+/// 后端 `BigDecimal` 序列化成 `1.0000` 这样的 JSON 数字，标度本身有业务含义：
+/// `decimal(5,4)` 配的是 4 位标度，1:1 判断必须按标度比，不能靠浮点容差。
+///
+/// 走 `serde_json::value::RawValue` 取原始文本再交给 `Decimal`，
+/// 不依赖 `serde_json` 的 `arbitrary_precision`：那个 feature 会让
+/// `serde_json::Number` 的序列化变成匿名结构体，经 `rmp_serde` 编码成
+/// `["123"]` 这样的数组，把聊天记录里的整数字段一起写坏。
+///
+/// 数字与字符串两种形态都收：后端的 `BigDecimal` 既可能序列化成 JSON 数字，
+/// 也可能像余额接口那样按字符串下发，标度在两种形态下都要保住。
+mod decimal_scale_option {
+    use super::{Decimal, Deserialize, Deserializer, RawValue, Serialize, Serializer};
+    use std::str::FromStr;
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<Decimal>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = Option::<Box<RawValue>>::deserialize(deserializer)?;
+        match raw {
+            None => Ok(None),
+            Some(raw) => parse_decimal(raw.get())
+                .map(Some)
+                .map_err(serde::de::Error::custom),
+        }
+    }
+
+    /// 按十进制原文解析，标度与尾随零都照原样保留。
+    fn parse_decimal(text: &str) -> Result<Decimal, String> {
+        // 字符串形态的原文带引号，先剥掉再按十进制原文收。
+        let digits = if text.starts_with('"') {
+            serde_json::from_str::<String>(text).map_err(|error| error.to_string())?
+        } else {
+            text.to_owned()
+        };
+        Decimal::from_str(&digits)
+            .or_else(|_| Decimal::from_scientific(&digits))
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn serialize<S>(value: &Option<Decimal>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match value {
+            None => serializer.serialize_none(),
+            Some(decimal) => RawValue::from_string(decimal.to_string())
+                .map_err(serde::ser::Error::custom)?
+                .serialize(serializer),
+        }
+    }
+}
+
 /// 后端 `GET /app-api/ai/product/list` 的 `data` 载荷。
 ///
 /// 字段形状必须与 `ruoyi-pro` 的 `AppAiProductRespVO` 保持一致；
@@ -108,7 +166,7 @@ pub struct ProductListPayload {
     /// 按十进制收，标度与尾随零都不丢。Rust 标准库没有十进制类型，
     /// `f64` 会把 `0.3800` 归一化成 `0.38`，金额口径一旦分裂就难查。
     #[serde(default)]
-    #[serde(with = "rust_decimal::serde::arbitrary_precision_option")]
+    #[serde(with = "decimal_scale_option")]
     pub grant_ratio: Option<Decimal>,
     /// 有效天数：为空表示永不过期。
     #[serde(default)]
@@ -334,6 +392,19 @@ mod tests {
         // 标度本身也一起丢了。十进制类型按原样收，标度不丢。
         let raw = r#"{"productKey":"p","productType":"ONE_TIME","title":"t",
             "description":"","grantRatio":1.0000,"validityDays":365,"offerings":[]}"#;
+        let parsed: ProductListPayload = serde_json::from_str(raw).unwrap();
+        let ratio = parsed.grant_ratio.expect("比例必须解出来");
+        assert_eq!(ratio.scale(), 4);
+        assert_eq!(ratio.to_string(), "1.0000");
+    }
+
+    #[test]
+    fn the_grant_ratio_keeps_its_scale_when_the_backend_sends_a_string() {
+        // 后端把 BigDecimal 按字符串下发时（余额接口就是这个形态），
+        // 比例也得按十进制原文收：字符串形态标度同样不能丢，
+        // 否则 1:1 的额度包会被当成非 1:1，付费墙少显示额度金额。
+        let raw = r#"{"productKey":"p","productType":"ONE_TIME","title":"t",
+            "description":"","grantRatio":"1.0000","validityDays":365,"offerings":[]}"#;
         let parsed: ProductListPayload = serde_json::from_str(raw).unwrap();
         let ratio = parsed.grant_ratio.expect("比例必须解出来");
         assert_eq!(ratio.scale(), 4);

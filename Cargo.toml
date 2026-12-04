@@ -252,18 +252,20 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rmcp = { version = "3.1.2", default-features = false, features = ["server", "transport-streamable-http-server"] }
 rmp-serde = "1"
 # 十进制金额与比例：Rust 标准库没有十进制类型，后端的 decimal 列
-# 需要它才能精确承载。arbitrary_precision 让 JSON 数字按原样解析，
-# 不经过 f64 的归一化（0.3800 不会变成 0.38）。
-rust_decimal = { version = "1", default-features = false, features = ["serde", "serde-with-arbitrary-precision", "serde-with-str", "std"] }
+# 需要它才能精确承载。十进制字段走 `rust_decimal::serde::str`（按字符串收）
+# 或 `serde_json::value::RawValue`（保留 JSON 数字的原始文本），两者都不依赖
+# serde_json 的 arbitrary_precision。
+rust_decimal = { version = "1", default-features = false, features = ["serde", "serde-with-str", "std"] }
 russh = { version = "=0.65.0", features = ["des"] }
 scap = { version = "0.0.8-zed", package = "zed-scap", default-features = false }
 schemars = { version = "1.0", features = ["indexmap2"] }
 semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive", "rc"] }
-# arbitrary_precision：数字按原样解析，不经过 f64 归一化。
-# 后端的 BigDecimal 序列化成 JSON 数字时带着标度（0.3800），走默认解析
-# 会变成 0.38，尾随零丢失。金额字段按字符串下发，不受此影响。
-serde_json = { version = "1.0", features = ["preserve_order", "raw_value", "arbitrary_precision"] }
+# 刻意不开 arbitrary_precision：开了之后 `serde_json::Number` 的序列化会变成
+# 一个 1 元素的匿名结构体，经 `rmp_serde` 编码成 `["123"]` 这样的数组，
+# 聊天记录里的 `timestamp_ms` 等整数字段因此存坏、读不回来。
+# 需要保留十进制标度的字段按原始文本取，见 `taim-pay` 的商品目录。
+serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
 signature = "3.0.0-rc.10"
