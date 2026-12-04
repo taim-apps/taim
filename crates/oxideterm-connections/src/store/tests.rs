@@ -5591,4 +5591,58 @@ mod tests {
             "读回的私钥必须与写入的原文一致"
         );
     }
+
+    /// vault 记录里的私钥为空时，读取必须报错，不能让整个进程崩掉。
+    ///
+    /// 拦截的错误：vault 模式下私钥只在记录里，记录里的私钥为空时受保护
+    /// 存储里并没有这份密钥可读。这是一次凭据缺失，读路径原先把它当成
+    /// 编程错误直接 panic，而进程是 abort 模式——一次连不上主机就能把整个
+    /// 应用带走。缺私钥应当只是这一次连接失败。
+    #[test]
+    fn a_vault_record_without_a_private_key_reports_an_error_instead_of_aborting() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("connections.json");
+        let vault = Arc::new(
+            VaultBackend::new(directory.path(), zeroize::Zeroizing::new([9u8; 32])).unwrap(),
+        );
+        let mut store = ConnectionStore::load_with_vault(path, vault.clone()).unwrap();
+        let info = store
+            .create_managed_ssh_key_from_text(
+                SecretString::from(generated_private_key_text(None)),
+                Some("Deploy Key".to_string()),
+                None,
+            )
+            .unwrap();
+
+        // 把记录里的私钥换成空：模拟迁移时凭据来源查不到值、记录被写成
+        // 没有私钥的样子。受保护存储里没有这份密钥，vault 模式也读不到。
+        let entry_id = vault_record_id(VaultRecordKind::ManagedKey, &info.id).unwrap();
+        let entry = vault
+            .read_record(&entry_id)
+            .unwrap()
+            .expect("托管密钥记录必须存在");
+        let existing: super::vault_payload::ManagedKeyRecordValue =
+            serde_json::from_value(entry.value.clone()).unwrap();
+        let emptied = super::vault_payload::ManagedKeyRecordValue {
+            metadata: existing.metadata,
+            private_key: None,
+        };
+        let payload = VaultRecordPayload::new(
+            VaultRecordKind::ManagedKey,
+            info.id.clone(),
+            serde_json::to_value(&emptied).unwrap(),
+        );
+        vault
+            .write_record_stable(&entry_id, entry.kind, &payload.to_plaintext().unwrap())
+            .unwrap();
+
+        let reader = store.managed_key_reader();
+        let error = reader
+            .resolve_private_key(&info.id)
+            .expect_err("私钥缺失必须报错，不能 panic");
+        assert!(
+            error.to_string().contains("私钥"),
+            "错误信息要说明是私钥缺失，实际：{error}"
+        );
+    }
 }

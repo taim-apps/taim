@@ -100,27 +100,21 @@ pub fn partition(data: &ConnectionStoreData, sources: &CredentialSources) -> Res
     }
 
     for credential in &data.totp_credentials {
-        let secret = match sources.totp_secrets.get(&credential.id) {
-            Some(secret) => secret.clone(),
-            None => inline_secret(&credential.plaintext_secret),
-        };
+        let secret = source_secret(sources.totp_secrets.get(&credential.id))
+            .or_else(|| inline_secret(&credential.plaintext_secret));
         records.upsert(totp_to_record(credential, secret.as_deref())?);
     }
 
     for key in &data.managed_ssh_keys {
-        let secret = match sources.managed_key_secrets.get(&key.id) {
-            Some(secret) => secret.clone(),
-            None => inline_secret(&key.plaintext_private_key),
-        };
+        let secret = source_secret(sources.managed_key_secrets.get(&key.id))
+            .or_else(|| inline_secret(&key.plaintext_private_key));
         records.upsert(managed_key_to_record(key, secret.as_deref())?);
     }
 
     for credential in privilege_credentials(data) {
         let entity_id = privilege_entity_id(&credential.connection_id, &credential.id);
-        let secret = match sources.privilege_secrets.get(&entity_id) {
-            Some(secret) => secret.clone(),
-            None => inline_secret(&credential.plaintext_secret),
-        };
+        let secret = source_secret(sources.privilege_secrets.get(&entity_id))
+            .or_else(|| inline_secret(&credential.plaintext_secret));
         records.upsert(privilege_credential_to_record(&credential, secret.as_deref())?);
     }
 
@@ -183,6 +177,19 @@ fn inline_secret(secret: &Option<crate::SecretString>) -> Option<String> {
     secret
         .as_ref()
         .map(|secret| secret.expose_secret().to_string())
+}
+
+/// 取来源里的凭据值。
+///
+/// 来源条目存在但没有值，与没有这个条目是同一件事：这一路没有额外来源。
+/// 来源值可能为空而对象自带值不为空（值已随对象取出、来源只是「查过了
+/// 没查到」），此时必须以对象上的值为准——把空来源当成「明确无值」会
+/// 把已有的凭据抹掉，记录写成没有私钥的样子。
+///
+/// 这一层与合并侧 `apply_secrets` 的 `Some(Some(..))` 判断同义：两边的
+/// `None` 含义一致，分区才不会写出与合并读回不一致的记录。
+fn source_secret(source: Option<&Option<String>>) -> Option<String> {
+    source.and_then(|secret| secret.clone())
 }
 
 /// 把凭据值合进连接记录。

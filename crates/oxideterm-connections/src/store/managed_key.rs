@@ -13,7 +13,7 @@
 //! 启动时就被创建，而 vault 后端要等用户过完加密口令门禁才挂上。创建时
 //! 抓一份的话，读取器永远看不到后来挂上的那个。
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::SecretString;
 
@@ -91,7 +91,12 @@ impl ManagedKeyReader {
             Some(private_key) => private_key,
             // 本地模式私钥在受保护存储里，对象只留引用。
             None => {
-                let store = store.expect("本地模式必须带着已装好的存储");
+                let Some(store) = store else {
+                    // vault 模式下私钥随记录走，记录里没有值就是没有值：
+                    // 受保护存储里不存在这份密钥可读。这是一次凭据缺失，
+                    // 不是编程错误——报出来让上层当作认证失败处理。
+                    bail!("托管 SSH 密钥 {} 的私钥在 vault 记录里缺失", id);
+                };
                 return Ok((
                     store.resolve_managed_ssh_key_private_key(id)?,
                     store.managed_ssh_key_metadata(id)?.certificate,

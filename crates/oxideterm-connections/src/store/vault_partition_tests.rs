@@ -238,6 +238,51 @@ fn a_source_without_an_entry_leaves_the_object_value_untouched() {
 }
 
 #[test]
+fn a_source_entry_without_a_value_leaves_the_object_value_untouched() {
+    // 来源里有该实体的条目、但条目里没有值时，仍要保留对象自带的值。
+    //
+    // 这与「来源里没有该实体的条目」是同一件事：这一路没有额外来源。
+    // 迁移时快照凭据来源，对象上已带着私钥的条目也会在来源里留下一个
+    // 空值——把这种空来源当成「明确无值」，记录就会被写成没有私钥的样子，
+    // 而 vault 模式下受保护存储里并没有这份密钥可读，重启后这把密钥彻底
+    // 读不出来。
+    const PRIVATE_KEY: &str = "-----BEGIN OPENSSH PRIVATE KEY-----\ninline-only\n-----END OPENSSH PRIVATE KEY-----\n";
+    const TOTP_SEED: &str = "GEZDGNBVGY3TQOJQ";
+
+    let mut data = sample_data();
+    data.managed_ssh_keys[0].plaintext_private_key = Some(SecretString::from(PRIVATE_KEY));
+    data.totp_credentials[0].plaintext_secret = Some(SecretString::from(TOTP_SEED));
+
+    let mut sources = vault_partition::CredentialSources::default();
+    sources
+        .managed_key_secrets
+        .insert("key-1".to_string(), None);
+    sources.totp_secrets.insert("totp-1".to_string(), None);
+
+    let records = vault_partition::partition(&data, &sources).unwrap();
+
+    let key_entry = records.get("key:key-1").expect("托管密钥必须有自己的记录");
+    let (key, private_key) = vault_codec::record_to_managed_key(key_entry).unwrap();
+    assert_eq!(
+        private_key.as_deref(),
+        Some(PRIVATE_KEY),
+        "来源条目为空时，记录里仍必须带着对象自带的私钥"
+    );
+    assert_eq!(
+        key.id, "key-1",
+        "记录里的密钥编号不能因为私钥取值而错位"
+    );
+
+    let totp_entry = records.get("totp:totp-1").expect("TOTP 必须有自己的记录");
+    let (_totp, seed) = vault_codec::record_to_totp(totp_entry).unwrap();
+    assert_eq!(
+        seed.as_deref(),
+        Some(TOTP_SEED),
+        "来源条目为空时，记录里仍必须带着对象自带的种子"
+    );
+}
+
+#[test]
 fn each_business_entity_gets_its_own_record() {
     let data = sample_data();
     let records = vault_partition::partition_data(&data).unwrap();
