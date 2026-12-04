@@ -106,7 +106,9 @@
       "sort": "並べ替え",
       "lock_app": "Taim をロック",
       "setup_app_lock": "アプリロックを設定",
-      "collapse": "折りたたむ"
+      "collapse": "折りたたむ",
+      "signed_in": "サインイン済み — クリックしてアカウントを表示",
+      "signed_out": "未サインイン — クリックしてサインイン"
     },
     "active_sessions": "アクティブなセッション",
     "session_removed_count": "{{count}} 件削除しました",

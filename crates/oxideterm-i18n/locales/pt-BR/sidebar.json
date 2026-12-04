@@ -106,7 +106,9 @@
       "sort": "Ordenar",
       "lock_app": "Bloquear Taim",
       "setup_app_lock": "Configurar bloqueio",
-      "collapse": "Recolher"
+      "collapse": "Recolher",
+      "signed_in": "Conectado — clique para ver a conta",
+      "signed_out": "Desconectado — clique para entrar"
     },
     "active_sessions": "Sessões ativas",
     "session_removed_count": "Removidas: {{count}}",

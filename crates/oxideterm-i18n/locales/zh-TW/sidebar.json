@@ -106,7 +106,9 @@
       "sort": "排序",
       "lock_app": "鎖定 Taim",
       "setup_app_lock": "設定應用程式鎖定",
-      "collapse": "收起"
+      "collapse": "收起",
+      "signed_in": "已登入，點擊查看帳號",
+      "signed_out": "未登入，點擊登入"
     },
     "active_sessions": "使用中的工作階段",
     "session_removed_count": "已刪除 {{count}} 項",

@@ -40,6 +40,21 @@ impl WorkspaceApp {
         self.open_settings_tab(window, cx);
     }
 
+    /// 打开设置里的帐号页。
+    ///
+    /// 标题栏的登录状态图标在已登录时走这条路径：不带具体 section，
+    /// 落在帐号页顶部即可。
+    pub(in crate::workspace) fn open_account_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_workspace.update(cx, |settings, cx| {
+            settings.set_active_tab(SettingsTab::Account, cx);
+        });
+        self.open_settings(window, cx);
+    }
+
     pub(in crate::workspace) fn open_connection_importers_settings(
         &mut self,
         window: &mut Window,

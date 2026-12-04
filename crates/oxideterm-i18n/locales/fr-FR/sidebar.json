@@ -106,7 +106,9 @@
       "sort": "Trier",
       "lock_app": "Verrouiller Taim",
       "setup_app_lock": "Configurer le verrouillage",
-      "collapse": "Réduire"
+      "collapse": "Réduire",
+      "signed_in": "Connecté : cliquez pour voir le compte",
+      "signed_out": "Déconnecté : cliquez pour se connecter"
     },
     "active_sessions": "Sessions actives",
     "session_removed_count": "Supprimées : {{count}}",

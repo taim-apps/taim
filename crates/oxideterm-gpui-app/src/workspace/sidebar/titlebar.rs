@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::member::AccountState;
 
 const TITLEBAR_CONTROL_ICON_SIZE: f32 = 12.0;
 const TITLEBAR_CONTROL_WIDTH: f32 = 46.0;
@@ -343,7 +344,7 @@ impl WorkspaceApp {
                     .right
                     .contains(&Some(gpui::WindowButton::Close))
                     || button_layout.left.iter().all(Option::is_none)));
-        let actions_width = action_button_width * 3.0;
+        let actions_width = action_button_width * 4.0;
         let left_min_width =
             left_controls_width + if actions_on_left { actions_width } else { 0.0 };
         let right_min_width = right_controls_width
@@ -406,6 +407,24 @@ impl WorkspaceApp {
             Some(_) => "sidebar.tooltips.switch_to_dark",
         });
         let theme_toggle_workspace = cx.entity().downgrade();
+        // 登录态只看会话是否存在：续期窗口内令牌已过期但续期在途，
+        // 那时图标若闪成未登录，用户会以为会话丢了。
+        let account_signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(AccountState::has_session);
+        let account_label = self.i18n.t(if account_signed_in {
+            "sidebar.tooltips.signed_in"
+        } else {
+            "sidebar.tooltips.signed_out"
+        });
+        // 已登录用强调色，未登录沿用标题栏弱化色，与相邻三个图标保持一致。
+        let account_icon_color = if account_signed_in {
+            theme.accent
+        } else {
+            text_color
+        };
+        let account_workspace = cx.entity().downgrade();
         let disclaimer_locked = self.onboarding_disclaimer_locked();
 
         let actions = div()
@@ -511,6 +530,40 @@ impl WorkspaceApp {
                         cx.listener(move |this, _, _, cx| {
                             this.clear_workspace_tooltip(&theme_label, cx);
                             this.toggle_titlebar_theme(cx);
+                            cx.stop_propagation();
+                        }),
+                        cx.entity(),
+                    )),
+            )
+            .child(
+                div()
+                    .id("titlebar-account-status-button")
+                    .flex_none()
+                    .px(px(action_button_padding))
+                    .role(gpui::Role::Button)
+                    .aria_label(account_label.clone())
+                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                        let _ = account_workspace.update(cx, |this, cx| {
+                            this.activate_account_status(window, cx);
+                        });
+                    })
+                    .child(self.workspace_tooltip_icon_button(
+                        LucideIcon::UserRound,
+                        self.tokens.metrics.sidebar_action_icon_size,
+                        rgb(account_icon_color),
+                        IconButtonOptions {
+                            disabled: disclaimer_locked,
+                            ..IconButtonOptions::opaque_toolbar(
+                                action_button_size,
+                                ButtonRadius::Md,
+                            )
+                        },
+                        account_label.clone(),
+                        "titlebar-account-status",
+                        true,
+                        cx.listener(move |this, _, window, cx| {
+                            this.clear_workspace_tooltip(&account_label, cx);
+                            this.activate_account_status(window, cx);
                             cx.stop_propagation();
                         }),
                         cx.entity(),

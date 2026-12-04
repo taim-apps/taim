@@ -106,7 +106,9 @@
       "sort": "Sắp xếp",
       "lock_app": "Khóa Taim",
       "setup_app_lock": "Thiết lập khóa ứng dụng",
-      "collapse": "Thu gọn"
+      "collapse": "Thu gọn",
+      "signed_in": "Đã đăng nhập — nhấp để xem tài khoản",
+      "signed_out": "Chưa đăng nhập — nhấp để đăng nhập"
     },
     "active_sessions": "Phiên hoạt động",
     "session_removed_count": "Đã xóa {{count}} mục",

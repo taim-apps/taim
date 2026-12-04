@@ -187,6 +187,14 @@ impl AccountState {
             .is_some_and(|s| !s.is_expired_at(chrono::Utc::now()))
     }
 
+    /// 是否存在会话（不判断过期）。
+    ///
+    /// 续期窗口内令牌已过期但续期在途，此时仍算已登录：图标闪成「未登录」
+    /// 会让用户以为会话丢了。用这个方法而不是 [`Self::is_signed_in`]。
+    pub fn has_session(&self) -> bool {
+        self.session.borrow().is_some()
+    }
+
     /// Tenant id of the currently-signed-in account, if any.
     #[allow(dead_code)]
     pub fn tenant_id(&self) -> Option<u64> {
@@ -329,6 +337,26 @@ fn outcome_label(outcome: &SignInOutcome) -> &'static str {
 }
 
 impl super::WorkspaceApp {
+    /// 标题栏登录状态图标的点击动作。
+    ///
+    /// 已登录开帐号页，未登录直接发起登录。登录判定与图标一致，
+    /// 都只看会话存在性：续期窗口内不应把在途续期当成未登录。
+    pub(in crate::workspace) fn activate_account_status(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let signed_in = self
+            .account
+            .as_ref()
+            .is_some_and(AccountState::has_session);
+        if signed_in {
+            self.open_account_settings(window, cx);
+            return;
+        }
+        self.begin_taim_member_sign_in(cx);
+    }
+
     /// Begin a Sign in with Apple attempt. Called from the menu
     /// action registered in `main.rs`. Idempotent — clicks during an
     /// in-flight attempt are ignored.

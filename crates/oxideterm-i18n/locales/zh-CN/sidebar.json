@@ -106,7 +106,9 @@
       "sort": "排序",
       "lock_app": "锁定 Taim",
       "setup_app_lock": "设置应用锁",
-      "collapse": "折叠"
+      "collapse": "折叠",
+      "signed_in": "已登录，点击查看帐号",
+      "signed_out": "未登录，点击登录"
     },
     "active_sessions": "活动会话",
     "session_removed_count": "已删除 {{count}} 项",

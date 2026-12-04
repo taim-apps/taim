@@ -106,7 +106,9 @@
       "sort": "정렬",
       "lock_app": "Taim 잠그기",
       "setup_app_lock": "애플리케이션 잠금 설정",
-      "collapse": "접기"
+      "collapse": "접기",
+      "signed_in": "로그인됨 — 클릭하여 계정 보기",
+      "signed_out": "로그인 안 됨 — 클릭하여 로그인"
     },
     "active_sessions": "활성 세션",
     "session_removed_count": "{{count}}개 삭제됨",

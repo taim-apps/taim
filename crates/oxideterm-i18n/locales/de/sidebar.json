@@ -106,7 +106,9 @@
       "sort": "Sortieren",
       "lock_app": "Taim sperren",
       "setup_app_lock": "Anwendungssperre einrichten",
-      "collapse": "Einklappen"
+      "collapse": "Einklappen",
+      "signed_in": "Angemeldet – Klick zum Anzeigen des Kontos",
+      "signed_out": "Abgemeldet – Klick zum Anmelden"
     },
     "active_sessions": "Aktive Sitzungen",
     "session_removed_count": "{{count}} entfernt",

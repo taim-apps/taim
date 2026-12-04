@@ -106,7 +106,9 @@
       "sort": "Sort",
       "lock_app": "Lock Taim",
       "setup_app_lock": "Set Up Application Lock",
-      "collapse": "Collapse"
+      "collapse": "Collapse",
+      "signed_in": "Signed in — click to view account",
+      "signed_out": "Signed out — click to sign in"
     },
     "active_sessions": "Active Sessions",
     "session_removed_count": "{{count}} removed",
