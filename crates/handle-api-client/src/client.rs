@@ -18,6 +18,17 @@ use std::sync::{Arc, RwLock};
 
 const TENANT_ID_HEADER: HeaderName = HeaderName::from_static("tenant-id");
 
+/// 客户端应用版本的头名。
+///
+/// 服务端把它落到访问日志的 `app_version` 列，用于按版本圈定问题影响面。
+const APP_VERSION_HEADER: HeaderName = HeaderName::from_static("x-app-version");
+
+/// 客户端应用版本号。
+///
+/// 取本 crate 的包版本：它继承自 workspace 的 `version`，与对外发布的应用
+/// 版本同源，另有一份来源会让两处版本号各自漂移。
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 /// 读响应体的 future。
 ///
 /// 读体策略因端点而异（有的落日志，有的不落），把它抽象成一个装箱的
@@ -88,6 +99,7 @@ impl ApiClient {
         let inner = ClientBuilder::new(raw)
             .with(TracingMiddleware::default())
             .with(TenantHeaderMiddleware::new(config.tenant_id))
+            .with(AppVersionHeaderMiddleware)
             .with(AuthHeaderMiddleware)
             .build();
 
@@ -621,6 +633,35 @@ impl Middleware for TenantHeaderMiddleware {
     }
 }
 
+/// Attaches `X-App-Version: <app version>` to every outbound request that does
+/// not already carry the header.
+///
+/// The server records the header in the API access log, which is what makes it
+/// possible to scope a defect to the versions that shipped it: the native
+/// client sends a custom User-Agent, so the version cannot be recovered from
+/// it afterwards.
+///
+/// Zero-sized on purpose: the version is fixed at compile time, so there is
+/// nothing to keep in sync with a running process.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct AppVersionHeaderMiddleware;
+
+#[async_trait]
+impl Middleware for AppVersionHeaderMiddleware {
+    async fn handle(
+        &self,
+        mut req: Request,
+        extensions: &mut http::Extensions,
+        next: Next<'_>,
+    ) -> MwResult<reqwest::Response> {
+        if !req.headers().contains_key(APP_VERSION_HEADER) {
+            req.headers_mut()
+                .insert(APP_VERSION_HEADER, HeaderValue::from_static(APP_VERSION));
+        }
+        next.run(req, extensions).await
+    }
+}
+
 /// Attaches `Authorization: Bearer <token>` to every outbound request by reading
 /// the current token from `token-store`.
 ///
@@ -809,6 +850,60 @@ mod tests {
             .next()
             .and_then(|line| line.split_whitespace().nth(1))
             .expect("the first line must be a request line with a target")
+    }
+
+    #[tokio::test]
+    async fn every_request_carries_the_app_version_header() {
+        // 版本头是排查线上问题的唯一依据：服务端把它落到访问日志的
+        // `app_version` 列，才能按版本圈定缺陷的影响面。原生客户端发的是自研
+        // User-Agent，从 UA 里读不出版本号。
+        //
+        // 断言的是**头的确切取值**而不是「头存在」：只断言存在无法区分发对了
+        // 版本号与发了一个占位值。
+        let (base, server) = serve_one_request_head().await;
+        let client = test_client();
+
+        let _ = client
+            .get_with_query(&format!("{base}/member/user/get"), None)
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert!(
+            head.to_ascii_lowercase()
+                .contains(&format!("x-app-version: {}", APP_VERSION.to_ascii_lowercase())),
+            "请求必须带上 X-App-Version: {APP_VERSION},实际请求头: {head}"
+        );
+    }
+
+    /// 调用方自带 `X-App-Version` 时，中间件不得覆盖它。
+    ///
+    /// 拦截的具体错误：中间件无条件覆盖后，调用方按场景标注的版本（例如灰度
+    /// 渠道）会丢失，日志里记的版本与实际发版不一致。
+    #[tokio::test]
+    async fn a_caller_supplied_app_version_header_is_not_overwritten() {
+        let (base, server) = serve_one_request_head().await;
+        let client = test_client();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            APP_VERSION_HEADER,
+            HeaderValue::from_static("9.9.9-caller-supplied"),
+        );
+
+        let _ = client
+            .put_json(&format!("{base}/member/vault/records"), &serde_json::json!({}), &headers)
+            .await
+            .expect("the request must reach the server");
+        let head = server.await.expect("server task must finish");
+
+        assert!(
+            head.to_ascii_lowercase().contains("x-app-version: 9.9.9-caller-supplied"),
+            "调用方指定的版本头必须保留,实际请求头: {head}"
+        );
+        assert!(
+            !head.to_ascii_lowercase().contains(&format!("x-app-version: {}", APP_VERSION)),
+            "中间件不得覆盖调用方已指定的版本头,实际请求头: {head}"
+        );
     }
 
     #[tokio::test]
