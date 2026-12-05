@@ -33,8 +33,12 @@ impl HelpPage<'_> {
         match section {
             SettingsSectionId::HelpVersion => {
                 let portable_install = self.resolved_help_portable_mode(cx);
-                let footer = self.help_update_footer(&page, portable_install, cx);
-                page.help_version_card(portable_install, Some(footer), cx)
+                // 发布通道就绪前不渲染更新区域：没有可用的清单端点，
+                // 「检查更新」只会请求失败，保留代码等待通道恢复。
+                let footer = UPDATE_UI_ENABLED.then(|| {
+                    self.help_update_footer(&page, portable_install, cx)
+                });
+                page.help_version_card(portable_install, footer, cx)
             }
             SettingsSectionId::HelpDiagnostics => page.help_diagnostics_card(true, cx),
             _ => page.section(section, cx),

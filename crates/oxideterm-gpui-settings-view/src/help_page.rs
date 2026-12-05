@@ -23,13 +23,22 @@ use crate::{
     update_channel_label,
 };
 
+// 官方站点、文档与源码仓库地址尚未就绪，帮助页暂不展示这三项入口。
+// 保留常量是为了站点上线后能直接恢复渲染，无需再翻历史提交确认原地址。
+#[allow(dead_code)]
 const HELP_WEBSITE_URL: &str = "https://oxideterm.app";
+#[allow(dead_code)]
 const HELP_DOCUMENTATION_URL: &str = "https://oxideterm.app/docs";
-const HELP_GITHUB_URL: &str = "https://github.com/AnalyseDeCircuit/oxideterm";
-const HELP_ISSUES_URL: &str = "https://github.com/AnalyseDeCircuit/oxideterm/issues";
-// Keep the in-app legal link aligned with the repository-level multilingual notice.
-const HELP_LEGAL_URL: &str = "https://github.com/AnalyseDeCircuit/oxideterm/blob/main/LEGAL.md";
-// Product and library names stay untranslated so every locale uses their canonical spelling.
+// 源码仓库地址暂不在应用内公开显示：GPL-3.0 §6(d) 的源码获取义务由
+// LEGAL.md 与分发包内的 LICENSE/NOTICE 承担，入口位置留待官方站点就绪后再放开。
+#[allow(dead_code)]
+const HELP_SOURCE_URL: &str = "https://gitee.com/lyttonlee/taim-app";
+// 应用内没有本地 Issue 跟踪，问题反馈统一走维护者邮箱。
+const HELP_CONTACT_URL: &str = "mailto:shinedeveloper@icloud.com";
+// 更新通道目前没有可用的发布端点，因此设置界面不展示更新相关入口。
+// 代码保留在仓库内，待发布通道就绪后把该开关置回 true 即可恢复界面。
+const UPDATE_UI_ENABLED: bool = false;
+// 产品与库名不参与翻译，各语言包统一使用官方写法。
 const HELP_TECH_BADGES: [(&str, u32); 9] = [
     ("Rust", 0xf97316),
     ("GPUI", 0x38bdf8),
@@ -186,7 +195,13 @@ impl HelpPresentation<'_> {
                 true,
                 cx,
             ))
-            .child(self.help_portable_or_channel_row(is_portable, channel_label, cx));
+            .when(UPDATE_UI_ENABLED, |rows| {
+                rows.child(self.help_portable_or_channel_row(
+                    is_portable,
+                    channel_label,
+                    cx,
+                ))
+            });
 
         let mut rows = vec![version_rows.into_any_element()];
         rows.extend(update_footer);
@@ -253,38 +268,22 @@ impl HelpPresentation<'_> {
     }
 
     fn help_resources_card(&self, cx: &App) -> AnyElement {
+        // 官方站点、文档与源码仓库入口暂不展示：地址尚未就绪，
+        // 仓库地址也不打算在应用内公开。等这些入口放开后再逐项恢复。
         let links = div()
             .w_full()
             .flex()
             .flex_col()
             .gap(px(2.0))
             .child(self.help_resource_link(
-                "settings_view.help.website",
-                HELP_WEBSITE_URL,
-                "lucide/external-link.svg",
-                cx,
-            ))
-            .child(self.help_resource_link(
-                "settings_view.help.documentation",
-                HELP_DOCUMENTATION_URL,
-                "lucide/book-open.svg",
-                cx,
-            ))
-            .child(self.help_resource_link(
-                "settings_view.help.github",
-                HELP_GITHUB_URL,
-                "lucide/git-fork.svg",
-                cx,
-            ))
-            .child(self.help_resource_link(
-                "settings_view.help.issues",
-                HELP_ISSUES_URL,
-                "lucide/help-circle.svg",
+                "settings_view.help.contact",
+                HelpRequest::Url(HELP_CONTACT_URL),
+                "lucide/message-square.svg",
                 cx,
             ))
             .child(self.help_resource_link(
                 "settings_view.help.disclaimer",
-                HELP_LEGAL_URL,
+                HelpRequest::Legal,
                 "lucide/shield.svg",
                 cx,
             ))
@@ -339,11 +338,13 @@ impl HelpPresentation<'_> {
     }
 
     fn help_legal_card(&self, cx: &App) -> AnyElement {
+        // 版权归属写 Taim 的发布方；上游 OxideTerm 的版权声明保留在
+        // 分发包内的 NOTICE 与 LEGAL.md 中，不在此处合并署名。
         let copyright = self
             .i18n
             .t("settings_view.help.copyright")
             .replace("{{year}}", self.year)
-            .replace("{{author}}", "AnalyseDeCircuit");
+            .replace("{{author}}", "Lytton");
 
         div()
             .flex()
@@ -510,7 +511,7 @@ impl HelpPresentation<'_> {
     fn help_resource_link(
         &self,
         label_key: &str,
-        url: &'static str,
+        request: HelpRequest,
         icon: &'static str,
         _: &App,
     ) -> AnyElement {
@@ -524,14 +525,7 @@ impl HelpPresentation<'_> {
             .gap(px(12.0))
             .cursor_pointer()
             .hover(|row| row.bg(rgb(self.tokens.ui.bg_hover)))
-            .on_mouse_down(
-                MouseButton::Left,
-                self.action(if url == HELP_LEGAL_URL {
-                    HelpRequest::Legal
-                } else {
-                    HelpRequest::Url(url)
-                }),
-            )
+            .on_mouse_down(MouseButton::Left, self.action(request))
             .child(
                 div()
                     .flex()

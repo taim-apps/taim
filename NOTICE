@@ -4,6 +4,16 @@ Copyright (c) 2026 OxideTerm contributors.
 This project includes code, assets, or protocol implementations from the
 following projects:
 
+OxideTerm (upstream project)
+Copyright (c) 2026 OxideTerm contributors.
+Licensed under the GNU General Public License version 3.0 only (GPL-3.0-only).
+Taim is a fork of OxideTerm, originally authored by AnalyseDeCircuit. The
+upstream repository is https://github.com/AnalyseDeCircuit/OxideTerm. The
+complete upstream source code, including the modifications applied on top of
+it, is published by the Taim maintainers as the corresponding source for
+every distributed Taim binary, as required by GPL-3.0 §6. See FORK.md for
+the fork manifest and LEGAL.md for the user-facing legal notice.
+
 Generated dependency notices are maintained separately:
 
 - THIRD_PARTY_NOTICES.md covers the native Rust workspace.

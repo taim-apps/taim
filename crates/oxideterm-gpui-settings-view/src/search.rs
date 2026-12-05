@@ -847,21 +847,8 @@ fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
             SettingsTab::Help,
             SettingsSectionId::HelpVersion,
             "settings_view.help.version_info",
-            if desktop_operations {
-                &[
-                    "settings_view.help.update_channel_hint",
-                    "settings_view.help.check_update",
-                    "settings_view.help.release_notes",
-                    "settings_view.help.channel_stable",
-                ]
-            } else if host == SettingsHost::Browser {
-                &["settings_view.help.app_name", "settings_view.help.version"]
-            } else {
-                &[
-                    "settings_view.help.update_channel_hint",
-                    "settings_view.help.channel_stable",
-                ]
-            },
+            // 更新通道与「检查更新」入口暂时隐藏，搜索索引只保留仍然可见的键。
+            &["settings_view.help.app_name", "settings_view.help.version"],
         ),
         settings_search_entry(
             SettingsTab::Help,
@@ -897,11 +884,7 @@ fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
             SettingsTab::Help,
             SettingsSectionId::HelpResources,
             "settings_view.help.resources",
-            &[
-                "settings_view.help.documentation",
-                "settings_view.help.github",
-                "settings_view.help.issues",
-            ],
+            &["settings_view.help.contact"],
         ),
         settings_search_entry(
             SettingsTab::Help,
