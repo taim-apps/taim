@@ -2,13 +2,11 @@
   <img src="docs/media/taim-native-hero.png" alt="Taim — Your servers. One workspace." width="920">
 </p>
 
-[![Downloads](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**Download**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**Documentation**](https://oxideterm.app) ·
+[**Download**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**Documentation**](https://gitee.com/lyttonlee/taim-app) ·
 [**Changelog**](.github/release-notes/stable-changelog.md) ·
-[**Report an issue**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**WeChat community**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**Report an issue**](mailto:shinedeveloper@icloud.com) ·
+[**Upstream WeChat community**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**LINUX DO community**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](LEGAL.md) for the user-facing legal notice and see [`FORK.md`](FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -347,7 +345,7 @@ Install process plugins only from sources you trust. Plugins made for Taim 1.x m
 
 ## Install
 
-[Download the latest release](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[Download the latest release](https://gitee.com/lyttonlee/taim-app/releases)
 
 | OS | x64 | ARM64 |
 |---|---|---|
@@ -706,13 +704,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 Reproducible bug reports and regressions with redacted diagnostics are prioritized. Feature requests are reviewed based on scope, safety, and alignment with Taim's remote-server workspace direction.
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-If Taim helps your workflow, a GitHub star, issue reproduction, translation fix, or plugin all make the project easier to keep moving.
+If Taim helps your workflow, issue reproduction, translation fixes, or plugins all make the project easier to keep moving.
 
 
 ---

@@ -30,13 +30,11 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Taim 功能概览" width="920">
 </p>
 
-[![下载量](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**下载**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**文档**](https://oxideterm.app) ·
+[**下载**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**文档**](https://gitee.com/lyttonlee/taim-app) ·
 [**更新日志**](../../.github/release-notes/stable-changelog.md) ·
-[**报告问题**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**微信交流群**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**报告问题**](mailto:shinedeveloper@icloud.com) ·
+[**上游微信交流群**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**LINUX DO 社区**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -374,7 +372,7 @@ Taim 将连接、文件、转发、主机工具、自动化与 AI 上下文放�
 
 ## 安装
 
-[下载最新版本](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[下载最新版本](https://gitee.com/lyttonlee/taim-app/releases)
 
 | 操作系统 | x64 | ARM64 |
 |---|---|---|
@@ -695,13 +693,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 带有可复现步骤和脱敏诊断信息的 bug 报告与回归问题会优先处理。功能请求会根据范围、安全性以及是否符合 Taim 的远程服务器工作区方向来评估。
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-如果 Taim 帮助了你的工作流，GitHub Star、问题复现、翻译修正或插件都能让项目更容易继续推进。
+如果 Taim 帮助了你的工作流，问题复现、翻译修正或插件都能让项目更容易继续推进。
 
 
 ---

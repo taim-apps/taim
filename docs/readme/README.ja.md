@@ -30,13 +30,11 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Taim の機能概要" width="920">
 </p>
 
-[![ダウンロード数](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**ダウンロード**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**ドキュメント**](https://oxideterm.app) ·
+[**ダウンロード**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**ドキュメント**](https://gitee.com/lyttonlee/taim-app) ·
 [**変更履歴**](../../.github/release-notes/stable-changelog.md) ·
-[**問題を報告**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**WeChat 交流グループ**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**問題を報告**](mailto:shinedeveloper@icloud.com) ·
+[**WeChat 交流グループ（上流）**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**LINUX DO コミュニティ**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -370,7 +368,7 @@ Taim は接続、ファイル、転送、ホストツール、自動化、AI コ
 
 ## インストール
 
-[最新リリースをダウンロード](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[最新リリースをダウンロード](https://gitee.com/lyttonlee/taim-app/releases)
 
 | OS | x64 | ARM64 |
 |---|---|---|
@@ -687,13 +685,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 再現手順とマスク済み診断を含むバグ報告と回帰を優先します。機能リクエストは範囲、安全性、Taim のリモートサーバー向けワークスペースという方向性との整合性に基づいて検討します。
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-Taim が役立ったなら、GitHub のスター、問題の再現報告、翻訳の修正、プラグインがプロジェクトの継続を支えます。
+Taim が役立ったなら、問題の再現報告、翻訳の修正、プラグインがプロジェクトの継続を支えます。
 
 
 ---

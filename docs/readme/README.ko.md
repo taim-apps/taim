@@ -30,13 +30,11 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Taim 기능 개요" width="920">
 </p>
 
-[![다운로드 수](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**다운로드**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**문서**](https://oxideterm.app) ·
+[**다운로드**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**문서**](https://gitee.com/lyttonlee/taim-app) ·
 [**변경 이력**](../../.github/release-notes/stable-changelog.md) ·
-[**문제 보고**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**위챗 사용자 모임**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**문제 보고**](mailto:shinedeveloper@icloud.com) ·
+[**위챗 사용자 모임(상류)**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**LINUX DO 커뮤니티**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -370,7 +368,7 @@ Taim는 연결, 파일, 포워딩, 호스트 도구, 자동화, AI 컨텍스트�
 
 ## 설치
 
-[최신 릴리스 다운로드](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[최신 릴리스 다운로드](https://gitee.com/lyttonlee/taim-app/releases)
 
 | OS | x64 | ARM64 |
 |---|---|---|
@@ -688,13 +686,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 재현 단계와 마스킹된 진단이 포함된 버그 보고 및 회귀를 우선합니다. 기능 요청은 범위, 안전성, Taim의 원격 서버 작업 공간 방향성과의 일치 여부를 기준으로 검토합니다.
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-Taim이 작업 흐름에 도움이 된다면 GitHub 스타, 문제 재현 보고, 번역 수정, 플러그인이 프로젝트 지속에 도움이 됩니다.
+Taim이 작업 흐름에 도움이 된다면 문제 재현 보고, 번역 수정, 플러그인이 프로젝트 지속에 도움이 됩니다.
 
 
 ---

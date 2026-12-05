@@ -30,13 +30,11 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Tổng quan tính năng của Taim" width="920">
 </p>
 
-[![Lượt tải xuống](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**Tải xuống**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**Tài liệu**](https://oxideterm.app) ·
+[**Tải xuống**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**Tài liệu**](https://gitee.com/lyttonlee/taim-app) ·
 [**Lịch sử thay đổi**](../../.github/release-notes/stable-changelog.md) ·
-[**Báo cáo sự cố**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**Nhóm WeChat**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**Báo cáo sự cố**](mailto:shinedeveloper@icloud.com) ·
+[**Nhóm WeChat upstream**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**Cộng đồng LINUX DO**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -374,7 +372,7 @@ Chỉ cài plugin tiến trình từ nguồn đáng tin. Plugin 1.x có thể c�
 
 ## Cài đặt
 
-[Tải bản phát hành mới nhất](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[Tải bản phát hành mới nhất](https://gitee.com/lyttonlee/taim-app/releases)
 
 | Hệ điều hành | x64 | ARM64 |
 |---|---|---|
@@ -692,13 +690,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 Báo cáo lỗi và hồi quy có bước tái hiện cùng chẩn đoán đã che được ưu tiên. Yêu cầu tính năng được đánh giá theo phạm vi, an toàn và mức độ phù hợp với định hướng không gian làm việc máy chủ từ xa của Taim.
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-Nếu Taim hỗ trợ quy trình làm việc của bạn, một ngôi sao GitHub, báo cáo tái hiện lỗi, bản sửa dịch thuật hoặc plugin đều giúp dự án tiếp tục phát triển.
+Nếu Taim hỗ trợ quy trình làm việc của bạn, báo cáo tái hiện lỗi, bản sửa dịch thuật hoặc plugin đều giúp dự án tiếp tục phát triển.
 
 
 ---

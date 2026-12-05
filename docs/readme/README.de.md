@@ -30,13 +30,11 @@
   <img src="../../docs/media/taim-native-hero.png" alt="Taim Funktionsübersicht" width="920">
 </p>
 
-[![Downloads](https://img.shields.io/github/downloads/AnalyseDeCircuit/oxideterm/total)](https://github.com/AnalyseDeCircuit/oxideterm/releases)
-
-[**Herunterladen**](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest) ·
-[**Dokumentation**](https://oxideterm.app) ·
+[**Herunterladen**](https://gitee.com/lyttonlee/taim-app/releases) ·
+[**Dokumentation**](https://gitee.com/lyttonlee/taim-app) ·
 [**Änderungsprotokoll**](../../.github/release-notes/stable-changelog.md) ·
-[**Problem melden**](https://github.com/AnalyseDeCircuit/oxideterm/issues) ·
-[**WeChat-Gruppe**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
+[**Problem melden**](mailto:shinedeveloper@icloud.com) ·
+[**Upstream WeChat-Gruppe**](https://github.com/AnalyseDeCircuit/oxideterm/issues/752) ·
 [**LINUX DO-Community**](https://linux.do/)
 
 > **Note — Taim is a fork.** This project is distributed by **Lytton** (China) as an independent product named **Taim**. It is derived from the upstream open-source project **OxideTerm** (original author **AnalyseDeCircuit**), licensed under **GPL-3.0-only**. The GPL-3.0 license text continues to govern every copy of this distribution. See [`LEGAL.md`](../../LEGAL.md) for the user-facing legal notice and see [`FORK.md`](../../FORK.md) for the project-level fork manifest covering upstream attribution, downstream redistribution obligations, trademarks, and issue triage. The upstream repository is at <https://github.com/AnalyseDeCircuit/OxideTerm>; Taim source is published at <https://gitee.com/lyttonlee/taim-app>.
@@ -374,7 +372,7 @@ Prozess-Plugins nur aus vertrauenswürdigen Quellen installieren. Plugins für T
 
 ## Installation
 
-[Neueste Version herunterladen](https://github.com/AnalyseDeCircuit/oxideterm/releases/latest)
+[Neueste Version herunterladen](https://gitee.com/lyttonlee/taim-app/releases)
 
 | Betriebssystem | x64 | ARM64 |
 |---|---|---|
@@ -692,13 +690,7 @@ cargo run -p oxideterm-cli -- report --bundle ./taim-report.zip
 
 Reproduzierbare Bug Reports und Regressionen mit redigierten Diagnosen werden priorisiert. Feature Requests werden nach Umfang, Sicherheit und Ausrichtung auf Taims Remote-Server-Workspace-Richtung bewertet.
 
-<p align="center">
-  <a href="https://github.com/AnalyseDeCircuit/oxideterm/stargazers">
-    <img src="https://img.shields.io/github/stars/AnalyseDeCircuit/oxideterm?style=social" alt="GitHub stars">
-  </a>
-</p>
-
-Wenn Taim Ihrem Workflow hilft, machen GitHub Star, Reproduktion, Übersetzungskorrektur oder Plugin das Projekt leichter weiterzuführen.
+Wenn Taim Ihrem Workflow hilft, machen Reproduktion, Übersetzungskorrektur oder Plugin das Projekt leichter weiterzuführen.
 
 
 ---
