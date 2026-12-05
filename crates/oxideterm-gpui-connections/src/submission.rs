@@ -1508,7 +1508,11 @@ pub fn prepare_mosh_form(
             form.error = Some(i18n.t("ssh.form.key_path_required"));
             return None;
         }
-        SshAuthTab::ManagedKey if form.managed_key_id.trim().is_empty() => {
+        // 托管密钥来源同时接受直接选取的密钥文件：文件会被读入密钥库并
+        // 替换本连接引用的托管密钥，因此两者有其一即可。
+        SshAuthTab::ManagedKey
+            if form.managed_key_id.trim().is_empty() && form.key_path.trim().is_empty() =>
+        {
             form.error = Some(i18n.t("ssh.form.managed_key_required"));
             return None;
         }

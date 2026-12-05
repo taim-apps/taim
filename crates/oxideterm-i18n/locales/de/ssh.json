@@ -188,7 +188,7 @@
       "managed_key": "Verwalteter SSH-Schlüssel",
       "managed_key_placeholder": "Verwalteten Schlüssel auswählen",
       "managed_key_hint": "Verwaltete Schlüssel bleiben im lokalen Schlüsselbund. Diese Verbindung speichert nur die Schlüsselreferenz und eine optionale Passphrase.",
-      "key_file_import_hint": "Die Schlüsseldatei wird beim Speichern in einen verwalteten Schlüssel eingelesen. Diese Verbindung speichert nur die Referenz auf den verwalteten Schlüssel, die Datei kann danach verschoben oder gelöscht werden.",
+      "key_file_import_hint": "Die Schlüsseldatei wird beim Speichern als verwalteter Schlüssel eingelesen und ersetzt den aktuell von dieser Verbindung verwendeten verwalteten Schlüssel. Diese Verbindung speichert nur die Referenz auf den verwalteten Schlüssel, die Datei kann danach verschoben oder gelöscht werden.",
       "managed_key_required": "Für die Authentifizierung mit verwaltetem Schlüssel ist ein verwalteter SSH-Schlüssel erforderlich.",
       "ssh_algorithms": "SSH-Algorithmen",
       "ssh_algorithms_hint": "Aushandlungsreihenfolge prüfen und einzelne Algorithmuskategorien überschreiben.",

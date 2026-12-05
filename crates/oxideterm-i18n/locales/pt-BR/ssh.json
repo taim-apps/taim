@@ -188,7 +188,7 @@
       "managed_key": "Chave SSH gerenciada",
       "managed_key_placeholder": "Selecionar uma chave gerenciada",
       "managed_key_hint": "Chaves gerenciadas ficam no chaveiro local. Esta conexão armazena apenas a referência da chave e uma frase secreta opcional.",
-      "key_file_import_hint": "O arquivo de chave é lido como uma chave gerenciada ao salvar. Esta conexão guarda apenas a referência da chave gerenciada, portanto o arquivo pode ser movido ou removido depois.",
+      "key_file_import_hint": "O arquivo de chave é lido como uma chave gerenciada ao salvar, substituindo a chave gerenciada que esta conexão usa. Esta conexão guarda apenas a referência da chave gerenciada, portanto o arquivo pode ser movido ou removido depois.",
       "managed_key_required": "Uma chave SSH gerenciada é necessária para autenticação por chave gerenciada.",
       "ssh_algorithms": "Algoritmos SSH",
       "ssh_algorithms_hint": "Revise a ordem de negociação e substitua categorias específicas de algoritmos.",

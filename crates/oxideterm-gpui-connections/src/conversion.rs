@@ -150,7 +150,8 @@ pub fn build_ssh_config(
             }
         }
         SshAuthTab::ManagedKey => {
-            if form.managed_key_id.trim().is_empty() {
+            // 托管密钥来源也接受直接选取的密钥文件，文件会被读入密钥库。
+            if form.managed_key_id.trim().is_empty() && form.key_path.trim().is_empty() {
                 return Err(i18n.t("ssh.form.managed_key_required"));
             }
         }
@@ -236,6 +237,14 @@ pub fn build_ssh_config(
             form.key_path.trim().to_string(),
             secret_handoff.zeroizing_non_empty(&mut form.passphrase),
         ),
+        SshAuthTab::ManagedKey if !form.key_path.trim().is_empty() => {
+            // 直连不落盘时没有托管密钥编号可用，此时按文件路径认证；落盘路径
+            // 会先把文件读入密钥库，运行时改用托管密钥编号。
+            AuthMethod::key_secret(
+                form.key_path.trim().to_string(),
+                secret_handoff.zeroizing_non_empty(&mut form.passphrase),
+            )
+        }
         SshAuthTab::ManagedKey => {
             // Runtime auth carries only the managed-key reference and runtime-owned passphrase.
             AuthMethod::managed_key_secret(
@@ -382,7 +391,10 @@ pub fn saved_proxy_hop_auth_from_store(
 
 pub fn validate_proxy_chain_form(form: &NewConnectionForm) -> Result<(), String> {
     for hop in form.proxy_hops.iter().filter(|hop| hop.complete()) {
-        if hop.auth_tab == SshAuthTab::ManagedKey && hop.managed_key_id.trim().is_empty() {
+        if hop.auth_tab == SshAuthTab::ManagedKey
+            && hop.managed_key_id.trim().is_empty()
+            && hop.key_path.trim().is_empty()
+        {
             return Err("Proxy hop managed key is required".to_string());
         }
         if matches!(hop.auth_tab, SshAuthTab::SshKey | SshAuthTab::Certificate)
@@ -474,6 +486,10 @@ fn auth_method_from_proxy_hop(
             AuthMethod::key_secret("", secret_handoff.zeroizing_non_empty(&mut hop.passphrase))
         }
         SshAuthTab::SshKey => AuthMethod::key_secret(
+            hop.key_path.trim().to_string(),
+            secret_handoff.zeroizing_non_empty(&mut hop.passphrase),
+        ),
+        SshAuthTab::ManagedKey if !hop.key_path.trim().is_empty() => AuthMethod::key_secret(
             hop.key_path.trim().to_string(),
             secret_handoff.zeroizing_non_empty(&mut hop.passphrase),
         ),

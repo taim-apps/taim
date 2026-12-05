@@ -2233,6 +2233,13 @@ impl ConnectionFormView {
                 };
                 content
                     .child(managed_key)
+                    .child(self.render_connection_field_with_browse(
+                        self.i18n.t("ssh.form.key_file"),
+                        key_path,
+                        "~/.ssh/id_ed25519".to_string(),
+                        key_path_field,
+                        cx,
+                    ))
                     .child(self.render_connection_secret_field(
                         self.i18n.t("ssh.form.passphrase"),
                         self.i18n.t("ssh.form.passphrase_placeholder"),
@@ -2240,6 +2247,9 @@ impl ConnectionFormView {
                         cx,
                     ))
                     .child(self.render_connection_hint(self.i18n.t("ssh.form.managed_key_hint")))
+                    .child(self.render_connection_hint(
+                        self.i18n.t("ssh.form.key_file_import_hint"),
+                    ))
             })
             .when(active_tab == SshAuthTab::Certificate, |content| {
                 content
@@ -2525,12 +2535,21 @@ impl ConnectionFormView {
                 let next_tab = Self::auth_tab_for_family_selection(family, current_tab, context);
                 if context == AuthSelectorContext::StandaloneSftpSecondary {
                     form.standalone_sftp_secondary.auth_tab = next_tab;
+                    if next_tab == SshAuthTab::ManagedKey {
+                        form.standalone_sftp_secondary.key_path.clear();
+                    }
                 } else if jump_form {
                     if let Some(jump_form) = form.jump_server_form.as_mut() {
                         jump_form.auth_tab = next_tab;
+                        if next_tab == SshAuthTab::ManagedKey {
+                            jump_form.key_path.clear();
+                        }
                     }
                 } else {
                     form.auth_tab = next_tab;
+                    if next_tab == SshAuthTab::ManagedKey {
+                        form.key_path.clear();
+                    }
                 }
                 form.focused_field = Self::focus_field_for_auth_tab(
                     next_tab,
@@ -2581,15 +2600,28 @@ impl ConnectionFormView {
         self.update_connection_form_state(cx, |state| {
             if let Some(form) = state.form.as_mut() {
                 match select_id {
-                    NewConnectionSelect::KeyAuthSource => form.auth_tab = tab,
+                    NewConnectionSelect::KeyAuthSource => {
+                        form.auth_tab = tab;
+                        // 切到托管密钥时清掉密钥文件路径：该路径只在密钥文件
+                        // 来源下有意义，残留会盖掉用户在此处主动选择的托管密钥。
+                        if tab == SshAuthTab::ManagedKey {
+                            form.key_path.clear();
+                        }
+                    }
                     NewConnectionSelect::StandaloneSftpSecondaryKeyAuthSource => {
                         form.standalone_sftp_secondary.auth_tab = tab;
+                        if tab == SshAuthTab::ManagedKey {
+                            form.standalone_sftp_secondary.key_path.clear();
+                        }
                     }
                     NewConnectionSelect::JumpKeyAuthSource => {
                         let Some(jump_form) = form.jump_server_form.as_mut() else {
                             return;
                         };
                         jump_form.auth_tab = tab;
+                        if tab == SshAuthTab::ManagedKey {
+                            jump_form.key_path.clear();
+                        }
                     }
                     _ => return,
                 }

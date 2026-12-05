@@ -234,6 +234,13 @@ pub fn saved_standalone_sftp_proxy_hop_from_form(
             plaintext_passphrase: (!hop.passphrase.is_empty())
                 .then(|| SecretString::from(std::mem::take(&mut hop.passphrase))),
         },
+        SshAuthTab::ManagedKey if !hop.key_path.trim().is_empty() => SavedAuth::Key {
+            key_path: hop.key_path.trim().to_string(),
+            has_passphrase: !hop.passphrase.is_empty(),
+            passphrase_keychain_id: None,
+            plaintext_passphrase: (!hop.passphrase.is_empty())
+                .then(|| SecretString::from(std::mem::take(&mut hop.passphrase))),
+        },
         SshAuthTab::ManagedKey => SavedAuth::ManagedKey {
             key_id: hop.managed_key_id.trim().to_string(),
             passphrase_keychain_id: None,
@@ -418,6 +425,13 @@ pub fn saved_standalone_sftp_secondary_endpoint_from_form(
                 plaintext_passphrase: (!form.passphrase.is_empty())
                     .then(|| SecretString::from(std::mem::take(&mut form.passphrase))),
             },
+            SshAuthTab::ManagedKey if !form.key_path.trim().is_empty() => SavedAuth::Key {
+                key_path: form.key_path.trim().to_string(),
+                has_passphrase: !form.passphrase.is_empty(),
+                passphrase_keychain_id: None,
+                plaintext_passphrase: (!form.passphrase.is_empty())
+                    .then(|| SecretString::from(std::mem::take(&mut form.passphrase))),
+            },
             SshAuthTab::ManagedKey => SavedAuth::ManagedKey {
                 key_id: form.managed_key_id.trim().to_string(),
                 passphrase_keychain_id: None,
@@ -490,6 +504,13 @@ pub fn saved_mosh_auth_from_form(form: &mut NewConnectionForm) -> SavedAuth {
                 .then(|| SecretString::from(std::mem::take(&mut form.passphrase))),
         },
         SshAuthTab::SshKey => SavedAuth::Key {
+            key_path: form.key_path.trim().to_string(),
+            has_passphrase: !form.passphrase.is_empty(),
+            passphrase_keychain_id: None,
+            plaintext_passphrase: (!form.passphrase.is_empty())
+                .then(|| SecretString::from(std::mem::take(&mut form.passphrase))),
+        },
+        SshAuthTab::ManagedKey if !form.key_path.trim().is_empty() => SavedAuth::Key {
             key_path: form.key_path.trim().to_string(),
             has_passphrase: !form.passphrase.is_empty(),
             passphrase_keychain_id: None,

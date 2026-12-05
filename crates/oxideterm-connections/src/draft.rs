@@ -348,6 +348,16 @@ pub fn saved_auth_from_draft(draft: ConnectionAuthDraft) -> SavedAuth {
             passphrase_keychain_id: None,
             plaintext_passphrase: (!draft.passphrase.is_empty()).then_some(draft.passphrase),
         },
+        // 托管密钥表单同时提供"选取密钥文件"入口：用户直接选了文件时按文件
+        // 落盘，由提交层的导入流程读入密钥库并替换本连接引用的托管密钥。
+        ConnectionAuthDraftKind::ManagedKey if !draft.key_path.trim().is_empty() => {
+            SavedAuth::Key {
+                key_path: draft.key_path.trim().to_string(),
+                has_passphrase: !draft.passphrase.is_empty(),
+                passphrase_keychain_id: None,
+                plaintext_passphrase: (!draft.passphrase.is_empty()).then_some(draft.passphrase),
+            }
+        }
         ConnectionAuthDraftKind::ManagedKey => SavedAuth::ManagedKey {
             key_id: draft.managed_key_id.trim().to_string(),
             passphrase_keychain_id: None,
@@ -639,6 +649,37 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_managed_key_draft_with_a_key_file_falls_back_to_the_key_file_form() {
+        // 托管密钥来源同时提供"选取密钥文件"入口。选了文件时按文件落盘，
+        // 交由提交层读入密钥库并替换本连接引用的托管密钥。
+        let draft = ConnectionAuthDraft {
+            kind: ConnectionAuthDraftKind::ManagedKey,
+            managed_key_id: "existing-managed-key".to_string(),
+            key_path: "/keys/new.pem".to_string(),
+            ..ConnectionAuthDraft::default()
+        };
+
+        let SavedAuth::Key { key_path, .. } = saved_auth_from_draft(draft) else {
+            panic!("a selected key file must persist as a key file");
+        };
+        assert_eq!(key_path, "/keys/new.pem");
+    }
+
+    #[test]
+    fn a_managed_key_draft_without_a_key_file_keeps_the_managed_key_reference() {
+        let draft = ConnectionAuthDraft {
+            kind: ConnectionAuthDraftKind::ManagedKey,
+            managed_key_id: "existing-managed-key".to_string(),
+            ..ConnectionAuthDraft::default()
+        };
+
+        let SavedAuth::ManagedKey { key_id, .. } = saved_auth_from_draft(draft) else {
+            panic!("without a selected key file the managed key reference must stay");
+        };
+        assert_eq!(key_id, "existing-managed-key");
     }
 
     #[test]

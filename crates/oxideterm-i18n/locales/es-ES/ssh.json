@@ -188,7 +188,7 @@
       "managed_key": "Clave SSH gestionada",
       "managed_key_placeholder": "Selecciona una clave gestionada",
       "managed_key_hint": "Las claves gestionadas permanecen en el llavero local. Esta conexión solo guarda la referencia de clave y la frase de paso opcional.",
-      "key_file_import_hint": "El archivo de clave se lee en una clave gestionada al guardar. Esta conexión solo guarda la referencia de la clave gestionada, por lo que el archivo puede moverse o eliminarse después.",
+      "key_file_import_hint": "El archivo de clave se lee en una clave gestionada al guardar, sustituyendo la clave gestionada que usa esta conexión. Esta conexión solo guarda la referencia de la clave gestionada, por lo que el archivo puede moverse o eliminarse después.",
       "managed_key_required": "Se requiere una clave SSH gestionada para la autenticación con clave gestionada.",
       "ssh_algorithms": "Algoritmos SSH",
       "ssh_algorithms_hint": "Revisa el orden de negociación y reemplaza categorías de algoritmos concretas.",

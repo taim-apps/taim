@@ -1814,6 +1814,13 @@ impl ConnectionFormView {
                                         true,
                                         cx,
                                     ))
+                                    .child(self.render_connection_field_with_browse(
+                                        self.i18n.t("ssh.form.key_file"),
+                                        &jump_form.key_path,
+                                        "~/.ssh/id_ed25519".to_string(),
+                                        NewConnectionField::JumpKeyPath,
+                                        cx,
+                                    ))
                                     .child(self.render_connection_secret_field(
                                         self.i18n.t("ssh.form.passphrase"),
                                         self.i18n.t("ssh.form.passphrase_placeholder"),
@@ -1822,6 +1829,9 @@ impl ConnectionFormView {
                                     ))
                                     .child(self.render_connection_hint(
                                         self.i18n.t("ssh.form.managed_key_hint"),
+                                    ))
+                                    .child(self.render_connection_hint(
+                                        self.i18n.t("ssh.form.key_file_import_hint"),
                                     ))
                             })
                             .when(jump_form.auth_tab == SshAuthTab::Certificate, |content| {

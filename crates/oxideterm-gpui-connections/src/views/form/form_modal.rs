@@ -1343,6 +1343,24 @@ impl ConnectionFormView {
                                             false,
                                             cx,
                                         ))
+                                        .child(if prompt_mode {
+                                            self.render_connection_field(
+                                                self.i18n.t("ssh.form.key_file"),
+                                                &form.key_path,
+                                                "~/.ssh/id_ed25519".to_string(),
+                                                NewConnectionField::KeyPath,
+                                                false,
+                                                cx,
+                                            )
+                                        } else {
+                                            self.render_connection_field_with_browse(
+                                                self.i18n.t("ssh.form.key_file"),
+                                                &form.key_path,
+                                                "~/.ssh/id_ed25519".to_string(),
+                                                NewConnectionField::KeyPath,
+                                                cx,
+                                            )
+                                        })
                                         .child(self.render_connection_secret_field(
                                             self.i18n.t("ssh.form.passphrase"),
                                             self.i18n.t("ssh.form.passphrase_placeholder"),
@@ -1351,6 +1369,9 @@ impl ConnectionFormView {
                                         ))
                                         .child(self.render_connection_hint(
                                             self.i18n.t("ssh.form.managed_key_hint"),
+                                        ))
+                                        .child(self.render_connection_hint(
+                                            self.i18n.t("ssh.form.key_file_import_hint"),
                                         ))
                                 })
                                 .when(form.auth_tab == SshAuthTab::Certificate, |content| {

@@ -555,3 +555,94 @@ fn standalone_sftp_empty_password_roundtrip_keeps_both_endpoints_independent() {
         assert_eq!(form.standalone_sftp_secondary.empty_password, empty);
     }
 }
+
+#[test]
+fn a_managed_key_source_with_a_selected_key_file_switches_the_connection_to_the_imported_key() {
+    let store_path = std::env::temp_dir().join(format!(
+        "taim-managed-key-replace-{}.json",
+        uuid::Uuid::new_v4()
+    ));
+    let mut store = ConnectionStore::load(store_path).expect("empty connection store");
+    let old_key_path = std::env::temp_dir().join(format!(
+        "taim-managed-key-replace-old-{}.key",
+        uuid::Uuid::new_v4()
+    ));
+    let new_key_path = std::env::temp_dir().join(format!(
+        "taim-managed-key-replace-new-{}.key",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::write(
+        &old_key_path,
+        crate::test_support::generated_private_key_text(),
+    )
+    .expect("write old private key file");
+    std::fs::write(
+        &new_key_path,
+        crate::test_support::generated_private_key_text(),
+    )
+    .expect("write new private key file");
+
+    // 先有一把托管密钥，并让一个连接引用它。
+    let old_key_id = crate::profiles::import_key_file_auth(
+        &mut store,
+        SavedAuth::Key {
+            key_path: old_key_path.to_string_lossy().to_string(),
+            has_passphrase: false,
+            passphrase_keychain_id: None,
+            plaintext_passphrase: None,
+        },
+    )
+    .expect("the old key file should import")
+    .managed_key_id()
+    .expect("the imported key file must resolve to a managed key reference")
+    .to_string();
+    let mut old_form = base_form();
+    old_form.auth_tab = SshAuthTab::ManagedKey;
+    old_form.managed_key_id = old_key_id.clone();
+    let old_request = save_request_from_form(&mut old_form, None)
+        .expect("the connection referencing the old managed key should save");
+    let old_connection = store.upsert(old_request).expect("the fixture connection should be stored");
+    assert_eq!(
+        store
+            .managed_ssh_key_usage(&old_key_id)
+            .expect("the old key is still referenced")
+            .count,
+        1
+    );
+
+    // 编辑该连接：来源仍是托管密钥，但用户直接选了一个新的密钥文件。
+    let mut form = base_form();
+    form.auth_tab = SshAuthTab::ManagedKey;
+    form.managed_key_id = old_key_id.clone();
+    form.key_path = new_key_path.to_string_lossy().to_string();
+    let mut request = save_request_from_form(&mut form, Some(old_connection.id.clone()))
+        .expect("a managed key source with a key file should save");
+    request.auth = crate::profiles::import_key_file_auth(&mut store, request.auth)
+        .expect("the selected key file should import");
+    store.upsert(request).expect("the edited connection should be stored");
+
+    // 连接改用新导入的密钥，旧密钥保留在库里但不再被这个连接引用。
+    let new_key_id = store
+        .get(&old_connection.id)
+        .expect("the edited connection should exist")
+        .auth
+        .managed_key_id()
+        .expect("the edited connection must reference a managed key")
+        .to_string();
+    assert_ne!(new_key_id, old_key_id);
+    assert!(
+        store
+            .managed_ssh_key_metadata(&new_key_id)
+            .expect("the imported key must exist")
+            .origin
+            == oxideterm_connections::ManagedSshKeyOrigin::ImportedFile
+    );
+    assert_eq!(
+        store
+            .managed_ssh_key_usage(&old_key_id)
+            .expect("the old key is still stored")
+            .count,
+        0,
+        "the replaced managed key must no longer be referenced"
+    );
+}
