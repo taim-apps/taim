@@ -24,7 +24,7 @@ Taim inherits the GPL-3.0 license from the upstream project. Every provision of 
 - Mark or remove any modified files when redistributing (GPL §5).
 - Carry the GPL license forward without imposing further restrictions (GPL §7).
 
-The upstream project's `NOTICE` and `LEGAL.md` are preserved verbatim in this repository so that the original copyright statements, third-party attributions, and license notices travel with every Taim build.
+The upstream project's copyright notice and license are recorded in this repository's `NOTICE` file, and every source file carries the upstream copyright header, so that the original copyright statements, third-party attributions, and license notices travel with every Taim build.
 
 ---
 
@@ -49,7 +49,7 @@ The Taim distribution is a functional fork of OxideTerm. Concretely, the followi
 
 - **Product naming.** The user-facing product name is Taim. The macOS application bundle identifier is `cn.apple-app.taim`. Internal Rust crate names, code paths, and CLI binary names still carry the `oxideterm-` prefix because they describe the upstream project's code; renaming those would imply authorship of the underlying code rather than a fork relationship.
 - **Distribution identity.** Source releases are published from the Gitee repository listed above. App store builds and notarized binaries are signed and submitted by Lytton, not by the upstream project's maintainers.
-- **Localized notices.** [`LEGAL.md`](./LEGAL.md) is published by Lytton as the user-facing legal notice for the Taim distribution. The upstream project's `LEGAL.md` content is preserved in this repository for historical reference.
+- **Localized notices.** [`LEGAL.md`](./LEGAL.md) is published by Lytton as the user-facing legal notice for the Taim distribution. The upstream project's legal documents remain available at the upstream repository listed above.
 - **Operational ownership.** Lytton owns distribution, App Store metadata, support contact, and any feature additions or localizations specific to the Taim distribution. The upstream OxideTerm repository continues to own the underlying code lineage and any unrelated changes submitted upstream.
 
 The detailed change log between upstream OxideTerm and the current Taim release is published in the release notes shipped with each Taim build. See [`crates/oxideterm-gpui-app/Cargo.toml`](./crates/oxideterm-gpui-app/Cargo.toml) for the current bundle identifier and product name, and see the top-level `README.md` for the user-visible fork notice.
@@ -61,7 +61,7 @@ The detailed change log between upstream OxideTerm and the current Taim release 
 If you redistribute Taim, whether as a binary, a packaged installer, an App Store build, a container image, or a derivative source tree, you must:
 
 1. **Carry the GPL license text** — the full `LICENSE` file from this repository, unchanged, must accompany every distribution.
-2. **Preserve copyright and license notices** — every copyright header in the source files, this `FORK.md`, the upstream `NOTICE`, and the upstream `LEGAL.md` must remain in place and visible to recipients.
+2. **Preserve copyright and license notices** — every copyright header in the source files, this `FORK.md`, and the `NOTICE` file must remain in place and visible to recipients.
 3. **Provide the complete corresponding source** — including any modifications Lytton has applied on top of upstream OxideTerm. The Gitee repository linked above is the canonical source; mirror it or publish an equivalent bundle so that downstream users can obtain the source for any binary you distribute.
 4. **Mark modifications** — any source file that Lytton has modified on top of upstream must remain identifiable as a Taim-side change. Diff commits and the release notes describe these changes.
 5. **No additional restrictions** — you may not impose further restrictions on the recipients' rights under GPL-3.0. In particular, you may not relicense Taim or any substantial portion of it under terms more restrictive than GPL-3.0.

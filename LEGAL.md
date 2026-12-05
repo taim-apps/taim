@@ -2,15 +2,7 @@
 
 Last updated: 2026-12-05
 
-Taim (also referred to as "the application" or "this distribution" below) is a standalone product distributed by Lytton (China). Taim is a fork of the open-source project OxideTerm originally authored by AnalyseDeCircuit and distributed under the GNU General Public License version 3.0 only (GPL-3.0-only). Taim inherits the GPL-3.0 license from the upstream project; all provisions of GPL-3.0 continue to apply to this distribution, including the requirements to preserve copyright notices, the GPL license text, and the source availability for any distributed copy.
-
-Upstream project reference:
-
-- Project name: OxideTerm
-- Upstream copyright: Copyright (c) 2026 OxideTerm contributors.
-- Original author: AnalyseDeCircuit
-- Upstream repository: https://github.com/AnalyseDeCircuit/OxideTerm
-- Upstream license: GNU General Public License version 3.0 only (GPL-3.0-only)
+Taim (also referred to as "the application" or "this distribution" below) is a standalone product distributed by Lytton (China). Taim is a fork of the open-source project OxideTerm originally authored by AnalyseDeCircuit, and is distributed under the GNU General Public License version 3.0 only (GPL-3.0-only). All provisions of GPL-3.0 continue to apply to this distribution, including the requirements to preserve copyright notices, the GPL license text, and the source availability for any distributed copy. The upstream project's copyright notice, license, and repository address are recorded in the `NOTICE` file shipped with this distribution.
 
 This notice is published by the Taim publisher (Lytton) as the user-facing legal notice for the Taim distribution. It is not legal advice. If translations of this notice differ, the English section is the reference version. If this notice conflicts with the GPL-3.0 license text, the GPL-3.0 license text controls software licensing.
 
@@ -22,7 +14,7 @@ Distribution and contact:
 
 Corresponding source:
 
-The complete corresponding source code for every Taim binary distributed by the publisher, including the modifications applied on top of upstream OxideTerm, is published at the distribution channel listed above and accompanies each release package in its source form. This satisfies the corresponding-source requirement of GPL-3.0 §6 for this distribution. The upstream project remains separately available at the upstream repository address.
+The complete corresponding source code for every Taim binary distributed by the publisher, including the modifications applied on top of upstream OxideTerm, is published at the distribution channel listed above and accompanies each release package in its source form. This satisfies the corresponding-source requirement of GPL-3.0 §6 for this distribution.
 
 This document is provided in 11 languages:
 
