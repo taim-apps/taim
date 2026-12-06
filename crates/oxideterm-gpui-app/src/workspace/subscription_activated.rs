@@ -22,6 +22,7 @@ use oxideterm_gpui_ui::confirm::{
 use oxideterm_gpui_ui::motion::ExitPhase;
 
 use super::WorkspaceApp;
+use crate::workspace::LucideIcon;
 
 /// 「Pro 已开通」弹窗的状态。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,27 +129,55 @@ impl WorkspaceApp {
     ///
     /// 不重复「口令无法找回」这类后果告知：那是设口令对话框里已有的内容，
     /// 在购买后的弹窗里说会提前吓退用户，真正输入前那一刻才是该说的时候。
+    ///
+    /// 正文左对齐而不是跟着弹窗的居中：三条权益是**并列清单**，居中排版
+    /// 下每行的断点各不相同，右边界参差，第二行还常只剩两三个字孤悬在
+    /// 中间。左对齐让右边界成一直线，扫读更快。
+    ///
+    /// 项目符号沿用帐号页订阅卡的那套（同一枚图标、同一组尺寸）：两处
+    /// 讲的是同一份承诺，呈现必须一致，不能一个打勾一个不带标记。
     fn subscription_activated_description(&self) -> AnyElement {
         let mut body = div()
             .w_full()
             .min_w(px(0.0))
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(px(8.0))
+            .text_left();
         for feature_key in SUBSCRIPTION_FEATURE_KEYS {
             body = body.child(
                 div()
                     .w_full()
                     .min_w(px(0.0))
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t(feature_key).to_string()),
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .mt(px(3.0))
+                            .child(Self::render_lucide_icon(
+                                LucideIcon::Check,
+                                14.0,
+                                rgb(self.tokens.ui.saturated_green),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(self.tokens.metrics.ui_text_sm))
+                            .text_color(rgb(self.tokens.ui.text))
+                            .child(self.i18n.t(feature_key).to_string()),
+                    ),
             );
         }
         body.child(
             div()
                 .w_full()
                 .min_w(px(0.0))
+                .mt(px(4.0))
                 .text_size(px(self.tokens.metrics.ui_text_sm))
                 .text_color(rgb(self.tokens.ui.text_muted))
                 .child(
