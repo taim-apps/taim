@@ -21,6 +21,7 @@ use crate::workspace::payment::{PaymentState, PaywallProductLine};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
 use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
 use oxideterm_gpui_ui::{CheckboxOptions, checkbox_with};
+use oxideterm_settings::VaultSettings;
 
 /// 取不到值时的占位符。纯 ASCII 且无需翻译,故不进 11 语言包。
 const ACCOUNT_VALUE_PLACEHOLDER: &str = "—";
@@ -572,9 +573,6 @@ impl WorkspaceApp {
                 VaultDialog::ChangePassword,
                 cx,
             ));
-            // 云同步开关只在已启用时可用：没启用 E2EE 就没有可同步的记录，
-            // 这个开关也没有意义。
-            rows.push(self.vault_cloud_sync_row(cx));
             // 通知通道状态只在云同步打开时才有意义：开关关着时通道根本不会
             // 建立，显示「未连接」会被误读成连接出了问题。
             if self.vault_cloud_sync_enabled() {
@@ -587,6 +585,11 @@ impl WorkspaceApp {
                 cx,
             ));
         }
+
+        // 云同步开关独立成行，不随 E2EE 是否启用而出现：它是「把数据上云」
+        // 这一步的入口，隐藏会让用户以为这个能力不存在。点击后的分派
+        // 在 `vault_cloud_sync_row` 内按订阅与门禁状态决定。
+        rows.push(self.vault_cloud_sync_row(cx));
 
         // 「重置保险箱」只在已启用时出现：保险箱没启用时没有可重置的东西，
         // 给一个清空入口只会让人以为点下去有东西会被删。
@@ -794,11 +797,21 @@ impl WorkspaceApp {
     /// 开关与「启用 E2EE」是两个正交的选择：启用 E2EE 只保护本地数据，
     /// 勾上这个开关才把数据上云。见 `design.md` §4.13。
     ///
-    /// 未订阅时开关置灰并说明原因：云同步是 Pro 权益，
-    /// 让用户点了才被服务端拒绝，等于把失败反馈推迟到用户已经动手之后。
-    /// 入口仍然可见，隐藏会让用户以为这个能力不存在。
+    /// 勾选状态显示为「订阅有效 且 用户此前开了」：订阅失效不是用户做出的
+    /// 选择，持久化的「开」要留着（续订后自动恢复就是靠它），但显示成
+    /// 「打开」会与置灰状态自相矛盾。
+    ///
+    /// 未订阅时开关可点：置灰的开关点了没有任何反馈，与隐藏无异；
+    /// 可点的开关能直接接到订阅付费墙。
     fn vault_cloud_sync_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let subscribed = self.payment.has_active_subscription();
+        // 显示状态与持久值分开：订阅失效不是用户做出的选择，持久值要留着
+        // （续订后自动恢复为打开靠的就是它），但显示层不能出现「已打开却
+        // 置灰」的自相矛盾组合。
+        let shown_enabled = VaultSettings::cloud_sync_shown_enabled(
+            self.vault_cloud_sync_enabled(),
+            subscribed,
+        );
         let hint_key = if subscribed {
             "settings_view.account.vault_cloud_sync_hint"
         } else {
@@ -808,21 +821,19 @@ impl WorkspaceApp {
             &self.tokens,
             "settings_view.account.vault_cloud_sync_label".to_owned(),
             String::new(),
-            self.vault_cloud_sync_enabled(),
+            shown_enabled,
             CheckboxOptions {
                 focused: false,
-                disabled: !subscribed,
+                disabled: false,
             },
         );
-        if subscribed {
-            control = control.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _event, _window, cx| {
-                    this.toggle_vault_cloud_sync(cx);
-                    cx.stop_propagation();
-                }),
-            );
-        }
+        control = control.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _event, _window, cx| {
+                this.handle_vault_cloud_sync_click(cx);
+                cx.stop_propagation();
+            }),
+        );
         self.setting_row(
             "settings_view.account.vault_cloud_sync_label",
             hint_key,

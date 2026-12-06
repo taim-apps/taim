@@ -672,7 +672,13 @@ impl WorkspaceApp {
                     .as_ref()
                     .is_some_and(|account| account.is_signed_in());
                 if still_signed_in && let Ok(Ok(status)) = result {
+                    // 订阅状态全仓只在这一处写入，因此「订阅变活」与
+                    // 「订阅失效」都要在这里观察：比较刷新前后两态，
+                    // 而不是读旧值先改显示再改回来。
+                    let was_active = workspace.payment.has_active_subscription();
                     workspace.payment.subscription_status = Some(status);
+                    let is_active = workspace.payment.has_active_subscription();
+                    workspace.react_to_subscription_change(was_active, is_active, cx);
                 }
                 workspace.subscription_status_task = None;
                 cx.notify();

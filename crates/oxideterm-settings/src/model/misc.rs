@@ -361,9 +361,34 @@ impl VaultSettings {
         }
     }
 
+    /// 清除该账号「不要再弹设置提示」的标记。
+    ///
+    /// 订阅生效后要调用：门禁遮罩的语义是「用户还没看见这个提示」，
+    /// 不是「用户不许被提示」。用户先前勾掉的是登录时的安全提示，
+    /// 订阅后关于已购权益的告知是另一件事，不该被同一个标记吞掉。
+    ///
+    /// 只清该账号：同一台机器上的其它账号各自表达过各自的意愿。
+    pub fn clear_setup_prompt_dismissal(&mut self, user_id: i64) -> bool {
+        let before = self.setup_prompt_dismissed_users.len();
+        self.setup_prompt_dismissed_users.retain(|id| *id != user_id);
+        before != self.setup_prompt_dismissed_users.len()
+    }
+
     /// 该账号是否已开启云端同步。
     pub fn cloud_sync_enabled(&self, user_id: i64) -> bool {
         self.cloud_sync_enabled_users.contains(&user_id)
+    }
+
+    /// 帐号页云同步开关的**显示**状态。
+    ///
+    /// 与持久值分开：持久值记的是用户意图，订阅失效不是用户做出的选择，
+    /// 因此不清它（续订后自动恢复为打开靠的就是它）。但显示层必须把
+    /// 「已打开且置灰」的自相矛盾组合消掉——订阅失效时显示为关闭。
+    ///
+    /// 同步触发与通知通道的前置检查仍读 `cloud_sync_enabled`：同步是
+    /// 「失败后重试」，失效期间留着即可，续订后自然恢复。
+    pub fn cloud_sync_shown_enabled(persisted_enabled: bool, subscribed: bool) -> bool {
+        subscribed && persisted_enabled
     }
 
     /// 开关该账号的云端同步。
@@ -775,7 +800,7 @@ impl PersistedSettings {
 
 #[cfg(test)]
 mod misc_tests {
-    use super::{PersistedSettings, SettingsApplicationProxyMode};
+    use super::{PersistedSettings, SettingsApplicationProxyMode, VaultSettings};
     use crate::DEFAULT_WINDOW_OPACITY;
 
     #[test]
@@ -897,6 +922,73 @@ mod misc_tests {
             "开关必须能跨会话保留,否则每次启动都要重开"
         );
         assert!(!restored.vault.cloud_sync_enabled(43));
+    }
+
+    #[test]
+    fn the_cloud_sync_switch_shows_off_while_the_subscription_is_lapsed() {
+        // 订阅失效后开关不能显示为"打开却置灰":那是自相矛盾的一组状态。
+        // 持久值仍留着——续订后自动恢复为打开靠的就是它。
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_cloud_sync_enabled(42, true);
+
+        assert!(
+            !VaultSettings::cloud_sync_shown_enabled(settings.vault.cloud_sync_enabled(42), false),
+            "订阅失效时必须显示为关闭"
+        );
+        assert!(
+            settings.vault.cloud_sync_enabled(42),
+            "订阅失效不得清掉持久值,否则续订后要用户手动重开"
+        );
+    }
+
+    #[test]
+    fn the_cloud_sync_switch_returns_to_on_after_the_subscription_is_restored() {
+        // 续订后显示必须自动恢复为打开:持久值没被清,续订时不该要求用户
+        // 再点一次开关。
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_cloud_sync_enabled(42, true);
+
+        assert!(VaultSettings::cloud_sync_shown_enabled(
+            settings.vault.cloud_sync_enabled(42),
+            true
+        ));
+    }
+
+    #[test]
+    fn the_cloud_sync_switch_stays_off_when_the_user_never_enabled_it() {
+        // 没开过的账号订阅生效后仍然显示为关闭:订阅给的是使用权,
+        // 不是替用户做出"把数据上云"这个选择。
+        let settings = PersistedSettings::default();
+
+        assert!(!VaultSettings::cloud_sync_shown_enabled(
+            settings.vault.cloud_sync_enabled(42),
+            true
+        ));
+    }
+
+    #[test]
+    fn clearing_the_setup_prompt_dismissal_keeps_the_other_accounts() {
+        // 订阅生效只清当前账号的"下次不再弹":同一台机器上的其它账号
+        // 各自表达过各自的意愿。
+        let mut settings = PersistedSettings::default();
+        settings.vault.dismiss_setup_prompt(7);
+        settings.vault.dismiss_setup_prompt(8);
+
+        assert!(settings.vault.clear_setup_prompt_dismissal(7));
+
+        assert!(!settings.vault.setup_prompt_dismissed(7));
+        assert!(
+            settings.vault.setup_prompt_dismissed(8),
+            "不得波及其它账号的标记"
+        );
+    }
+
+    #[test]
+    fn clearing_an_absent_setup_prompt_dismissal_reports_no_change() {
+        // 没有标记时清除是空操作:调用方靠返回值决定要不要落盘。
+        let mut settings = PersistedSettings::default();
+
+        assert!(!settings.vault.clear_setup_prompt_dismissal(7));
     }
 
     #[test]

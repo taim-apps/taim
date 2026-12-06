@@ -1621,6 +1621,14 @@ impl WorkspaceApp {
                     root.child(self.render_ai_quota_exhausted_dialog(cx))
                 },
             )
+            .at(DesktopPortal::SubscriptionActivated as u16)
+            .when(
+                self.subscription_activated
+                    != subscription_activated::SubscriptionActivatedState::Closed,
+                |root| {
+                    root.child(self.render_subscription_activated_dialog(cx))
+                },
+            )
             .children(overlay_layers)
             .when(self.app_lock.unlock_exiting, |root| {
                 root.child(self.render_app_lock_exit_overlay(window, cx))

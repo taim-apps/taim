@@ -22,7 +22,10 @@ use zeroize::Zeroize;
 
 use super::vault_gate::{VaultDialog, VaultGateStage, VaultResetStage};
 use super::vault_notify::NotificationAction;
-use super::vault_sync::{self, VaultSyncFailure, VaultSyncOutcome, VaultSyncRunner};
+use super::vault_sync::{
+    self, VaultSyncFailure, VaultSyncFailureDisposition, VaultSyncOutcome, VaultSyncRunner,
+};
+use crate::workspace::payment::PaywallProductLine;
 use oxideterm_workspace::delivery::ActiveDeliveryWake;
 
 /// 当前登录账号的用户编号。
@@ -529,6 +532,40 @@ impl super::WorkspaceApp {
             .cloud_sync_enabled(user_id)
     }
 
+    /// 处理云同步开关的点击。
+    ///
+    /// 分派按三个维度：有没有订阅、E2EE 启用没有、本机解锁没有。
+    /// 「已启用」与「已解锁」是两个独立维度：前者看服务端有没有凭据行，
+    /// 后者看本机钥匙串有没有数据密钥，缺数据密钥时无法同步。
+    ///
+    /// 未订阅时弹付费墙而不是拒绝：云同步是 Pro 权益，把转化路径接在
+    /// 用户表达意图的那一刻，比让用户自己找到订阅入口更直接。
+    pub(in crate::workspace) fn handle_vault_cloud_sync_click(&mut self, cx: &mut gpui::Context<Self>) {
+        if !self.payment.has_active_subscription() {
+            self.open_payment_panel(PaywallProductLine::Subscription, cx);
+            return;
+        }
+        let enabled = self
+            .vault_gate
+            .status
+            .is_some_and(|status| matches!(status, VaultStatus::Initialized));
+        if !enabled {
+            // 还没设口令就先去设：口令对话框的输入框依赖设置页可见才能
+            // 接收键盘与输入法输入，这里从设置页上下文打开，输入是可用的。
+            //
+            // 记下这次意图：用户是从云同步开关走过来的，设完口令就该把
+            // 开关勾上并做首次同步，而不是让用户再点一次。
+            self.vault_gate.enable_cloud_sync_after_setup = true;
+            self.open_vault_dialog(VaultDialog::Setup, cx);
+            return;
+        }
+        if self.vault_gate.stage != VaultGateStage::Unlocked {
+            self.open_vault_dialog(VaultDialog::Unlock, cx);
+            return;
+        }
+        self.toggle_vault_cloud_sync(cx);
+    }
+
     /// 开关该账号的云端同步。
     ///
     /// 开关是持久设置：关掉之后下次启动不再上传也不能重新上云——用户的
@@ -536,10 +573,23 @@ impl super::WorkspaceApp {
     ///
     /// 打开时立刻同步一次：用户刚表达「我要上云」，不该等他重启应用。
     pub(in crate::workspace) fn toggle_vault_cloud_sync(&mut self, cx: &mut gpui::Context<Self>) {
+        self.set_vault_cloud_sync_enabled(!self.vault_cloud_sync_enabled(), cx);
+    }
+
+    /// 打开云同步开关并做首次同步。
+    ///
+    /// 与 `toggle` 分开是因为「打开」有两条来路（用户点开关、设完口令后
+    /// 自动勾上），而「关闭」只有一条。两条来路共用同一个落盘与启动
+    /// 流程，避免自动勾上时漏掉首次同步或通知通道。
+    pub(in crate::workspace) fn enable_vault_cloud_sync(&mut self, cx: &mut gpui::Context<Self>) {
+        self.set_vault_cloud_sync_enabled(true, cx);
+    }
+
+    /// 把云同步开关置成指定状态。
+    fn set_vault_cloud_sync_enabled(&mut self, enabled: bool, cx: &mut gpui::Context<Self>) {
         let Some(user_id) = self.vault_user_id() else {
             return;
         };
-        let enabled = !self.vault_cloud_sync_enabled();
         self.settings_store
             .settings_mut()
             .vault
@@ -681,6 +731,61 @@ impl super::WorkspaceApp {
         // 状态一并清掉：通道不存在与通道失败是两件事，留着上一次的失败原因会
         // 让界面显示一条已经不成立的结论。
         self.vault_notify.status = None;
+    }
+
+    /// 订阅状态变化后的联动。
+    ///
+    /// 订阅状态全仓只在一处写入（`payment.rs` 的订阅状态刷新），因此这里
+    /// 同时处理「订阅变活」与「订阅失效」两件事，且都以刷新后的状态为准。
+    ///
+    /// 变活时：清掉门禁的「下次不再弹」标记、弹权益提示弹窗、重新拉起
+    /// 通知通道。失效时：停掉通知通道与周期探测。
+    ///
+    /// 通知通道与同步的处置不同：同步是「失败后重试」，留着就行，续订后
+    /// 自然恢复；通知是「必须一直在线才收得到变更」，停了就必须重新拉起，
+    /// 否则跨设备变更再也收不到。失效期间留着它会维持一条无用连接并
+    /// 持续重连，重连失败时还会产生「服务端不可达」这类误导性状态。
+    pub(in crate::workspace) fn react_to_subscription_change(
+        &mut self,
+        was_active: bool,
+        is_active: bool,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if was_active == is_active {
+            return;
+        }
+        if is_active {
+            self.clear_vault_setup_prompt_dismissal();
+            self.prompt_subscription_activated(cx);
+            // 续订后把通知通道重新拉起来：之前失效期间停掉了，不重拉
+            // 跨设备变更就再也收不到。
+            if self.vault_cloud_sync_enabled() {
+                self.start_vault_notify(cx);
+            }
+            return;
+        }
+        self.stop_vault_notify();
+    }
+
+    /// 清掉当前账号门禁的「下次不再弹」标记。
+    ///
+    /// 门禁遮罩的语义是「用户没看见这个提示」，不是「用户不许拒绝」。
+    /// 订阅后关于已购权益的告知是另一件事，不该被同一个标记吞掉。
+    fn clear_vault_setup_prompt_dismissal(&mut self) {
+        let Some(user_id) = self.vault_user_id() else {
+            return;
+        };
+        let cleared = self
+            .settings_store
+            .settings_mut()
+            .vault
+            .clear_setup_prompt_dismissal(user_id);
+        if !cleared {
+            return;
+        }
+        if let Err(error) = self.settings_store.save() {
+            eprintln!("failed to persist the vault setup prompt dismissal reset: {error}");
+        }
     }
 
     /// 处理一条通知事件。
@@ -915,10 +1020,18 @@ impl super::WorkspaceApp {
                         // 对话框与门禁遮罩共用同一批口令输入框，成功后必须
                         // 关掉它，否则用户还停在一个已经完成的表单上。
                         workspace.close_vault_dialog(cx);
+                        // 用户是从云同步开关走到这一步的：设完口令就把开关
+                        // 勾上并做首次同步，不让他再点一次。
+                        if std::mem::take(&mut workspace.vault_gate.enable_cloud_sync_after_setup) {
+                            workspace.enable_vault_cloud_sync(cx);
+                        }
                         workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
                         workspace.vault_gate.stage = stage_for_error(&error);
+                        // 设口令失败就没有可同步的凭据：这个待办意图作废，
+                        // 否则下一次无关的设口令动作会替用户打开开关。
+                        workspace.vault_gate.enable_cloud_sync_after_setup = false;
                         workspace.vault_gate.note_operation_failure();
                     }
                 }
@@ -1566,24 +1679,20 @@ impl super::WorkspaceApp {
 
     /// 上报一次云端同步失败。
     ///
-    /// 无订阅资格与其它故障分开处置：前者要引导用户去订阅，
+    /// 无订阅资格与其它故障分开处置：前者是权益状态变化，不是故障；
     /// 其余故障只是同步没成功，重试或稍后再试即可。
     ///
-    /// 两类都走通知中心，不静默丢弃：失败发生在后台，用户看不到任何
-    /// 反馈，只能靠「数据没上云」反推，那正是本条提示要消除的困境。
-    ///
-    /// 无资格时**不弹付费墙**：同步是后台行为，用户可能根本没在等它，
-    /// 弹窗打断的是他正在做的事。只提示，把入口留在账号页。
+    /// 处置方式由 `VaultSyncFailure::disposition` 决定：无资格时只记日志、
+    /// 不推通知（失效原因用户自己知道，反复通知只会变成噪音，而开关已经
+    /// 显示为关闭且置灰）；其它故障仍然走通知中心——失败发生在后台，
+    /// 用户看不到任何反馈，只能靠「数据没上云」反推。
     fn report_vault_sync_failure(&mut self, error: &anyhow::Error) {
-        match VaultSyncFailure::classify(error) {
-            VaultSyncFailure::SubscriptionRequired => {
+        let failure = VaultSyncFailure::classify(error);
+        match failure.disposition() {
+            VaultSyncFailureDisposition::Silent => {
                 eprintln!("the vault sync was rejected: no active subscription");
-                self.push_payment_notification(
-                    "settings_view.account.vault_sync_subscription_required",
-                    oxideterm_notification_center::NotificationSeverity::Warning,
-                );
             }
-            VaultSyncFailure::Other => {
+            VaultSyncFailureDisposition::Notify => {
                 eprintln!("failed to sync the vault records: {error:#}");
                 self.push_vault_notification(
                     "settings_view.account.vault_sync_failed",

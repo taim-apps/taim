@@ -188,6 +188,8 @@ pub(in crate::workspace) enum ActiveWindowModalOwner {
     SubscriptionPaywall,
     SignInPrompt,
     AiQuotaExhausted,
+    /// 「Pro 已开通」权益提示弹窗。
+    SubscriptionActivated,
 }
 
 #[derive(Clone, Copy)]
@@ -260,6 +262,11 @@ pub(super) enum DesktopPortal {
     SubscriptionPaywall,
     SignInPrompt,
     AiQuotaExhausted,
+    /// 「Pro 已开通」权益提示弹窗。
+    ///
+    /// 必须追加在末尾：`DesktopPortal` 是 `#[repr(u16)]` 且显式赋值，
+    /// 插入中间会移动后续所有档位的优先级值。
+    SubscriptionActivated,
 }
 
 impl ActiveWindowModalOwner {
@@ -340,6 +347,7 @@ impl ActiveWindowModalOwner {
             Self::SubscriptionPaywall => DesktopPortal::SubscriptionPaywall,
             Self::SignInPrompt => DesktopPortal::SignInPrompt,
             Self::AiQuotaExhausted => DesktopPortal::AiQuotaExhausted,
+            Self::SubscriptionActivated => DesktopPortal::SubscriptionActivated,
         }
     }
 
@@ -412,7 +420,8 @@ impl ActiveWindowModalOwner {
             | Self::MermaidZoom
             | Self::SubscriptionPaywall
             | Self::SignInPrompt
-            | Self::AiQuotaExhausted => oxideterm_gpui_ui::motion::ExitPhase::Visible,
+            | Self::AiQuotaExhausted
+            | Self::SubscriptionActivated => oxideterm_gpui_ui::motion::ExitPhase::Visible,
         }
     }
 
@@ -533,6 +542,7 @@ pub(in crate::workspace) struct ActiveWindowModalProjection {
     pub(in crate::workspace) subscription_paywall_open: bool,
     pub(in crate::workspace) sign_in_prompt_open: bool,
     pub(in crate::workspace) ai_quota_exhausted_open: bool,
+    pub(in crate::workspace) subscription_activated_open: bool,
 }
 
 impl ActiveWindowModalProjection {
@@ -756,6 +766,9 @@ impl ActiveWindowModalProjection {
         let ai_quota_exhausted_owner = self
             .ai_quota_exhausted_open
             .then_some(ActiveWindowModalOwner::AiQuotaExhausted);
+        let subscription_activated_owner = self
+            .subscription_activated_open
+            .then_some(ActiveWindowModalOwner::SubscriptionActivated);
 
         // Toasts, select popovers, context menus, drag previews, return
         // handoffs, the broadcast menu, and AI floating controls are excluded.
@@ -811,6 +824,7 @@ impl ActiveWindowModalProjection {
                 subscription_paywall_owner,
                 sign_in_prompt_owner,
                 ai_quota_exhausted_owner,
+                subscription_activated_owner,
             ]
             .into_iter()
             .flatten()
@@ -1029,6 +1043,8 @@ impl WorkspaceApp {
             sign_in_prompt_open: self.sign_in_prompt != sign_in_prompt::SignInPromptState::Closed,
             ai_quota_exhausted_open: self.ai_quota_exhausted
                 != ai_quota_exhausted::AiQuotaExhaustedState::Closed,
+            subscription_activated_open: self.subscription_activated
+                != subscription_activated::SubscriptionActivatedState::Closed,
         }
         .top_owner();
         // The credential field is inline rather than a portal, so it may only
@@ -1744,6 +1760,11 @@ impl WorkspaceApp {
                     self.close_ai_quota_exhausted(cx);
                 }
             }
+            ActiveWindowModalOwner::SubscriptionActivated => {
+                if event.keystroke.key.as_str() == "escape" {
+                    self.close_subscription_activated(cx);
+                }
+            }
         }
         route.consumes_key()
     }
@@ -2051,5 +2072,40 @@ mod tests {
             assert!(escape.consumes_key());
             assert_eq!(escape.dispatch_owner, Some(owner));
         }
+    }
+
+    #[test]
+    fn the_subscription_activated_prompt_owns_the_window_keys() {
+        // 权益提示弹窗是窗口级模态：它开着时必须独占键盘输入，否则用户
+        // 在弹窗上打字会落到后面的终端里。
+        let projection = ActiveWindowModalProjection {
+            subscription_activated_open: true,
+            ..Default::default()
+        };
+
+        let owner = projection.top_owner().expect("subscription activated owner");
+        assert_eq!(owner, ActiveWindowModalOwner::SubscriptionActivated);
+
+        let escape = owner.key_route("escape");
+        assert!(escape.consumes_key());
+        assert_eq!(escape.dispatch_owner, Some(owner));
+        // 没有输入框：弹窗只告知不索取口令，不能开输入法组合。
+        assert!(!owner.allows_modal_ime());
+    }
+
+    #[test]
+    fn the_subscription_activated_prompt_sits_above_the_paywall() {
+        // 付费墙开着时不弹权益提示（见 subscription_activated.rs 的抑制
+        // 判定）；万一同时出现，权益提示是后挂载的，优先级更高。
+        let projection = ActiveWindowModalProjection {
+            subscription_paywall_open: true,
+            subscription_activated_open: true,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            projection.top_owner(),
+            Some(ActiveWindowModalOwner::SubscriptionActivated)
+        );
     }
 }

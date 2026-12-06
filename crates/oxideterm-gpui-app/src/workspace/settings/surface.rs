@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::subscription_activated::SubscriptionActivatedState;
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn open_appearance_settings(
@@ -52,6 +53,46 @@ impl WorkspaceApp {
         self.settings_workspace.update(cx, |settings, cx| {
             settings.set_active_tab(SettingsTab::Account, cx);
         });
+        self.open_settings(window, cx);
+    }
+
+    /// 「Pro 已开通」弹窗的主按钮：跳到帐号页并定位到端到端加密卡片。
+    ///
+    /// 只跳转，不代替用户点开关：口令对话框的输入框依赖设置页可见才能
+    /// 接收键盘与输入法输入，跳转后由用户自己点开关触发口令对话框，
+    /// 是唯一能保证对话框可输入的路径。
+    ///
+    /// 定位要落在订阅状态刷新之后：订阅卡的高度随订阅状态变化（未订阅
+    /// 一行，订阅后多出周期行与权益清单），状态未到位时算出的位置会偏。
+    /// 走到这里时订阅状态已经刷新完毕，因此可以按当前状态定位。
+    pub(in crate::workspace) fn confirm_subscription_activated(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.subscription_activated == SubscriptionActivatedState::Closed {
+            return;
+        }
+        self.subscription_activated = SubscriptionActivatedState::Closed;
+        self.settings_workspace.update(cx, |settings, cx| {
+            settings.set_active_tab(SettingsTab::Account, cx);
+        });
+        self.close_settings_select();
+        self.focused_settings_input = None;
+        self.settings_workspace
+            .update(cx, |settings, _| settings.set_slider_drag(None));
+        self.clear_ime_selection();
+        self.sync_settings_section_list_state(cx);
+        // 直接落到端到端加密卡片：卡片在帐号页排最后，上面还压着会随
+        // 订阅状态变高的订阅卡，只切页签会让用户看不到目标。
+        self.settings_workspace
+            .read(cx)
+            .section_list
+            .scroll_to_section(
+                SettingsTab::Account,
+                SettingsSectionId::AccountVault,
+                self.settings_dynamic_section_counts(cx),
+            );
         self.open_settings(window, cx);
     }
 

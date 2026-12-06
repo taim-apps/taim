@@ -83,6 +83,7 @@ mod sign_out_confirm_flow;
 mod sidebar;
 mod ssh_tunnels;
 mod standalone_connections;
+mod subscription_activated;
 mod tabs;
 mod terminal_archive;
 mod terminal_cast;
@@ -635,6 +636,12 @@ pub(crate) struct WorkspaceApp {
     /// 额度用完只影响云端 AI，订阅带来的其它能力照常可用，因此先问一句
     /// 再开付费墙，而不是让用户一上来就看到购买面板。
     ai_quota_exhausted: ai_quota_exhausted::AiQuotaExhaustedState,
+    /// 「Pro 已开通」提示弹窗状态。
+    ///
+    /// 订阅生效后用它告知用户买到了哪些权益、以及要用端到端加密云同步得
+    /// 先在本机设一个加密口令。弹窗只告知不索取输入：口令那一步登录时
+    /// 的门禁已经问过了。
+    subscription_activated: subscription_activated::SubscriptionActivatedState,
     /// In-flight `/app-api/ai/balance` fetch. Held while a request is
     /// running so the account-page refresh and the transaction listener
     /// cannot stack duplicate balance requests.

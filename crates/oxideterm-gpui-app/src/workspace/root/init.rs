@@ -1223,6 +1223,7 @@ impl WorkspaceApp {
             sign_in_prompt: sign_in_prompt::SignInPromptState::Closed,
             sign_in_prompt_closed_at: None,
             ai_quota_exhausted: ai_quota_exhausted::AiQuotaExhaustedState::Closed,
+            subscription_activated: subscription_activated::SubscriptionActivatedState::Closed,
             vault_gate: vault_gate::VaultGateState::default(),
             sign_out_confirm: sign_out_confirm::SignOutConfirmState::default(),
             vault_gate_task: None,

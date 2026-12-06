@@ -76,6 +76,15 @@ pub(in crate::workspace) enum VaultSyncFailure {
     Other,
 }
 
+/// 同步失败的处置方式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::workspace) enum VaultSyncFailureDisposition {
+    /// 只记日志，不推通知。
+    Silent,
+    /// 推一条通知告诉用户同步没成功。
+    Notify,
+}
+
 impl VaultSyncFailure {
     /// 从同步错误里判定失败分类。
     pub(in crate::workspace) fn classify(error: &anyhow::Error) -> Self {
@@ -88,6 +97,18 @@ impl VaultSyncFailure {
             Self::SubscriptionRequired
         } else {
             Self::Other
+        }
+    }
+
+    /// 该分类该怎么告诉用户。
+    ///
+    /// 无资格时静默：失效原因（没续订）用户自己知道，反复通知只会变成
+    /// 噪音，而开关已经显示为关闭且置灰。其它故障必须通知：失败发生在
+    /// 后台，用户看不到任何反馈，只能靠「数据没上云」反推。
+    pub(in crate::workspace) fn disposition(self) -> VaultSyncFailureDisposition {
+        match self {
+            Self::SubscriptionRequired => VaultSyncFailureDisposition::Silent,
+            Self::Other => VaultSyncFailureDisposition::Notify,
         }
     }
 }
@@ -353,6 +374,37 @@ mod tests {
         // 版本冲突重拉版本后多半能成功：归入普通故障，重试路径照旧。
         let error = anyhow::Error::new(VaultError::VersionConflict(1_004_003_102));
         assert_eq!(VaultSyncFailure::classify(&error), VaultSyncFailure::Other);
+    }
+
+    #[test]
+    fn a_subscription_rejection_is_reported_silently() {
+        // 订阅失效期间只记日志不推通知：失效原因用户自己知道，反复通知
+        // 只会变成噪音，而开关已经显示为关闭且置灰。
+        let error = anyhow::Error::new(VaultError::SubscriptionRequired(1_004_003_105));
+
+        assert_eq!(
+            VaultSyncFailure::classify(&error).disposition(),
+            VaultSyncFailureDisposition::Silent
+        );
+    }
+
+    #[test]
+    fn other_failures_are_still_reported_to_the_user() {
+        // 静默范围只能盖住"无资格"这一类：网络故障被一起吞掉的话，用户
+        // 看不到任何反馈，只能靠"数据没上云"反推。
+        for error in [
+            anyhow::Error::new(VaultError::Transport(anyhow::anyhow!(
+                "connection reset"
+            ))),
+            anyhow::Error::new(VaultError::VersionConflict(1_004_003_102)),
+            anyhow::Error::new(VaultError::BackendRejected(500)),
+        ] {
+            assert_eq!(
+                VaultSyncFailure::classify(&error).disposition(),
+                VaultSyncFailureDisposition::Notify,
+                "错误 {error:?} 必须继续通知用户"
+            );
+        }
     }
 
     #[test]

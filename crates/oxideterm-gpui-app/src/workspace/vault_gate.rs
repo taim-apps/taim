@@ -133,6 +133,14 @@ pub(in crate::workspace) struct VaultGateState {
     /// 短语本身不是秘密，但它是破坏性操作的最后一道闸门，关闭时清空：
     /// 留在内存里等于让下一次误触少打一串字。
     pub(in crate::workspace) reset_confirmation: String,
+    /// 设口令成功后要顺带打开云同步开关。
+    ///
+    /// 只在用户从云同步开关走到设口令对话框时置位：从 E2EE 卡片直接点
+    /// 「设置加密口令」不该顺带把数据推上云——那是另一个决定。
+    ///
+    /// 设口令失败时清掉：没设成功就没有可同步的凭据，留着这个标记会让
+    /// 下一次无关的设口令动作替用户打开开关。
+    pub(in crate::workspace) enable_cloud_sync_after_setup: bool,
 }
 
 /// 设置页里的加密口令对话框。
@@ -167,6 +175,7 @@ impl Default for VaultGateState {
             dialog: None,
             reset_stage: VaultResetStage::Idle,
             reset_confirmation: String::new(),
+            enable_cloud_sync_after_setup: false,
         }
     }
 }
