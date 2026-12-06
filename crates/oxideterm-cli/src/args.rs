@@ -7,6 +7,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 mod backup;
 mod batch;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync;
 mod common;
 mod connections;
@@ -25,6 +26,7 @@ mod tests;
 
 pub use backup::*;
 pub use batch::*;
+#[cfg(feature = "cloud-sync")]
 pub use cloud_sync::*;
 pub use common::*;
 pub use connections::*;
@@ -43,14 +45,18 @@ use crate::uri::ConnectionUriArgs;
 
 // Root CLI parsing stays UI-free. Domain-specific argument DTOs live in
 // sibling modules so each command surface owns its own schema.
+// Cloud Sync 缺席时帮助文案不再提它，免得用户去找一个不存在的命令。
+#[cfg(feature = "cloud-sync")]
+const LONG_ABOUT: &str = "Taim headless management CLI for settings, saved connections, portable .taim bundles, cloud sync, backups, and support diagnostics.";
+#[cfg(not(feature = "cloud-sync"))]
+const LONG_ABOUT: &str = "Taim headless management CLI for settings, saved connections, portable .taim bundles, backups, and support diagnostics.";
+
 #[derive(Debug, Parser)]
 #[command(name = "taim")]
 #[command(about = "Taim headless management CLI")]
+#[command(long_about = LONG_ABOUT)]
 #[command(
-    long_about = "Taim headless management CLI for settings, saved connections, portable .taim bundles, cloud sync, backups, and support diagnostics."
-)]
-#[command(
-    after_help = "Examples:\n  taim doctor --strict\n  taim settings validate --strict --json\n  taim connections search prod\n  taim backup create --output ./taim-backup.json --json\n  taim oxide export ./profile.taim --connection prod --password-stdin\n  taim cloud-sync push --dry-run --json\n  taim portable status --json\n  taim completion zsh > ~/.zfunc/_taim"
+    after_help = "Examples:\n  taim doctor --strict\n  taim settings validate --strict --json\n  taim connections search prod\n  taim backup create --output ./taim-backup.json --json\n  taim oxide export ./profile.taim --connection prod --password-stdin\n  taim portable status --json\n  taim completion zsh > ~/.zfunc/_taim"
 )]
 pub struct Cli {
     #[arg(
@@ -148,6 +154,7 @@ fn normalize_command_output_format(command: &mut Command) {
         },
         Command::Portable(_) => {}
         Command::Secrets(_) => {}
+        #[cfg(feature = "cloud-sync")]
         Command::CloudSync(command) => match &mut command.action {
             CloudSyncAction::Status(args)
             | CloudSyncAction::Preview(args)
@@ -256,6 +263,7 @@ pub enum Command {
     Oxide(OxideCommand),
     #[command(name = "cloud-sync")]
     #[command(about = "Inspect, configure, and operate cloud sync")]
+    #[cfg(feature = "cloud-sync")]
     CloudSync(CloudSyncCommand),
     #[command(about = "Connect external MCP clients to the running native app")]
     Mcp(McpCommand),
@@ -264,6 +272,10 @@ pub enum Command {
     #[command(about = "Print a read-only diagnostics snapshot")]
     Diagnose(OutputArgs),
     #[command(about = "Run health checks for settings, connections, and cloud sync")]
+    #[cfg(feature = "cloud-sync")]
+    Doctor(DoctorArgs),
+    #[command(about = "Run health checks for settings and connections")]
+    #[cfg(not(feature = "cloud-sync"))]
     Doctor(DoctorArgs),
     #[command(about = "Create, inspect, verify, and restore local backups")]
     Backup(BackupCommand),

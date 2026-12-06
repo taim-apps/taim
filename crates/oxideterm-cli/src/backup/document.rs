@@ -7,18 +7,22 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::state::{CloudSyncHistoryEntry, CloudSyncPersistedState};
 use oxideterm_connections::{ConnectionStore, SavedConnectionsSyncSnapshot};
 use oxideterm_settings::export_oxide_settings_snapshot_json;
 use serde::Serialize;
 use serde_json::Value;
 
+#[cfg(feature = "cloud-sync")]
+use crate::cloud_sync_preview;
 use crate::{
-    cloud_sync_preview,
     error::{CliError, CliResult, runtime_error},
-    paths::{self, default_backups_dir, default_cloud_sync_path, default_connections_path},
+    paths::{self, default_backups_dir, default_connections_path},
     settings,
 };
+#[cfg(feature = "cloud-sync")]
+use crate::paths::default_cloud_sync_path;
 
 pub(super) const BACKUP_FORMAT: &str = "taim-cli-backup-v1";
 const BACKUP_FILE_PREFIX: &str = "taim-backup-";
@@ -32,7 +36,9 @@ pub(super) struct BackupDocument {
     pub(super) source_paths: paths::CliPaths,
     pub(super) settings: Value,
     pub(super) connections: SavedConnectionsSyncSnapshot,
+    #[cfg(feature = "cloud-sync")]
     pub(super) cloud_sync: CloudSyncBackup,
+    #[cfg(feature = "cloud-sync")]
     pub(super) cloud_sync_state: CloudSyncPersistedState,
 }
 
@@ -42,11 +48,15 @@ pub(super) struct BackupSummary {
     pub(super) format: &'static str,
     pub(super) settings_section_count: usize,
     pub(super) connection_record_count: usize,
+    #[cfg(feature = "cloud-sync")]
     pub(super) cloud_sync_history_count: usize,
+    #[cfg(feature = "cloud-sync")]
     pub(super) cloud_sync_local_dirty: bool,
+    #[cfg(feature = "cloud-sync")]
     pub(super) cloud_sync_remote_exists: bool,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CloudSyncBackup {
@@ -83,7 +93,9 @@ pub(super) fn build_backup_document(json: bool) -> CliResult<BackupDocument> {
         .export_saved_connections_snapshot()
         .map_err(|error| runtime_error(error, json))?;
 
+    #[cfg(feature = "cloud-sync")]
     let cloud_sync_path = default_cloud_sync_path();
+    #[cfg(feature = "cloud-sync")]
     let cloud_sync_state = cloud_sync_preview::load_persisted_state(&cloud_sync_path, json)?;
 
     Ok(BackupDocument {
@@ -92,7 +104,9 @@ pub(super) fn build_backup_document(json: bool) -> CliResult<BackupDocument> {
         source_paths: paths::cli_paths(),
         settings: settings_snapshot,
         connections,
+        #[cfg(feature = "cloud-sync")]
         cloud_sync: cloud_sync_backup(&cloud_sync_state, json)?,
+        #[cfg(feature = "cloud-sync")]
         cloud_sync_state,
     })
 }
@@ -107,8 +121,11 @@ pub(super) fn backup_summary_from_document(backup: &BackupDocument) -> BackupSum
             .map(Vec::len)
             .unwrap_or_default(),
         connection_record_count: backup.connections.records.len(),
+        #[cfg(feature = "cloud-sync")]
         cloud_sync_history_count: backup.cloud_sync.history.len(),
+        #[cfg(feature = "cloud-sync")]
         cloud_sync_local_dirty: backup.cloud_sync.local_dirty,
+        #[cfg(feature = "cloud-sync")]
         cloud_sync_remote_exists: backup.cloud_sync.remote_exists,
     }
 }
@@ -186,6 +203,7 @@ pub(super) fn format_backup_summary(backup: &Value) -> String {
     )
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_backup(state: &CloudSyncPersistedState, json: bool) -> CliResult<CloudSyncBackup> {
     // Keep the backup useful for diagnostics without expanding backend endpoints or secrets.
     Ok(CloudSyncBackup {

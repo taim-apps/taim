@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeMap, fs};
 
-use oxideterm_cloud_sync::plugin_settings::{
+use oxideterm_connections::plugin_settings::{
     load_plugin_settings, plugin_id_from_setting_storage_key, plugin_settings_path,
     upsert_plugin_settings,
 };

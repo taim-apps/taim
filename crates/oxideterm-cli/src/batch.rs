@@ -5,13 +5,16 @@ use std::{collections::HashSet, fs};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "cloud-sync")]
+use crate::args::{
+    CloudSyncAction, CloudSyncAuthModeArg, CloudSyncBackendArg, CloudSyncCommand,
+    CloudSyncConfigureArgs, CloudSyncConflictStrategy, WriteArgs,
+};
+use crate::args::{BatchAction, BatchApplyArgs, BatchCommand, ConnectionsApplyStrategy};
+#[cfg(feature = "cloud-sync")]
+use crate::cloud_sync;
 use crate::{
-    args::{
-        BatchAction, BatchApplyArgs, BatchCommand, CloudSyncAction, CloudSyncAuthModeArg,
-        CloudSyncBackendArg, CloudSyncCommand, CloudSyncConfigureArgs, CloudSyncConflictStrategy,
-        ConnectionsApplyStrategy, WriteArgs,
-    },
-    cloud_sync, connections,
+    connections,
     error::{CliError, CliResult},
     output::{self, OutputFormat},
     settings,
@@ -22,6 +25,7 @@ use crate::{
 struct BatchPlan {
     settings: Option<BatchSettingsApply>,
     connections: Option<BatchConnectionsApply>,
+    #[cfg(feature = "cloud-sync")]
     cloud_sync: Option<BatchCloudSync>,
 }
 
@@ -39,12 +43,14 @@ struct BatchConnectionsApply {
     strategy: String,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchCloudSync {
     configure: Option<BatchCloudSyncConfigure>,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchCloudSyncConfigure {
@@ -105,6 +111,7 @@ fn apply(args: BatchApplyArgs) -> CliResult<i32> {
             write.clone(),
         )?;
     }
+    #[cfg(feature = "cloud-sync")]
     if let Some(cloud_sync_plan) = plan.cloud_sync {
         if let Some(configure) = cloud_sync_plan.configure {
             steps.push("cloudSync.configure");
@@ -161,6 +168,7 @@ fn parse_connections_strategy(value: &str, json: bool) -> CliResult<ConnectionsA
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_configure_args(
     configure: BatchCloudSyncConfigure,
     write: WriteArgs,
@@ -197,6 +205,7 @@ fn cloud_sync_configure_args(
     })
 }
 
+#[cfg(feature = "cloud-sync")]
 fn parse_cloud_sync_backend(value: &str, json: bool) -> CliResult<CloudSyncBackendArg> {
     match value {
         "webdav" => Ok(CloudSyncBackendArg::Webdav),
@@ -211,6 +220,7 @@ fn parse_cloud_sync_backend(value: &str, json: bool) -> CliResult<CloudSyncBacke
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn parse_cloud_sync_auth_mode(value: &str, json: bool) -> CliResult<CloudSyncAuthModeArg> {
     match value {
         "bearer" => Ok(CloudSyncAuthModeArg::Bearer),
@@ -220,6 +230,7 @@ fn parse_cloud_sync_auth_mode(value: &str, json: bool) -> CliResult<CloudSyncAut
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn parse_cloud_sync_conflict_strategy(
     value: &str,
     json: bool,
@@ -237,6 +248,7 @@ fn parse_cloud_sync_conflict_strategy(
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn invalid_cloud_sync_value(field: &str, value: &str, json: bool) -> CliError {
     CliError::new(
         "batch_invalid_cloud_sync_value",

@@ -7,21 +7,29 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::state::CloudSyncPersistedState;
 use oxideterm_connections::ConnectionStore;
 use oxideterm_settings::ALL_OXIDE_SETTINGS_SECTIONS;
 use serde::Serialize;
 
+#[cfg(feature = "cloud-sync")]
 use crate::{
-    args::{CloudSyncDiffArgs, ReportArgs},
+    args::CloudSyncDiffArgs,
     cloud_sync_preview::{self, CloudSyncDiffResponse, CloudSyncPreviewResponse, DiffFilter},
-    cloud_sync_secrets, connections_validate,
+    cloud_sync_secrets,
+};
+use crate::{
+    args::ReportArgs,
+    connections_validate,
     doctor::{self, DoctorSummary},
     error::{CliError, CliResult},
     output::{self, OutputFormat},
-    paths::{self, CliPaths, default_cloud_sync_path, default_connections_path},
+    paths::{self, CliPaths, default_connections_path},
     settings,
 };
+#[cfg(feature = "cloud-sync")]
+use crate::paths::default_cloud_sync_path;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +39,7 @@ struct ReportResponse {
     paths: CliPaths,
     settings: ReportSettings,
     connections: ReportConnections,
+    #[cfg(feature = "cloud-sync")]
     cloud_sync: ReportCloudSync,
     doctor: ReportDoctor,
 }
@@ -60,6 +69,7 @@ struct ReportConnections {
     validation_warning_count: usize,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReportCloudSync {
@@ -91,6 +101,7 @@ struct ReportBundle {
     report: ReportResponse,
     settings_validation: Option<settings::SettingsValidationReport>,
     connections_validation: ReportConnectionsValidation,
+    #[cfg(feature = "cloud-sync")]
     cloud_sync: ReportBundleCloudSync,
     doctor: doctor::DoctorResponse,
 }
@@ -106,6 +117,7 @@ struct ReportConnectionsValidation {
     issues: Vec<connections_validate::ConnectionValidationIssue>,
 }
 
+#[cfg(feature = "cloud-sync")]
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ReportBundleCloudSync {
@@ -154,9 +166,13 @@ pub fn run(args: ReportArgs) -> CliResult<i32> {
 fn build_report(json: bool) -> ReportResponse {
     let settings = settings_report(json);
     let connections = connections_report();
+    #[cfg(feature = "cloud-sync")]
     let cloud_sync = cloud_sync_report(json);
     let doctor = doctor_report(json);
+    #[cfg(feature = "cloud-sync")]
     let ok = settings.load_ok && connections.load_ok && cloud_sync.load_ok && doctor.ok;
+    #[cfg(not(feature = "cloud-sync"))]
+    let ok = settings.load_ok && connections.load_ok && doctor.ok;
 
     ReportResponse {
         ok,
@@ -164,6 +180,7 @@ fn build_report(json: bool) -> ReportResponse {
         paths: paths::cli_paths(),
         settings,
         connections,
+        #[cfg(feature = "cloud-sync")]
         cloud_sync,
         doctor,
     }
@@ -249,6 +266,7 @@ fn build_report_bundle(json: bool) -> ReportBundle {
         report: build_report(json),
         settings_validation: settings::validate_settings_read_only(json, false).ok(),
         connections_validation: connections_validation_bundle(),
+        #[cfg(feature = "cloud-sync")]
         cloud_sync: cloud_sync_bundle(json),
         doctor: doctor::build_doctor_response(false, json),
     }
@@ -290,6 +308,7 @@ fn connections_validation_bundle() -> ReportConnectionsValidation {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_bundle(json: bool) -> ReportBundleCloudSync {
     let path = default_cloud_sync_path();
     match cloud_sync_preview::load_persisted_state(&path, json) {
@@ -361,6 +380,7 @@ fn connections_report() -> ReportConnections {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_report(json: bool) -> ReportCloudSync {
     let path = default_cloud_sync_path();
     match cloud_sync_preview::load_persisted_state(&path, json) {
@@ -381,6 +401,7 @@ fn cloud_sync_report(json: bool) -> ReportCloudSync {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_report_from_state(state: &CloudSyncPersistedState) -> ReportCloudSync {
     ReportCloudSync {
         load_ok: true,
@@ -416,6 +437,7 @@ fn doctor_report(json: bool) -> ReportDoctor {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_has_dirty(state: &CloudSyncPersistedState) -> bool {
     state.local_dirty
         || state.local_dirty_sections.as_ref().is_some_and(|sections| {
@@ -426,6 +448,7 @@ fn cloud_sync_has_dirty(state: &CloudSyncPersistedState) -> bool {
         })
 }
 
+#[cfg(feature = "cloud-sync")]
 fn serialized_name<T: serde::Serialize + std::fmt::Debug>(value: &T) -> String {
     serde_json::to_value(value)
         .ok()
@@ -442,7 +465,7 @@ fn now_ms() -> u128 {
 }
 
 fn format_report_text(response: &ReportResponse) -> String {
-    [
+    let mut lines = vec![
         format!(
             "settings: loadOk={} version={} validationWarnings={} migrationWarnings={} sections={}/{}",
             response.settings.load_ok,
@@ -461,24 +484,25 @@ fn format_report_text(response: &ReportResponse) -> String {
             response.connections.validation_error_count,
             response.connections.validation_warning_count
         ),
-        format!(
-            "cloudSync: loadOk={} backend={} namespace={} dirty={} failedHistory={} secretHints={}",
-            response.cloud_sync.load_ok,
-            response.cloud_sync.backend_type.as_deref().unwrap_or("-"),
-            response.cloud_sync.namespace.as_deref().unwrap_or("-"),
-            option_bool(response.cloud_sync.local_dirty),
-            response.cloud_sync.failed_history_count,
-            response.cloud_sync.secret_hint_count
-        ),
-        format!(
-            "doctor: ok={} errors={} warnings={} info={}",
-            response.doctor.ok,
-            response.doctor.error_count,
-            response.doctor.warning_count,
-            response.doctor.info_count
-        ),
-    ]
-    .join("\n")
+    ];
+    #[cfg(feature = "cloud-sync")]
+    lines.push(format!(
+        "cloudSync: loadOk={} backend={} namespace={} dirty={} failedHistory={} secretHints={}",
+        response.cloud_sync.load_ok,
+        response.cloud_sync.backend_type.as_deref().unwrap_or("-"),
+        response.cloud_sync.namespace.as_deref().unwrap_or("-"),
+        option_bool(response.cloud_sync.local_dirty),
+        response.cloud_sync.failed_history_count,
+        response.cloud_sync.secret_hint_count
+    ));
+    lines.push(format!(
+        "doctor: ok={} errors={} warnings={} info={}",
+        response.doctor.ok,
+        response.doctor.error_count,
+        response.doctor.warning_count,
+        response.doctor.info_count
+    ));
+    lines.join("\n")
 }
 
 fn option_u32(value: Option<u32>) -> String {
@@ -487,6 +511,7 @@ fn option_u32(value: Option<u32>) -> String {
         .unwrap_or_else(|| "-".to_string())
 }
 
+#[cfg(feature = "cloud-sync")]
 fn option_bool(value: Option<bool>) -> String {
     value
         .map(|value| value.to_string())
@@ -495,10 +520,13 @@ fn option_bool(value: Option<bool>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "cloud-sync")]
     use oxideterm_cloud_sync::StructuredDirtySections;
 
+    #[cfg(feature = "cloud-sync")]
     use super::*;
 
+    #[cfg(feature = "cloud-sync")]
     #[test]
     fn cloud_sync_report_counts_failed_history_without_secret_values() {
         let mut state = CloudSyncPersistedState {

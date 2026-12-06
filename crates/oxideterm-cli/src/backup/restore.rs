@@ -3,6 +3,7 @@
 
 use std::{collections::HashSet, path::Path};
 
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::{
     CloudSyncStatus,
     state::{CloudSyncPersistedState, CloudSyncStateStore},
@@ -14,16 +15,19 @@ use oxideterm_settings::{PersistedSettings, merge_oxide_settings_snapshot, save_
 use serde::Serialize;
 use serde_json::Value;
 
+#[cfg(feature = "cloud-sync")]
+use crate::cloud_sync_preview;
 use crate::{
     args::{BackupInspectSection, BackupRestoreArgs, WriteArgs},
     backup::document::{BACKUP_FORMAT, read_backup_value, resolve_backup_query},
-    cloud_sync_preview,
     error::{CliError, CliResult, runtime_error},
     output::{self, OutputFormat},
-    paths::{default_cloud_sync_path, default_connections_path, default_settings_path},
+    paths::{default_connections_path, default_settings_path},
     settings,
     write_guard::{self, WriteGuardPlan},
 };
+#[cfg(feature = "cloud-sync")]
+use crate::paths::default_cloud_sync_path;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,8 +78,24 @@ struct RestoreInput {
 enum RestoreTarget {
     Settings(PersistedSettings),
     Connections(SavedConnectionsSyncSnapshot),
+    #[cfg(feature = "cloud-sync")]
     CloudSync(CloudSyncPersistedState),
+    #[cfg(feature = "cloud-sync")]
     Unsupported,
+}
+
+/// 备份里存在但当前构建无法恢复的段。Cloud Sync 缺席时，所有段都可恢复，
+/// 该判定恒为 false。
+fn is_unsupported_target(target: &RestoreTarget) -> bool {
+    #[cfg(feature = "cloud-sync")]
+    {
+        matches!(target, RestoreTarget::Unsupported)
+    }
+    #[cfg(not(feature = "cloud-sync"))]
+    {
+        let _ = target;
+        false
+    }
 }
 
 pub(super) fn restore(args: BackupRestoreArgs) -> CliResult<i32> {
@@ -98,7 +118,7 @@ pub(super) fn restore(args: BackupRestoreArgs) -> CliResult<i32> {
         .collect::<Vec<_>>();
     let write = effective_restore_write(args.write);
     let has_supported_changes = restore_inputs.iter().any(|input| {
-        !matches!(input.target, RestoreTarget::Unsupported) && !input.changes.is_empty()
+        !is_unsupported_target(&input.target) && !input.changes.is_empty()
     });
     let mut guard = write_guard::prepare_write(&write, has_supported_changes)?;
 
@@ -129,6 +149,7 @@ fn restore_inputs(
         .map(|section| match section {
             BackupInspectSection::Settings => settings_restore_input(backup, json),
             BackupInspectSection::Connections => connections_restore_input(backup, json),
+            #[cfg(feature = "cloud-sync")]
             BackupInspectSection::CloudSync => cloud_sync_restore_input(backup, json),
         })
         .collect()
@@ -199,6 +220,7 @@ fn connections_restore_input(backup: &Value, json: bool) -> CliResult<RestoreInp
     })
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_restore_input(backup: &Value, json: bool) -> CliResult<RestoreInput> {
     let Some(state_value) = backup.get("cloudSyncState") else {
         let warning = "backup does not include restorable cloudSyncState; create a new backup before restoring cloud-sync".to_string();
@@ -284,6 +306,7 @@ fn apply_restore_inputs(inputs: Vec<RestoreInput>, json: bool) -> CliResult<()> 
                             .map_err(|error| runtime_error(error, json))?;
                         applied += 1;
                     }
+                    #[cfg(feature = "cloud-sync")]
                     RestoreTarget::CloudSync(state) => {
                         let mut store = CloudSyncStateStore::load(default_cloud_sync_path())
                             .map_err(|error| runtime_error(error, json))?;
@@ -291,6 +314,7 @@ fn apply_restore_inputs(inputs: Vec<RestoreInput>, json: bool) -> CliResult<()> 
                         store.save().map_err(|error| runtime_error(error, json))?;
                         applied += 1;
                     }
+                    #[cfg(feature = "cloud-sync")]
                     RestoreTarget::Unsupported => {}
                 }
             }
@@ -337,7 +361,7 @@ fn restore_plan(inputs: &[RestoreInput]) -> BackupRestorePlan {
             .map(|input| BackupRestoreSectionPlan {
                 section: section_name(input.section),
                 target_path: input.target_path.clone(),
-                supported: !matches!(input.target, RestoreTarget::Unsupported),
+                supported: !is_unsupported_target(&input.target),
                 change_count: input.changes.len(),
                 warning: input.warning.clone(),
             })
@@ -349,6 +373,7 @@ fn section_name(section: BackupInspectSection) -> &'static str {
     match section {
         BackupInspectSection::Settings => "settings",
         BackupInspectSection::Connections => "connections",
+        #[cfg(feature = "cloud-sync")]
         BackupInspectSection::CloudSync => "cloudSync",
     }
 }
@@ -358,6 +383,7 @@ fn selected_sections(section: Option<BackupInspectSection>) -> Vec<BackupInspect
         vec![
             BackupInspectSection::Settings,
             BackupInspectSection::Connections,
+            #[cfg(feature = "cloud-sync")]
             BackupInspectSection::CloudSync,
         ]
     })
@@ -379,7 +405,7 @@ fn reject_explicit_unsupported(
     if explicit_section.is_some()
         && inputs
             .iter()
-            .any(|input| matches!(input.target, RestoreTarget::Unsupported))
+            .any(|input| is_unsupported_target(&input.target))
     {
         return Err(CliError::new(
             "backup_restore_unsupported",
@@ -407,6 +433,7 @@ fn backup_section<'a>(backup: &'a Value, name: &'static str, json: bool) -> CliR
         .ok_or_else(|| CliError::new("backup_section_not_found", name, json))
 }
 
+#[cfg(feature = "cloud-sync")]
 fn reset_cloud_sync_runtime_flags(state: &mut CloudSyncPersistedState) {
     // Restored state must not resume an in-flight operation from another process lifetime.
     state.status = CloudSyncStatus::Idle;
@@ -510,6 +537,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "cloud-sync")]
     #[test]
     fn cloud_sync_runtime_flags_are_reset_before_restore() {
         let mut state = CloudSyncPersistedState {

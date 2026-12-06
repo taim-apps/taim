@@ -21,8 +21,8 @@ use super::model::PrivateJson;
 use super::{FieldValue, ResourceKind, SyncField, SyncResource, SyncValues};
 use crate::{
     OXIDE_APP_SETTINGS_SECTION_IDS, SyncScope, operation::StructuredUploadItemFilter,
-    plugin_settings,
 };
+use oxideterm_connections::plugin_settings;
 
 const DISPLAY_FIELDS: &[&str] = &[
     "name",

@@ -320,7 +320,7 @@ fn export(args: OxideExportArgs) -> CliResult<i32> {
     let plugin_settings = if args.no_plugin_settings {
         Vec::new()
     } else {
-        oxideterm_cloud_sync::plugin_settings::load_plugin_settings(&default_settings_path())
+        oxideterm_connections::plugin_settings::load_plugin_settings(&default_settings_path())
             .map_err(|error| CliError::new("plugin_settings_export_failed", error, args.json))?
     };
     let quick_commands_json = if args.no_quick_commands {
@@ -632,7 +632,7 @@ pub(crate) fn apply_imported_plugin_settings(
             plugin_settings
                 .iter()
                 .filter(|setting| {
-                    oxideterm_cloud_sync::plugin_settings::plugin_id_from_setting_storage_key(
+                    oxideterm_connections::plugin_settings::plugin_id_from_setting_storage_key(
                         &setting.storage_key,
                     )
                     .is_some_and(|plugin_id| selected.contains(&plugin_id))
@@ -641,7 +641,7 @@ pub(crate) fn apply_imported_plugin_settings(
                 .collect()
         },
     );
-    oxideterm_cloud_sync::plugin_settings::upsert_plugin_settings(settings_path, &filtered)
+    oxideterm_connections::plugin_settings::upsert_plugin_settings(settings_path, &filtered)
         .map_err(|error| CliError::new("plugin_settings_import_failed", error, json))
 }
 

@@ -456,7 +456,7 @@ impl CloudSyncOperationService {
         }
 
         if local_snapshot.scope.sync_plugin_settings {
-            let entries = crate::plugin_settings::load_plugin_settings(settings_store.path())
+            let entries = oxideterm_connections::plugin_settings::load_plugin_settings(settings_store.path())
                 .map_err(anyhow::Error::msg)?;
             for plugin_id in scoped_plugin_ids(local_snapshot) {
                 let Some(plugin_revision) = local_snapshot

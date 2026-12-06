@@ -86,5 +86,6 @@ pub struct BackupDiffArgs {
 pub enum BackupInspectSection {
     Connections,
     Settings,
+    #[cfg(feature = "cloud-sync")]
     CloudSync,
 }

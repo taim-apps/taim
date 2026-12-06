@@ -15,7 +15,6 @@ use serde::{Deserialize, Serialize};
 
 pub mod backend;
 pub mod operation;
-pub mod plugin_settings;
 pub mod progress;
 pub mod secrets;
 pub mod service;
@@ -23,7 +22,7 @@ pub mod state;
 pub mod state_transitions;
 pub mod sync_v3;
 
-pub const CLOUD_SYNC_PLUGIN_ID: &str = "com.taim.cloud-sync";
+pub use oxideterm_connections::plugin_settings::CLOUD_SYNC_PLUGIN_ID;
 
 pub const OXIDE_CONTENT_TYPE: &str = "application/vnd.taim.taim";
 pub const LEGACY_STRUCTURED_MANIFEST_FORMAT: &str = "structured-v1";

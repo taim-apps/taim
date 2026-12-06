@@ -11,11 +11,16 @@ use std::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use oxideterm_atomic_file::{durable_remove, durable_write_with_before_replace};
-use oxideterm_connections::oxide_file::EncryptedPluginSetting;
 use serde::{Deserialize, Serialize};
+
+use crate::oxide_file::EncryptedPluginSetting;
 
 const PLUGIN_SETTINGS_FILENAME: &str = "plugin-settings.json";
 const PLUGIN_SETTINGS_SCHEMA_VERSION: u32 = 1;
+
+/// 云同步插件自身的设置条目不参与插件设置同步，避免同步插件把自身的状态
+/// 当成普通插件配置搬来搬去。
+pub const CLOUD_SYNC_PLUGIN_ID: &str = "com.taim.cloud-sync";
 #[cfg(test)]
 static ATOMIC_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -136,7 +141,7 @@ pub fn replace_resolved_plugin_settings(
             .into_iter()
             .filter(|entry| {
                 plugin_id_from_setting_storage_key(&entry.storage_key)
-                    .is_none_or(|id| id == crate::CLOUD_SYNC_PLUGIN_ID)
+                    .is_none_or(|id| id == CLOUD_SYNC_PLUGIN_ID)
             }),
     );
     let snapshot = PluginSettingsSnapshot {

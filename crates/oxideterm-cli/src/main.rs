@@ -5,10 +5,15 @@ mod args;
 mod audit;
 mod backup;
 mod batch;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync_preview;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync_secrets;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync_state;
+#[cfg(feature = "cloud-sync")]
 mod cloud_sync_write;
 mod completion;
 mod connections;
@@ -108,6 +113,7 @@ fn run(cli: Cli) -> CliResult<i32> {
         Command::Portable(command) => portable::run(command),
         Command::Secrets(command) => secrets::run(command),
         Command::Oxide(command) => oxide::run(command),
+        #[cfg(feature = "cloud-sync")]
         Command::CloudSync(command) => {
             cloud_sync::run(command)?;
             Ok(0)

@@ -97,6 +97,7 @@ pub struct SecretsImportArgs {
 pub enum SecretScopeArg {
     Ai,
     Plugin,
+    #[cfg(feature = "cloud-sync")]
     CloudSync,
     Connection,
     Portable,

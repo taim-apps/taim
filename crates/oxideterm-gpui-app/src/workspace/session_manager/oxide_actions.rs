@@ -53,7 +53,7 @@ impl WorkspaceApp {
         // Cloud Sync 缺席时不导出插件设置文件。
         #[cfg(feature = "cloud-sync")]
         let plugin_settings =
-            oxideterm_cloud_sync::plugin_settings::load_plugin_settings(self.settings_store.path())
+            oxideterm_connections::plugin_settings::load_plugin_settings(self.settings_store.path())
                 .unwrap_or_default();
         #[cfg(not(feature = "cloud-sync"))]
         let plugin_settings: Vec<oxideterm_connections::oxide_file::EncryptedPluginSetting> =
@@ -169,7 +169,7 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn export_oxide_dialog(&mut self, cx: &mut Context<Self>) {
         // Cloud Sync 缺席时不导出插件设置文件：加载器直接返回空集合。
         #[cfg(feature = "cloud-sync")]
-        let load_plugin_settings = oxideterm_cloud_sync::plugin_settings::load_plugin_settings;
+        let load_plugin_settings = oxideterm_connections::plugin_settings::load_plugin_settings;
         #[cfg(not(feature = "cloud-sync"))]
         let load_plugin_settings = |_path: &std::path::Path| -> Result<Vec<oxideterm_connections::oxide_file::EncryptedPluginSetting>, String> {
             Ok(Vec::new())
@@ -263,7 +263,7 @@ impl OxideImportHost for WorkspaceOxideImport<'_, '_> {
         // Cloud Sync 缺席时不落盘插件设置，返回 0 表示没有导入任何设置。
         #[cfg(feature = "cloud-sync")]
         {
-            oxideterm_cloud_sync::plugin_settings::upsert_plugin_settings(
+            oxideterm_connections::plugin_settings::upsert_plugin_settings(
                 self.workspace.settings_store.path(),
                 entries,
             )

@@ -137,14 +137,23 @@ fn output_path(output: Option<&str>, created_at_ms: u64) -> PathBuf {
         .unwrap_or_else(|| default_backups_dir().join(backup_file_name(created_at_ms)))
 }
 
+// Cloud Sync 缺席时摘要不含该段，文本不需要再追加。
+#[allow(unused_mut)]
 fn format_backup_preview_text(response: &BackupPreviewResponse) -> String {
-    format!(
-        "format: {}\nestimatedSize: {} bytes\nsettingsSections: {}\nconnections: {}\ncloudSyncHistory: {}\ncloudSyncDirty: {}",
+    let mut text = format!(
+        "format: {}\nestimatedSize: {} bytes\nsettingsSections: {}\nconnections: {}",
         response.summary.format,
         response.estimated_size_bytes,
         response.summary.settings_section_count,
         response.summary.connection_record_count,
-        response.summary.cloud_sync_history_count,
-        response.summary.cloud_sync_local_dirty
-    )
+    );
+    #[cfg(feature = "cloud-sync")]
+    {
+        text.push_str(&format!(
+            "\ncloudSyncHistory: {}\ncloudSyncDirty: {}",
+            response.summary.cloud_sync_history_count,
+            response.summary.cloud_sync_local_dirty
+        ));
+    }
+    text
 }

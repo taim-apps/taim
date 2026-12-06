@@ -8,21 +8,25 @@ use std::{
 
 use oxideterm_ai::AiProviderKeyStore;
 use oxideterm_audit::{AuditCategory, AuditContext, AuditEvidence, AuditOperation, AuditOutcome};
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::{secret_keys, secrets::CloudSyncKeychainSecretProvider};
 use oxideterm_connections::{ConnectionStore, SaveConnectionRequest, SavedAuth, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+#[cfg(feature = "cloud-sync")]
+use crate::cloud_sync_preview;
 use crate::{
     args::{
         SecretScopeArg, SecretsAction, SecretsClearArgs, SecretsCommand, SecretsImportArgs,
         SecretsSetArgs, SecretsStatusArgs,
     },
-    cloud_sync_preview,
     error::{CliError, CliResult, runtime_error},
     output::{self, OutputFormat},
-    paths::{default_cloud_sync_path, default_connections_path},
+    paths::default_connections_path,
 };
+#[cfg(feature = "cloud-sync")]
+use crate::paths::default_cloud_sync_path;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +118,7 @@ fn status(args: SecretsStatusArgs) -> CliResult<()> {
                 configured: store.has_provider_key(&account_id),
             });
         }
+        #[cfg(feature = "cloud-sync")]
         Some(SecretScopeArg::CloudSync) => {
             statuses.extend(cloud_sync_statuses(args.key.as_deref(), args.json)?);
         }
@@ -131,6 +136,7 @@ fn status(args: SecretsStatusArgs) -> CliResult<()> {
             });
         }
         None => {
+            #[cfg(feature = "cloud-sync")]
             statuses.extend(cloud_sync_statuses(None, args.json)?);
             statuses.extend(connection_statuses(None, args.json)?);
         }
@@ -147,6 +153,7 @@ fn secret_reference(
     let (scope, id, key) = match scope {
         SecretScopeArg::Ai => ("ai", id, None),
         SecretScopeArg::Plugin => ("plugin", plugin_id, key),
+        #[cfg(feature = "cloud-sync")]
         SecretScopeArg::CloudSync => ("cloud-sync", None, key),
         SecretScopeArg::Connection => ("connection", id, Some(key.unwrap_or("password"))),
         SecretScopeArg::Portable => ("portable", id, Some(key.unwrap_or("ai_provider_key"))),
@@ -220,6 +227,7 @@ fn clear(args: SecretsClearArgs) -> CliResult<()> {
                 .map_err(|error| runtime_error(error, args.json))?;
             Ok(())
         }
+        #[cfg(feature = "cloud-sync")]
         SecretScopeArg::CloudSync => {
             let key = required_arg(args.key.as_deref(), "--key", args.json)?;
             write_cloud_sync_secret(&key, None, args.json)?;
@@ -343,6 +351,7 @@ fn set_imported_secret(args: SecretsSetArgs, value: Zeroizing<String>) -> CliRes
                     .store_provider_key(&account_id, value)
                     .map_err(|error| runtime_error(error, args.json))
             }
+            #[cfg(feature = "cloud-sync")]
             SecretScopeArg::CloudSync => {
                 let key = required_arg(args.key.as_deref(), "--key", args.json)?;
                 write_cloud_sync_secret(&key, Some(value.as_str()), args.json)
@@ -436,6 +445,7 @@ fn write_secret_response(
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_statuses(key: Option<&str>, json: bool) -> CliResult<Vec<SecretStatus>> {
     let path = default_cloud_sync_path();
     let state = cloud_sync_preview::load_persisted_state(&path, json)?;
@@ -471,6 +481,7 @@ fn connection_statuses(id: Option<&str>, json: bool) -> CliResult<Vec<SecretStat
         .collect())
 }
 
+#[cfg(feature = "cloud-sync")]
 fn write_cloud_sync_secret(key: &str, value: Option<&str>, json: bool) -> CliResult<()> {
     validate_cloud_sync_secret_key(key, json)?;
     let path = default_cloud_sync_path();
@@ -642,6 +653,7 @@ fn import_entry_value(entry: &SecretImportEntry, json: bool) -> CliResult<Zeroiz
     ))
 }
 
+#[cfg(feature = "cloud-sync")]
 fn validate_cloud_sync_secret_key(key: &str, json: bool) -> CliResult<()> {
     let allowed = [
         secret_keys::SYNC_PASSWORD,

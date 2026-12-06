@@ -6,6 +6,7 @@ use oxideterm_connections::{
     ConnectionStore, ConnectionStoreCheckpoint, PreparedProfileCredentials,
     SavedConnectionsSyncCleanup,
 };
+use oxideterm_connections::plugin_settings::{self, PluginSettingsCheckpoint};
 use oxideterm_forwarding::{ForwardingRegistry, SavedForwardCheckpoint};
 use oxideterm_quick_commands::QuickCommandsCheckpoint;
 use oxideterm_settings::{SettingsStore, SettingsStoreCheckpoint};
@@ -13,7 +14,6 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::{LocalReplica, ReplicaStore};
-use crate::plugin_settings::{self, PluginSettingsCheckpoint};
 
 /// Written before the first domain mutation. Only ReplicaStore's authenticated
 /// local container may persist this complete, potentially sensitive checkpoint.

@@ -1,8 +1,11 @@
 // Copyright (C) 2026 AnalyseDeCircuit
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::{env, fs, path::Path};
+use std::env;
 
+#[cfg(feature = "cloud-sync")]
+use std::{fs, path::Path};
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::state::CloudSyncPersistedState;
 use oxideterm_connections::{ConnectionStore, SavedUpstreamProxyPolicy};
 use oxideterm_settings::{
@@ -11,14 +14,17 @@ use oxideterm_settings::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
+#[cfg(feature = "cloud-sync")]
+use crate::cloud_sync_preview;
 use crate::{
     args::DoctorArgs,
-    cloud_sync_preview,
     error::CliResult,
     output::{self, OutputFormat},
-    paths::{self, CliPaths, default_cloud_sync_path, default_connections_path},
+    paths::{self, CliPaths, default_connections_path},
     settings,
 };
+#[cfg(feature = "cloud-sync")]
+use crate::paths::default_cloud_sync_path;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,6 +94,7 @@ fn doctor_checks(json: bool) -> Vec<DoctorCheck> {
     checks.push(settings_check(json));
     checks.push(connections_check());
     checks.push(upstream_proxy_check(json));
+    #[cfg(feature = "cloud-sync")]
     checks.extend(cloud_sync_checks(json));
     checks
 }
@@ -319,6 +326,7 @@ fn first_non_empty(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_checks(json: bool) -> Vec<DoctorCheck> {
     let path = default_cloud_sync_path();
     let mut checks = Vec::new();
@@ -368,6 +376,7 @@ fn cloud_sync_checks(json: bool) -> Vec<DoctorCheck> {
     checks
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_state_check(path: &Path, state: &CloudSyncPersistedState) -> DoctorCheck {
     let has_dirty = cloud_sync_has_dirty(state);
     DoctorCheck {
@@ -393,6 +402,7 @@ fn cloud_sync_state_check(path: &Path, state: &CloudSyncPersistedState) -> Docto
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn file_presence_check(name: &'static str, path: &Path) -> DoctorCheck {
     match fs::metadata(path) {
         Ok(metadata) => DoctorCheck {
@@ -422,6 +432,7 @@ fn file_presence_check(name: &'static str, path: &Path) -> DoctorCheck {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_has_dirty(state: &CloudSyncPersistedState) -> bool {
     state.local_dirty
         || state.local_dirty_sections.as_ref().is_some_and(|sections| {
@@ -481,6 +492,7 @@ fn severity_label(severity: DoctorSeverity) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "cloud-sync")]
     use oxideterm_cloud_sync::StructuredDirtySections;
     use oxideterm_connections::{
         SavedUpstreamProxyAuth, SavedUpstreamProxyConfig, SavedUpstreamProxyProtocol,
@@ -488,6 +500,7 @@ mod tests {
 
     use super::*;
 
+    #[cfg(feature = "cloud-sync")]
     #[test]
     fn dirty_cloud_sync_state_is_detected() {
         let state = CloudSyncPersistedState {

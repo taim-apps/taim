@@ -31,6 +31,7 @@ pub struct CliPaths {
     pub settings: String,
     pub connections: String,
     pub forwards: String,
+    #[cfg(feature = "cloud-sync")]
     pub cloud_sync: String,
     pub backups_dir: String,
 }
@@ -52,6 +53,7 @@ pub fn cli_paths() -> CliPaths {
     let settings = settings_dir.join(SETTINGS_FILE_NAME);
     let connections = settings_dir.join(CONNECTIONS_FILE_NAME);
     let forwards = settings_dir.join(FORWARDS_FILE_NAME);
+    #[cfg(feature = "cloud-sync")]
     let cloud_sync = oxideterm_cloud_sync::state::default_cloud_sync_state_path(&settings);
     let backups_dir = settings_dir.join(BACKUPS_DIR_NAME);
 
@@ -63,6 +65,7 @@ pub fn cli_paths() -> CliPaths {
         settings: settings.display().to_string(),
         connections: connections.display().to_string(),
         forwards: forwards.display().to_string(),
+        #[cfg(feature = "cloud-sync")]
         cloud_sync: cloud_sync.display().to_string(),
         backups_dir: backups_dir.display().to_string(),
     }
@@ -76,6 +79,7 @@ pub fn default_connections_path() -> PathBuf {
     PathBuf::from(cli_paths().connections)
 }
 
+#[cfg(feature = "cloud-sync")]
 pub fn default_cloud_sync_path() -> PathBuf {
     PathBuf::from(cli_paths().cloud_sync)
 }
@@ -142,6 +146,7 @@ mod tests {
         assert!(paths.settings.ends_with("settings.json"));
         assert!(paths.connections.ends_with(CONNECTIONS_FILE_NAME));
         assert!(paths.forwards.ends_with(FORWARDS_FILE_NAME));
+        #[cfg(feature = "cloud-sync")]
         assert!(paths.cloud_sync.ends_with("cloud_sync.json"));
         assert!(paths.backups_dir.ends_with(BACKUPS_DIR_NAME));
     }

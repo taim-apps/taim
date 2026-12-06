@@ -64,6 +64,7 @@ struct BackupInspectSummary {
     created_at_ms: Option<u64>,
     settings_section_count: usize,
     connection_record_count: usize,
+    #[cfg(feature = "cloud-sync")]
     cloud_sync_history_count: usize,
 }
 
@@ -173,6 +174,7 @@ fn backup_section_name(section: BackupInspectSection) -> &'static str {
     match section {
         BackupInspectSection::Connections => "connections",
         BackupInspectSection::Settings => "settings",
+        #[cfg(feature = "cloud-sync")]
         BackupInspectSection::CloudSync => "cloudSync",
     }
 }
@@ -247,6 +249,7 @@ fn inspect_summary(backup: &Value) -> BackupInspectSummary {
             .and_then(Value::as_array)
             .map(Vec::len)
             .unwrap_or_default(),
+        #[cfg(feature = "cloud-sync")]
         cloud_sync_history_count: backup
             .get("cloudSync")
             .and_then(|cloud_sync| cloud_sync.get("history"))
@@ -274,6 +277,7 @@ mod tests {
 
         assert_eq!(summary.settings_section_count, 1);
         assert_eq!(summary.connection_record_count, 2);
+        #[cfg(feature = "cloud-sync")]
         assert_eq!(summary.cloud_sync_history_count, 1);
     }
 }

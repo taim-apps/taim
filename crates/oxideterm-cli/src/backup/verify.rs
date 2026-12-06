@@ -80,6 +80,7 @@ fn verify_backup_value(backup: &Value) -> Vec<BackupVerifyIssue> {
     );
     verify_settings_snapshot(&mut issues, backup.get("settings"));
     verify_connections_snapshot(&mut issues, backup.get("connections"));
+    #[cfg(feature = "cloud-sync")]
     verify_cloud_sync_backup(&mut issues, backup.get("cloudSync"));
     issues
 }
@@ -155,6 +156,7 @@ fn verify_connections_snapshot(issues: &mut Vec<BackupVerifyIssue>, connections:
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn verify_cloud_sync_backup(issues: &mut Vec<BackupVerifyIssue>, cloud_sync: Option<&Value>) {
     let Some(cloud_sync) = cloud_sync else {
         push_verify_issue(
@@ -255,6 +257,8 @@ mod tests {
                 .iter()
                 .any(|issue| issue.code == "missing_connections")
         );
+        // Cloud Sync 缺席时备份不含该段，也就没有该段的缺失问题。
+        #[cfg(feature = "cloud-sync")]
         assert!(
             issues
                 .iter()

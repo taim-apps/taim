@@ -1449,7 +1449,7 @@ fn create_cloud_sync_rollback_backup(
         true,
     )?;
     let plugin_settings =
-        oxideterm_cloud_sync::plugin_settings::load_plugin_settings(settings_store.path())
+        oxideterm_connections::plugin_settings::load_plugin_settings(settings_store.path())
             .map_err(anyhow::Error::msg)?;
     let saved_forwards = forwarding_registry.list_all_saved_forwards();
     // Rollback coverage must include settings-only local state, not just connections.

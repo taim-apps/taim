@@ -71,6 +71,7 @@ pub(crate) fn command_name(command: &Command) -> Option<&'static str> {
             OxideAction::Import(..) => "oxide import",
             OxideAction::Export(..) => "oxide export",
         }),
+        #[cfg(feature = "cloud-sync")]
         Command::CloudSync(command) => Some(match &command.action {
             CloudSyncAction::Status(..) => "cloud-sync status",
             CloudSyncAction::Configure(..) => "cloud-sync configure",

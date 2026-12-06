@@ -23,8 +23,9 @@ use serde_json::{Value, json};
 use crate::{
     LocalSyncMetadata, OXIDE_APP_SETTINGS_SECTION_IDS, RawSyncScope, StructuredDirtyInfo,
     StructuredLocalState, SyncScope, compute_structured_dirty_sections,
-    count_structured_upload_plan_units, normalize_sync_scope, plugin_settings,
+    count_structured_upload_plan_units, normalize_sync_scope,
 };
+use oxideterm_connections::plugin_settings;
 
 /// Snapshot fields default to an empty local state so callers can specify only
 /// the sections relevant to a projection or test fixture.

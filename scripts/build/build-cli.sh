@@ -12,7 +12,9 @@ if [[ "$PROFILE" != "release" ]]; then
   exit 2
 fi
 
-build_args=(-p oxideterm-cli --release)
+# Cloud Sync 已不在发布产物中：CLI 不携带八种第三方同步后端与合并引擎。
+# E2EE 保险库同步走 e2ee-vault，与本 feature 无关，不受影响。
+build_args=(-p oxideterm-cli --release --no-default-features)
 if [[ -n "$TARGET_TRIPLE" ]]; then
   build_args+=(--target "$TARGET_TRIPLE")
 fi

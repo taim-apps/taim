@@ -685,7 +685,7 @@ impl PreparedSync {
                 oxideterm_quick_commands::save_snapshot(settings_store.path(), &commands)
                     .map_err(anyhow::Error::msg)?;
                 settings_store.replace_and_save(settings)?;
-                crate::plugin_settings::replace_resolved_plugin_settings(
+                oxideterm_connections::plugin_settings::replace_resolved_plugin_settings(
                     settings_store.path(),
                     plugins,
                 )

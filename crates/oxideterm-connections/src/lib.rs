@@ -4,6 +4,7 @@ mod connection_transport;
 mod draft;
 mod keychain;
 pub mod oxide_file;
+pub mod plugin_settings;
 mod secret;
 mod ssh_config;
 mod ssh_config_export;

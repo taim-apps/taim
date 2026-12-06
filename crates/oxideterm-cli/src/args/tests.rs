@@ -34,12 +34,15 @@ fn parses_connection_uri_launch_without_exposing_it_in_debug_output() {
 
 #[test]
 fn parses_json_only_commands() {
-    let cloud_sync_status = Cli::parse_from(["taim", "cloud-sync", "status", "--json"]);
-    assert!(matches!(
-        cloud_sync_status.command,
-        Command::CloudSync(command)
-            if matches!(&command.action, CloudSyncAction::Status(args) if args.json)
-    ));
+    #[cfg(feature = "cloud-sync")]
+    {
+        let cloud_sync_status = Cli::parse_from(["taim", "cloud-sync", "status", "--json"]);
+        assert!(matches!(
+            cloud_sync_status.command,
+            Command::CloudSync(command)
+                if matches!(&command.action, CloudSyncAction::Status(args) if args.json)
+        ));
+    }
 
     let settings_sections = Cli::parse_from(["taim", "settings", "sections", "--json"]);
     assert!(matches!(
@@ -59,6 +62,7 @@ fn parses_json_only_commands() {
     ));
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_diff() {
     let cli = Cli::parse_from([
@@ -84,6 +88,7 @@ fn parses_cloud_sync_diff() {
     assert!(args.json);
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_state_get() {
     let cli = Cli::parse_from([
@@ -420,6 +425,19 @@ fn parses_strict_validation_commands() {
 #[test]
 fn parses_backup_inspect() {
     // Full and section-scoped inspection share one backup parsing contract.
+    #[cfg(feature = "cloud-sync")]
+    let section_cases = vec![Cli::parse_from([
+        "taim",
+        "backup",
+        "inspect",
+        "backup.json",
+        "--section",
+        "cloud-sync",
+        "--json",
+    ])];
+    #[cfg(not(feature = "cloud-sync"))]
+    let section_cases: Vec<Cli> = Vec::new();
+
     for cli in [
         Cli::parse_from([
             "taim",
@@ -429,16 +447,10 @@ fn parses_backup_inspect() {
             "--full",
             "--json",
         ]),
-        Cli::parse_from([
-            "taim",
-            "backup",
-            "inspect",
-            "backup.json",
-            "--section",
-            "cloud-sync",
-            "--json",
-        ]),
-    ] {
+    ]
+    .into_iter()
+    .chain(section_cases)
+    {
         let Command::Backup(BackupCommand {
             action: BackupAction::Inspect(args),
         }) = cli.command
@@ -449,6 +461,7 @@ fn parses_backup_inspect() {
         assert!(args.json);
         assert_ne!(args.full, args.section.is_some());
         if !args.full {
+            #[cfg(feature = "cloud-sync")]
             assert_eq!(args.section, Some(BackupInspectSection::CloudSync));
         }
     }
@@ -510,6 +523,7 @@ fn parses_backup_restore_defaults_to_dry_run_until_yes() {
     assert!(args.write.json);
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_history_failed_only() {
     let cli = Cli::parse_from([
@@ -529,6 +543,7 @@ fn parses_cloud_sync_history_failed_only() {
     assert!(args.json);
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_backend_settings_and_write_flags() {
     let cases = [
@@ -590,6 +605,7 @@ fn parses_cloud_sync_backend_settings_and_write_flags() {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_apply_remote() {
     let cli = Cli::parse_from([
@@ -615,6 +631,7 @@ fn parses_cloud_sync_apply_remote() {
     assert!(args.write.json);
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_secrets_set_env() {
     let cli = Cli::parse_from([
@@ -641,6 +658,7 @@ fn parses_cloud_sync_secrets_set_env() {
     assert!(args.json);
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_secrets_status() {
     let cli = Cli::parse_from(["taim", "cloud-sync", "secrets", "status", "--json"]);
@@ -805,6 +823,7 @@ fn parses_portable_runtime_commands() {
     ));
 }
 
+#[cfg(feature = "cloud-sync")]
 #[test]
 fn parses_cloud_sync_backend_configurations() {
     // Each backend must retain its backend-specific credential-free configuration fields.

@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(feature = "cloud-sync")]
 use oxideterm_cloud_sync::state::CloudSyncStateStore;
 use oxideterm_connections::ConnectionStore;
 use oxideterm_ssh::{
@@ -80,20 +81,27 @@ pub fn diagnose(args: OutputArgs) -> CliResult<()> {
     }
 }
 
+// Cloud Sync 缺席时诊断项少一个，向量不需要再追加元素。
+#[allow(unused_mut)]
 fn file_diagnostics(paths: &CliPaths) -> Vec<FileDiagnostic> {
-    vec![
+    let mut diagnostics = vec![
         file_diagnostic("settings", Path::new(&paths.settings)),
         file_diagnostic("connections", Path::new(&paths.connections)),
-        file_diagnostic("cloudSync", Path::new(&paths.cloud_sync)),
-    ]
+    ];
+    #[cfg(feature = "cloud-sync")]
+    diagnostics.push(file_diagnostic("cloudSync", Path::new(&paths.cloud_sync)));
+    diagnostics
 }
 
+#[allow(unused_mut)]
 fn load_diagnostics(paths: &CliPaths) -> Vec<LoadDiagnostic> {
-    vec![
+    let mut diagnostics = vec![
         settings_json_diagnostic(Path::new(&paths.settings)),
         connection_store_diagnostic(PathBuf::from(&paths.connections)),
-        cloud_sync_store_diagnostic(PathBuf::from(&paths.cloud_sync)),
-    ]
+    ];
+    #[cfg(feature = "cloud-sync")]
+    diagnostics.push(cloud_sync_store_diagnostic(PathBuf::from(&paths.cloud_sync)));
+    diagnostics
 }
 
 fn file_diagnostic(name: &'static str, path: &Path) -> FileDiagnostic {
@@ -189,6 +197,7 @@ fn connection_store_diagnostic(path: PathBuf) -> LoadDiagnostic {
     }
 }
 
+#[cfg(feature = "cloud-sync")]
 fn cloud_sync_store_diagnostic(path: PathBuf) -> LoadDiagnostic {
     match CloudSyncStateStore::load(path) {
         Ok(_) => LoadDiagnostic {
@@ -204,11 +213,18 @@ fn cloud_sync_store_diagnostic(path: PathBuf) -> LoadDiagnostic {
     }
 }
 
+// Cloud Sync 缺席时路径清单不含该条，文本不需要再追加。
+#[allow(unused_mut)]
 fn format_paths_text(paths: &CliPaths) -> String {
-    format!(
-        "settingsDir: {}\nsettings: {}\nconnections: {}\ncloudSync: {}",
-        paths.settings_dir, paths.settings, paths.connections, paths.cloud_sync
-    )
+    let mut text = format!(
+        "settingsDir: {}\nsettings: {}\nconnections: {}",
+        paths.settings_dir, paths.settings, paths.connections
+    );
+    #[cfg(feature = "cloud-sync")]
+    {
+        text.push_str(&format!("\ncloudSync: {}", paths.cloud_sync));
+    }
+    text
 }
 
 fn format_diagnose_text(response: &DiagnoseResponse) -> String {

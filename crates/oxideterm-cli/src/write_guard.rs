@@ -35,6 +35,9 @@ pub(crate) fn prepare_write(args: &WriteArgs, has_changes: bool) -> CliResult<Wr
         ));
     }
 
+    // 未决恢复只可能来自 Cloud Sync 自身的副本目录；该功能缺席时该目录
+    // 永远不会被创建，这个守卫也永远不成立，故不必保留。
+    #[cfg(feature = "cloud-sync")]
     if oxideterm_cloud_sync::sync_v3::RecoveryJournal::has_pending(
         &crate::paths::default_settings_path(),
     )

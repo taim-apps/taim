@@ -482,15 +482,25 @@ def native_cargo_build_env(target: str) -> dict[str, str]:
 
 
 def build_release_binaries(target: str, target_was_explicit: bool) -> tuple[Path, Path]:
-    # Build all three release binaries in one Cargo invocation so workspace
-    # feature unification happens once and shared dependencies are not compiled
-    # two or three times under different feature hashes.
-    args = [
+    # The CLI ships without Cloud Sync, so it cannot be built in the same Cargo
+    # invocation as the app: --no-default-features would also strip the app's
+    # own default features. The two builds share most dependencies, so the
+    # duplicated compilation cost is limited to the differing feature sets.
+    cli_args = [
         "cargo",
         "build",
         "--release",
         "-p",
         CLI_PACKAGE,
+        "--no-default-features",
+    ]
+    # Build the app and the update helper together so workspace feature
+    # unification happens once and shared dependencies are not compiled twice
+    # under different feature hashes.
+    args = [
+        "cargo",
+        "build",
+        "--release",
         "-p",
         APP_PACKAGE,
         "-p",
@@ -498,7 +508,9 @@ def build_release_binaries(target: str, target_was_explicit: bool) -> tuple[Path
         "--bins",
     ]
     if target_was_explicit:
+        cli_args.extend(["--target", target])
         args.extend(["--target", target])
+    run(cli_args, env=native_cargo_build_env(target))
     run(args, env=native_cargo_build_env(target))
 
     cli_source = release_binary(target, target_was_explicit, CLI_BIN)

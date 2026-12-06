@@ -67,11 +67,11 @@ impl CloudSyncOperationService {
             )?);
         }
         if scope.sync_plugin_settings {
-            options.plugin_settings = crate::plugin_settings::load_plugin_settings(settings.path())
+            options.plugin_settings = oxideterm_connections::plugin_settings::load_plugin_settings(settings.path())
                 .map_err(anyhow::Error::msg)?
                 .into_iter()
                 .filter(|setting| {
-                    crate::plugin_settings::plugin_id_from_setting_storage_key(&setting.storage_key)
+                    oxideterm_connections::plugin_settings::plugin_id_from_setting_storage_key(&setting.storage_key)
                         .is_some_and(|id| {
                             !crate::get_syncable_plugin_ids(std::slice::from_ref(&id)).is_empty()
                                 && scope

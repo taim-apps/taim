@@ -36,7 +36,7 @@ pub struct PublicMcpLocalSyncCheckpoint {
     pub connection_store: oxideterm_connections::ConnectionStoreCheckpoint,
     pub saved_forwards: Option<oxideterm_forwarding::SavedForwardCheckpoint>,
     pub quick_commands: oxideterm_quick_commands::QuickCommandsCheckpoint,
-    pub plugin_settings: oxideterm_cloud_sync::plugin_settings::PluginSettingsCheckpoint,
+    pub plugin_settings: oxideterm_connections::plugin_settings::PluginSettingsCheckpoint,
     pub settings_store: oxideterm_settings::SettingsStoreCheckpoint,
     pub cloud_state: CloudSyncPersistedState,
     pub settings_path: PathBuf,

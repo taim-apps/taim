@@ -398,7 +398,7 @@ fn capture_checkpoint(
             .map_err(|_| "Saved forwards could not be checkpointed for Cloud Sync".to_owned())?,
         quick_commands: oxideterm_quick_commands::capture_checkpoint(&settings_path)
             .map_err(|_| "Quick Commands could not be checkpointed for Cloud Sync".to_owned())?,
-        plugin_settings: oxideterm_cloud_sync::plugin_settings::checkpoint_plugin_settings(
+        plugin_settings: oxideterm_connections::plugin_settings::checkpoint_plugin_settings(
             &settings_path,
         )
         .map_err(|_| "Plugin settings could not be checkpointed for Cloud Sync".to_owned())?,
@@ -429,7 +429,7 @@ fn restore_checkpoint(
         &checkpoint.quick_commands,
     )
     .map_err(|_| "Quick Commands could not be restored".to_owned())?;
-    oxideterm_cloud_sync::plugin_settings::restore_plugin_settings(
+    oxideterm_connections::plugin_settings::restore_plugin_settings(
         &checkpoint.settings_path,
         &checkpoint.plugin_settings,
     )

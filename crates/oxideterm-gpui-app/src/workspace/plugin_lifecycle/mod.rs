@@ -1626,7 +1626,7 @@ impl WorkspaceApp {
             .map(|snapshot| snapshot.revision);
         #[cfg(feature = "cloud-sync")]
         let sync_plugin_settings =
-            oxideterm_cloud_sync::plugin_settings::load_plugin_settings(self.settings_store.path())
+            oxideterm_connections::plugin_settings::load_plugin_settings(self.settings_store.path())
                 .unwrap_or_default();
         #[cfg(not(feature = "cloud-sync"))]
         let sync_plugin_settings: Vec<oxideterm_connections::oxide_file::EncryptedPluginSetting> =

@@ -133,7 +133,7 @@
     {
       "label": "🍏 prebuild: Xcode Archive (universal, app + CLI)",
       "type": "shell",
-      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-cli && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-cli",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-cli --no-default-features && cargo build --profile app-store-dsym --target x86_64-apple-darwin -p oxideterm-cli --no-default-features",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {
@@ -144,7 +144,7 @@
     {
       "label": "🥝 prebuild: Xcode Archive (arm64 only)",
       "type": "shell",
-      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-cli",
+      "command": "cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-gpui-app --bin taim-native --features app-store-distribution && cargo build --profile app-store-dsym --target aarch64-apple-darwin -p oxideterm-cli --no-default-features",
       "group": "build",
       "problemMatcher": ["$rustc"],
       "options": {

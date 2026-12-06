@@ -11,6 +11,12 @@ version.workspace = true
 name = "taim"
 path = "src/main.rs"
 
+[features]
+default = ["cloud-sync"]
+# Cloud Sync 与 E2EE 保险库同步是两套独立机制。本 feature 关闭后，
+# CLI 不再携带八种第三方同步后端与 automerge 合并引擎。
+cloud-sync = ["dep:oxideterm-cloud-sync"]
+
 [dependencies]
 oxideterm-audit = { path = "../oxideterm-audit" }
 chrono.workspace = true
@@ -18,7 +24,7 @@ clap.workspace = true
 clap_complete.workspace = true
 fs2.workspace = true
 oxideterm-ai = { path = "../oxideterm-ai" }
-oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", default-features = false }
+oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", default-features = false, optional = true }
 oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-forwarding = { path = "../oxideterm-forwarding", default-features = false }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
