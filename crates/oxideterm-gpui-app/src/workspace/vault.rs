@@ -134,6 +134,48 @@ fn vault_reset_error_key(error: &VaultError) -> String {
     }
 }
 
+/// 订阅状态刷新后要做的联动。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::workspace) enum SubscriptionReaction {
+    /// 状态没有变化，不做联动。
+    None,
+    /// 订阅从无效变为有效，且此前确实读到过状态：用户刚订阅，要告知权益。
+    BecameActive,
+    /// 首次读到状态就已是有效订阅：只是恢复会话，不是刚订阅。
+    ///
+    /// 仍然要接上通知通道，但不弹权益提示。
+    FirstReadActive,
+    /// 订阅从有效变为无效。
+    BecameInactive,
+}
+
+/// 判定订阅状态刷新后要做哪种联动。
+///
+/// `had_status` 区分「状态变了」与「首次读到状态」：后者不是变化。
+/// 重新登录后订阅本来就有效，首次取数拿到 active 不等于用户刚订阅——
+/// 对一个几天前就订过的用户弹「你刚开通了 Pro」是谎报。冷启动恢复会话
+/// 同理。
+///
+/// 失效一侧不受 `had_status` 影响：首次取数就发现订阅已失效时，通知
+/// 通道确实不该建立，处置与「刚刚失效」一致。
+pub(in crate::workspace) fn subscription_reaction(
+    had_status: bool,
+    was_active: bool,
+    is_active: bool,
+) -> SubscriptionReaction {
+    if was_active == is_active {
+        return SubscriptionReaction::None;
+    }
+    if !is_active {
+        return SubscriptionReaction::BecameInactive;
+    }
+    if had_status {
+        SubscriptionReaction::BecameActive
+    } else {
+        SubscriptionReaction::FirstReadActive
+    }
+}
+
 impl super::WorkspaceApp {
     /// 取走加密口令输入框当前的值。
     ///
@@ -747,24 +789,35 @@ impl super::WorkspaceApp {
     /// 持续重连，重连失败时还会产生「服务端不可达」这类误导性状态。
     pub(in crate::workspace) fn react_to_subscription_change(
         &mut self,
+        had_status: bool,
         was_active: bool,
         is_active: bool,
         cx: &mut gpui::Context<Self>,
     ) {
-        if was_active == is_active {
-            return;
-        }
-        if is_active {
-            self.clear_vault_setup_prompt_dismissal();
-            self.prompt_subscription_activated(cx);
-            // 续订后把通知通道重新拉起来：之前失效期间停掉了，不重拉
-            // 跨设备变更就再也收不到。
-            if self.vault_cloud_sync_enabled() {
-                self.start_vault_notify(cx);
+        match subscription_reaction(had_status, was_active, is_active) {
+            SubscriptionReaction::None => return,
+            SubscriptionReaction::BecameActive => {
+                self.clear_vault_setup_prompt_dismissal();
+                self.prompt_subscription_activated(cx);
             }
-            return;
+            // 首次取数就已是有效订阅：只是恢复会话，不是刚订阅。
+            //
+            // 不弹权益提示——对一个几天前就订过的用户说「你刚开通了 Pro」
+            // 是谎报。也不清门禁的「下次不再弹」标记：那是用户明确做过的
+            // 选择，重新登录不该把那个选择翻掉。
+            //
+            // 通知通道仍然要接上。
+            SubscriptionReaction::FirstReadActive => {}
+            SubscriptionReaction::BecameInactive => {
+                self.stop_vault_notify();
+                return;
+            }
         }
-        self.stop_vault_notify();
+        // 续订后把通知通道重新拉起来：之前失效期间停掉了，不重拉
+        // 跨设备变更就再也收不到。
+        if self.vault_cloud_sync_enabled() {
+            self.start_vault_notify(cx);
+        }
     }
 
     /// 清掉当前账号门禁的「下次不再弹」标记。
@@ -1706,6 +1759,54 @@ impl super::WorkspaceApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_read_of_an_active_subscription_is_not_treated_as_a_new_purchase() {
+        // 重新登录后订阅本来就有效：首次取数拿到 active 不等于用户刚
+        // 订阅。对一个几天前就订过的用户弹「你刚开通了 Pro」是谎报，
+        // 且会与登录时的口令门禁撞在一起，两个弹窗一起出现。
+        assert_eq!(
+            subscription_reaction(false, false, true),
+            SubscriptionReaction::FirstReadActive
+        );
+    }
+
+    #[test]
+    fn a_genuine_subscription_change_still_announces_the_purchase() {
+        // 真正的「刚订阅」必须保留：之前读到过失效状态，这次变成有效，
+        // 这时弹权益提示才是对的。
+        assert_eq!(
+            subscription_reaction(true, false, true),
+            SubscriptionReaction::BecameActive
+        );
+    }
+
+    #[test]
+    fn the_first_read_of_a_lapsed_subscription_still_stops_the_notify_channel() {
+        // 首次取数就发现订阅已失效：通知通道确实不该建立，处置与「刚刚
+        // 失效」一致，不受「是否首次读到」影响。
+        assert_eq!(
+            subscription_reaction(false, false, false),
+            SubscriptionReaction::None
+        );
+        assert_eq!(
+            subscription_reaction(true, true, false),
+            SubscriptionReaction::BecameInactive
+        );
+    }
+
+    #[test]
+    fn an_unchanged_subscription_does_nothing() {
+        // 状态没变就不做联动：每次轮询刷新都不该重复触发任何处置。
+        assert_eq!(
+            subscription_reaction(true, true, true),
+            SubscriptionReaction::None
+        );
+        assert_eq!(
+            subscription_reaction(false, false, false),
+            SubscriptionReaction::None
+        );
+    }
 
     /// 门禁的口令输入框在聚焦期间把值搬进工作区草稿，提交前必须搬回来。
     ///

@@ -37,11 +37,16 @@ pub(in crate::workspace) enum SubscriptionActivatedState {
 /// 已在展示时不叠加：同一个弹窗弹出两次，用户会以为点了没反应。
 /// 付费墙开着时也不弹：付费墙是购买途中的界面，购买完成后它会先关闭，
 /// 叠一层权益说明只会让用户多点一次才能到。
+///
+/// 加密口令门禁挡住界面时也不弹：门禁遮罩盖在所有弹窗之上，弹窗被压在
+/// 遮罩后面看不见；而门禁此刻要的正是设口令，与弹窗正文说的「要先设口令」
+/// 是同一个动作，问两遍只会让人以为程序卡住了。
 pub(in crate::workspace) fn subscription_activated_suppressed(
     state: SubscriptionActivatedState,
     paywall_open: bool,
+    vault_gate_active: bool,
 ) -> bool {
-    state != SubscriptionActivatedState::Closed || paywall_open
+    state != SubscriptionActivatedState::Closed || paywall_open || vault_gate_active
 }
 
 /// 弹窗正文要列出的权益条目。
@@ -59,6 +64,7 @@ impl WorkspaceApp {
         if subscription_activated_suppressed(
             self.subscription_activated,
             self.payment.subscription_dialog_open,
+            self.vault_gate_blocks_entry(),
         ) {
             return;
         }
@@ -161,9 +167,11 @@ mod tests {
 
     #[test]
     fn an_idle_state_allows_the_prompt() {
-        // 正向路径必须成立：没在展示、付费墙没开时，权益提示要能弹出。
+        // 正向路径必须成立：没在展示、付费墙没开、门禁没挡时，权益提示要
+        // 能弹出。
         assert!(!subscription_activated_suppressed(
             SubscriptionActivatedState::Closed,
+            false,
             false
         ));
     }
@@ -173,6 +181,7 @@ mod tests {
         // 同一个弹窗弹出两次，用户会以为点了没反应。
         assert!(subscription_activated_suppressed(
             SubscriptionActivatedState::AwaitingChoice,
+            false,
             false
         ));
     }
@@ -182,6 +191,35 @@ mod tests {
         // 付费墙是购买途中的界面：再叠一层权益说明，用户要多点一次才能到。
         assert!(subscription_activated_suppressed(
             SubscriptionActivatedState::Closed,
+            true,
+            false
+        ));
+    }
+
+    #[test]
+    fn the_vault_gate_blocks_the_prompt() {
+        // 门禁遮罩盖在所有弹窗之上：弹窗被压在遮罩后面看不见，而门禁
+        // 此刻要的正是设口令，与弹窗正文说的是同一个动作。两条路径会
+        // 在重新登录后撞在一起（订阅状态刷新与门禁判定各自独立触发）。
+        assert!(subscription_activated_suppressed(
+            SubscriptionActivatedState::Closed,
+            false,
+            true
+        ));
+    }
+
+    #[test]
+    fn only_the_gate_alone_is_enough_to_suppress_the_prompt() {
+        // 付费墙与门禁是两条互相独立的抑制路径：只开其中一个也必须能
+        // 挡住弹窗，否则「付费墙关掉了但门禁还在」时弹窗会漏出来。
+        assert!(subscription_activated_suppressed(
+            SubscriptionActivatedState::Closed,
+            true,
+            true
+        ));
+        assert!(subscription_activated_suppressed(
+            SubscriptionActivatedState::Closed,
+            false,
             true
         ));
     }

@@ -675,10 +675,16 @@ impl WorkspaceApp {
                     // 订阅状态全仓只在这一处写入，因此「订阅变活」与
                     // 「订阅失效」都要在这里观察：比较刷新前后两态，
                     // 而不是读旧值先改显示再改回来。
+                    //
+                    // 「还没查到过」与「查到过且当时是失效的」必须分开：前者
+                    // 是首次取数，不是状态变化。重新登录后订阅本来就是有
+                    // 效的，首次取数拿到 active 若当成「订阅刚变活」，就会
+                    // 对一个几天前就订过的用户谎称「你刚开通了 Pro」。
+                    let had_status = workspace.payment.subscription_status.is_some();
                     let was_active = workspace.payment.has_active_subscription();
                     workspace.payment.subscription_status = Some(status);
                     let is_active = workspace.payment.has_active_subscription();
-                    workspace.react_to_subscription_change(was_active, is_active, cx);
+                    workspace.react_to_subscription_change(had_status, was_active, is_active, cx);
                 }
                 workspace.subscription_status_task = None;
                 cx.notify();
