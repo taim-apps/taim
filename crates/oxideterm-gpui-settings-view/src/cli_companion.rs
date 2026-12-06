@@ -4,7 +4,10 @@ use crate::entity::CliCompanionOperation;
 
 use sha2::{Digest, Sha256};
 
-pub const CLI_COMPANION_COMMAND_NAME: &str = "oxideterm";
+// CLI 二进制名为 `taim`（见 crates/oxideterm-cli/Cargo.toml 的 [[bin]]），
+// bundle 内的 cli-bin/<arch>/taim 也是这个名字；常量必须与磁盘上的文件名一致，
+// 否则设置页的 CLI 伴侣找不到随包分发的 CLI，Public MCP 的 stdio 配置也会指向不存在的命令。
+pub const CLI_COMPANION_COMMAND_NAME: &str = "taim";
 pub const LEGACY_CLI_COMPANION_COMMAND_NAME: &str = "oxt";
 pub const CLI_COMPANION_RESOURCE_DIR: &str = "cli-bin";
 
@@ -303,7 +306,8 @@ mod cli_companion_tests {
     #[cfg(unix)]
     use super::remove_managed_cli;
     use super::{
-        CliCompanionOperation, cli_companion_migrate_at_paths, cli_path_present,
+        CliCompanionOperation, cli_binary_name, cli_companion_migrate_at_paths,
+        cli_path_present, find_first_cli_binary_in_dir, host_target_triple,
         installed_cli_matches_bundle, run_cli_companion_operation,
     };
 
@@ -323,8 +327,8 @@ mod cli_companion_tests {
     #[test]
     pub fn changed_bundled_cli_requires_reinstall() {
         let temp_dir = temp_test_dir("changed-bundle");
-        let installed_path = temp_dir.join("installed-oxideterm");
-        let bundled_path = temp_dir.join("bundled-oxideterm");
+        let installed_path = temp_dir.join("installed-taim");
+        let bundled_path = temp_dir.join("bundled-taim");
 
         std::fs::write(&installed_path, b"old-cli-binary").unwrap();
         std::fs::write(&bundled_path, b"old-cli-binary").unwrap();
@@ -339,9 +343,9 @@ mod cli_companion_tests {
     #[test]
     pub fn broken_symlink_is_installed_but_requires_reinstall() {
         let temp_dir = temp_test_dir("broken-link");
-        let bundled_path = temp_dir.join("bundled-oxideterm");
-        let broken_target = temp_dir.join("missing-oxideterm");
-        let install_path = temp_dir.join("oxideterm");
+        let bundled_path = temp_dir.join("bundled-taim");
+        let broken_target = temp_dir.join("missing-taim");
+        let install_path = temp_dir.join("taim");
 
         std::fs::write(&bundled_path, b"bundled-cli-binary").unwrap();
         std::os::unix::fs::symlink(&broken_target, &install_path).unwrap();
@@ -366,10 +370,27 @@ mod cli_companion_tests {
     }
 
     #[test]
+    pub fn bundled_cli_lookup_finds_the_arch_scoped_taim_binary() {
+        let temp_dir = temp_test_dir("bundled-lookup");
+        let binary_name = cli_binary_name();
+        let arch_dir = temp_dir.join(host_target_triple());
+        std::fs::create_dir_all(&arch_dir).unwrap();
+        std::fs::write(arch_dir.join(&binary_name), b"cli").unwrap();
+
+        // 归档里的 CLI 位于 cli-bin/<arch>/taim；fat 中间产物已随打包流程移除，
+        // 因此按目录扫描的兜底分支必须能找到随包分发的单架构 CLI。
+        assert_eq!(
+            find_first_cli_binary_in_dir(&temp_dir, &binary_name),
+            Some(arch_dir.join(&binary_name))
+        );
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
     pub fn cli_migration_installs_new_command_before_removing_legacy() {
         let temp_dir = temp_test_dir("migrate-success");
-        let bundle_path = temp_dir.join("bundled-oxideterm");
-        let install_path = temp_dir.join("bin/oxideterm");
+        let bundle_path = temp_dir.join("bundled-taim");
+        let install_path = temp_dir.join("bin/taim");
         let legacy_path = temp_dir.join("bin/oxt");
         std::fs::write(&bundle_path, b"new-cli").unwrap();
         std::fs::create_dir_all(legacy_path.parent().unwrap()).unwrap();
@@ -386,9 +407,9 @@ mod cli_companion_tests {
     #[test]
     pub fn failed_new_cli_install_preserves_legacy_command() {
         let temp_dir = temp_test_dir("migrate-failure");
-        let bundle_path = temp_dir.join("bundled-oxideterm");
+        let bundle_path = temp_dir.join("bundled-taim");
         let blocked_parent = temp_dir.join("blocked");
-        let install_path = blocked_parent.join("oxideterm");
+        let install_path = blocked_parent.join("taim");
         let legacy_path = temp_dir.join("oxt");
         std::fs::write(&bundle_path, b"new-cli").unwrap();
         std::fs::write(&blocked_parent, b"not-a-directory").unwrap();
