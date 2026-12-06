@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-05
 
-Taim (also referred to as "the application" or "this distribution" below) is a standalone product distributed by Lytton (China). Taim is based on the open-source project OxideTerm by AnalyseDeCircuit, and is distributed under the GNU General Public License version 3.0 only (GPL-3.0-only). All provisions of GPL-3.0 continue to apply to this distribution, including the requirements to preserve copyright notices, the GPL license text, and the source availability for any distributed copy.
+Taim (also referred to as "the application" or "this distribution" below) is a standalone product distributed by Lytton (China). Taim is based on the open-source project OxideTerm by AnalyseDeCircuit, whose original work Taim gratefully acknowledges, and is distributed under the GNU General Public License version 3.0 only (GPL-3.0-only). All provisions of GPL-3.0 continue to apply to this distribution, including the requirements to preserve copyright notices, the GPL license text, and the source availability for any distributed copy.
 
 This notice is published by the Taim publisher (Lytton) as the user-facing legal notice for the Taim distribution. It is not legal advice. If translations of this notice differ, the English section is the reference version. If this notice conflicts with the GPL-3.0 license text, the GPL-3.0 license text controls software licensing.
 
