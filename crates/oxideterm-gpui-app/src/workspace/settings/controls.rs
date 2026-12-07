@@ -446,10 +446,15 @@ impl WorkspaceApp {
     }
 
     /// 设置行：标签与提示文案走可选择文本，控件列保持右对齐。
-    pub(in crate::workspace) fn setting_row(
+    ///
+    /// 页脚落在提示文案下方。页脚是提示那句话的限定条件（例：提示讲同步
+    /// 做什么，页脚讲此刻是否真的在同步），单独另起一行会变成与提示并列的
+    /// 第三个标签。
+    pub(in crate::workspace) fn setting_row_with_footer(
         &self,
         label_key: &str,
         hint_key: &str,
+        footer: Option<AnyElement>,
         control: AnyElement,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -469,6 +474,12 @@ impl WorkspaceApp {
                 cx,
             )
         });
-        oxideterm_gpui_settings_view::appearance::settings_row(&self.tokens, label, hint, control)
+        oxideterm_gpui_settings_view::appearance::settings_row_with_footer(
+            &self.tokens,
+            label,
+            hint,
+            footer,
+            control,
+        )
     }
 }

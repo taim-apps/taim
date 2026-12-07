@@ -19,6 +19,7 @@ use super::*;
 use crate::workspace::member::AccountState;
 use crate::workspace::payment::{PaymentState, PaywallProductLine};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
+use crate::workspace::vault::{VaultCloudSyncBlock, VaultCloudSyncState};
 use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
 use oxideterm_gpui_ui::{CheckboxOptions, checkbox_with};
 use oxideterm_settings::VaultSettings;
@@ -834,12 +835,62 @@ impl WorkspaceApp {
                 cx.stop_propagation();
             }),
         );
-        self.setting_row(
+        // 页脚落在提示文案下面：状态是对那句话的限定，紧跟在它下面读起来
+        // 才是「说明 + 现状」的两段式，而不是两个并列的标签。
+        self.setting_row_with_footer(
             "settings_view.account.vault_cloud_sync_label",
             hint_key,
+            Some(self.vault_cloud_sync_status_row()),
             control.into_any_element(),
             cx,
         )
+    }
+
+    /// 云同步的真实生效状态行。
+    ///
+    /// 单独一行而不是并进开关的勾选状态：勾选只表达「用户打开过开关」，
+    /// 而这一行表达「数据此刻确实在同步」。两者会分开——订阅失效时勾选
+    /// 显示为关闭而数据确实没在同步，混在一处用户只能靠猜。
+    fn vault_cloud_sync_status_row(&self) -> AnyElement {
+        let state = self.vault_cloud_sync_state();
+        let (dot_color, text_key) = match state {
+            VaultCloudSyncState::Active => (
+                self.tokens.ui.success,
+                "settings_view.account.vault_sync_status_active",
+            ),
+            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::SubscriptionRequired) => (
+                self.tokens.ui.error,
+                "settings_view.account.vault_sync_status_subscription_required",
+            ),
+            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::PasswordNotSet) => (
+                self.tokens.ui.error,
+                "settings_view.account.vault_sync_status_password_required",
+            ),
+            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::ToggleOff) => (
+                self.tokens.ui.error,
+                "settings_view.account.vault_sync_status_toggle_off",
+            ),
+        };
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(7.0))
+                    .rounded_full()
+                    .bg(rgb(dot_color)),
+            )
+            .child(
+                div()
+                    .min_w(px(0.0))
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(self.i18n.t(text_key).to_string()),
+            )
+            .into_any_element()
     }
 
     /// 无额度记录时的一行提示。

@@ -44,6 +44,30 @@ enum VaultGateResolution {
     NeedsUnlock,
 }
 
+/// 云同步未生效的原因。
+///
+/// 只列真正会阻断同步的前置条件：订阅失效、没有加密口令、开关没打开。
+/// 其余情况（后端未挂载、通知通道断开）都属于运行期的抖动，会自己恢复，
+/// 报成「未同步」会让用户以为要重新配置。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum VaultCloudSyncBlock {
+    /// 没有有效订阅：云同步是 Pro 权益。
+    SubscriptionRequired,
+    /// 账号还没设置加密口令：没有口令就没有可加密的凭据。
+    PasswordNotSet,
+    /// 用户没有打开云同步开关。
+    ToggleOff,
+}
+
+/// 云同步当前是否真正生效。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::workspace) enum VaultCloudSyncState {
+    /// 三个条件都成立，数据正在（或可以）上云。
+    Active,
+    /// 有条件不成立，附带具体原因。
+    Blocked(VaultCloudSyncBlock),
+}
+
 /// 构造 vault 客户端。
 ///
 /// 端点 URL 由 [`VaultConfig`] 自持：它只依赖部署档位，不依赖会员登录配置，
@@ -572,6 +596,35 @@ impl super::WorkspaceApp {
             .settings()
             .vault
             .cloud_sync_enabled(user_id)
+    }
+
+    /// 判定云同步当前是否真正生效，并给出未生效时的原因。
+    ///
+    /// 真正上云要三个条件同时成立：订阅有效、用户打开了开关、账号已设置
+    /// 加密口令。少任何一个，数据都留在本机——但界面此前只显示开关的
+    /// 勾选状态，用户看不出「勾上了却没在同步」。
+    ///
+    /// 判定顺序固定为订阅 → 口令 → 开关：前两个是账号级前提，最后一个是
+    /// 用户自己的选择，缺前提时先说前提，理由更贴近用户的处境。
+    ///
+    /// 口令条件读的是服务端 vault 状态（是否已初始化）而不是本机解锁态：
+    /// 本机没解锁时钥匙串里没有数据密钥，确实同步不了，但它会在解锁后
+    /// 自行恢复，报成「未设置口令」是错的。
+    pub(in crate::workspace) fn vault_cloud_sync_state(&self) -> VaultCloudSyncState {
+        if !self.payment.has_active_subscription() {
+            return VaultCloudSyncState::Blocked(VaultCloudSyncBlock::SubscriptionRequired);
+        }
+        if !self
+            .vault_gate
+            .status
+            .is_some_and(|status| matches!(status, VaultStatus::Initialized))
+        {
+            return VaultCloudSyncState::Blocked(VaultCloudSyncBlock::PasswordNotSet);
+        }
+        if !self.vault_cloud_sync_enabled() {
+            return VaultCloudSyncState::Blocked(VaultCloudSyncBlock::ToggleOff);
+        }
+        VaultCloudSyncState::Active
     }
 
     /// 处理云同步开关的点击。

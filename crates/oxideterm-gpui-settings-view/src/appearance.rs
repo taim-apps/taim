@@ -142,6 +142,20 @@ pub fn settings_row(
     hint: Option<AnyElement>,
     control: AnyElement,
 ) -> AnyElement {
+    settings_row_with_footer(tokens, label, hint, None, control)
+}
+
+/// Shared row geometry with an optional extra line under the hint.
+///
+/// 页脚与提示文案是「说明」与「现状」的两段式，而不是两个并列的标签：
+/// 页脚回答的是提示文案那一句的限定条件。
+pub fn settings_row_with_footer(
+    tokens: &ThemeTokens,
+    label: AnyElement,
+    hint: Option<AnyElement>,
+    footer: Option<AnyElement>,
+    control: AnyElement,
+) -> AnyElement {
     const LABEL_MIN_WIDTH: f32 = 180.0;
     div()
         .w_full()
@@ -174,7 +188,8 @@ pub fn settings_row(
                             .text_color(rgb(tokens.ui.text_muted))
                             .child(hint),
                     )
-                }),
+                })
+                .when_some(footer, |label, footer| label.child(footer)),
         )
         .child(control)
         .into_any_element()
