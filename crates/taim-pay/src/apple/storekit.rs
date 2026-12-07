@@ -16,6 +16,7 @@
 //! `finish()` 在主线程调用会直接返回 `NotSupported`（主 actor 无法在等待期间运行）。
 //! 前者挪到 `spawn_blocking`，后者由专用线程独占推进。
 
+use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -192,7 +193,83 @@ pub async fn buy(
         app_account_token: app_account_token.to_owned(),
     }];
     let future = AsyncPurchase::buy(product_id, &options).map_err(map_storekit_error)?;
-    match future.await.map_err(map_storekit_error)? {
+    let outcome = future.await.map_err(map_storekit_error)?;
+    Ok(map_purchase_outcome(outcome))
+}
+
+/// 发起一次购买，并把购买面板锚定到指定窗口。
+///
+/// `window_ptr` 是 `NSWindow *` 的原始地址（`0` 表示没有可用窗口）。
+/// 不传窗口时，macOS 会把面板挂到 `NSApp.keyWindow`：
+/// 那个窗口由系统挑选，可能不是用户正在看的那个，
+/// 面板会被摆到屏幕边缘，确认按钮因此被裁掉。
+/// 锚定到真实窗口后面板位置由 AppKit 计算，按钮不会缺失。
+///
+/// 锚定能力要求 macOS 15.2+（`Product.purchase(confirmIn:)`）。
+/// 低版本会返回 `NotSupported`，此时回退到不锚定的 [`buy`]：
+/// 旧系统上少一个确定性问题，不能因此让购买直接不可用。
+pub async fn buy_in_window(
+    product_id: &str,
+    app_account_token: &str,
+    window_ptr: usize,
+) -> Result<StoreKitPurchase, PayError> {
+    if window_ptr == 0 {
+        return buy(product_id, app_account_token).await;
+    }
+    let options = [PurchaseOption::AppAccountToken {
+        app_account_token: app_account_token.to_owned(),
+    }];
+    let future = match start_anchored_purchase(product_id, &options, window_ptr) {
+        Ok(future) => future,
+        // 锚定这条路走不通：退回到不锚定的购买，面板位置不如锚定好，
+        // 但比完全买不了强。真正的失败原因由后续那次购买给出。
+        Err(_) => return buy(product_id, app_account_token).await,
+    };
+    let outcome = match future.await {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            let error = map_storekit_error(error);
+            // 锚定不受支持时退回不锚定的购买：面板位置不如锚定好，
+            // 但比完全买不了强。
+            if matches!(error, PayError::StoreUnavailable(_)) {
+                eprintln!(
+                    "[taim-pay] StoreKit 不支持窗口锚定购买，回退到不锚定路径: {error}"
+                );
+                return buy(product_id, app_account_token).await;
+            }
+            return Err(error);
+        }
+    };
+    Ok(map_purchase_outcome(outcome))
+}
+
+/// 发起一次锚定到窗口的购买，返回等待结果的 future。
+///
+/// 窗口句柄在这里构造并立即释放：`NSWindowHandle` 内含 `NonNull`，
+/// 不是 `Send`，把它留在 async 状态机里会让整个 future 失去 `Send`，
+/// 也就无法放到工作线程上驱动。而 `buy_in_window` 只在调用瞬间读取指针，
+/// Swift 侧随后自行持有窗口，因此句柄不必活过这次调用。
+///
+/// Swift 侧的窗口存活由它自己保证：`skRunMainActorAsync` 的闭包强引用捕获
+/// 窗口对象，捕获发生在本次 FFI 调用返回之前，之后窗口才被派发到主 actor。
+fn start_anchored_purchase(
+    product_id: &str,
+    options: &[PurchaseOption],
+    window_ptr: usize,
+) -> Result<storekit::async_api::PurchaseFuture, PayError> {
+    // SAFETY: 指针由调用方保证在本次调用期间指向存活的 `NSWindow`。
+    // `NSWindowHandle` 不持有所有权，StoreKit 侧只在调用期间借用它。
+    let handle = unsafe { storekit::NSWindowHandle::from_raw(window_ptr as *mut c_void) }
+        .ok_or_else(|| PayError::StoreUnavailable("native window pointer is null".to_owned()))?;
+    AsyncPurchase::buy_in_window(product_id, &handle, options).map_err(map_storekit_error)
+}
+
+/// 把 StoreKit 的购买结果映射成本 crate 的结论。
+///
+/// 两条购买路径（锚定窗口 / 不锚定）共用它：
+/// 两者的差别只在面板挂在哪儿，成交语义完全一样。
+fn map_purchase_outcome(outcome: PurchaseResult) -> StoreKitPurchase {
+    match outcome {
         PurchaseResult::Success(verification) => {
             let transaction = StoreKitTransaction::from_verification(verification);
             eprintln!(
@@ -200,10 +277,10 @@ pub async fn buy(
                 transaction.transaction_id(),
                 transaction.is_verified()
             );
-            Ok(StoreKitPurchase::Paid(transaction))
+            StoreKitPurchase::Paid(transaction)
         }
-        PurchaseResult::UserCancelled => Ok(StoreKitPurchase::Cancelled),
-        PurchaseResult::Pending => Ok(StoreKitPurchase::Pending),
+        PurchaseResult::UserCancelled => StoreKitPurchase::Cancelled,
+        PurchaseResult::Pending => StoreKitPurchase::Pending,
     }
 }
 

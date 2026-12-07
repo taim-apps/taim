@@ -1,4 +1,5 @@
 pub mod autostart;
+pub mod native_window;
 #[cfg(not(target_family = "wasm"))]
 pub mod http_client;
 #[cfg(target_family = "wasm")]

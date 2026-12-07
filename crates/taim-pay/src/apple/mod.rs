@@ -173,6 +173,73 @@ impl AppleProvider {
         .await
     }
 
+    /// 发起一次购买，并把原生购买面板锚定到指定窗口。
+    ///
+    /// `window_ptr` 是 `NSWindow *` 的地址（`0` 表示没有可用窗口）。
+    /// 锚定让面板挂在用户正在看的那个窗口旁边，
+    /// 不锚定时系统会自己挑一个窗口，面板可能被摆到屏幕边缘、
+    /// 确认按钮被裁掉，用户看不到「购买」入口。
+    ///
+    /// 锚定能力要求 macOS 15.2+；低版本由 `storekit` 内部回退到不锚定路径。
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    pub async fn purchase_in_window(
+        &self,
+        offering: &Offering,
+        window_ptr: usize,
+    ) -> Result<PurchaseOutcome, PayError> {
+        // 没有身份标识就没有归属：后端只能等用户主动上报时才补发余额。
+        let token = crate::report::fetch_app_account_token(self.client, &self.config).await?;
+        let purchase =
+            storekit::buy_in_window(&offering.channel_product_id, &token, window_ptr).await?;
+        self.settle_purchase(purchase).await
+    }
+
+    /// 非 StoreKit 分发形态没有原生购买面板可锚定。
+    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    pub async fn purchase_in_window(
+        &self,
+        _offering: &Offering,
+        _window_ptr: usize,
+    ) -> Result<PurchaseOutcome, PayError> {
+        Err(PayError::StoreUnavailable(
+            "StoreKit is unavailable in this build".to_owned(),
+        ))
+    }
+
+    /// 把一次购买的结果上报到后端并给出最终结论。
+    ///
+    /// 取消与待批准是正常分支，不是错误。
+    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    async fn settle_purchase(
+        &self,
+        purchase: storekit::StoreKitPurchase,
+    ) -> Result<PurchaseOutcome, PayError> {
+        match purchase {
+            storekit::StoreKitPurchase::Cancelled => Ok(PurchaseOutcome::Cancelled),
+            storekit::StoreKitPurchase::Pending => Ok(PurchaseOutcome::Pending),
+            storekit::StoreKitPurchase::Paid(transaction) => {
+                match self.report_transaction(&transaction).await {
+                    Ok(result) => Ok(PurchaseOutcome::PlatformPaid {
+                        transaction_id: transaction_id_of(&result, &transaction),
+                    }),
+                    // 上报已成功、只是没结束交易：付款确实完成了，
+                    // 不能报失败——用户会看到「支付失败」而余额其实已经到账。
+                    // StoreKit 会重复投递这笔交易，由监听器那条路径兜住。
+                    Err(PayError::FinishFailed(error)) => {
+                        eprintln!(
+                            "[taim-pay] Apple 购买已上报但结束交易失败，StoreKit 可能重复投递: transaction_id={} error={error}",
+                            transaction.transaction_id()
+                        );
+                        Ok(PurchaseOutcome::PlatformPaid {
+                            transaction_id: transaction.transaction_id().to_owned(),
+                        })
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+        }
+    }
+
     /// 恢复历史购买：把当前权益里的每笔交易逐笔上报。
     ///
     /// 逐笔上报、不合并：后端按交易 ID 幂等，重复上报安全。
@@ -254,30 +321,7 @@ impl PaymentProvider for AppleProvider {
             // 没有身份标识就没有归属：后端只能等用户主动上报时才补发余额。
             let token = crate::report::fetch_app_account_token(self.client, &self.config).await?;
             let purchase = storekit::buy(&offering.channel_product_id, &token).await?;
-            match purchase {
-                storekit::StoreKitPurchase::Cancelled => Ok(PurchaseOutcome::Cancelled),
-                storekit::StoreKitPurchase::Pending => Ok(PurchaseOutcome::Pending),
-                storekit::StoreKitPurchase::Paid(transaction) => {
-                    match self.report_transaction(&transaction).await {
-                        Ok(result) => Ok(PurchaseOutcome::PlatformPaid {
-                            transaction_id: transaction_id_of(&result, &transaction),
-                        }),
-                        // 上报已成功、只是没结束交易：付款确实完成了，
-                        // 不能报失败——用户会看到「支付失败」而余额其实已经到账。
-                        // StoreKit 会重复投递这笔交易，由监听器那条路径兜住。
-                        Err(PayError::FinishFailed(error)) => {
-                            eprintln!(
-                                "[taim-pay] Apple 购买已上报但结束交易失败，StoreKit 可能重复投递: transaction_id={} error={error}",
-                                transaction.transaction_id()
-                            );
-                            Ok(PurchaseOutcome::PlatformPaid {
-                                transaction_id: transaction.transaction_id().to_owned(),
-                            })
-                        }
-                        Err(error) => Err(error),
-                    }
-                }
-            }
+            self.settle_purchase(purchase).await
         }
         #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
         {

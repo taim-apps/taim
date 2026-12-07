@@ -514,8 +514,8 @@ impl WorkspaceApp {
                     hover_background: Some(rgb(button_hover)),
                     ..ToolbarButtonOptions::default()
                 },
-                cx.listener(move |this, _event, _window, cx| {
-                    this.purchase_offering(product_id.clone(), cx);
+                cx.listener(move |this, _event, window, cx| {
+                    this.purchase_offering(product_id.clone(), window, cx);
                     cx.stop_propagation();
                 }),
             )
@@ -720,8 +720,8 @@ impl WorkspaceApp {
                     hover_background: Some(rgb(button_hover)),
                     ..ToolbarButtonOptions::default()
                 },
-                cx.listener(move |this, _event, _window, cx| {
-                    this.purchase_offering(product_id.clone(), cx);
+                cx.listener(move |this, _event, window, cx| {
+                    this.purchase_offering(product_id.clone(), window, cx);
                     cx.stop_propagation();
                 }),
             )

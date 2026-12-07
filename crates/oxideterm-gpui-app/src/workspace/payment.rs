@@ -23,7 +23,7 @@
 //! 因此所有 StoreKit 调用都经 `process_runtime::spawn` 起，
 //! GUI 侧只 await 返回的 `JoinHandle`（普通 waker，不依赖 Tokio 上下文）。
 
-use gpui::Context;
+use gpui::{Context, Window};
 
 use taim_member::BalanceAccountPayload;
 use taim_member::SubscriptionStatusPayload;
@@ -31,7 +31,6 @@ use taim_pay::apple::AppleProvider;
 use taim_pay::catalog::{BillingPeriod, CatalogEntry, Offering};
 use taim_pay::config::PayConfig;
 use taim_pay::error::PurchaseOutcome;
-use taim_pay::provider::PaymentProvider;
 
 use super::WorkspaceApp;
 
@@ -795,6 +794,7 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn purchase_offering(
         &mut self,
         channel_product_id: String,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         if self.payment.operation.is_some() {
@@ -812,6 +812,11 @@ impl WorkspaceApp {
         else {
             return;
         };
+        // 原生购买面板锚定到当前窗口：不锚定时系统自己挑窗口，
+        // 面板可能被摆到屏幕边缘，确认按钮被裁掉。
+        // 拿不到窗口时传 0，由 `taim-pay` 走不锚定路径。
+        let window_ptr = oxideterm_gpui_platform::native_window::native_window_ptr(window)
+            .as_usize();
         self.payment.operation = Some(PaymentOperation::Purchase);
         self.payment.purchasing_channel_product_id = Some(channel_product_id.clone());
         cx.notify();
@@ -824,7 +829,7 @@ impl WorkspaceApp {
             let client = process_runtime::api_client();
             let handle = process_runtime::spawn(async move {
                 let provider = AppleProvider::new(client, config, vec![offering.clone()]);
-                provider.purchase(&offering).await
+                provider.purchase_in_window(&offering, window_ptr).await
             });
             let result = handle.await;
             let _ = weak.update(cx, |workspace, cx| {
