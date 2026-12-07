@@ -44,31 +44,6 @@ enum VaultGateResolution {
     NeedsUnlock,
 }
 
-/// 云同步未生效的原因。
-///
-/// 只列真正会阻断同步的前置条件：订阅失效、没有加密口令、开关没打开。
-/// 其余情况（后端未挂载、通知通道断开）都属于运行期的抖动，会自己恢复，
-/// 报成「未同步」会让用户以为要重新配置。
-///
-/// 原因用布尔字段而不是枚举：三个条件是「同时成立」的关系，缺的可能
-/// 不止一个，用枚举只能记一条，记不全就等于告诉用户「补上这条就够了」。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::workspace) struct VaultCloudSyncState {
-    /// 缺订阅。
-    pub(in crate::workspace) subscription_required: bool,
-    /// 缺加密口令。
-    pub(in crate::workspace) password_required: bool,
-    /// 开关没打开。
-    pub(in crate::workspace) toggle_off: bool,
-}
-
-impl VaultCloudSyncState {
-    /// 三个条件是否全部成立。
-    pub(in crate::workspace) fn is_active(&self) -> bool {
-        !self.subscription_required && !self.password_required && !self.toggle_off
-    }
-}
-
 /// 构造 vault 客户端。
 ///
 /// 端点 URL 由 [`VaultConfig`] 自持：它只依赖部署档位，不依赖会员登录配置，
@@ -599,27 +574,25 @@ impl super::WorkspaceApp {
             .cloud_sync_enabled(user_id)
     }
 
-    /// 判定云同步当前是否真正生效，并列出缺了哪些条件。
+    /// 判定云同步此刻是否真正生效。
     ///
-    /// 真正上云要三个条件同时成立：订阅有效、用户打开了开关、账号已设置
-    /// 加密口令。少任何一个，数据都留在本机——但界面此前只显示开关的
+    /// 真正上云要三个条件同时成立：订阅有效、账号已设置加密口令、用户
+    /// 打开了开关。少任何一个，数据都留在本机——但界面此前只显示开关的
     /// 勾选状态，用户看不出「勾上了却没在同步」。
     ///
-    /// 三个条件**全部**求值并全部记下来，不在第一个不成立处就返回：三个
-    /// 条件是「同时成立」的关系，只报一条会让用户以为补上那条就够了。
+    /// 三个条件**全部**求值而不是在第一个不成立处就返回：三个条件是「同时
+    /// 成立」的关系，只报一条会让用户以为补上那条就够了。
     ///
     /// 口令条件读的是服务端 vault 状态（是否已初始化）而不是本机解锁态：
     /// 本机没解锁时钥匙串里没有数据密钥，确实同步不了，但它会在解锁后
     /// 自行恢复，报成「未设置口令」是错的。
-    pub(in crate::workspace) fn vault_cloud_sync_state(&self) -> VaultCloudSyncState {
-        VaultCloudSyncState {
-            subscription_required: !self.payment.has_active_subscription(),
-            password_required: !self
+    pub(in crate::workspace) fn vault_cloud_sync_active(&self) -> bool {
+        self.payment.has_active_subscription()
+            && self
                 .vault_gate
                 .status
-                .is_some_and(|status| matches!(status, VaultStatus::Initialized)),
-            toggle_off: !self.vault_cloud_sync_enabled(),
-        }
+                .is_some_and(|status| matches!(status, VaultStatus::Initialized))
+            && self.vault_cloud_sync_enabled()
     }
 
     /// 处理云同步开关的点击。

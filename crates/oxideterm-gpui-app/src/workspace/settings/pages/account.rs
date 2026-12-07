@@ -533,7 +533,7 @@ impl WorkspaceApp {
             } else {
                 "settings_view.account.vault_checking"
             };
-            let mut rows = vec![self.vault_status_row(checking_key, None)];
+            let mut rows = vec![self.vault_notice_row(checking_key)];
             if self.vault_gate.stage == VaultGateStage::Failed {
                 rows.push(self.vault_retry_row(cx));
             }
@@ -543,53 +543,25 @@ impl WorkspaceApp {
         let enabled = matches!(status, e2ee_vault::VaultStatus::Initialized);
         let unlocked = self.vault_gate.stage == VaultGateStage::Unlocked;
 
-        // 徽标只在「已启用」时给：未启用时左侧标签已经写着「端到端加密未启用」，
-        // 再挂一个「已启用」徽标是自相矛盾的两句话。
-        let mut rows = vec![self.vault_status_row(
-            if enabled {
-                "settings_view.account.vault_enabled_label"
-            } else {
-                "settings_view.account.vault_not_enabled_label"
-            },
-            enabled.then(|| {
-                if unlocked {
-                    self.tokens.ui.success
-                } else {
-                    self.tokens.ui.text_muted
-                }
-            }),
-        )];
-        rows.push(self.vault_description_row());
+        // 云同步分组是这张卡的主体：三个条件逐条列出，每条自带入口，
+        // 缺什么就点什么，不必再另起一段解释「为什么没在同步」。
+        let mut rows = vec![self.vault_cloud_sync_group(cx)];
 
-        if !enabled {
-            rows.push(self.vault_action_row(
-                "settings_view.account.vault_set_password",
-                VaultDialog::Setup,
-                cx,
-            ));
-        } else if unlocked {
-            rows.push(self.vault_action_row(
-                "settings_view.account.vault_change_password",
-                VaultDialog::ChangePassword,
-                cx,
-            ));
-            // 通知通道状态只在云同步打开时才有意义：开关关着时通道根本不会
-            // 建立，显示「未连接」会被误读成连接出了问题。
-            if self.vault_cloud_sync_enabled() {
-                rows.push(self.vault_notify_status_row());
-            }
-        } else {
+        // 通知通道状态只在云同步打开时才有意义：开关关着时通道根本不会
+        // 建立，显示「未连接」会被误读成连接出了问题。
+        if enabled && unlocked && self.vault_cloud_sync_enabled() {
+            rows.push(self.vault_notify_status_row());
+        }
+
+        // 本机没有数据密钥时同步跑不起来：解锁入口独立成行——改口令换不出
+        // 数据密钥，这条路只通向「换一个口令」，不通向「解开现有数据」。
+        if enabled && !unlocked {
             rows.push(self.vault_action_row(
                 "settings_view.account.vault_unlock",
                 VaultDialog::Unlock,
                 cx,
             ));
         }
-
-        // 云同步开关独立成行，不随 E2EE 是否启用而出现：它是「把数据上云」
-        // 这一步的入口，隐藏会让用户以为这个能力不存在。点击后的分派
-        // 在 `vault_cloud_sync_row` 内按订阅与门禁状态决定。
-        rows.push(self.vault_cloud_sync_row(cx));
 
         // 「重置保险箱」只在已启用时出现：保险箱没启用时没有可重置的东西，
         // 给一个清空入口只会让人以为点下去有东西会被删。
@@ -603,36 +575,18 @@ impl WorkspaceApp {
         self.settings_card("settings_view.account.vault_section_title", "", rows)
     }
 
-    /// 端到端加密的状态行：左侧标签，右侧状态徽标。
+    /// 加密状态还没查出来时的一行提示。
     ///
-    /// 与账号卡的状态徽标同一形态：徽标是状态指示，不与操作入口同行。
-    ///
-    /// `color` 为 `None` 时不挂徽标：徽标文字恒为「已启用」，没有徽标可挂
-    /// 的状态（未启用、未查到）不能借用这句话。
-    fn vault_status_row(&self, label_key: &str, color: Option<u32>) -> AnyElement {
-        let label = div()
-            .flex_none()
-            .max_w_full()
-            .truncate()
+    /// 只给结论不给徽标：此时既不知道有没有启用，也不知道能不能解锁，
+    /// 挂任何状态徽标都是猜。
+    fn vault_notice_row(&self, label_key: &str) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
             .text_size(px(self.tokens.metrics.ui_text_sm))
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .text_color(rgb(self.tokens.ui.text))
+            .text_color(rgb(self.tokens.ui.text_muted))
             .child(self.i18n.t(label_key).to_string())
-            .into_any_element();
-        let trailing = color.map(|color| {
-            div()
-                .flex_none()
-                .child(self.text_badge(
-                    self.i18n.t("settings_view.account.vault_status_badge").to_string(),
-                    color,
-                ))
-                .into_any_element()
-        });
-        account_action_row_layout(
-            self.tokens.metrics.settings_row_gap,
-            label,
-            trailing.into_iter().collect(),
-        )
+            .into_any_element()
     }
 
     /// 云端变更通知通道的状态行。
@@ -682,24 +636,6 @@ impl WorkspaceApp {
             .child(self.text_badge(badge_text, color))
             .into_any_element();
         account_action_row_layout(self.tokens.metrics.settings_row_gap, label, vec![trailing])
-    }
-
-    /// 端到端加密的说明行。
-    ///
-    /// 说明文字单独一行而不是塞进标题：标题是「端到端加密」，说明要讲的是
-    /// 「口令无法找回」这类用户必须先知道的事。
-    fn vault_description_row(&self) -> AnyElement {
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .text_size(px(self.tokens.metrics.ui_text_xs))
-            .text_color(rgb(self.tokens.ui.text_muted))
-            .child(
-                self.i18n
-                    .t("settings_view.account.vault_set_password_description")
-                    .to_string(),
-            )
-            .into_any_element()
     }
 
     /// 加密状态查询失败后的重试行。
@@ -792,10 +728,126 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 云同步开关行。
+    /// 云同步分组：标题带状态点，下面逐条列出三个条件。
     ///
-    /// 开关与「启用 E2EE」是两个正交的选择：启用 E2EE 只保护本地数据，
-    /// 勾上这个开关才把数据上云。见 `design.md` §4.13。
+    /// 状态点只在这里出现一次：三个条件各缺哪一个，由各自的条目表达。
+    /// 再给每条配一个红点就成了三个红点，用户分不清哪个是总状态。
+    ///
+    /// 状态点与标题文字同一行：点属于这条标题，不属于下面的条目。
+    fn vault_cloud_sync_group(&self, cx: &mut Context<Self>) -> AnyElement {
+        let dot_color = if self.vault_cloud_sync_active() {
+            self.tokens.ui.success
+        } else {
+            self.tokens.ui.error
+        };
+        let title = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(8.0))
+                    .rounded_full()
+                    .bg(rgb(dot_color)),
+            )
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(
+                        self.i18n
+                            .t("settings_view.account.vault_cloud_sync_group_title")
+                            .to_string(),
+                    ),
+            );
+        let hint = div()
+            .text_size(px(self.tokens.metrics.ui_text_xs))
+            .text_color(rgb(self.tokens.ui.text_muted))
+            .child(
+                self.i18n
+                    .t("settings_view.account.vault_cloud_sync_hint")
+                    .to_string(),
+            );
+
+        let conditions = div()
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .children([
+                self.vault_cloud_sync_condition_row(
+                    1,
+                    "settings_view.account.vault_cloud_sync_toggle_label",
+                    self.vault_cloud_sync_toggle_control(cx),
+                ),
+                self.vault_cloud_sync_condition_row(
+                    2,
+                    "settings_view.account.vault_cloud_sync_password_label",
+                    self.vault_cloud_sync_password_control(cx),
+                ),
+                self.vault_cloud_sync_condition_row(
+                    3,
+                    "settings_view.account.vault_cloud_sync_subscription_label",
+                    self.vault_cloud_sync_subscription_control(cx),
+                ),
+            ]);
+
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(title)
+            .child(hint)
+            .child(conditions)
+            .into_any_element()
+    }
+
+    /// 编号条件行：序号 + 条件名 + 该条件的操作入口。
+    ///
+    /// 序号保留：三个条件是同时成立的关系，编号让用户看得出自己缺的是
+    /// 第几条，而不是把三条并排的控件当成三个互不相关的选项。
+    fn vault_cloud_sync_condition_row(
+        &self,
+        index: u32,
+        label_key: &str,
+        control: AnyElement,
+    ) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(self.tokens.metrics.settings_row_gap))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(18.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(index.to_string()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_color(rgb(self.tokens.ui.text))
+                    .child(self.i18n.t(label_key).to_string()),
+            )
+            .child(div().flex_none().child(control))
+            .into_any_element()
+    }
+
+    /// 条件一的操作入口：云同步开关。
     ///
     /// 勾选状态显示为「订阅有效 且 用户此前开了」：订阅失效不是用户做出的
     /// 选择，持久化的「开」要留着（续订后自动恢复就是靠它），但显示成
@@ -803,23 +855,14 @@ impl WorkspaceApp {
     ///
     /// 未订阅时开关可点：置灰的开关点了没有任何反馈，与隐藏无异；
     /// 可点的开关能直接接到订阅付费墙。
-    fn vault_cloud_sync_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let subscribed = self.payment.has_active_subscription();
-        // 显示状态与持久值分开：订阅失效不是用户做出的选择，持久值要留着
-        // （续订后自动恢复为打开靠的就是它），但显示层不能出现「已打开却
-        // 置灰」的自相矛盾组合。
+    fn vault_cloud_sync_toggle_control(&self, cx: &mut Context<Self>) -> AnyElement {
         let shown_enabled = VaultSettings::cloud_sync_shown_enabled(
             self.vault_cloud_sync_enabled(),
-            subscribed,
+            self.payment.has_active_subscription(),
         );
-        let hint_key = if subscribed {
-            "settings_view.account.vault_cloud_sync_hint"
-        } else {
-            "settings_view.account.vault_sync_subscription_required"
-        };
         let mut control = checkbox_with(
             &self.tokens,
-            "settings_view.account.vault_cloud_sync_label".to_owned(),
+            "vault-cloud-sync-toggle",
             String::new(),
             shown_enabled,
             CheckboxOptions {
@@ -834,118 +877,63 @@ impl WorkspaceApp {
                 cx.stop_propagation();
             }),
         );
-        // 页脚落在提示文案下面：状态是对那句话的限定，紧跟在它下面读起来
-        // 才是「说明 + 现状」的两段式，而不是两个并列的标签。
-        self.setting_row_with_footer(
-            "settings_view.account.vault_cloud_sync_label",
-            hint_key,
-            Some(self.vault_cloud_sync_status_row()),
-            control.into_any_element(),
+        control.into_any_element()
+    }
+
+    /// 条件二的操作入口：设置或修改加密口令。
+    ///
+    /// 只分两态：没设口令给「设置口令」，设了给「修改口令」。本机没解锁
+    /// 不另给一档——解锁入口独立成行，改口令这条路换不出数据密钥。
+    fn vault_cloud_sync_password_control(&self, cx: &mut Context<Self>) -> AnyElement {
+        let initialized = self
+            .vault_gate
+            .status
+            .is_some_and(|status| matches!(status, e2ee_vault::VaultStatus::Initialized));
+        let (label_key, dialog) = if initialized {
+            (
+                "settings_view.account.vault_change_password",
+                VaultDialog::ChangePassword,
+            )
+        } else {
+            ("settings_view.account.vault_set_password", VaultDialog::Setup)
+        };
+        self.help_outline_button_with_disabled(
+            self.i18n.t(label_key).to_string(),
+            LucideIcon::Lock,
+            self.vault_gate.pending,
+            move |this, _event, _window, cx| {
+                this.open_vault_dialog(dialog, cx);
+                cx.stop_propagation();
+            },
             cx,
         )
     }
 
-    /// 云同步的真实生效状态。
+    /// 条件三的操作入口：订阅。
     ///
-    /// 单独一块而不是并进开关的勾选状态：勾选只表达「用户打开过开关」，
-    /// 而这一块表达「数据此刻确实在同步」。两者会分开——订阅失效时勾选
-    /// 显示为关闭而数据确实没在同步，混在一处用户只能靠猜。
-    ///
-    /// 缺的条件**逐条列出**而不是只报一条：三个条件是同时成立的关系，
-    /// 只报一条会让用户以为补上那一条就够了，补完发现还是不同步，又要
-    /// 回来找剩下的原因。
-    fn vault_cloud_sync_status_row(&self) -> AnyElement {
-        let state = self.vault_cloud_sync_state();
-        if state.is_active() {
-            return self.vault_cloud_sync_status_line(
+    /// 订阅生效时给一个「订阅中」标签而不是按钮：此时没有可点的动作，
+    /// 给个能点的按钮会让人以为还能改订阅状态。
+    fn vault_cloud_sync_subscription_control(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.payment.has_active_subscription() {
+            return self.text_badge(
+                self.i18n
+                    .t("settings_view.account.vault_cloud_sync_subscribed")
+                    .to_string(),
                 self.tokens.ui.success,
-                "settings_view.account.vault_sync_status_active",
-                None,
             );
         }
-        // 标题只说「没在同步」，具体缺什么由下面逐条说明：标题给结论，
-        // 条目给原因，两者的职责不能混在一句里。
-        let mut children = vec![self.vault_cloud_sync_status_line(
-            self.tokens.ui.error,
-            "settings_view.account.vault_sync_status_inactive",
-            None,
-        )];
-        if state.subscription_required {
-            children.push(self.vault_cloud_sync_status_line(
-                self.tokens.ui.error,
-                "settings_view.account.vault_sync_status_subscription_required",
-                Some("settings_view.account.vault_sync_reason_subscription"),
-            ));
-        }
-        if state.password_required {
-            children.push(self.vault_cloud_sync_status_line(
-                self.tokens.ui.error,
-                "settings_view.account.vault_sync_status_password_required",
-                Some("settings_view.account.vault_sync_reason_password"),
-            ));
-        }
-        if state.toggle_off {
-            children.push(self.vault_cloud_sync_status_line(
-                self.tokens.ui.error,
-                "settings_view.account.vault_sync_status_toggle_off",
-                Some("settings_view.account.vault_sync_reason_toggle"),
-            ));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .children(children)
-            .into_any_element()
-    }
-
-    /// 状态行：圆点 + 文案，可带一条补充说明。
-    ///
-    /// 补充说明排在主文案下面，同属这一条原因：它是「缺什么」的补充，
-    /// 不是新的一级条目，平级排列会把「没在同步」和「缺什么」读成两组
-    /// 并列的事实。
-    fn vault_cloud_sync_status_line(
-        &self,
-        dot_color: u32,
-        text_key: &str,
-        detail_key: Option<&str>,
-    ) -> AnyElement {
-        let text = div()
-            .min_w(px(0.0))
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(self.i18n.t(text_key).to_string()),
-            )
-            .child(
-                detail_key
-                    .map(|key| {
-                        div()
-                            .text_size(px(self.tokens.metrics.ui_text_xs))
-                            .text_color(rgb(self.tokens.ui.text_muted))
-                            .child(self.i18n.t(key).to_string())
-                            .into_any_element()
-                    })
-                    .unwrap_or_else(|| div().into_any_element()),
-            );
-        div()
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(7.0))
-                    .rounded_full()
-                    .bg(rgb(dot_color)),
-            )
-            .child(text)
-            .into_any_element()
+        self.help_outline_button_with_disabled(
+            self.i18n
+                .t("settings_view.account.vault_cloud_sync_subscribe")
+                .to_string(),
+            LucideIcon::Zap,
+            false,
+            |this, _event, _window, cx| {
+                this.open_payment_panel(PaywallProductLine::Subscription, cx);
+                cx.stop_propagation();
+            },
+            cx,
+        )
     }
 
     /// 无额度记录时的一行提示。
