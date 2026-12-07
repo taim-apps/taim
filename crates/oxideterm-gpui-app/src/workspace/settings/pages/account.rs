@@ -19,7 +19,6 @@ use super::*;
 use crate::workspace::member::AccountState;
 use crate::workspace::payment::{PaymentState, PaywallProductLine};
 use crate::workspace::settings::controls::SETTINGS_ROW_LABEL_MIN_WIDTH;
-use crate::workspace::vault::{VaultCloudSyncBlock, VaultCloudSyncState};
 use crate::workspace::vault_gate::{VaultDialog, VaultGateStage};
 use oxideterm_gpui_ui::{CheckboxOptions, checkbox_with};
 use oxideterm_settings::VaultSettings;
@@ -846,35 +845,97 @@ impl WorkspaceApp {
         )
     }
 
-    /// 云同步的真实生效状态行。
+    /// 云同步的真实生效状态。
     ///
-    /// 单独一行而不是并进开关的勾选状态：勾选只表达「用户打开过开关」，
-    /// 而这一行表达「数据此刻确实在同步」。两者会分开——订阅失效时勾选
+    /// 单独一块而不是并进开关的勾选状态：勾选只表达「用户打开过开关」，
+    /// 而这一块表达「数据此刻确实在同步」。两者会分开——订阅失效时勾选
     /// 显示为关闭而数据确实没在同步，混在一处用户只能靠猜。
+    ///
+    /// 缺的条件**逐条列出**而不是只报一条：三个条件是同时成立的关系，
+    /// 只报一条会让用户以为补上那一条就够了，补完发现还是不同步，又要
+    /// 回来找剩下的原因。
     fn vault_cloud_sync_status_row(&self) -> AnyElement {
         let state = self.vault_cloud_sync_state();
-        let (dot_color, text_key) = match state {
-            VaultCloudSyncState::Active => (
+        if state.is_active() {
+            return self.vault_cloud_sync_status_line(
                 self.tokens.ui.success,
                 "settings_view.account.vault_sync_status_active",
-            ),
-            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::SubscriptionRequired) => (
+                None,
+            );
+        }
+        // 标题只说「没在同步」，具体缺什么由下面逐条说明：标题给结论，
+        // 条目给原因，两者的职责不能混在一句里。
+        let mut children = vec![self.vault_cloud_sync_status_line(
+            self.tokens.ui.error,
+            "settings_view.account.vault_sync_status_inactive",
+            None,
+        )];
+        if state.subscription_required {
+            children.push(self.vault_cloud_sync_status_line(
                 self.tokens.ui.error,
                 "settings_view.account.vault_sync_status_subscription_required",
-            ),
-            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::PasswordNotSet) => (
+                Some("settings_view.account.vault_sync_reason_subscription"),
+            ));
+        }
+        if state.password_required {
+            children.push(self.vault_cloud_sync_status_line(
                 self.tokens.ui.error,
                 "settings_view.account.vault_sync_status_password_required",
-            ),
-            VaultCloudSyncState::Blocked(VaultCloudSyncBlock::ToggleOff) => (
+                Some("settings_view.account.vault_sync_reason_password"),
+            ));
+        }
+        if state.toggle_off {
+            children.push(self.vault_cloud_sync_status_line(
                 self.tokens.ui.error,
                 "settings_view.account.vault_sync_status_toggle_off",
-            ),
-        };
+                Some("settings_view.account.vault_sync_reason_toggle"),
+            ));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .children(children)
+            .into_any_element()
+    }
+
+    /// 状态行：圆点 + 文案，可带一条补充说明。
+    ///
+    /// 补充说明排在主文案下面，同属这一条原因：它是「缺什么」的补充，
+    /// 不是新的一级条目，平级排列会把「没在同步」和「缺什么」读成两组
+    /// 并列的事实。
+    fn vault_cloud_sync_status_line(
+        &self,
+        dot_color: u32,
+        text_key: &str,
+        detail_key: Option<&str>,
+    ) -> AnyElement {
+        let text = div()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .text_size(px(self.tokens.metrics.ui_text_xs))
+                    .text_color(rgb(self.tokens.ui.text_muted))
+                    .child(self.i18n.t(text_key).to_string()),
+            )
+            .child(
+                detail_key
+                    .map(|key| {
+                        div()
+                            .text_size(px(self.tokens.metrics.ui_text_xs))
+                            .text_color(rgb(self.tokens.ui.text_muted))
+                            .child(self.i18n.t(key).to_string())
+                            .into_any_element()
+                    })
+                    .unwrap_or_else(|| div().into_any_element()),
+            );
         div()
             .flex()
             .flex_row()
-            .items_center()
+            .items_start()
             .gap(px(6.0))
             .child(
                 div()
@@ -883,13 +944,7 @@ impl WorkspaceApp {
                     .rounded_full()
                     .bg(rgb(dot_color)),
             )
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(self.i18n.t(text_key).to_string()),
-            )
+            .child(text)
             .into_any_element()
     }
 
