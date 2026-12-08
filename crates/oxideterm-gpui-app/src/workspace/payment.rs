@@ -186,6 +186,17 @@ impl PaymentState {
         !account.debt_amount.is_zero()
     }
 
+    /// 清空账号级的余额与额度数据。
+    ///
+    /// 登出与会话失效都要走这里：余额、额度批次、订阅状态都是上一个账号的
+    /// 事实，留在内存里会让登出后的账号页仍显示旧账号的额度，
+    /// 也可能在新账号登录但取数尚未落地时串号。
+    pub(in crate::workspace) fn clear_account_data(&mut self) {
+        self.balances.clear();
+        self.grants.clear();
+        self.subscription_status = None;
+    }
+
     /// 一次性商品（AI 额度包）的可售条目。
     ///
     /// 与订阅分开：一次性商品不是订阅档位，混进周期选择会让用户以为买的是订阅。
@@ -524,9 +535,11 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn stop_payment_listener(&mut self) {
         self.payment_listener_task = None;
         self.payment.listener_running = false;
-        self.payment.balances.clear();
+        // 账号级数据（余额、额度批次、订阅状态）一起清：额度批次是账号级
+        // 数据，留在内存里会让登出后的账号页仍显示上一个账号的额度，
+        // 也会在新账号登录但取数未落地时串号。
+        self.payment.clear_account_data();
         self.payment.catalog.clear();
-        self.payment.subscription_status = None;
         self.payment.subscription_dialog_open = false;
         self.payment.subscription_hovered_period = None;
         self.payment.operation = None;
@@ -998,6 +1011,22 @@ mod tests {
         }
     }
 
+    fn grant(source_type: &str) -> taim_member::BalanceGrantPayload {
+        taim_member::BalanceGrantPayload {
+            id: 1,
+            currency: "CNY".to_owned(),
+            source_type: source_type.to_owned(),
+            product_key: "ai_monthly_100".to_owned(),
+            grant_amount: Decimal::from_str("100").unwrap(),
+            used_amount: Decimal::ZERO,
+            remaining_amount: Decimal::from_str("100").unwrap(),
+            used_percent: Some(0),
+            expires_at: None,
+            status: "ACTIVE".to_owned(),
+            create_time: None,
+        }
+    }
+
     #[test]
     fn a_zero_debt_is_not_a_debt_in_any_scale() {
         // 后端的 `toPlainString` 可能给「0.000000000000」，也可能给「0」：
@@ -1011,6 +1040,36 @@ mod tests {
         // 欠费可能比展示精度更细：只要不是零就存在欠费。
         assert!(PaymentState::has_debt(&account("0.000000000001", "9")));
         assert!(PaymentState::has_debt(&account("1.000000000000", "9")));
+    }
+
+    /// 登出后不得残留上一个账号的额度批次。
+    ///
+    /// 回归测试:额度批次原先只在取数失败时保留旧值,登出路径却只清了余额
+    /// 账户而漏了批次,账号页在未登录态仍显示旧账号的「订阅额度」,
+    /// 新账号登录后、取数尚未落地时也会串号。
+    #[test]
+    fn signing_out_clears_the_account_quota_grants() {
+        let mut state = PaymentState::default();
+        state.balances = vec![account("0", "100")];
+        state.grants = vec![grant("SUBSCRIPTION"), grant("PERMANENT")];
+        state.subscription_status = Some(SubscriptionStatusPayload {
+            active: true,
+            start_at: Some(0),
+            end_at: Some(1),
+        });
+
+        state.clear_account_data();
+
+        assert!(state.balances.is_empty(), "登出后不得残留余额账户");
+        assert!(
+            state.grants.is_empty(),
+            "登出后不得残留额度批次: {:?}",
+            state.grants
+        );
+        assert!(
+            state.subscription_status.is_none(),
+            "登出后不得残留订阅状态"
+        );
     }
 
     #[test]
