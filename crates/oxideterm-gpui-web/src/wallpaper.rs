@@ -95,21 +95,21 @@ fn source(wallpaper: BundledWallpaper) -> ImageSource {
         .get_or_init(|| {
             let (format, bytes): (ImageFormat, &[u8]) = match wallpaper {
                 BundledWallpaper::Ambient => (
-                    ImageFormat::Png,
+                    ImageFormat::Webp,
                     include_bytes!(
-                        "../../oxideterm-gpui-app/resources/backgrounds/oxide-ambient-v1.png"
+                        "../../oxideterm-gpui-app/resources/backgrounds/taim-ambient-v1.webp"
                     ),
                 ),
                 BundledWallpaper::Nocturne => (
                     ImageFormat::Webp,
                     include_bytes!(
-                        "../../oxideterm-gpui-app/resources/backgrounds/oxide-nocturne-v1.webp"
+                        "../../oxideterm-gpui-app/resources/backgrounds/taim-nocturne-v1.webp"
                     ),
                 ),
                 BundledWallpaper::Verdant => (
                     ImageFormat::Webp,
                     include_bytes!(
-                        "../../oxideterm-gpui-app/resources/backgrounds/oxide-verdant-v1.webp"
+                        "../../oxideterm-gpui-app/resources/backgrounds/taim-verdant-v1.webp"
                     ),
                 ),
             };

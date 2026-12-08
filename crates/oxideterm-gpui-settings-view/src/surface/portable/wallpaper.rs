@@ -70,11 +70,8 @@ pub(super) fn card(
     let builtins = BundledWallpaper::ALL.into_iter().map(|b| WallpaperTile {
         id: WallpaperId::Bundled(b),
         name: b.filename().into(),
-        format_key: if b == BundledWallpaper::Ambient {
-            "settings_view.terminal.bg_format_png"
-        } else {
-            "settings_view.terminal.bg_format_webp"
-        },
+        // 三张内置壁纸统一是 WebP。
+        format_key: "settings_view.terminal.bg_format_webp",
         thumbnail: (sources.source)(b),
     });
     let thumbnails = builtins

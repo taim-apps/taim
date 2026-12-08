@@ -15,9 +15,9 @@ impl BundledWallpaper {
     pub const ALL: [Self; 3] = [Self::Ambient, Self::Nocturne, Self::Verdant];
     pub fn filename(self) -> &'static str {
         match self {
-            Self::Ambient => "oxide-ambient-v1.png",
-            Self::Nocturne => "oxide-nocturne-v1.webp",
-            Self::Verdant => "oxide-verdant-v1.webp",
+            Self::Ambient => "taim-ambient-v1.webp",
+            Self::Nocturne => "taim-nocturne-v1.webp",
+            Self::Verdant => "taim-verdant-v1.webp",
         }
     }
     pub fn selected(settings: &TerminalSettings) -> Option<Self> {
@@ -370,7 +370,7 @@ mod tests {
         settings.sftp.sidebar_session_fraction = 0.6;
         settings.sftp.conflict_action = ConflictAction::Rename;
         let secret = "synthetic-private-marker";
-        settings.terminal.background_image = Some(format!("/home/{secret}/oxide-ambient-v1.png"));
+        settings.terminal.background_image = Some(format!("/home/{secret}/taim-ambient-v1.webp"));
         let unbundled =
             serde_json::to_string(&BrowserPreferences::capture(&settings, Map::new())).unwrap();
         assert!(!unbundled.contains(secret));
@@ -387,7 +387,7 @@ mod tests {
             .unwrap()
             .apply(&mut reloaded);
         assert_eq!(reloaded.terminal.background_image.as_deref(), Some(key));
-        settings.terminal.background_image = Some("oxide-verdant-v1.webp".into());
+        settings.terminal.background_image = Some("taim-verdant-v1.webp".into());
         settings.terminal.background_enabled = false;
         settings.terminal.background_opacity = 0.41;
         settings.terminal.background_scope = BackgroundScope::Content;
@@ -425,7 +425,7 @@ mod tests {
         assert_eq!(restored.terminal.font_size, 19);
         assert_eq!(
             restored.terminal.background_image.as_deref(),
-            Some("oxide-verdant-v1.webp")
+            Some("taim-verdant-v1.webp")
         );
         assert!(!restored.terminal.background_enabled);
         assert_eq!(restored.terminal.background_opacity, 0.41);

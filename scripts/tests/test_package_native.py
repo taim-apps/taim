@@ -517,7 +517,7 @@ class ReleaseDocumentTests(unittest.TestCase):
             background_license = (
                 destination / "BACKGROUND-ASSETS-LICENSE.md"
             ).read_text(encoding="utf-8")
-            self.assertIn("oxide-nocturne-v1.webp", background_license)
+            self.assertIn("taim-nocturne-v1.webp", background_license)
             self.assertIn("CC-BY-4.0", background_license)
             self.assertIn("does not grant rights", background_license)
             self.assertGreater(
