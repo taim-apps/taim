@@ -728,40 +728,33 @@ impl WorkspaceApp {
             .into_any_element()
     }
 
-    /// 云同步分组：标题带状态点，下面逐条列出三个条件。
-    ///
-    /// 状态点只在这里出现一次：三个条件各缺哪一个，由各自的条目表达。
-    /// 再给每条配一个红点就成了三个红点，用户分不清哪个是总状态。
-    ///
-    /// 状态点与标题文字同一行：点属于这条标题，不属于下面的条目。
+    /// 云同步分组：标题右侧显示与账号状态一致的状态徽标，下面逐条列出三个条件。
     fn vault_cloud_sync_group(&self, cx: &mut Context<Self>) -> AnyElement {
-        let dot_color = if self.vault_cloud_sync_active() {
-            self.tokens.ui.success
-        } else {
-            self.tokens.ui.error
-        };
+        let sync_active = self.vault_cloud_sync_active();
         let title = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(self.tokens.metrics.settings_row_gap))
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(self.tokens.ui.text))
             .child(
-                div()
-                    .flex_none()
-                    .size(px(8.0))
-                    .rounded_full()
-                    .bg(rgb(dot_color)),
+                self.i18n
+                    .t("settings_view.account.vault_cloud_sync_group_title")
+                    .to_string(),
             )
-            .child(
-                div()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(
-                        self.i18n
-                            .t("settings_view.account.vault_cloud_sync_group_title")
-                            .to_string(),
-                    ),
+            .into_any_element();
+        let status = self
+            .text_badge(
+                self.i18n
+                    .t(if sync_active {
+                        "settings_view.account.vault_notify_connected"
+                    } else {
+                        "settings_view.account.vault_notify_disconnected"
+                    })
+                    .to_string(),
+                if sync_active {
+                    self.tokens.ui.success
+                } else {
+                    self.tokens.ui.error
+                },
             );
         let hint = div()
             .text_size(px(self.tokens.metrics.ui_text_xs))
@@ -800,22 +793,29 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(title)
+            .child(account_action_row_layout(
+                self.tokens.metrics.settings_row_gap,
+                title,
+                vec![status],
+            ))
             .child(hint)
             .child(conditions)
             .into_any_element()
     }
 
-    /// 编号条件行：序号 + 条件名 + 该条件的操作入口。
-    ///
-    /// 序号保留：三个条件是同时成立的关系，编号让用户看得出自己缺的是
-    /// 第几条，而不是把三条并排的控件当成三个互不相关的选项。
+    /// 编号条件行：带句点的序号、条件名与该条件的操作入口。
     fn vault_cloud_sync_condition_row(
         &self,
         index: u32,
         label_key: &str,
         control: AnyElement,
     ) -> AnyElement {
+        let label = div()
+            .flex_1()
+            .min_w(px(0.0))
+            .text_size(px(self.tokens.metrics.ui_text_sm))
+            .text_color(rgb(self.tokens.ui.text))
+            .child(format!("{index}. {}", self.i18n.t(label_key)));
         div()
             .w_full()
             .min_w(px(0.0))
@@ -823,26 +823,7 @@ impl WorkspaceApp {
             .flex_row()
             .items_center()
             .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(18.0))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(self.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(self.tokens.ui.text_muted))
-                    .child(index.to_string()),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
-                    .text_color(rgb(self.tokens.ui.text))
-                    .child(self.i18n.t(label_key).to_string()),
-            )
+            .child(label)
             .child(div().flex_none().child(control))
             .into_any_element()
     }
