@@ -206,7 +206,7 @@ mod tests {
     fn bundled_cli_finds_its_own_application_before_path() {
         assert_eq!(
             bundled_native_binary(Path::new(
-                "/custom/Taim.app/Contents/Resources/cli-bin/aarch64-apple-darwin/taim"
+                "/custom/Taim.app/Contents/Resources/cli-bin/taim"
             )),
             Some(PathBuf::from("/custom/Taim.app/Contents/MacOS/taim-native"))
         );

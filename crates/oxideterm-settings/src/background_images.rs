@@ -102,6 +102,29 @@ pub fn ensure_bundled_background_image(
     }
 }
 
+/// Removes a bundled background that a newer build replaced with a different file.
+///
+/// Bundled assets are installed under their own file name, so renaming one
+/// leaves the previous copy behind in the gallery forever. The old file is
+/// no longer protected as bundled, which would leave users with a stale
+/// duplicate they can neither recognise nor explain.
+pub fn remove_superseded_bundled_background(
+    settings_path: &Path,
+    file_name: &str,
+) -> Result<()> {
+    let directory = background_images_directory(settings_path);
+    let destination = directory.join(file_name);
+    if !destination.is_file() {
+        return Ok(());
+    }
+    fs::remove_file(&destination).with_context(|| {
+        format!(
+            "failed to remove superseded bundled background image {}",
+            destination.display()
+        )
+    })
+}
+
 /// Returns whether an existing image is owned by the managed gallery.
 pub fn is_managed_background_image(settings_path: &Path, image_path: &Path) -> bool {
     let directory = background_images_directory(settings_path);
@@ -412,13 +435,13 @@ mod tests {
 
         let installed = ensure_bundled_background_image(
             &settings_path,
-            "taim-ambient-v1.png",
+            "taim-ambient-v1.webp",
             b"bundled image",
         )
         .expect("install bundled background");
         let repeated = ensure_bundled_background_image(
             &settings_path,
-            "taim-ambient-v1.png",
+            "taim-ambient-v1.webp",
             b"replacement image",
         )
         .expect("reuse bundled background");
@@ -426,12 +449,34 @@ mod tests {
         assert_eq!(installed, repeated);
         assert_eq!(
             installed,
-            background_images_directory(&settings_path).join("taim-ambient-v1.png")
+            background_images_directory(&settings_path).join("taim-ambient-v1.webp")
         );
         assert_eq!(
             fs::read(installed).expect("installed bytes"),
             b"bundled image"
         );
+    }
+
+    #[test]
+    fn superseded_bundled_background_is_removed_from_the_gallery() {
+        let temporary = tempfile::tempdir().expect("temporary directory");
+        let settings_path = temporary.path().join("profile/settings.json");
+
+        let installed = ensure_bundled_background_image(
+            &settings_path,
+            "taim-ambient-v1.png",
+            b"old bundled image",
+        )
+        .expect("install old bundled background");
+        assert!(installed.is_file());
+
+        remove_superseded_bundled_background(&settings_path, "taim-ambient-v1.png")
+            .expect("remove superseded bundled background");
+        assert!(!installed.exists());
+
+        // 重复清理不得报错，图库里没有该文件时是正常状态。
+        remove_superseded_bundled_background(&settings_path, "taim-ambient-v1.png")
+            .expect("repeat removal is a no-op");
     }
 
     #[test]

@@ -8,12 +8,16 @@ struct BundledWorkspaceBackground {
 }
 
 // Bundled gallery assets are installed on startup and protected from user deletion.
+// 三张图统一用 WebP：PNG 版 taim-ambient-v1 有 1.78MB，WebP 同尺寸同画质
+// 只要 0.06MB（PSNR 43dB，视觉无损）。解码走
+// oxideterm_background_media::decode_poster，其 WebP 分支与另两张既有图
+// 走的是同一条路径。
 const BUNDLED_WORKSPACE_BACKGROUNDS: &[BundledWorkspaceBackground] = &[
     BundledWorkspaceBackground {
-        file_name: "taim-ambient-v1.png",
+        file_name: "taim-ambient-v1.webp",
         bytes: include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/resources/backgrounds/taim-ambient-v1.png"
+            "/resources/backgrounds/taim-ambient-v1.webp"
         )),
     },
     BundledWorkspaceBackground {
@@ -38,6 +42,8 @@ pub(in crate::workspace) fn ensure_bundled_workspace_backgrounds(
     for background in BUNDLED_WORKSPACE_BACKGROUNDS {
         ensure_bundled_background_image(settings_path, background.file_name, background.bytes)?;
     }
+    // ambient 早期是 PNG，改为 WebP 后旧副本会留在图库里成为无法辨认的重复项。
+    remove_superseded_bundled_background(settings_path, "taim-ambient-v1.png")?;
     Ok(())
 }
 

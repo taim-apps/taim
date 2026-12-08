@@ -377,12 +377,24 @@ mod cli_companion_tests {
         std::fs::create_dir_all(&arch_dir).unwrap();
         std::fs::write(arch_dir.join(&binary_name), b"cli").unwrap();
 
-        // 归档里的 CLI 位于 cli-bin/<arch>/taim；fat 中间产物已随打包流程移除，
-        // 因此按目录扫描的兜底分支必须能找到随包分发的单架构 CLI。
+        // 按目录扫描的兜底分支必须能找到按架构分目录的 CLI。
         assert_eq!(
             find_first_cli_binary_in_dir(&temp_dir, &binary_name),
             Some(arch_dir.join(&binary_name))
         );
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[test]
+    pub fn bundled_cli_lookup_ignores_the_direct_universal_binary() {
+        let temp_dir = temp_test_dir("bundled-universal");
+        let binary_name = cli_binary_name();
+        std::fs::write(temp_dir.join(&binary_name), b"universal-cli").unwrap();
+
+        // App Store 归档把 CLI 合成单个 universal 二进制放在 cli-bin/ 下，
+        // 这样 thinning 才能按用户架构裁剪；目录扫描的兜底分支只看子目录，
+        // 不该把直接躺在 cli-bin/ 下的文件当成按架构分发的 CLI。
+        assert_eq!(find_first_cli_binary_in_dir(&temp_dir, &binary_name), None);
         let _ = std::fs::remove_dir_all(temp_dir);
     }
 

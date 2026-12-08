@@ -214,6 +214,7 @@ use oxideterm_settings::{
     HighlightRule, HighlightRuleMatchScope, HighlightRuleRenderMode, Language, PersistedSettings,
     SettingsStore, TerminalBellStyle as SettingsTerminalBellStyle, background_images_directory,
     default_settings_path, ensure_bundled_background_image, list_background_images,
+    remove_superseded_bundled_background,
 };
 use oxideterm_sftp::{
     BackgroundTransferState, LazyProgressStore, ProgressStore, SftpTransferManager,
