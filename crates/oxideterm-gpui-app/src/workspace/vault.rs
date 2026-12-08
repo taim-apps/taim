@@ -176,6 +176,28 @@ pub(in crate::workspace) fn subscription_reaction(
     }
 }
 
+/// 判定云同步的前提条件是否齐备。
+///
+/// 三个条件是「同时成立」的关系：订阅有效、账号已设置加密口令、本机
+/// 已解锁。少任何一个，数据都留在本机。
+///
+/// 三个条件**全部**求值而不是在第一个不成立处就返回：只报一条会让用户
+/// 以为补上那条就够了。
+///
+/// 口令条件读的是服务端 vault 状态（是否已初始化）而不是本机解锁态：
+/// 本机没解锁时钥匙串里没有数据密钥，确实同步不了，但它会在解锁后
+/// 自行恢复，报成「未设置口令」是错的。
+///
+/// 提成纯函数是为了能真正测到「哪种组合齐备」，而不是只能验证构造器
+/// 赋值回读。
+pub(in crate::workspace) fn cloud_sync_prerequisites_met(
+    subscribed: bool,
+    vault_initialized: bool,
+    unlocked: bool,
+) -> bool {
+    subscribed && vault_initialized && unlocked
+}
+
 impl super::WorkspaceApp {
     /// 取走加密口令输入框当前的值。
     ///
@@ -423,16 +445,7 @@ impl super::WorkspaceApp {
                         workspace.vault_gate.vault_version = response.vault_version;
                         let keychain = VaultKeychain::new();
                         workspace.vault_gate.stage = match resolve_gate(status, &keychain, user_id) {
-                            VaultGateResolution::Ready => {
-                                // 钥匙串里有数据密钥：直接进应用并挂上 vault
-                                // 后端。这一条是冷启动的主要入口，不能只放行
-                                // 而不接线——不接线的后果是数据仍走整文件加密，
-                                // 统一加密等于没生效。
-                                if let Ok(Some(key)) = keychain.load_encryption_key(user_id) {
-                                    workspace.activate_vault(&key, cx);
-                                }
-                                VaultGateStage::Unlocked
-                            }
+                            VaultGateResolution::Ready => VaultGateStage::Unlocked,
                             VaultGateResolution::NeedsSetup => {
                                 // 该账号已经明确表示过不要再被问：直接放行，
                                 // 不弹设置提示。用户在设置页仍可主动启用。
@@ -444,6 +457,12 @@ impl super::WorkspaceApp {
                             }
                             VaultGateResolution::NeedsUnlock => VaultGateStage::RequireUnlock,
                         };
+                        // 恢复同步会检查解锁状态，必须先完成门禁赋值再挂载后端。
+                        if workspace.vault_gate.stage == VaultGateStage::Unlocked {
+                            if let Ok(Some(key)) = keychain.load_encryption_key(user_id) {
+                                workspace.activate_vault(&key, cx);
+                            }
+                        }
                     }
                     Err(error) => {
                         workspace.vault_gate.stage = stage_for_error(&error);
@@ -582,73 +601,59 @@ impl super::WorkspaceApp {
     ///
     /// 三个条件**全部**求值而不是在第一个不成立处就返回：三个条件是「同时
     /// 成立」的关系，只报一条会让用户以为补上那条就够了。
-    ///
-    /// 口令条件读的是服务端 vault 状态（是否已初始化）而不是本机解锁态：
-    /// 本机没解锁时钥匙串里没有数据密钥，确实同步不了，但它会在解锁后
-    /// 自行恢复，报成「未设置口令」是错的。
     pub(in crate::workspace) fn vault_cloud_sync_active(&self) -> bool {
-        self.payment.has_active_subscription()
-            && self
-                .vault_gate
-                .status
-                .is_some_and(|status| matches!(status, VaultStatus::Initialized))
-            && self.vault_cloud_sync_enabled()
+        self.vault_cloud_sync_ready() && self.vault_cloud_sync_enabled()
     }
 
     /// 处理云同步开关的点击。
     ///
-    /// 分派按三个维度：有没有订阅、E2EE 启用没有、本机解锁没有。
-    /// 「已启用」与「已解锁」是两个独立维度：前者看服务端有没有凭据行，
-    /// 后者看本机钥匙串有没有数据密钥，缺数据密钥时无法同步。
+    /// 顺序是「先勾上，再引导」：开关是用户自己做的一个选择，订阅与加密
+    /// 口令只是它生效的前提条件。三件事是三件不同的事，用户勾了开关就是
+    /// 勾了，不该因为前提没就绪就当用户没勾过——那样用户会以为刚才那下
+    /// 没点上，只能再点一次。
+    ///
+    /// 因此这里先把意图记下来并落盘，再按缺什么引导：缺订阅弹付费墙，
+    /// 缺口令弹设置口令对话框，本机没数据密钥弹解锁对话框。
     ///
     /// 未订阅时弹付费墙而不是拒绝：云同步是 Pro 权益，把转化路径接在
     /// 用户表达意图的那一刻，比让用户自己找到订阅入口更直接。
     pub(in crate::workspace) fn handle_vault_cloud_sync_click(&mut self, cx: &mut gpui::Context<Self>) {
+        // 关掉是纯粹的关闭：没有任何前提要补，直接落盘并停掉与云端的交互。
+        if self.vault_cloud_sync_enabled() {
+            self.set_vault_cloud_sync_enabled(false, cx);
+            return;
+        }
+        // 勾上：先把用户的选择记下来。这一步必须先做完——它是用户表达
+        // 的意思，后面的引导只是补前提。
+        self.set_vault_cloud_sync_enabled(true, cx);
+
         if !self.payment.has_active_subscription() {
             self.open_payment_panel(PaywallProductLine::Subscription, cx);
             return;
         }
-        let enabled = self
+        let initialized = self
             .vault_gate
             .status
             .is_some_and(|status| matches!(status, VaultStatus::Initialized));
-        if !enabled {
+        if !initialized {
             // 还没设口令就先去设：口令对话框的输入框依赖设置页可见才能
             // 接收键盘与输入法输入，这里从设置页上下文打开，输入是可用的。
             //
-            // 记下这次意图：用户是从云同步开关走过来的，设完口令就该把
-            // 开关勾上并做首次同步，而不是让用户再点一次。
-            self.vault_gate.enable_cloud_sync_after_setup = true;
+            // 「勾上」的意图在点开关时就记下了：口令补齐后兑现成真的在
+            // 同步，不需要另存一个待办标记。
             self.open_vault_dialog(VaultDialog::Setup, cx);
             return;
         }
         if self.vault_gate.stage != VaultGateStage::Unlocked {
             self.open_vault_dialog(VaultDialog::Unlock, cx);
-            return;
         }
-        self.toggle_vault_cloud_sync(cx);
-    }
-
-    /// 开关该账号的云端同步。
-    ///
-    /// 开关是持久设置：关掉之后下次启动不再上传也不能重新上云——用户的
-    /// 这个决定必须跨会话生效。
-    ///
-    /// 打开时立刻同步一次：用户刚表达「我要上云」，不该等他重启应用。
-    pub(in crate::workspace) fn toggle_vault_cloud_sync(&mut self, cx: &mut gpui::Context<Self>) {
-        self.set_vault_cloud_sync_enabled(!self.vault_cloud_sync_enabled(), cx);
-    }
-
-    /// 打开云同步开关并做首次同步。
-    ///
-    /// 与 `toggle` 分开是因为「打开」有两条来路（用户点开关、设完口令后
-    /// 自动勾上），而「关闭」只有一条。两条来路共用同一个落盘与启动
-    /// 流程，避免自动勾上时漏掉首次同步或通知通道。
-    pub(in crate::workspace) fn enable_vault_cloud_sync(&mut self, cx: &mut gpui::Context<Self>) {
-        self.set_vault_cloud_sync_enabled(true, cx);
     }
 
     /// 把云同步开关置成指定状态。
+    ///
+    /// 落盘与「实际开始上云」是两步：意图先记下来，能不能同步另判。
+    /// 前提条件没就绪时只记意图，不发起同步——服务端会拒写，提前上传
+    /// 只会得到一串无意义的失败。
     fn set_vault_cloud_sync_enabled(&mut self, enabled: bool, cx: &mut gpui::Context<Self>) {
         let Some(user_id) = self.vault_user_id() else {
             return;
@@ -663,14 +668,47 @@ impl super::WorkspaceApp {
             eprintln!("failed to persist the vault cloud sync preference: {error}");
         }
         if enabled {
-            self.start_vault_sync_now(cx);
-            self.start_vault_notify(cx);
+            self.resume_vault_cloud_sync_if_intended(cx);
         } else {
             // 关掉开关的语义是「不与云端有任何交互」：通知连接与探测都必须
             // 停掉，否则关掉之后连接会被重连重新拉起来。
             self.stop_vault_notify();
         }
         cx.notify();
+    }
+
+    /// 云同步的前提条件是否齐备。
+    ///
+    /// 订阅与本机数据密钥缺一不可：服务端只认订阅，本机没有数据密钥就
+    /// 解不开自己的记录。两者齐了才是「勾上就真的在同步」。
+    pub(in crate::workspace) fn vault_cloud_sync_ready(&self) -> bool {
+        cloud_sync_prerequisites_met(
+            self.payment.has_active_subscription(),
+            self.vault_gate
+                .status
+                .is_some_and(|status| matches!(status, VaultStatus::Initialized)),
+            self.vault_gate.stage == VaultGateStage::Unlocked,
+        )
+    }
+
+    /// 前提补齐后把「勾上」这个意图兑现成真的在同步。
+    ///
+    /// 用户可以先勾开关、再补订阅或口令；补完的那一刻意图就该落地，
+    /// 不该让用户再点一次开关，也不会因为他勾得早就丢掉这个选择。
+    ///
+    /// 意图没勾上时不做什么：用户没勾就不该替他上云。
+    pub(in crate::workspace) fn resume_vault_cloud_sync_if_intended(
+        &mut self,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        if !self.vault_cloud_sync_enabled() {
+            return;
+        }
+        if !self.vault_cloud_sync_ready() {
+            return;
+        }
+        self.start_vault_sync_now(cx);
+        self.start_vault_notify(cx);
     }
 
     /// 立刻做一次云端同步。
@@ -680,6 +718,9 @@ impl super::WorkspaceApp {
     /// 同步进行中时只记「期间有新触发」，不并发跑第二次：两次同步会拿同一
     /// 份 `vault_version` 写，后写的必然版本冲突。
     pub(in crate::workspace) fn start_vault_sync_now(&mut self, cx: &mut gpui::Context<Self>) {
+        if !self.vault_cloud_sync_active() {
+            return;
+        }
         if self.vault_sync_task.is_some() {
             self.vault_sync_pending = true;
             return;
@@ -834,11 +875,10 @@ impl super::WorkspaceApp {
                 return;
             }
         }
+        // 订阅补齐后把用户此前勾上的同步意图兑现成真的在同步。
         // 续订后把通知通道重新拉起来：之前失效期间停掉了，不重拉
         // 跨设备变更就再也收不到。
-        if self.vault_cloud_sync_enabled() {
-            self.start_vault_notify(cx);
-        }
+        self.resume_vault_cloud_sync_if_intended(cx);
     }
 
     /// 清掉当前账号门禁的「下次不再弹」标记。
@@ -1094,18 +1134,10 @@ impl super::WorkspaceApp {
                         // 对话框与门禁遮罩共用同一批口令输入框，成功后必须
                         // 关掉它，否则用户还停在一个已经完成的表单上。
                         workspace.close_vault_dialog(cx);
-                        // 用户是从云同步开关走到这一步的：设完口令就把开关
-                        // 勾上并做首次同步，不让他再点一次。
-                        if std::mem::take(&mut workspace.vault_gate.enable_cloud_sync_after_setup) {
-                            workspace.enable_vault_cloud_sync(cx);
-                        }
                         workspace.activate_vault(&unlocked.encryption_key, cx);
                     }
                     Err(error) => {
                         workspace.vault_gate.stage = stage_for_error(&error);
-                        // 设口令失败就没有可同步的凭据：这个待办意图作废，
-                        // 否则下一次无关的设口令动作会替用户打开开关。
-                        workspace.vault_gate.enable_cloud_sync_after_setup = false;
                         workspace.vault_gate.note_operation_failure();
                     }
                 }
@@ -1663,12 +1695,8 @@ impl super::WorkspaceApp {
             // 会重试，幂等按 `record_id` 判定。
             eprintln!("failed to migrate the local data into the vault: {error}");
         }
-        // 云同步是独立于「启用 E2EE」的一个开关：用户没主动开就不上云
-        // （见 `taim-doc/鉴权和用户数据加密/端到端加密/design.md` §4.13）。
-        if self.vault_cloud_sync_enabled() {
-            self.start_vault_sync(backend, cx);
-            self.start_vault_notify(cx);
-        }
+        // 后端挂载完成后再兑现同步选择，避免口令就绪但订阅未生效时上云。
+        self.resume_vault_cloud_sync_if_intended(cx);
     }
 
     /// 起后台任务做一次云端同步。
@@ -2061,6 +2089,81 @@ mod tests {
                 "没勾「下次不再弹」就取消时不得写标记"
             );
         });
+    }
+
+    /// 点云同步开关时，先把用户的选择记下来，再引导补前提。
+    ///
+    /// 开关是用户自己做的一个选择，订阅与加密口令只是它生效的前提：
+    /// 三件事是三件不同的事。用户勾了开关就是勾了，不该因为前提没就绪
+    /// 就当用户没勾过——那样用户会以为刚才那下没点上，只能再点一次。
+    ///
+    /// 这条用例走「已订阅但还没设口令」这条路：引导是弹设置口令对话框，
+    /// 不发网络请求，结果可断言。
+    #[gpui::test]
+    fn clicking_the_cloud_sync_toggle_records_the_intent_before_guiding(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let Some(_) = vault_gate_fixture_dir(cx) else {
+            return;
+        };
+        let (workspace, cx) = vault_gate_workspace(cx);
+        workspace.update(cx, |workspace, cx| {
+            let user_id = 4242i64;
+            workspace.vault_gate.user_id = Some(user_id);
+            // 已订阅：这样分派会落到「还没设口令」那一档，而不是付费墙。
+            workspace.payment.subscription_status = Some(taim_member::SubscriptionStatusPayload {
+                active: true,
+                start_at: None,
+                end_at: None,
+            });
+            // 服务端还没初始化 vault：口令这一档缺了，正是要引导的那一档。
+            workspace.vault_gate.status = Some(e2ee_vault::VaultStatus::NotInitialized);
+            workspace.vault_gate.stage = VaultGateStage::RequireSetup;
+
+            workspace.handle_vault_cloud_sync_click(cx);
+
+            // 用户的选择必须已经记下来了：这是这次点击真正完成的事。
+            assert!(
+                workspace
+                    .settings_store
+                    .settings()
+                    .vault
+                    .cloud_sync_enabled(user_id),
+                "点开关必须先把用户的选择记下来,不能因为前提没就绪就当用户没勾过"
+            );
+            // 引导照旧要给：勾上不等于已经是 Pro 权益，也不等于已设口令。
+            assert_eq!(
+                workspace.vault_gate.dialog,
+                Some(VaultDialog::Setup),
+                "缺口令时仍要引导用户去设口令"
+            );
+        });
+    }
+
+    /// 前提没就绪时不得发起同步。
+    ///
+    /// 服务端会拒写没有订阅资格的上传，提前同步只会得到一串无意义的失败，
+    /// 还可能反复推通知。同步必须等前提齐了再由兑现那一步发起。
+    ///
+    /// 三条数据线各自都会让同步不成立，缺哪条都一样：只测其中一条会
+    /// 漏掉「另外两条各自单独缺失也照样能同步」的错误实现。
+    #[test]
+    fn the_sync_needs_every_prerequisite_to_start() {
+        // 三条线同时成立才同步。表里的每一行都只缺一条，用完整组合做对照。
+        let cases = [
+            (false, true, true, false, "没订阅"),
+            (true, false, true, false, "没设口令"),
+            (true, true, false, false, "本机没解锁"),
+            (false, false, false, false, "三条全缺"),
+            (true, true, true, true, "三条齐备"),
+        ];
+        for (subscribed, initialized, unlocked, expected, case) in cases {
+            assert_eq!(
+                cloud_sync_prerequisites_met(subscribed, initialized, unlocked),
+                expected,
+                "{case} 这一档的判定不对"
+            );
+        }
     }
 
     /// 勾了「下次不再弹」并取消：要记住，且只记这一个账号。

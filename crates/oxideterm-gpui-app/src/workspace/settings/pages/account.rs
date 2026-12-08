@@ -830,17 +830,15 @@ impl WorkspaceApp {
 
     /// 条件一的操作入口：云同步开关。
     ///
-    /// 勾选状态显示为「订阅有效 且 用户此前开了」：订阅失效不是用户做出的
-    /// 选择，持久化的「开」要留着（续订后自动恢复就是靠它），但显示成
-    /// 「打开」会与置灰状态自相矛盾。
+    /// 勾选状态显示的就是用户自己的选择：开关是用户的一个选项，订阅与
+    /// 加密口令只是它生效的前提。前提没就绪时引导用户去补，而不是把用户
+    /// 已经表达的意图显示成没选——那样用户会以为自己刚才没点上。
     ///
     /// 未订阅时开关可点：置灰的开关点了没有任何反馈，与隐藏无异；
     /// 可点的开关能直接接到订阅付费墙。
     fn vault_cloud_sync_toggle_control(&self, cx: &mut Context<Self>) -> AnyElement {
-        let shown_enabled = VaultSettings::cloud_sync_shown_enabled(
-            self.vault_cloud_sync_enabled(),
-            self.payment.has_active_subscription(),
-        );
+        let shown_enabled =
+            VaultSettings::cloud_sync_shown_enabled(self.vault_cloud_sync_enabled());
         let mut control = checkbox_with(
             &self.tokens,
             "vault-cloud-sync-toggle",

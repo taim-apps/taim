@@ -381,14 +381,17 @@ impl VaultSettings {
 
     /// 帐号页云同步开关的**显示**状态。
     ///
-    /// 与持久值分开：持久值记的是用户意图，订阅失效不是用户做出的选择，
-    /// 因此不清它（续订后自动恢复为打开靠的就是它）。但显示层必须把
-    /// 「已打开且置灰」的自相矛盾组合消掉——订阅失效时显示为关闭。
+    /// 就是用户意图本身。开关是用户自己做的一个选择，订阅与口令只是它
+    /// 生效的前提条件：前提没就绪时引导用户补上，而不是把用户已经表达的
+    /// 选择显示成没选。
     ///
-    /// 同步触发与通知通道的前置检查仍读 `cloud_sync_enabled`：同步是
-    /// 「失败后重试」，失效期间留着即可，续订后自然恢复。
-    pub fn cloud_sync_shown_enabled(persisted_enabled: bool, subscribed: bool) -> bool {
-        subscribed && persisted_enabled
+    /// 订阅失效也不清持久值：失效不是用户做出的选择，续订后自动恢复为
+    /// 打开靠的就是它。
+    ///
+    /// 同步触发与通知通道的前置检查读 `cloud_sync_enabled` 并各自另判
+    /// 前提条件：意图归意图，能不能同步是另一回事。
+    pub fn cloud_sync_shown_enabled(persisted_enabled: bool) -> bool {
+        persisted_enabled
     }
 
     /// 开关该账号的云端同步。
@@ -925,45 +928,42 @@ mod misc_tests {
     }
 
     #[test]
-    fn the_cloud_sync_switch_shows_off_while_the_subscription_is_lapsed() {
-        // 订阅失效后开关不能显示为"打开却置灰":那是自相矛盾的一组状态。
-        // 持久值仍留着——续订后自动恢复为打开靠的就是它。
+    fn the_cloud_sync_switch_shows_the_users_intent() {
+        // 勾选状态就是用户自己做过的选择:前提条件没就绪时引导用户补上,
+        // 而不是把用户已经表达的意图显示成没选。
         let mut settings = PersistedSettings::default();
         settings.vault.set_cloud_sync_enabled(42, true);
 
         assert!(
-            !VaultSettings::cloud_sync_shown_enabled(settings.vault.cloud_sync_enabled(42), false),
-            "订阅失效时必须显示为关闭"
+            VaultSettings::cloud_sync_shown_enabled(settings.vault.cloud_sync_enabled(42)),
+            "用户勾上后必须显示为勾上"
         );
-        assert!(
-            settings.vault.cloud_sync_enabled(42),
-            "订阅失效不得清掉持久值,否则续订后要用户手动重开"
-        );
-    }
-
-    #[test]
-    fn the_cloud_sync_switch_returns_to_on_after_the_subscription_is_restored() {
-        // 续订后显示必须自动恢复为打开:持久值没被清,续订时不该要求用户
-        // 再点一次开关。
-        let mut settings = PersistedSettings::default();
-        settings.vault.set_cloud_sync_enabled(42, true);
-
-        assert!(VaultSettings::cloud_sync_shown_enabled(
-            settings.vault.cloud_sync_enabled(42),
-            true
-        ));
     }
 
     #[test]
     fn the_cloud_sync_switch_stays_off_when_the_user_never_enabled_it() {
-        // 没开过的账号订阅生效后仍然显示为关闭:订阅给的是使用权,
+        // 没开过的账号即使订阅生效也仍然显示为关闭:订阅给的是使用权,
         // 不是替用户做出"把数据上云"这个选择。
         let settings = PersistedSettings::default();
 
         assert!(!VaultSettings::cloud_sync_shown_enabled(
-            settings.vault.cloud_sync_enabled(42),
-            true
+            settings.vault.cloud_sync_enabled(42)
         ));
+    }
+
+    #[test]
+    fn turning_the_switch_off_clears_the_shown_intent() {
+        // 关掉后显示必须跟着回到关闭:显示与持久值是同一份意图,
+        // 关掉却仍显示为勾上会让用户以为数据还在上云。
+        let mut settings = PersistedSettings::default();
+        settings.vault.set_cloud_sync_enabled(42, true);
+
+        settings.vault.set_cloud_sync_enabled(42, false);
+
+        assert!(
+            !VaultSettings::cloud_sync_shown_enabled(settings.vault.cloud_sync_enabled(42)),
+            "关掉后必须显示为关闭"
+        );
     }
 
     #[test]
