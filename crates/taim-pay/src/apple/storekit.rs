@@ -214,6 +214,12 @@ pub async fn buy_in_window(
     window_ptr: usize,
 ) -> Result<StoreKitPurchase, PayError> {
     if window_ptr == 0 {
+        // 拿不到窗口就退到不锚定路径：macOS 会把面板挂到系统自己挑的窗口，
+        // 面板常被摆到屏幕边缘，确认按钮因此被裁掉，用户看不到「购买」入口。
+        // 这里打日志是为了区分「锚定失败」与「锚定成功但 Apple 仍渲染错」。
+        eprintln!(
+            "[taim-pay] 购买面板未锚定: window_ptr=0，改用不锚定购买路径 product_id={product_id}"
+        );
         return buy(product_id, app_account_token).await;
     }
     let options = [PurchaseOption::AppAccountToken {
@@ -223,10 +229,23 @@ pub async fn buy_in_window(
         Ok(future) => future,
         // 锚定这条路走不通：退回到不锚定的购买，面板位置不如锚定好，
         // 但比完全买不了强。真正的失败原因由后续那次购买给出。
-        Err(_) => return buy(product_id, app_account_token).await,
+        Err(error) => {
+            eprintln!(
+                "[taim-pay] 购买面板锚定发起失败，改用不锚定购买路径: product_id={product_id} error={error}"
+            );
+            return buy(product_id, app_account_token).await;
+        }
     };
     let outcome = match future.await {
-        Ok(outcome) => outcome,
+        Ok(outcome) => {
+            // 面板已按窗口锚定弹出：此时若确认按钮仍缺失，
+            // 责任在 Apple 侧的渲染（已知 Apple Bug FB24205748），
+            // 不在本应用的锚定逻辑。
+            eprintln!(
+                "[taim-pay] 购买面板已锚定到窗口弹出: product_id={product_id} window_ptr=0x{window_ptr:x}"
+            );
+            outcome
+        }
         Err(error) => {
             let error = map_storekit_error(error);
             // 锚定不受支持时退回不锚定的购买：面板位置不如锚定好，
@@ -237,6 +256,7 @@ pub async fn buy_in_window(
                 );
                 return buy(product_id, app_account_token).await;
             }
+            eprintln!("[taim-pay] 窗口锚定购买失败: product_id={product_id} error={error}");
             return Err(error);
         }
     };

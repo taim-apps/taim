@@ -817,6 +817,12 @@ impl WorkspaceApp {
         // 拿不到窗口时传 0，由 `taim-pay` 走不锚定路径。
         let window_ptr = oxideterm_gpui_platform::native_window::native_window_ptr(window)
             .as_usize();
+        // 锚定是否生效决定了面板位置：日志要能区分「窗口句柄没取到」
+        // 与「锚定成功但 Apple 侧仍把确认按钮裁掉」（已知 Apple Bug FB24205748）。
+        eprintln!(
+            "[taim-pay] 发起购买: channel_product_id={channel_product_id} window_ptr=0x{window_ptr:x} window_size={:?}",
+            window.viewport_size()
+        );
         self.payment.operation = Some(PaymentOperation::Purchase);
         self.payment.purchasing_channel_product_id = Some(channel_product_id.clone());
         cx.notify();
