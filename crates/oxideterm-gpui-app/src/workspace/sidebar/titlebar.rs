@@ -3,6 +3,9 @@ use crate::workspace::member::AccountState;
 
 const TITLEBAR_CONTROL_ICON_SIZE: f32 = 12.0;
 const TITLEBAR_CONTROL_WIDTH: f32 = 46.0;
+// 标题栏动作按钮高 24px，图标沿用侧栏的 12px 显得偏小；
+// 单独放大到 16px，四周仍各留 4px 内边距，不会被按钮裁剪。
+const TITLEBAR_ACTION_ICON_SIZE: f32 = 16.0;
 
 pub(in crate::workspace) fn client_titlebar_button_layout(cx: &App) -> gpui::WindowButtonLayout {
     #[cfg(target_os = "linux")]
@@ -445,7 +448,7 @@ impl WorkspaceApp {
                     })
                     .child(self.workspace_tooltip_icon_button(
                         LucideIcon::Search,
-                        self.tokens.metrics.sidebar_action_icon_size,
+                        TITLEBAR_ACTION_ICON_SIZE,
                         rgb(text_color),
                         IconButtonOptions {
                             disabled: disclaimer_locked,
@@ -477,7 +480,7 @@ impl WorkspaceApp {
                     })
                     .child(self.workspace_tooltip_icon_button(
                         LucideIcon::EyeOff,
-                        self.tokens.metrics.sidebar_action_icon_size,
+                        TITLEBAR_ACTION_ICON_SIZE,
                         rgb(text_color),
                         IconButtonOptions {
                             disabled: disclaimer_locked,
@@ -515,7 +518,7 @@ impl WorkspaceApp {
                         } else {
                             LucideIcon::Sun
                         },
-                        self.tokens.metrics.sidebar_action_icon_size,
+                        TITLEBAR_ACTION_ICON_SIZE,
                         rgb(text_color),
                         IconButtonOptions {
                             disabled: disclaimer_locked || self.theme_transition.is_some(),
@@ -549,7 +552,7 @@ impl WorkspaceApp {
                     })
                     .child(self.workspace_tooltip_icon_button(
                         LucideIcon::UserRound,
-                        self.tokens.metrics.sidebar_action_icon_size,
+                        TITLEBAR_ACTION_ICON_SIZE,
                         rgb(account_icon_color),
                         IconButtonOptions {
                             disabled: disclaimer_locked,
@@ -648,7 +651,7 @@ impl WorkspaceApp {
                                 )
                                 .child(self.workspace_tooltip_icon_button(
                                     LucideIcon::ListChecks,
-                                    self.tokens.metrics.sidebar_action_icon_size,
+                                    TITLEBAR_ACTION_ICON_SIZE,
                                     rgb(text_color),
                                     IconButtonOptions {
                                         disabled: disclaimer_locked,
