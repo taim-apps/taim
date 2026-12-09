@@ -3082,7 +3082,7 @@ mod tests {
             let manifest = serde_json::json!({
                 "id": format!("com.example.{protocol}"), "name": protocol, "version": "0.1.0",
                 "runtime": {"kind": "remote-desktop", "entry": "bin/helper"},
-                "engines": {"oxideterm": ">=2.2.1"},
+                "engines": {"taim": format!("={}", env!("CARGO_PKG_VERSION"))},
                 "contributes": {"remoteDesktop": {"protocol": protocol, "protocolVersion": 1}},
             });
             std::fs::write(plugin.join("plugin.json"), manifest.to_string()).unwrap();
