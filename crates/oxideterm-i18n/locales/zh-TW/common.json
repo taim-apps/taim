@@ -1312,8 +1312,6 @@
     "cli_step_skip_hint": "您可以稍後在 設定 → 一般 → CLI 伴侶工具 中安裝。",
     "disclaimer_title": "使用須知",
     "disclaimer_desc": "瞭解軟體授權、資料保存與 AI 功能的使用方式。",
-    "disclaimer_no_warranty": "授權與保證",
-    "disclaimer_no_warranty_text": "Taim 依現狀提供，不附帶擔保。",
     "disclaimer_data_security": "資料與安全",
     "disclaimer_data_security_text": "本機憑證由本機安全儲存保護。啟用保險箱 E2EE 後，納入保險箱的連線記錄與憑證使用你的口令加密；口令由你保管。雲端同步需另行開啟，伺服器只保存這些記錄的密文。AI 請求不在此加密範圍。",
     "disclaimer_ai": "AI 功能 (Taim Copilot)",

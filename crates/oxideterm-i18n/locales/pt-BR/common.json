@@ -1218,8 +1218,6 @@
     "cli_step_skip_hint": "Você pode instalá-lo depois em Configurações → Geral → CLI Companion.",
     "disclaimer_title": "Antes de começar",
     "disclaimer_desc": "Conheça a licença, o uso dos seus dados e os recursos de IA.",
-    "disclaimer_no_warranty": "Licença e garantia",
-    "disclaimer_no_warranty_text": "O Taim é fornecido no estado em que se encontra, sem garantia.",
     "disclaimer_data_security": "Dados e Segurança",
     "disclaimer_data_security_text": "As credenciais locais usam o armazenamento seguro do dispositivo. O E2EE do cofre criptografa conexões e credenciais incluídas com sua frase secreta, que você guarda. A sincronização na nuvem é ativada separadamente; o servidor guarda esses dados criptografados. As solicitações de IA não fazem parte dessa criptografia.",
     "disclaimer_ai": "Recursos de AI (Taim Copilot)",

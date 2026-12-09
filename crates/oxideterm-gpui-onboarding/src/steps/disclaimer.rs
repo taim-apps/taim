@@ -24,13 +24,6 @@ pub(crate) fn render_disclaimer_step(
     let notice_rows = vec![
         disclaimer_row(
             frame,
-            "lucide/alert-triangle.svg",
-            theme.warning,
-            "onboarding.disclaimer_no_warranty",
-            "onboarding.disclaimer_no_warranty_text",
-        ),
-        disclaimer_row(
-            frame,
             "lucide/shield.svg",
             theme.text_muted,
             "onboarding.disclaimer_data_security",

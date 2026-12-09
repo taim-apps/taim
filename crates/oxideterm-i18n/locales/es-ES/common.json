@@ -1218,8 +1218,6 @@
     "cli_step_skip_hint": "Siempre puedes instalarlo más tarde desde Ajustes → General → CLI Companion.",
     "disclaimer_title": "Antes de empezar",
     "disclaimer_desc": "Conoce la licencia, el manejo de tus datos y las funciones de IA.",
-    "disclaimer_no_warranty": "Licencia y garantía",
-    "disclaimer_no_warranty_text": "Taim se proporciona tal cual y sin garantía.",
     "disclaimer_data_security": "Datos y seguridad",
     "disclaimer_data_security_text": "Las credenciales locales usan el almacenamiento seguro del dispositivo. El E2EE de la bóveda cifra las conexiones y credenciales incluidas con tu frase secreta, que tú conservas. La sincronización en la nube se activa por separado; el servidor guarda esos datos cifrados. Las solicitudes de IA quedan fuera de este cifrado.",
     "disclaimer_ai": "Funciones de AI (Taim Copilot)",

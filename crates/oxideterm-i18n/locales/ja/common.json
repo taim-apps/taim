@@ -1312,8 +1312,6 @@
     "cli_step_skip_hint": "後から 設定 → 一般 → CLI コンパニオン でインストールできます。",
     "disclaimer_title": "ご利用の前に",
     "disclaimer_desc": "ライセンス、データの管理、AI 機能の使い方をご確認ください。",
-    "disclaimer_no_warranty": "ライセンスと保証",
-    "disclaimer_no_warranty_text": "Taim は現状のまま、無保証で提供されます。",
     "disclaimer_data_security": "データとセキュリティ",
     "disclaimer_data_security_text": "ローカル認証情報は端末の安全なストレージで保護されます。保管庫の E2EE は対象の接続記録と認証情報をパスフレーズで暗号化します。パスフレーズは自分で保管してください。クラウド同期は別途有効にし、サーバーは対象記録の暗号文を保存します。AI リクエストはこの暗号化の対象外です。",
     "disclaimer_ai": "AI 機能 (Taim Copilot)",
