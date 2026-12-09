@@ -20,7 +20,6 @@ pub(crate) fn render_disclaimer_step(
 ) -> AnyElement {
     let theme = frame.tokens.ui;
     let accepted = frame.disclaimer_accepted;
-    let dispatch_legal = bindings.dispatch.clone();
 
     let notice_rows = vec![
         disclaimer_row(
@@ -44,34 +43,6 @@ pub(crate) fn render_disclaimer_step(
             "onboarding.disclaimer_ai",
             "onboarding.disclaimer_ai_text",
         ),
-        div()
-            .id("onboarding-disclaimer-gpl-link")
-            .w_full()
-            .px(px(14.0))
-            .py(px(10.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .cursor_pointer()
-            .hover(move |style| style.bg(rgb(theme.bg_hover)))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                dispatch_legal(OnboardingRequest::OpenLegalNotice, window, cx);
-                cx.stop_propagation();
-            })
-            .child(render_icon(
-                "lucide/external-link.svg",
-                13.0,
-                rgb(theme.accent),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(px(frame.tokens.metrics.ui_text_xs))
-                    .text_color(rgb(theme.text_muted))
-                    .child(frame.i18n.t("onboarding.disclaimer_gpl_note")),
-            )
-            .into_any_element(),
     ];
 
     let dispatch_accept = bindings.dispatch.clone();
@@ -126,13 +97,7 @@ pub(crate) fn render_disclaimer_step(
                         .child(section_header(
                             &frame.tokens,
                             frame.i18n.t("onboarding.disclaimer_title"),
-                            Some(
-                                div()
-                                    .text_size(px(frame.tokens.metrics.ui_text_2xs))
-                                    .text_color(rgb(theme.text_muted))
-                                    .child("GPL-3.0")
-                                    .into_any_element(),
-                            ),
+                            None,
                         ))
                         .child(
                             div()
