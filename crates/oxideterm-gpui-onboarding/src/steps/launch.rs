@@ -106,6 +106,21 @@ pub(crate) fn render_launch_step(
                 }),
         );
 
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(20.0))
+        .when(has_primary || has_import, |c| c.child(quick_start_section))
+        .when(actions.cli, |c| c.child(render_cli_card(frame, bindings)))
+        .into_any_element()
+}
+
+pub(crate) fn render_ai_choices(
+    frame: &OnboardingFrame,
+    bindings: &OnboardingViewBindings,
+    actions: crate::OnboardingLaunchActions,
+) -> AnyElement {
     let mut ai_rows = vec![ai_toggle_row(
         frame,
         bindings,
@@ -128,29 +143,6 @@ pub(crate) fn render_launch_step(
             OnboardingRequest::ToggleToolUseOptIn,
         ));
     }
-    ai_rows.push(
-        div()
-            .w_full()
-            .px(px(14.0))
-            .py(px(8.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(render_icon(
-                "lucide/shield.svg",
-                12.5,
-                rgb(theme.text_muted),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .text_size(px(frame.tokens.metrics.ui_text_2xs))
-                    .text_color(rgb(theme.text_muted))
-                    .child(frame.i18n.t("onboarding.ai_tools_privacy_context")),
-            )
-            .into_any_element(),
-    );
     let ai_col = div()
         .h_full()
         .min_w(px(0.0))
@@ -164,18 +156,11 @@ pub(crate) fn render_launch_step(
         ))
         .child(grouped_surface(&frame.tokens, frame.has_background, ai_rows).flex_1());
 
-    let preferences_band = div()
-        .w_full()
-        .grid()
-        .grid_cols(if wide && actions.cli && actions.ai {
-            2
-        } else {
-            1
-        })
-        .gap(px(if wide { 20.0 } else { 14.0 }))
-        .when(actions.ai, |c| c.child(ai_col))
-        .when(actions.cli, |c| c.child(render_cli_card(frame, bindings)));
+    ai_col.into_any_element()
+}
 
+pub(crate) fn render_shortcuts(frame: &OnboardingFrame) -> AnyElement {
+    let theme = frame.tokens.ui;
     let mut shortcut_strip = div()
         .pt(px(14.0))
         .w_full()
@@ -212,15 +197,7 @@ pub(crate) fn render_launch_step(
         );
     }
 
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(20.0))
-        .when(has_primary || has_import, |c| c.child(quick_start_section))
-        .when(actions.ai || actions.cli, |c| c.child(preferences_band))
-        .when(!frame.shortcuts.is_empty(), |col| col.child(shortcut_strip))
-        .into_any_element()
+    shortcut_strip.into_any_element()
 }
 
 fn primary_action_tile(

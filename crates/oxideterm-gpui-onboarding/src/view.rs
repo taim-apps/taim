@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use gpui::{
-    AnyElement, App, Context, CursorStyle, FontWeight, MouseButton, Render, ScrollHandle,
+    AnyElement, App, Context, FontWeight, MouseButton, Render, ScrollHandle,
     Subscription, Task, Window, div, prelude::*, px, rgb, rgba,
 };
 use oxideterm_gpui_ui::button::ButtonVariant;
@@ -19,7 +19,7 @@ use crate::{
         render_appearance_step, render_disclaimer_step, render_launch_step, render_overview_step,
     },
     widgets::{
-        ONBOARDING_ACCENT_BORDER_ALPHA, ONBOARDING_DISABLED_OPACITY,
+        ONBOARDING_ACCENT_BORDER_ALPHA,
         ONBOARDING_HEADER_BORDER_ALPHA, action_button, render_icon,
     },
 };
@@ -151,9 +151,7 @@ impl OnboardingView {
         for index in 0..ONBOARDING_TOTAL_STEPS {
             let step = OnboardingStep::from_index(index);
             let selected = index == frame.step;
-            let completed = index < frame.step
-                && (index != OnboardingStep::DISCLAIMER_INDEX || frame.disclaimer_accepted);
-            let locked = !frame.disclaimer_accepted && index > OnboardingStep::DISCLAIMER_INDEX;
+            let completed = index < frame.step;
             let dispatch = self.bindings.dispatch.clone();
 
             rail = rail
@@ -161,7 +159,7 @@ impl OnboardingView {
                     div()
                         .id(("onboarding-step-pill", index))
                         .rounded(px(frame.tokens.radii.md))
-                        .when(!locked && !selected, |pill| {
+                        .when(!selected, |pill| {
                             pill.hover(move |style| style.bg(rgb(theme.bg_hover)))
                         })
                         .px(px(if wide { 8.0 } else { 6.0 }))
@@ -169,20 +167,8 @@ impl OnboardingView {
                         .flex()
                         .items_center()
                         .gap(px(7.0))
-                        .opacity(if locked {
-                            ONBOARDING_DISABLED_OPACITY
-                        } else {
-                            1.0
-                        })
-                        .cursor(if locked {
-                            CursorStyle::OperationNotAllowed
-                        } else {
-                            CursorStyle::PointingHand
-                        })
                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                            if !locked {
-                                dispatch(OnboardingRequest::GoToStep(index), window, cx);
-                            }
+                            dispatch(OnboardingRequest::GoToStep(index), window, cx);
                             cx.stop_propagation();
                         })
                         .child(
@@ -206,8 +192,6 @@ impl OnboardingView {
                                 }))
                                 .child(if completed {
                                     render_icon("lucide/check.svg", 10.5, rgb(theme.accent_text))
-                                } else if locked {
-                                    render_icon("lucide/lock.svg", 9.5, rgb(theme.text_muted))
                                 } else {
                                     div().child(format!("{}", index + 1)).into_any_element()
                                 }),
@@ -249,7 +233,7 @@ impl OnboardingView {
                     cx,
                 ))
                 .into_any_element()
-        } else if frame.step + 1 < ONBOARDING_TOTAL_STEPS && frame.disclaimer_accepted {
+        } else if frame.step + 1 < ONBOARDING_TOTAL_STEPS {
             let dispatch_skip = self.bindings.dispatch.clone();
             action_button(
                 &frame.tokens,
@@ -285,8 +269,6 @@ impl OnboardingView {
         let theme = frame.tokens.ui;
         let can_go_back = frame.step > 0;
         let can_go_next = frame.step + 1 < ONBOARDING_TOTAL_STEPS;
-        let blocked_without_disclaimer =
-            !frame.disclaimer_accepted && frame.step >= OnboardingStep::DISCLAIMER_INDEX;
         let dispatch_back = self.bindings.dispatch.clone();
         let dispatch_next = self.bindings.dispatch.clone();
         let dispatch_complete = self.bindings.dispatch.clone();
@@ -322,7 +304,7 @@ impl OnboardingView {
                     frame.i18n.t("onboarding.next"),
                     Some(("lucide/chevron-right.svg", false)),
                     ButtonVariant::Default,
-                    blocked_without_disclaimer,
+                    false,
                     move |window, cx| {
                         dispatch_next(OnboardingRequest::Next, window, cx);
                     },
@@ -334,7 +316,7 @@ impl OnboardingView {
                     frame.i18n.t("onboarding.start_exploring"),
                     Some(("lucide/arrow-right.svg", false)),
                     ButtonVariant::Default,
-                    blocked_without_disclaimer,
+                    false,
                     move |window, cx| {
                         dispatch_complete(OnboardingRequest::Complete, window, cx);
                     },
@@ -358,8 +340,14 @@ impl Render for OnboardingView {
         let step = OnboardingStep::from_index(frame.step);
 
         let body = match step {
-            OnboardingStep::Overview => render_overview_step(&frame, wide),
-            OnboardingStep::Disclaimer => render_disclaimer_step(&frame, &self.bindings),
+            OnboardingStep::Overview => render_overview_step(&frame, &self.bindings, (self.launch_actions)(cx), wide),
+            OnboardingStep::Disclaimer => div()
+                .flex().flex_col().gap(px(20.0))
+                .child(render_disclaimer_step(&frame, &self.bindings))
+                .when((self.launch_actions)(cx).ai, |col| col.child(
+                    crate::steps::launch::render_ai_choices(&frame, &self.bindings, (self.launch_actions)(cx))
+                ))
+                .into_any_element(),
             OnboardingStep::Appearance => render_appearance_step(
                 &frame,
                 &self.bindings,
@@ -369,7 +357,10 @@ impl Render for OnboardingView {
                 cx,
             ),
             OnboardingStep::Launch => {
-                render_launch_step(&frame, &self.bindings, (self.launch_actions)(cx), wide)
+                div().flex().flex_col().gap(px(20.0))
+                    .child(render_launch_step(&frame, &self.bindings, (self.launch_actions)(cx), wide))
+                    .child(crate::steps::launch::render_shortcuts(&frame))
+                    .into_any_element()
             }
         };
 
@@ -610,6 +601,14 @@ mod tests {
         });
         assert!(cx.debug_bounds("onboarding-corner-0").is_some());
 
+        *step.borrow_mut() = 1;
+        view.update(cx, |_, cx| cx.notify());
+        cx.update(|window, app| {
+            window.refresh();
+            window.draw(app).clear(app);
+        });
+        assert!(cx.debug_bounds("onboarding-ai-enable").is_some());
+
         *step.borrow_mut() = 3;
         view.update(cx, |_, cx| cx.notify());
         cx.update(|window, app| {
@@ -618,7 +617,6 @@ mod tests {
         });
         assert!(cx.debug_bounds("onboarding-launch-new-conn").is_some());
         assert!(cx.debug_bounds("onboarding-import-ssh").is_some());
-        assert!(cx.debug_bounds("onboarding-ai-enable").is_some());
 
         let bounds = cx.debug_bounds("onboarding-launch-new-conn").unwrap();
         cx.simulate_mouse_down(
@@ -646,8 +644,8 @@ mod tests {
             window.draw(app).clear(app);
         });
         assert!(cx.debug_bounds("onboarding-launch-terminal").is_some());
-        assert!(cx.debug_bounds("onboarding-ai-enable").is_some());
         for unavailable in [
+            "onboarding-ai-enable",
             "onboarding-launch-new-conn",
             "onboarding-import-ssh",
             "onboarding-ai-tools-enable",

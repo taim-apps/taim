@@ -6,11 +6,11 @@ use oxideterm_connections::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::window_shell::WorkspaceWindowShell;
+    use crate::workspace::{test_support::install_test_runtime, window_shell::WorkspaceWindowShell};
     use gpui::TestAppContext;
 
     #[gpui::test]
-    fn onboarding_completion_waits_for_durable_settings_and_survives_restart(
+    fn onboarding_is_non_blocking_and_completion_waits_for_durable_settings(
         cx: &mut TestAppContext,
     ) {
         let executable = std::env::current_exe().unwrap();
@@ -37,6 +37,7 @@ mod tests {
             );
             return;
         };
+        install_test_runtime();
         let settings_path = default_settings_path();
         assert!(settings_path.starts_with(PathBuf::from(fixture_dir)));
         let mut store = SettingsStore::load_from_path(&settings_path).unwrap();
@@ -51,7 +52,7 @@ mod tests {
         cx.run_until_parked();
         workspace.read_with(cx, |this, cx| {
             assert!(this.onboarding.open);
-            assert!(this.onboarding_disclaimer_locked());
+            assert!(!this.onboarding_disclaimer_locked());
             assert!(
                 this.tabs(cx)
                     .iter()
@@ -68,23 +69,19 @@ mod tests {
         });
         cx.update(|window, cx| {
             workspace.update(cx, |this, cx| {
-                // Closing or opening other surfaces must stay blocked until disclaimer acceptance,
-                // while users may review the intro and advance to the disclaimer step.
                 this.request_close_tab_by_id(onboarding_tab_id, window, cx);
                 this.open_settings(window, cx);
-                let _ = this.create_local_terminal_tab(window, cx);
+                let terminal = this.create_local_terminal_tab(window, cx);
+                assert!(terminal.is_ok(), "users can start a terminal before accepting the disclaimer");
+                this.onboarding.disclaimer_accepted = false;
+                this.close_onboarding_if_allowed(cx);
+                assert!(!this.onboarding.open, "Escape must complete onboarding without legal acceptance");
+                this.open_onboarding_from_palette(Some(window), cx);
+                assert!(this.onboarding.open, "onboarding can be reopened from the command palette");
                 this.onboarding_go_to_step(OnboardingStep::DISCLAIMER_INDEX + 1, cx);
-                assert_eq!(this.onboarding.step, 0);
+                assert_eq!(this.onboarding.step, OnboardingStep::DISCLAIMER_INDEX + 1);
                 this.onboarding_next(cx);
-                assert_eq!(this.onboarding.step, OnboardingStep::DISCLAIMER_INDEX);
-                this.onboarding_next(cx);
-                assert_eq!(this.onboarding.step, OnboardingStep::DISCLAIMER_INDEX);
-                assert!(
-                    this.tabs(cx)
-                        .iter()
-                        .all(|tab| tab.kind == TabKind::Onboarding),
-                    "no unrelated tab may open before accepting the disclaimer"
-                );
+                assert_eq!(this.onboarding.step, ONBOARDING_TOTAL_STEPS - 1);
             });
         });
         let unreadable = b"unreadable settings fixture";
@@ -130,7 +127,8 @@ mod tests {
         });
         let restarted = SettingsStore::load_from_path(&settings_path).unwrap();
         assert!(restarted.settings().onboarding_completed);
-        assert!(restarted.settings().onboarding_disclaimer_accepted);
+        assert!(!restarted.settings().onboarding_disclaimer_accepted);
+        assert!(!OnboardingState::from_settings(restarted.settings()).disclaimer_accepted);
         assert!(restarted.settings().ai.enabled);
         assert!(restarted.settings().ai.enabled_confirmed);
         assert!(restarted.settings().ai.tool_use.enabled);
@@ -140,7 +138,7 @@ mod tests {
 
 impl WorkspaceApp {
     pub(in crate::workspace) fn onboarding_disclaimer_locked(&self) -> bool {
-        self.onboarding.open && !self.onboarding.disclaimer_accepted
+        false
     }
 
     pub(in crate::workspace) fn ensure_onboarding_tab(
@@ -201,20 +199,6 @@ impl WorkspaceApp {
         self.close_settings_select();
         self.blur_text_inputs(cx);
         self.finish_settings_slider_drag(cx);
-        let disclaimer_accepted = self.onboarding.disclaimer_accepted
-            || self
-                .settings_store
-                .settings()
-                .onboarding_disclaimer_accepted
-            || self.settings_store.settings().onboarding_completed;
-        self.edit_settings(
-            move |settings| {
-                settings.onboarding_completed = false;
-                // Persist the implied acceptance when migrating a completed legacy flow.
-                settings.onboarding_disclaimer_accepted = disclaimer_accepted;
-            },
-            cx,
-        );
         self.onboarding
             .reset_for_open(self.settings_store.settings());
         self.ensure_onboarding_tab(window, cx);
@@ -223,13 +207,9 @@ impl WorkspaceApp {
     }
 
     pub(in crate::workspace) fn complete_onboarding(&mut self, cx: &mut Context<Self>) {
-        if !self.onboarding.disclaimer_accepted {
-            return;
-        }
         let previous_settings = self.settings_store.settings().clone();
         let mut next_settings = previous_settings.clone();
         next_settings.onboarding_completed = true;
-        next_settings.onboarding_disclaimer_accepted = true;
         self.onboarding.apply_ai_choices(&mut next_settings);
         // Publish completion and runtime opt-ins only after the durable file swap succeeds.
         match self.settings_store.replace_and_save(next_settings) {
@@ -273,9 +253,7 @@ impl WorkspaceApp {
         step: usize,
         cx: &mut Context<Self>,
     ) {
-        if step >= ONBOARDING_TOTAL_STEPS
-            || (!self.onboarding.disclaimer_accepted && step > OnboardingStep::DISCLAIMER_INDEX)
-        {
+        if step >= ONBOARDING_TOTAL_STEPS {
             return;
         }
         if step == self.onboarding.step {
@@ -301,11 +279,6 @@ impl WorkspaceApp {
     }
 
     pub(in crate::workspace) fn onboarding_next(&mut self, cx: &mut Context<Self>) {
-        if !self.onboarding.disclaimer_accepted
-            && self.onboarding.step >= OnboardingStep::DISCLAIMER_INDEX
-        {
-            return;
-        }
         if self.onboarding.step + 1 < ONBOARDING_TOTAL_STEPS {
             self.onboarding_go_to_step(self.onboarding.step + 1, cx);
         } else {
@@ -320,15 +293,11 @@ impl WorkspaceApp {
     }
 
     pub(in crate::workspace) fn onboarding_skip_to_quick_start(&mut self, cx: &mut Context<Self>) {
-        if self.onboarding.disclaimer_accepted {
-            self.onboarding_go_to_step(ONBOARDING_TOTAL_STEPS - 1, cx);
-        }
+        self.onboarding_go_to_step(ONBOARDING_TOTAL_STEPS - 1, cx);
     }
 
     pub(in crate::workspace) fn close_onboarding_if_allowed(&mut self, cx: &mut Context<Self>) {
-        if self.onboarding.disclaimer_accepted {
-            self.complete_onboarding(cx);
-        }
+        self.complete_onboarding(cx);
     }
 
     pub(in crate::workspace) fn handle_onboarding_key(

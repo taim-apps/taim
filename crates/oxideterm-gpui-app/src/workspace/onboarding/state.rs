@@ -48,16 +48,13 @@ impl OnboardingState {
         settings.ai.enabled = self.ai_opt_in;
         if self.ai_opt_in {
             settings.ai.enabled_confirmed = true;
-            if self.tool_use_opt_in {
-                settings.ai.tool_use.enabled = true;
-            }
         }
+        settings.ai.tool_use.enabled = self.ai_opt_in && self.tool_use_opt_in;
     }
 }
 
 fn disclaimer_accepted_from_settings(settings: &PersistedSettings) -> bool {
-    // Completed legacy onboarding flows necessarily passed the disclaimer step.
-    settings.onboarding_disclaimer_accepted || settings.onboarding_completed
+    settings.onboarding_disclaimer_accepted
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,7 +71,7 @@ mod tests {
     use oxideterm_settings::PersistedSettings;
 
     #[test]
-    fn persisted_and_legacy_onboarding_accept_the_disclaimer() {
+    fn only_explicit_disclaimer_acceptance_is_restored() {
         for mut settings in [
             PersistedSettings {
                 onboarding_disclaimer_accepted: true,
@@ -85,7 +82,7 @@ mod tests {
                 ..PersistedSettings::default()
             },
         ] {
-            assert!(disclaimer_accepted_from_settings(&settings));
+            assert_eq!(disclaimer_accepted_from_settings(&settings), settings.onboarding_disclaimer_accepted);
             settings.onboarding_disclaimer_accepted = false;
             settings.onboarding_completed = false;
             assert!(!disclaimer_accepted_from_settings(&settings));

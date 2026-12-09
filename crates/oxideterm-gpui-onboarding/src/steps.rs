@@ -3,7 +3,7 @@
 
 mod appearance;
 mod disclaimer;
-mod launch;
+pub(crate) mod launch;
 mod overview;
 
 pub(crate) use appearance::render_appearance_step;

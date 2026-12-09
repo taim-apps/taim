@@ -1315,7 +1315,7 @@
     "disclaimer_no_warranty": "授權與保證",
     "disclaimer_no_warranty_text": "Taim 採用 GPL-3.0 授權，依現狀提供，不附帶擔保。",
     "disclaimer_data_security": "資料與安全",
-    "disclaimer_data_security_text": "請妥善保管連線設定與憑證，並定期備份重要資料。",
+    "disclaimer_data_security_text": "本機憑證由本機安全儲存保護。啟用保險箱 E2EE 後，納入保險箱的連線記錄與憑證使用你的口令加密；口令由你保管。雲端同步需另行開啟，伺服器只保存這些記錄的密文。AI 請求不在此加密範圍。",
     "disclaimer_ai": "AI 功能 (Taim Copilot)",
     "disclaimer_ai_text": "使用 AI 時，所選終端內容會傳送給你設定的服務商。執行產生的指令前，請檢查內容。",
     "disclaimer_accept": "我已閱讀並同意以上條款",

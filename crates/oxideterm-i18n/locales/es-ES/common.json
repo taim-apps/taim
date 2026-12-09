@@ -1221,7 +1221,7 @@
     "disclaimer_no_warranty": "Licencia y garantía",
     "disclaimer_no_warranty_text": "Taim se distribuye bajo GPL-3.0, tal cual y sin garantía.",
     "disclaimer_data_security": "Datos y seguridad",
-    "disclaimer_data_security_text": "Protege la configuración de tus conexiones y tus credenciales, y haz copias de seguridad periódicas de los datos importantes.",
+    "disclaimer_data_security_text": "Las credenciales locales usan el almacenamiento seguro del dispositivo. El E2EE de la bóveda cifra las conexiones y credenciales incluidas con tu frase secreta, que tú conservas. La sincronización en la nube se activa por separado; el servidor guarda esos datos cifrados. Las solicitudes de IA quedan fuera de este cifrado.",
     "disclaimer_ai": "Funciones de AI (Taim Copilot)",
     "disclaimer_ai_text": "Al usar la IA, el contexto de terminal seleccionado se envía al proveedor configurado. Revisa los comandos generados antes de ejecutarlos.",
     "disclaimer_accept": "He leído y acepto los términos anteriores",

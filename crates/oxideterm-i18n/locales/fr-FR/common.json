@@ -1315,7 +1315,7 @@
     "disclaimer_no_warranty": "Licence et garantie",
     "disclaimer_no_warranty_text": "Taim est distribué sous GPL-3.0, en l’état et sans garantie.",
     "disclaimer_data_security": "Données et sécurité",
-    "disclaimer_data_security_text": "Protégez vos paramètres de connexion et vos identifiants, et sauvegardez régulièrement vos données importantes.",
+    "disclaimer_data_security_text": "Les identifiants locaux utilisent le stockage sécurisé de cet appareil. Le chiffrement E2EE du coffre protège les connexions et identifiants inclus avec votre phrase secrète, que vous conservez. La synchronisation cloud est un choix distinct ; le serveur conserve ces données chiffrées. Les requêtes IA ne sont pas couvertes.",
     "disclaimer_ai": "Fonctionnalités AI (Taim Copilot)",
     "disclaimer_ai_text": "Lorsque vous utilisez l’IA, le contexte de terminal sélectionné est envoyé au fournisseur configuré. Vérifiez les commandes générées avant de les exécuter.",
     "disclaimer_accept": "J'ai lu et j'accepte les conditions ci-dessus",

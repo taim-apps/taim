@@ -1027,10 +1027,8 @@ impl WorkspaceApp {
             batch_add_phase,
             command_palette_open: self.command_palette.read(cx).is_open(),
             onboarding_open: self.onboarding.open
-                && (!self.onboarding.disclaimer_accepted
-                    || self
-                        .active_content_tab(cx)
-                        .is_some_and(|tab| tab.kind == TabKind::Onboarding)),
+                && self.active_content_tab(cx)
+                    .is_some_and(|tab| tab.kind == TabKind::Onboarding),
             shortcuts_open: self.shortcuts_modal.open,
             app_lock_dialog_open: self.app_lock.dialog.is_some(),
             vault_reset_open: self.vault_gate.reset_stage != vault_gate::VaultResetStage::Idle,

@@ -1315,7 +1315,7 @@
     "disclaimer_no_warranty": "Lizenz und Gewährleistung",
     "disclaimer_no_warranty_text": "Taim steht unter GPL-3.0 und wird ohne Gewährleistung bereitgestellt.",
     "disclaimer_data_security": "Daten und Sicherheit",
-    "disclaimer_data_security_text": "Bewahren Sie Verbindungseinstellungen und Zugangsdaten sicher auf und sichern Sie wichtige Daten regelmäßig.",
+    "disclaimer_data_security_text": "Lokale Zugangsdaten werden auf diesem Gerät sicher gespeichert. Tresor-E2EE verschlüsselt enthaltene Verbindungsdaten und Zugangsdaten mit Ihrer Passphrase, die Sie selbst verwahren. Cloud-Synchronisierung wird separat aktiviert; der Server speichert diese Daten verschlüsselt. KI-Anfragen sind davon nicht abgedeckt.",
     "disclaimer_ai": "AI-Funktionen (Taim Copilot)",
     "disclaimer_ai_text": "Bei der KI-Nutzung wird der ausgewählte Terminalkontext an Ihren konfigurierten Anbieter gesendet. Prüfen Sie erzeugte Befehle vor der Ausführung.",
     "disclaimer_accept": "Ich habe die obigen Bedingungen gelesen und stimme ihnen zu",

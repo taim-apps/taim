@@ -1399,8 +1399,7 @@ impl WorkspaceApp {
         let onboarding_tab_visible = self
             .keyboard_content_tab(cx)
             .is_some_and(|tab| tab.kind == oxideterm_workspace::TabKind::Onboarding);
-        let onboarding_input_visible = self.onboarding.open
-            && (!self.onboarding.disclaimer_accepted || onboarding_tab_visible);
+        let onboarding_input_visible = self.onboarding.open && onboarding_tab_visible;
         // Knowledge dialogs may be owned by a detached Knowledge or Settings window. The focused
         // window's WorkspaceImeElement decides which native window receives the shared draft.
         let knowledge_dialog_visible = self

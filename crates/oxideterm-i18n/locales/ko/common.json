@@ -1315,7 +1315,7 @@
     "disclaimer_no_warranty": "라이선스 및 보증",
     "disclaimer_no_warranty_text": "Taim은 GPL-3.0 라이선스에 따라 보증 없이 있는 그대로 제공됩니다.",
     "disclaimer_data_security": "데이터 및 보안",
-    "disclaimer_data_security_text": "연결 설정과 인증 정보를 안전하게 보관하고 중요한 데이터는 정기적으로 백업하세요.",
+    "disclaimer_data_security_text": "로컬 인증 정보는 기기의 보안 저장소로 보호됩니다. 보관함 E2EE는 포함된 연결 기록과 인증 정보를 사용자가 보관하는 암호 구문으로 암호화합니다. 클라우드 동기화는 별도로 켜며 서버는 해당 기록의 암호문을 저장합니다. AI 요청은 이 암호화 범위에 포함되지 않습니다.",
     "disclaimer_ai": "AI 기능 (Taim Copilot)",
     "disclaimer_ai_text": "AI를 사용하면 선택한 터미널 맥락이 설정한 서비스 제공업체로 전송됩니다. 생성된 명령은 실행 전에 확인하세요.",
     "disclaimer_accept": "위 약관을 읽었으며 동의합니다",
