@@ -19,20 +19,17 @@ impl WorkspaceApp {
         false
     }
 
-    /// 启动后按持久化配置预热托管目录。
+    /// 启动后预热托管目录。
     ///
     /// 目录只存在内存里，冷启动后必然缺失。用户已经选了托管模型就直接发消息时，
     /// 没有目录就无法把模型标识解析成后端模型编号，因此启动时先把目录拉到手，
     /// 让第一次发送不必等待。
     ///
-    /// 只有配置里明确选了托管后端才拉：自管与 ACP 路径用不到托管目录，
-    /// 不该为它们在启动时发请求。
+    /// 不按当前后端过滤：自管 provider 与云端分组在模型选择器里同时展示，
+    /// 只拉「已切换到托管后端」的配置会让首次启动看不到任何云端模型。
+    /// 目录端点已免登录，未登录时拉取也不产生认证失败。
     pub(in crate::workspace) fn prewarm_ai_backend_catalog(&mut self, cx: &mut Context<Self>) {
-        let settings = self.settings_store.settings();
-        if !settings.ai.enabled {
-            return;
-        }
-        if settings.ai.active_backend != AiActiveBackend::Backend {
+        if !self.settings_store.settings().ai.enabled {
             return;
         }
         self.refresh_ai_backend_catalog(cx);
