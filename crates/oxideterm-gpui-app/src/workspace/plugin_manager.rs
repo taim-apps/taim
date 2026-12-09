@@ -368,6 +368,11 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // 市场入口关闭时只打开已安装插件管理页，不切换市场页签。
+        if !oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED {
+            self.open_plugin_manager_tab(window, cx);
+            return;
+        }
         self.open_plugin_manager_tab(window, cx);
         let tab_changed = self.update_plugin_manager_state(cx, |manager| {
             let changed = manager.active_tab != NativePluginManagerTab::Marketplace;
@@ -444,9 +449,11 @@ impl WorkspaceApp {
             .first()
             .cloned();
         self.open_plugin_manager_tab(window, cx);
+        // 市场入口关闭时只能落在已安装页：未安装的插件由本地安装区处理。
+        let marketplace_enabled = oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED;
         self.update_plugin_manager_state(cx, |manager| {
             manager.previous_tab = manager.active_tab;
-            manager.active_tab = if installed.is_some() {
+            manager.active_tab = if installed.is_some() || !marketplace_enabled {
                 NativePluginManagerTab::Installed
             } else {
                 NativePluginManagerTab::Marketplace
@@ -466,7 +473,7 @@ impl WorkspaceApp {
                 1,
             );
         });
-        if installed.is_none() {
+        if installed.is_none() && marketplace_enabled {
             self.start_native_plugin_marketplace_load(cx);
         }
         cx.notify();
@@ -524,11 +531,14 @@ impl WorkspaceApp {
                     variant: TerminalNoticeVariant::Warning,
                 },
                 plugin_id: plugin_id.into(),
-                label: self.i18n.t(if installed {
-                    "remote_desktop.manage_plugin"
-                } else {
-                    "plugin.tab_marketplace"
-                }),
+                label: self.i18n.t(
+                    // 市场入口关闭时，未安装插件只能走管理页里的本地安装区。
+                    if installed || !oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED {
+                        "remote_desktop.manage_plugin"
+                    } else {
+                        "plugin.tab_marketplace"
+                    },
+                ),
                 workspace: cx.entity().downgrade(),
             },
             cx,
@@ -812,6 +822,7 @@ impl WorkspaceApp {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let marketplace_enabled = oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED;
         let plugin_count = self.plugin_entity.read(cx).registry().plugins().len();
         let (update_count, active_tab, previous_tab) = {
             let manager = self.plugin_manager_state(cx);
@@ -826,46 +837,53 @@ impl WorkspaceApp {
         let marketplace_label = self.i18n.t("plugin.tab_marketplace");
         let marketplace_badge =
             (update_count > 0).then(|| format!("{update_count} {}", self.i18n.t("plugin.updates")));
+        let mut width_items = vec![(installed_label.as_str(), Some(installed_badge.as_str()))];
+        if marketplace_enabled {
+            width_items.push((marketplace_label.as_str(), marketplace_badge.as_deref()));
+        }
         let tab_bar_width = oxideterm_gpui_ui::estimate_segmented_control_width(
             &self.tokens,
             PLUGIN_MANAGER_TAB_BAR_WIDTH,
             540.0,
             true,
-            [
-                (installed_label.as_str(), Some(installed_badge.as_str())),
-                (marketplace_label.as_str(), marketplace_badge.as_deref()),
-            ],
+            width_items,
         );
-        let items = vec![
-            self.render_native_plugin_tab_button(
-                NativePluginManagerTab::Installed,
-                LucideIcon::Puzzle,
-                installed_label,
-                Some(installed_badge),
-                has_background,
-                cx,
-            ),
-            self.render_native_plugin_tab_button(
+        let mut items = vec![self.render_native_plugin_tab_button(
+            NativePluginManagerTab::Installed,
+            LucideIcon::Puzzle,
+            installed_label,
+            Some(installed_badge),
+            has_background,
+            cx,
+        )];
+        // 市场入口关闭时不渲染市场页签，页签数量随开关收缩。
+        if marketplace_enabled {
+            items.push(self.render_native_plugin_tab_button(
                 NativePluginManagerTab::Marketplace,
                 LucideIcon::Network,
                 marketplace_label,
                 marketplace_badge,
                 has_background,
                 cx,
-            ),
-        ];
-        let active_index = native_plugin_manager_tab_index(active_tab);
-        let previous_index = native_plugin_manager_tab_index(previous_tab);
+            ));
+        }
+        let item_count = items.len();
+        let active_index = native_plugin_manager_tab_index(active_tab).min(item_count - 1);
+        let previous_index = native_plugin_manager_tab_index(previous_tab).min(item_count - 1);
         oxideterm_gpui_ui::segmented_control(
             &self.tokens,
             selection_motion::PLUGIN_MANAGER_SWITCHER_ID,
-            oxideterm_gpui_ui::SegmentedControlOptions::new(active_index, previous_index, 2)
-                .user_transition_active(self.segmented_control_user_transition_active(
-                    selection_motion::PLUGIN_MANAGER_SWITCHER_ID,
-                    active_index,
-                ))
-                .has_background_image(has_background)
-                .compact(tab_bar_width),
+            oxideterm_gpui_ui::SegmentedControlOptions::new(
+                active_index,
+                previous_index,
+                item_count,
+            )
+            .user_transition_active(self.segmented_control_user_transition_active(
+                selection_motion::PLUGIN_MANAGER_SWITCHER_ID,
+                active_index,
+            ))
+            .has_background_image(has_background)
+            .compact(tab_bar_width),
             items,
         )
         .into_any_element()
@@ -1088,10 +1106,35 @@ impl WorkspaceApp {
                     cx,
                 )),
         )
+        // 市场入口关闭时，URL 安装区并入已安装页，保证界面内仍能装新插件。
+        .when(
+            !oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED,
+            |card| card.child(self.render_native_plugin_url_install_section(has_background, cx)),
+        )
         .into_any_element()
     }
 
     fn render_native_plugin_marketplace_content(
+        &self,
+        has_background: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .w_full()
+            .min_w(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(self.render_native_plugin_marketplace(has_background, cx))
+            .child(self.render_native_plugin_url_install_section(has_background, cx))
+            .into_any_element()
+    }
+
+    /// 从 URL 安装插件的折叠区。
+    ///
+    /// 市场入口关闭后，这是用户在界面内安装新插件的唯一途径，因此它不能
+    /// 随市场页签一起消失，需要并入已安装页。
+    fn render_native_plugin_url_install_section(
         &self,
         has_background: bool,
         cx: &mut Context<Self>,
@@ -1104,7 +1147,6 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.render_native_plugin_marketplace(has_background, cx))
             .child(self.render_native_plugin_action_button(
                 if expanded {
                     LucideIcon::ChevronDown

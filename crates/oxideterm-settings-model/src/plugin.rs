@@ -3,6 +3,14 @@
 
 //! Plugin settings input model helpers.
 
+/// 插件市场入口的编译期开关。
+///
+/// 当前目录仍指向上游的 `AnalyseDeCircuit/oxideterm-plugins`，插件在本应用中的
+/// 兼容性也尚未确认，因此默认关闭市场页与所有跳转市场的入口；已安装插件的
+/// 管理、本地安装和运行时不受影响。规划好自有市场并完成兼容性确认后再改为
+/// `true` 重新打开。
+pub const PLUGIN_MARKETPLACE_ENABLED: bool = false;
+
 pub fn plugin_setting_input_value(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(value) => value.clone(),

@@ -854,11 +854,14 @@ impl BackgroundPage<'_> {
             .gap(px(8.0))
             .when(!editor_open, |actions| {
                 actions
-                    .child(self.appearance_action_button(
-                        "lucide/download.svg",
-                        self.i18n.t("settings_view.terminal.bg_get_more"),
-                        self.request(BackgroundRequest::Marketplace),
-                    ))
+                    // 插件市场入口默认关闭，背景图的更多来源依赖市场页。
+                    .when(oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED, |actions| {
+                        actions.child(self.appearance_action_button(
+                            "lucide/download.svg",
+                            self.i18n.t("settings_view.terminal.bg_get_more"),
+                            self.request(BackgroundRequest::Marketplace),
+                        ))
+                    })
                     .child(self.appearance_action_button(
                         "lucide/plus.svg",
                         self.i18n.t("settings_view.terminal.bg_add"),

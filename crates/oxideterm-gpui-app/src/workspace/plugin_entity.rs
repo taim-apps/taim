@@ -1572,6 +1572,10 @@ impl PluginWorkspaceEntity {
     }
 
     pub(in crate::workspace) fn start_compatibility_refresh(&mut self) {
+        // 市场入口关闭时不做目录拉取：兼容性校正只来自上游目录，没有市场就用不上。
+        if !oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED {
+            return;
+        }
         // The owned fetch is cancelled with this entity; offline startup uses the last cache.
         if !self.registry.plugins().is_empty() && self.start_marketplace_load() {
             self.compatibility_refresh_pending = true;
