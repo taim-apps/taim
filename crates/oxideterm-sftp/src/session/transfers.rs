@@ -178,7 +178,7 @@ impl SftpSession {
             .rsplit_once('/')
             .ok_or_else(|| SftpError::InvalidPath(target.clone()))?;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let stage = format!("{parent}/.oxideterm-{suffix}.tmp");
+        let stage = format!("{parent}/.taim-{suffix}.tmp");
         let file = self
             .sftp
             .open_with_flags_and_attributes(
@@ -267,7 +267,7 @@ impl SftpSession {
                 {
                     return Ok(count);
                 }
-                let backup = format!("{parent}/.oxideterm-{suffix}.bak");
+                let backup = format!("{parent}/.taim-{suffix}.bak");
                 self.replace_file_with_backup(&stage, &target, &backup)
                     .await?;
             } else {

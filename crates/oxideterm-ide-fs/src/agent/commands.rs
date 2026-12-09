@@ -366,7 +366,7 @@ dd bs={block} skip={skip} count={count} <&3 2>/dev/null
         "transfer/begin" => {
             let path = quoted(param(params, "path")?)?;
             format!(
-                r#"p={path}; stage=$(mktemp -- "$(dirname -- "$p")/.oxideterm-XXXXXXXX") || exit 1
+                r#"p={path}; stage=$(mktemp -- "$(dirname -- "$p")/.taim-XXXXXXXX") || exit 1
 ln -s -- "$stage" "$ref" || {{ rm -f -- "$stage"; exit 1; }}"#
             )
         }

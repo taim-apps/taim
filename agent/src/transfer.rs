@@ -88,7 +88,7 @@ pub(super) fn dispatch(
             return Err(invalid());
         }
         let path = PathBuf::from(args["path"].as_str().ok_or_else(invalid)?);
-        let stage = path.with_file_name(format!(".oxideterm-{id}.tmp"));
+        let stage = path.with_file_name(format!(".taim-{id}.tmp"));
         let mut options = fs::OpenOptions::new();
         options.create_new(true).write(true);
         #[cfg(unix)]

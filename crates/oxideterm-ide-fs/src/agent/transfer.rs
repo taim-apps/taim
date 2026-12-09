@@ -107,7 +107,7 @@ impl NodeAgentIdeFileSystem {
             }
             Some(
                 builder
-                    .prefix(".oxideterm-")
+                    .prefix(".taim-")
                     .tempdir_in(parent)
                     .map_err(io_error)?,
             )
