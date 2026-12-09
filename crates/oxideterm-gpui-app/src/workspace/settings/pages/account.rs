@@ -510,6 +510,9 @@ impl WorkspaceApp {
     /// - 已启用但本机未解锁（钥匙串没有数据密钥）：给「解锁」入口；
     /// - 已启用且已解锁：给「修改加密口令」入口与云同步开关。
     ///
+    /// 「解锁」与「修改口令」都落在云同步分组的条件二上：本机没有数据密钥
+    /// 时先解锁，解锁后才允许改口令，避免用户以为当前会话已经解密。
+    ///
     /// 未登录时整段不渲染：没有账号就没有保险箱，「启用 E2EE」这个概念
     /// 也不成立。
     fn vault_card(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -551,16 +554,6 @@ impl WorkspaceApp {
         // 建立，显示「未连接」会被误读成连接出了问题。
         if enabled && unlocked && self.vault_cloud_sync_enabled() {
             rows.push(self.vault_notify_status_row());
-        }
-
-        // 本机没有数据密钥时同步跑不起来：解锁入口独立成行——改口令换不出
-        // 数据密钥，这条路只通向「换一个口令」，不通向「解开现有数据」。
-        if enabled && !unlocked {
-            rows.push(self.vault_action_row(
-                "settings_view.account.vault_unlock",
-                VaultDialog::Unlock,
-                cx,
-            ));
         }
 
         // 「重置保险箱」只在已启用时出现：保险箱没启用时没有可重置的东西，
@@ -654,37 +647,6 @@ impl WorkspaceApp {
             self.vault_gate.pending,
             move |this, _event, _window, cx| {
                 this.refresh_vault_gate(cx);
-                cx.stop_propagation();
-            },
-            cx,
-        );
-        div()
-            .w_full()
-            .min_w(px(0.0))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(px(self.tokens.metrics.settings_row_gap))
-            .child(div().flex_none().child(button))
-            .into_any_element()
-    }
-
-    /// 端到端加密的操作按钮行。
-    ///
-    /// 破坏性/成组入口靠左、内容宽，与余额卡的「充值」同一形态。
-    fn vault_action_row(
-        &self,
-        label_key: &str,
-        dialog: VaultDialog,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let button = self.help_outline_button_with_disabled(
-            self.i18n.t(label_key).to_string(),
-            LucideIcon::Lock,
-            self.vault_gate.pending,
-            move |this, _event, _window, cx| {
-                this.open_vault_dialog(dialog, cx);
                 cx.stop_propagation();
             },
             cx,
@@ -863,22 +825,31 @@ impl WorkspaceApp {
         control.into_any_element()
     }
 
-    /// 条件二的操作入口：设置或修改加密口令。
+    /// 条件二的操作入口：设置、解锁或修改加密口令。
     ///
-    /// 只分两态：没设口令给「设置口令」，设了给「修改口令」。本机没解锁
-    /// 不另给一档——解锁入口独立成行，改口令这条路换不出数据密钥。
+    /// 按「服务端是否已启用」与「本机是否已解锁」分三态：没设口令给
+    /// 「设置口令」；设了但本机没有数据密钥给「解锁」；解锁后才给
+    /// 「修改口令」。未解锁时直接展示「修改口令」会让用户误以为当前会话
+    /// 已经解密、持有口令，因此改口令必须先经过解锁。
     fn vault_cloud_sync_password_control(&self, cx: &mut Context<Self>) -> AnyElement {
         let initialized = self
             .vault_gate
             .status
             .is_some_and(|status| matches!(status, e2ee_vault::VaultStatus::Initialized));
-        let (label_key, dialog) = if initialized {
-            (
+        let unlocked = self.vault_gate.stage == VaultGateStage::Unlocked;
+        let (label_key, dialog) = match (initialized, unlocked) {
+            (false, _) => (
+                "settings_view.account.vault_set_password",
+                VaultDialog::Setup,
+            ),
+            (true, false) => (
+                "settings_view.account.vault_unlock",
+                VaultDialog::Unlock,
+            ),
+            (true, true) => (
                 "settings_view.account.vault_change_password",
                 VaultDialog::ChangePassword,
-            )
-        } else {
-            ("settings_view.account.vault_set_password", VaultDialog::Setup)
+            ),
         };
         self.help_outline_button_with_disabled(
             self.i18n.t(label_key).to_string(),
