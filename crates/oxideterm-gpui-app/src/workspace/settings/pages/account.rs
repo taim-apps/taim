@@ -600,11 +600,15 @@ impl WorkspaceApp {
     fn vault_notify_status_row(&self) -> AnyElement {
         let status = self.vault_notify.status;
         let color = match status {
-            Some(taim_member::backend::notification::NotificationStatus::Connected) => 0x22c55e,
+            Some(taim_member::backend::notification::NotificationStatus::Connected) => {
+                self.tokens.ui.success
+            },
             Some(taim_member::backend::notification::NotificationStatus::Connecting) => {
                 self.tokens.ui.text_muted
             }
-            Some(taim_member::backend::notification::NotificationStatus::Failed(_)) => 0xef4444,
+            Some(taim_member::backend::notification::NotificationStatus::Failed(_)) => {
+                self.tokens.ui.error
+            },
             None => self.tokens.ui.text_muted,
         };
         let label = div()
@@ -939,7 +943,7 @@ impl WorkspaceApp {
             .w_full()
             .min_w(px(0.0))
             .text_size(px(self.tokens.metrics.ui_text_xs))
-            .text_color(rgb(0xef4444))
+            .text_color(rgb(self.tokens.ui.error))
             .child(self.i18n.t("settings_view.account.balance_debt").to_string())
             .into_any_element()
     }
@@ -1157,7 +1161,7 @@ impl WorkspaceApp {
     /// 同一个 `text_badge`,只换文案与色调(spec §3.1 / §3.2 的徽标)。
     fn account_status_badge(&self, signed_in: bool) -> AnyElement {
         let (key, color) = if signed_in {
-            ("settings_view.account.signed_in", 0x22c55e)
+            ("settings_view.account.signed_in", self.tokens.ui.success)
         } else {
             ("settings_view.account.signed_out", self.tokens.ui.text_muted)
         };
