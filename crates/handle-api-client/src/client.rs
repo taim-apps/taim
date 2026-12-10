@@ -238,7 +238,9 @@ impl ApiClient {
     async fn read_body_inner(
         response: InnerResponse,
         context: impl Into<String>,
-        log_body: bool,
+        // 只在 debug 构建的日志分支里使用；release 下整个分支被裁掉，
+        // 参数没法像局部绑定那样裁掉，只能按构建条件放行未使用警告。
+        #[cfg_attr(not(debug_assertions), allow(unused_variables))] log_body: bool,
     ) -> Result<String, ApiError> {
         let url = response.url().to_string();
         // `text()` 消费 response，状态码只能在 drain 之前取；诊断只在 debug
