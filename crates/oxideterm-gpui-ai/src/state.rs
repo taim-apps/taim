@@ -1978,6 +1978,11 @@ impl AiWorkspaceEntity {
             .unwrap_or(false)
     }
 
+    /// Key 状态是否已有确定结果（查询已返回，而不是仍在进行）。
+    pub fn provider_key_status_known(&self, provider_id: &str) -> bool {
+        self.provider_key_status.contains_key(provider_id)
+    }
+
     pub fn set_provider_key_status(&mut self, provider_id: String, has_key: bool) {
         self.provider_key_status_pending.remove(&provider_id);
         self.provider_key_status.insert(provider_id, has_key);

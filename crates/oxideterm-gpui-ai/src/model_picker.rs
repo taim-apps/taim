@@ -27,10 +27,16 @@ use oxideterm_theme::ThemeTokens;
 use crate::state::{
     AiAcpSessionState, AiModelSelectorScope, AiWorkspaceEntity, ai_acp_session_state,
 };
+use controller::ai_model_selector_provider_hidden;
 
 #[derive(Default)]
 pub struct AiModelPickerStatus {
     pub has_key: bool,
+    /// Key 状态是否已有确定结果。
+    ///
+    /// 钥匙串查询是异步的，未完成时 `has_key` 恒为 `false`；只有探测完成后
+    /// 才能把「没有 Key」当作结论，否则会把已配置的 provider 短暂藏掉。
+    pub key_status_known: bool,
     pub online: bool,
     pub acp_fallback_label: Option<String>,
     pub acp_discovery_pending: bool,
@@ -134,10 +140,12 @@ impl AiModelPickerView {
             .expect("model picker must have a display frame")
     }
 
+    fn ai_model_selector_status(&self, provider: &AiProviderView) -> Option<&AiModelPickerStatus> {
+        self.display().status.get(&provider.id)
+    }
+
     fn ai_model_selector_has_key(&self, provider: &AiProviderView, _: &App) -> bool {
-        self.display()
-            .status
-            .get(&provider.id)
+        self.ai_model_selector_status(provider)
             .is_some_and(|status| status.has_key)
     }
 

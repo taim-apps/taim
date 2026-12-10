@@ -315,8 +315,16 @@ impl AiWorkspaceEntity {
         plugin_available: impl Fn(&str) -> bool,
     ) -> AiModelPickerStatus {
         let agent_id = ai_acp_agent_id_from_provider_id(&provider.id);
+        // 隐式密钥与 ACP agent 不依赖钥匙串，状态天然确定；其余要等查询返回。
+        let key_status_known = agent_id.is_some()
+            || !matches!(
+                resolve_model_selector_provider_probe(provider),
+                ModelSelectorProviderProbe::StoredKey
+            )
+            || self.provider_key_status_known(&provider.id);
         AiModelPickerStatus {
             has_key: self.picker_has_key(provider),
+            key_status_known,
             online: self.picker_online(provider, settings, plugin_available),
             acp_fallback_label: agent_id
                 .and_then(|id| settings.acp_agents.iter().find(|agent| agent.id == id))
@@ -452,6 +460,24 @@ impl AiWorkspaceEntity {
     }
 }
 
+/// 未配置 API Key 的自有 provider 是否从选择器里隐藏。
+///
+/// 只隐藏已有确定结论的：钥匙串查询未返回前 `has_key` 恒为 `false`，
+/// 据此隐藏会让已配置 Key 的 provider 短暂消失。隐式密钥（Ollama、
+/// 本地 OpenAI 兼容地址）与 ACP agent 不需要 Key，始终保留。
+pub(crate) fn ai_model_selector_provider_hidden(
+    provider: &AiProviderView,
+    key_status_known: bool,
+    has_key: bool,
+) -> bool {
+    if ai_acp_agent_id_from_provider_id(&provider.id).is_some()
+        || !oxideterm_ai::provider_chat_requires_key(&provider.provider_type)
+    {
+        return false;
+    }
+    key_status_known && !has_key
+}
+
 fn ai_model_selector_status_signature(providers: &[AiProviderView]) -> u64 {
     let mut hasher = DefaultHasher::new();
     providers.len().hash(&mut hasher);
@@ -511,5 +537,20 @@ mod model_selector_status_signature_tests {
             ai_model_selector_status_signature(&base),
             ai_model_selector_status_signature(&model_only_change)
         );
+    }
+
+    #[test]
+    fn provider_without_known_key_status_stays_visible() {
+        let cloud = provider("openai", "openai", "https://api.openai.com/v1", true);
+        let ollama = provider("ollama", "ollama", "http://127.0.0.1:11434", true);
+
+        // 探测未返回：不能据默认的 has_key=false 隐藏。
+        assert!(!ai_model_selector_provider_hidden(&cloud, false, false));
+        // 确认没有 Key：隐藏。
+        assert!(ai_model_selector_provider_hidden(&cloud, true, false));
+        // 有 Key：保留。
+        assert!(!ai_model_selector_provider_hidden(&cloud, true, true));
+        // 隐式密钥的本地 provider 不需要 Key，始终保留。
+        assert!(!ai_model_selector_provider_hidden(&ollama, true, false));
     }
 }

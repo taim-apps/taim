@@ -6,9 +6,21 @@ impl AiModelPickerView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let providers = &self.display().providers;
+        // 与列表一致的可见性：已确认没有 Key 的自有 provider 不算可选来源。
         let enabled_providers = providers
             .iter()
-            .filter(|provider| provider.enabled)
+            .filter(|provider| {
+                provider.enabled
+                    && !self
+                        .ai_model_selector_status(provider)
+                        .is_some_and(|status| {
+                            ai_model_selector_provider_hidden(
+                                provider,
+                                status.key_status_known,
+                                status.has_key,
+                            )
+                        })
+            })
             .cloned()
             .collect::<Vec<_>>();
         // 云端平台分组也算可选来源：只有自管 provider 全被禁用、但目录里

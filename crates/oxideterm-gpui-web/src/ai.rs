@@ -206,6 +206,8 @@ impl Assistant {
                                 p.id.clone(),
                                 AiModelPickerStatus {
                                     has_key,
+                                    // Web 端同步读取设置里的 Key，不存在异步探测窗口。
+                                    key_status_known: true,
                                     ..Default::default()
                                 },
                             )

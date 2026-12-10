@@ -18,9 +18,19 @@ impl AiModelPickerView {
                 .into_any_element();
         }
 
-        for (index, group) in groups.into_iter().enumerate() {
+        let mut rendered_any = false;
+        for group in groups {
             let provider = group.provider;
-            let has_key = self.ai_model_selector_has_key(&provider, cx);
+            let status = self.ai_model_selector_status(&provider);
+            let has_key = status.is_some_and(|status| status.has_key);
+            let key_status_known = status.is_some_and(|status| status.key_status_known);
+            // 已确认没有 Key 的自有 provider 不占列表：它展开后也只有一条
+            // 「请先配置 Key」提示，留着只会把云端模型挤到下面。
+            if ai_model_selector_provider_hidden(&provider, key_status_known, has_key) {
+                continue;
+            }
+            let first = !rendered_any;
+            rendered_any = true;
             let online = self.ai_model_selector_provider_is_online(&provider, cx);
             let expanded = !search_query.trim().is_empty()
                 || self
@@ -89,7 +99,7 @@ impl AiModelPickerView {
                 status,
                 refresh,
                 has_key,
-                index == 0,
+                first,
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -125,6 +135,16 @@ impl AiModelPickerView {
                 ));
             }
             list = list.child(section);
+        }
+        // 全部自有 provider 都被隐藏时，列表里只剩云端分组；若云端也没有，
+        // 仍要给出「无结果」而不是一个空面板。
+        if !rendered_any && self.display().cloud_groups.is_empty() {
+            return list
+                .child(ai_model_selector_empty_search(
+                    &self.display().tokens,
+                    self.display().i18n.t("ai.model_selector.no_search_results"),
+                ))
+                .into_any_element();
         }
         list = list.child(self.render_ai_model_selector_cloud_groups(&search_query, cx));
         list.into_any_element()
