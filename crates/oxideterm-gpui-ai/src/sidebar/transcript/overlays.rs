@@ -821,7 +821,7 @@ impl AiAssistantSidebarView {
                     Some(rgba((self.tokens.ui.bg_hover << 8) | 0x99)),
                     |this, _event, window, cx| {
                         (this.bindings.request)(
-                            AiTranscriptRequest::OpenSettings,
+                            AiTranscriptRequest::OpenToolSettings,
                             Some(window),
                             cx,
                         );

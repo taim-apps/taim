@@ -189,6 +189,11 @@ impl WorkspaceApp {
                                 app.open_ai_settings(window, cx);
                             }
                         }
+                        AiTranscriptRequest::OpenToolSettings => {
+                            if let Some(window) = window {
+                                app.open_ai_tool_settings(window, cx);
+                            }
+                        }
                         AiTranscriptRequest::ClosePopovers => {
                             app.close_ai_sidebar_popovers(cx);
                             // The floating layer is mounted by the window, so closing it invalidates that layer.

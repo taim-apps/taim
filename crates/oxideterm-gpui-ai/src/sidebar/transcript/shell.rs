@@ -454,7 +454,7 @@ impl AiAssistantSidebarView {
                         MouseButton::Left,
                         cx.listener(|this, _event, window, cx| {
                             (this.bindings.request)(
-                                AiTranscriptRequest::OpenSettings,
+                                AiTranscriptRequest::OpenToolSettings,
                                 Some(window),
                                 cx,
                             );

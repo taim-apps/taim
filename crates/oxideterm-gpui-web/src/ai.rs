@@ -68,6 +68,7 @@ pub struct Assistant {
     command_target: Rc<std::cell::Cell<bool>>,
     demo: bool,
     on_open_settings: Rc<dyn Fn(&mut Window, &mut App)>,
+    on_open_tool_settings: Rc<dyn Fn(&mut Window, &mut App)>,
     on_insert_command: Rc<dyn Fn(String, &mut Window, &mut App)>,
 }
 
@@ -79,6 +80,7 @@ impl Assistant {
         settings: Entity<PortableSettingsSurface>,
         demo: bool,
         on_open_settings: Rc<dyn Fn(&mut Window, &mut App)>,
+        on_open_tool_settings: Rc<dyn Fn(&mut Window, &mut App)>,
         on_insert_command: Rc<dyn Fn(String, &mut Window, &mut App)>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -362,6 +364,11 @@ impl Assistant {
                                     (a.on_open_settings)(w, cx);
                                 }
                             }
+                            AiTranscriptRequest::OpenToolSettings => {
+                                if let Some(w) = w {
+                                    (a.on_open_tool_settings)(w, cx);
+                                }
+                            }
                             AiTranscriptRequest::BeginRename(id, title) => {
                                 a.state.update(cx, |s, cx| {
                                     s.begin_conversation_rename(id, title.clone());
@@ -474,6 +481,7 @@ impl Assistant {
             command_target,
             demo,
             on_open_settings,
+            on_open_tool_settings,
             on_insert_command,
         }
     }

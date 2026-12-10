@@ -101,4 +101,34 @@ impl WorkspaceApp {
         });
         self.open_settings(window, cx);
     }
+
+    /// 工具指示器与安全模式菜单的「打开设置」入口。
+    ///
+    /// 用户点进来是为了改工具策略，只切到 AI 页签会停留在上次打开的子页，
+    /// 因此这里显式落到「工具」子页并滚到工具调用卡片。
+    pub(in crate::workspace) fn open_ai_tool_settings(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_workspace.update(cx, |settings, cx| {
+            settings.set_active_tab(SettingsTab::Ai, cx);
+            settings.set_ai_page(oxideterm_settings_model::AiSettingsPage::Tools, cx);
+        });
+        self.close_settings_select();
+        self.focused_settings_input = None;
+        self.clear_ime_selection();
+        self.ime_marked_text = None;
+        self.sync_settings_section_list_state(cx);
+        // 与搜索跳转一致：先同步列表身份，再按子页的行布局定位卡片。
+        self.settings_workspace
+            .read(cx)
+            .section_list
+            .scroll_to_section(
+                SettingsTab::Ai,
+                oxideterm_settings_model::SettingsSectionId::AiToolsToolUse,
+                self.settings_dynamic_section_counts(cx),
+            );
+        self.open_settings(window, cx);
+    }
 }

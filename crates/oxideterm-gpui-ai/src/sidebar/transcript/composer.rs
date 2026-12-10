@@ -537,7 +537,7 @@ impl AiAssistantSidebarView {
         .on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, _event, window, cx| {
-                (this.bindings.request)(AiTranscriptRequest::OpenSettings, Some(window), cx);
+                (this.bindings.request)(AiTranscriptRequest::OpenToolSettings, Some(window), cx);
                 cx.stop_propagation();
             }),
         )

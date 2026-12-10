@@ -490,6 +490,17 @@ impl PortableSettingsSurface {
         });
     }
 
+    /// 工具指示器与安全模式菜单的「打开设置」入口：直接落到「工具」子页。
+    pub fn open_ai_tools(&self, cx: &mut App) {
+        self.state.update(cx, |s, cx| {
+            s.route.set_ai_page(AiSettingsPage::Tools);
+            s.navigate(SettingsTab::Ai, None, cx);
+            // 复用搜索跳转的目标机制，渲染时滚到工具调用卡片。
+            s.target.set(Some(SettingsSectionId::AiToolsToolUse));
+            cx.notify();
+        });
+    }
+
     pub fn open_section(&self, tab: SettingsTab, cx: &mut App) {
         self.state
             .update(cx, |state, cx| state.navigate(tab, None, cx));

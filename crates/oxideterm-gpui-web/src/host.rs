@@ -346,6 +346,7 @@ impl Workspace {
         });
         let knowledge = crate::knowledge::WebKnowledge::new(&focus, demo.then_some(&settings), cx);
         let open_ai_settings_owner = cx.weak_entity();
+        let open_ai_tool_settings_owner = cx.weak_entity();
         let insert_cmd_owner = cx.weak_entity();
         let assistant = {
             let settings_handle = settings.clone();
@@ -360,6 +361,14 @@ impl Workspace {
                         let _ = open_ai_settings_owner.update(cx, |h, cx| {
                             h.settings.update(cx, |s, cx| {
                                 s.open_ai_providers(cx);
+                            });
+                            h.action(Action::Settings, w, cx);
+                        });
+                    }),
+                    Rc::new(move |w, cx| {
+                        let _ = open_ai_tool_settings_owner.update(cx, |h, cx| {
+                            h.settings.update(cx, |s, cx| {
+                                s.open_ai_tools(cx);
                             });
                             h.action(Action::Settings, w, cx);
                         });

@@ -256,6 +256,8 @@ pub enum AiTranscriptRequest {
     SelectReasoning(String, String, String, AiReasoningLevel),
 
     OpenSettings,
+    /// 工具相关入口：设置页应直接落到「工具」子页，而不是上次停留的子页。
+    OpenToolSettings,
     ClosePopovers,
     NewConversation,
     Stop,
