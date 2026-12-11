@@ -158,13 +158,9 @@ pub fn material_surface(tokens: &ThemeTokens, surface: Div, role: MaterialRole) 
             tokens.metrics.panel_vibrancy_alpha,
             12.0,
         ),
-        // The modal backdrop already blurs the window. A second pass inside the dialog
-        // would compound both its tint and the cost of sampling the framebuffer.
-        MaterialRole::Dialog => (
-            tokens.ui.bg_elevated,
-            tokens.metrics.panel_vibrancy_alpha,
-            0.0,
-        ),
+        // 对话框是不透明表面：遮罩已不再做背景模糊，半透明表面会露出底下
+        // 被压暗的尖锐内容，文字落在上面不可读。
+        MaterialRole::Dialog => (tokens.ui.bg_elevated, 1.0, 0.0),
     };
     if crate::modal::backdrop_blur_allowed() {
         surface

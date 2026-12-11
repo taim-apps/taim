@@ -167,7 +167,6 @@ const CONFIRM_BORDER_ALPHA: u32 = 0x99; // Tauri border-theme-border/60
 const CONFIRM_SHADOW_ALPHA: u32 = 0x66; // Tauri shadow-black/40
 const CONFIRM_ICON_BG_ALPHA: u32 = 0x1a; // Tauri bg-*-500/10
 const CONFIRM_ICON_RING_ALPHA: u32 = 0x33; // Tauri ring-*-500/20
-const CONFIRM_ACTION_HOVER_ALPHA: u32 = 0x1a; // Tauri hover:bg-*-500/10
 const CONFIRM_ICON_SIZE: f32 = 24.0; // Tauri w-6 h-6
 const CONFIRM_ICON_WRAPPER_SIZE: f32 = 48.0; // Tauri w-12 h-12
 const CONFIRM_BODY_PAD_X: f32 = 24.0; // Tauri px-6
@@ -314,11 +313,12 @@ pub fn confirm_dialog_with_focus_motion(
                     .child(
                         crate::button::button_focus_visible(
                             tokens,
+                            // 取消是次要动作：灰底无描边（与 Outline 变体一致），
+                            // 不用 ui.bg 白底，否则在对话框表面上是一块突兀的白块。
                             modal_footer_action(tokens)
-                                .border_color(rgb(theme.border))
-                                .bg(rgb(theme.bg))
+                                .bg(rgb(theme.bg_hover))
                                 .text_color(rgb(theme.text))
-                                .hover(move |button| button.bg(rgb(theme.bg_hover)))
+                                .hover(move |button| button.bg(rgb(theme.bg_active)))
                                 .child(view.cancel_label),
                             focused_action == Some(ConfirmDialogAction::Cancel),
                         )
@@ -329,24 +329,12 @@ pub fn confirm_dialog_with_focus_motion(
                     .child(
                         crate::button::button_focus_visible(
                             tokens,
-                            // 危险确认是 macOS 原生风格：幽灵按钮 + 错误色文字，
-                            // 只有悬停才出现低透明度红底，避免整块红填充压过内容。
+                            // 确认动作（含危险确认）统一用强调色填充：灰色/红色配色的
+                            // 退出类按钮既不醒目也不符合主按钮规范。
                             modal_footer_action(tokens)
-                                .when(is_danger, |button| {
-                                    button
-                                        .text_color(rgb(theme.error))
-                                        .hover(move |button| {
-                                            button
-                                                .bg(rgba((accent << 8) | CONFIRM_ACTION_HOVER_ALPHA))
-                                                .text_color(rgb(theme.error))
-                                        })
-                                })
-                                .when(!is_danger, |button| {
-                                    button
-                                        .bg(rgb(theme.accent))
-                                        .text_color(rgb(theme.accent_text))
-                                        .hover(move |button| button.bg(rgb(theme.accent_hover)))
-                                })
+                                .bg(rgb(theme.accent))
+                                .text_color(rgb(theme.accent_text))
+                                .hover(move |button| button.bg(rgb(theme.accent_hover)))
                                 .child(view.confirm_label),
                             focused_action == Some(ConfirmDialogAction::Confirm),
                         )

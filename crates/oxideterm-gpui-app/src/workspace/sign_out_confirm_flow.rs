@@ -16,7 +16,7 @@
 
 use gpui::{AnyElement, Context, IntoElement, ParentElement, div};
 use oxideterm_gpui_ui::confirm::{
-    ConfirmDialogAction, ConfirmDialogVariant, ConfirmDialogView, confirm_dialog_with_focus_motion,
+    ConfirmDialogVariant, ConfirmDialogView, confirm_dialog_with_focus_motion,
 };
 use oxideterm_gpui_ui::motion::ExitPhase;
 
@@ -100,7 +100,9 @@ impl WorkspaceApp {
                     .child(self.i18n.t("settings_view.account.logout"))
                     .into_any_element(),
             },
-            Some(ConfirmDialogAction::Cancel),
+            // 打开时不画按钮焦点环：常显的环会让取消按钮看起来被描了一圈边；
+            // 其它确认弹窗也只在键盘导航写入 focused action 后才显示焦点环。
+            None,
             cx.listener(|this, _event, _window, cx| {
                 this.cancel_sign_out(cx);
                 cx.stop_propagation();

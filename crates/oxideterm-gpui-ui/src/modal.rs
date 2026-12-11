@@ -10,7 +10,6 @@ const DIALOG_BACKDROP_ALPHA: u32 = 0x59; // Softened modal scrim (~35% black) so
 const COMMAND_PALETTE_BACKDROP_ALPHA: u32 = 0x66; // Tauri CommandPalette overlayClassName bg-black/40.
 const QUICKLOOK_BACKDROP_ALPHA: u32 = 0xcc; // Tauri QuickLook bg-black/80.
 const TRANSPARENT_BACKDROP_ALPHA: u32 = 0x00; // Radix popover outside-hit-test layer.
-const TAILWIND_BACKDROP_BLUR_SM_PX: f32 = 4.0; // Tailwind backdrop-blur-sm.
 const GPUI_BORDER_1_WIDTH: f32 = 1.0; // GPUI border_1() occupies one logical pixel inside rounded shells.
 const GPUI_EDGE_CHILD_OVERDRAW_PX: f32 = 1.0; // Covers GPUI's rectangular overflow mask edge.
 static TAURI_BACKDROP_BLUR_ALLOWED: AtomicBool = AtomicBool::new(true);
@@ -79,18 +78,11 @@ pub(crate) fn backdrop_blur_allowed() -> bool {
 }
 
 pub fn backdrop_source_effect(role: TauriBackdropRole) -> TauriBackdropEffect {
-    let blur_px = match role {
-        // Tauri DialogOverlay always includes linuxBackdropBlurClass("backdrop-blur-sm");
-        // CommandPalette only overrides the overlay color, and QuickLook has its own
-        // fixed overlay that also keeps the same blur class.
-        TauriBackdropRole::Dialog
-        | TauriBackdropRole::CommandPalette
-        | TauriBackdropRole::QuickLook => Some(TAILWIND_BACKDROP_BLUR_SM_PX),
-        TauriBackdropRole::Popover => None,
-    };
+    // 模态遮罩只压暗背景，不做背景模糊：模糊会让底层内容糊成一团灰，
+    // 对话框本身改为不透明表面（见 surface::material_surface 的 Dialog 分支）。
     TauriBackdropEffect {
         color: backdrop_color(role),
-        blur_px,
+        blur_px: None,
     }
 }
 

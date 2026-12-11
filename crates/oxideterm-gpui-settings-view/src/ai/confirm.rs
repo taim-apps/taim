@@ -166,11 +166,11 @@ impl AiSettingsConfirm {
                 .bg(rgb(ui.accent))
                 .text_color(rgb(ui.accent_text))
                 .hover(move |button| button.bg(rgb(ui.accent_hover))),
+            // 取消是次要动作：灰底无描边，与 Outline 变体一致。
             _ => button
-                .border_color(rgb(ui.border))
-                .bg(rgb(ui.bg))
+                .bg(rgb(ui.bg_hover))
                 .text_color(rgb(ui.text))
-                .hover(move |button| button.bg(rgb(ui.bg_hover))),
+                .hover(move |button| button.bg(rgb(ui.bg_active))),
         };
         button_focus_visible(&self.tokens, button.child(label), self.focus == Some(action))
             .on_mouse_down(
@@ -188,24 +188,8 @@ impl AiSettingsConfirm {
         action: ConfirmDialogAction,
         cx: &Context<Self>,
     ) -> Div {
-        let ui = self.tokens.ui;
-        // 危险确认用幽灵按钮 + error 文字，只有悬停才出现低透明度红底；
-        // 整块红填充留给行内/工具条的 Destructive 动作。
-        let button = modal_footer_action(&self.tokens)
-            .text_color(rgb(ui.error))
-            .hover(move |button| {
-                button
-                    .bg(rgba((ui.error << 8) | 0x1a))
-                    .text_color(rgb(ui.error))
-            });
-        button_focus_visible(&self.tokens, button.child(label), self.focus == Some(action))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, _, cx| {
-                    this.begin_exit(action == ConfirmDialogAction::Confirm, cx);
-                    cx.stop_propagation();
-                }),
-            )
+        // 危险确认与普通确认同色：统一走主按钮样式，不再维护第二套红字实现。
+        self.standard_footer_action_button(label, ButtonVariant::Default, action, cx)
     }
 
     fn render_lucide_icon(icon: LucideIcon, size: f32, color: gpui::Rgba) -> AnyElement {

@@ -505,21 +505,23 @@ pub fn button_with(tokens: &ThemeTokens, label: String, options: ButtonOptions) 
 
 /// 模态底部动作按钮的通用外壳。
 ///
-/// 底部动作固定为 `ui_control_height` 与主按钮内边距，与全应用控件同高；
-/// 颜色、填充与悬停由调用方按动作语义覆盖（主动作强调色填充、危险动作幽灵态红字），
+/// 底部动作固定为 Sm 工具栏按钮的尺寸（`ui_button_sm_height`），与全应用
+/// 控件一致；颜色、填充与悬停由调用方按动作语义覆盖（主动作强调色填充），
 /// 避免每个弹窗各自拼一套高度和内边距。
 pub fn modal_footer_action(tokens: &ThemeTokens) -> Div {
+    // 与其它弹窗底栏（Sm 工具栏按钮）保持同一尺寸：28 高、12 水平内边距、
+    // 12 号字；32 高的大号按钮在确认弹窗里显得突兀。
     let metrics = tokens.metrics;
     div()
-        .h(px(metrics.ui_control_height))
-        .px(px(metrics.ui_button_default_padding_x))
+        .h(px(metrics.ui_button_sm_height))
+        .px(px(metrics.ui_button_sm_padding_x))
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(button_radius_px(tokens, ButtonRadius::Md)))
         .border_1()
         .border_color(rgba(0x00000000))
-        .text_size(px(metrics.ui_text_sm))
+        .text_size(px(metrics.ui_text_xs))
         .font_weight(gpui::FontWeight::MEDIUM)
         .cursor(CursorStyle::PointingHand)
 }
@@ -783,6 +785,8 @@ fn toolbar_hover_background(
     }
     match variant {
         ButtonVariant::Default => rgb(tokens.ui.accent_hover),
+        // Outline 静止态已是 bg_hover 灰底，悬停必须再深一档才看得出反馈。
+        ButtonVariant::Outline => rgb(tokens.ui.bg_active),
         ButtonVariant::Destructive => color_with_alpha(
             mix_toward(tokens.ui.error, tokens.ui.bg_panel, BUTTON_FILLED_HOVER_MIX),
             BUTTON_DESTRUCTIVE_FILL_ALPHA,
@@ -913,9 +917,11 @@ fn button_base(tokens: &ThemeTokens, options: ButtonOptions, has_background: boo
             color_for_background(theme.border, has_background, BUTTON_ACTIVE_BORDER_ALPHA),
             rgb(theme.text),
         ),
+        // Outline 是弹窗底部的取消/次要动作：灰底无描边，与主按钮的强调色
+        // 填充形成层级对比；透明底叠在对话框表面上会和弹窗融成一体。
         ButtonVariant::Outline => (
+            rgb(theme.bg_hover),
             rgba(0x00000000),
-            color_for_background(theme.border, has_background, BUTTON_ACTIVE_BORDER_ALPHA),
             rgb(theme.text),
         ),
         ButtonVariant::Ghost | ButtonVariant::Link => {
