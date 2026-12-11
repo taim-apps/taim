@@ -8,7 +8,7 @@ use oxideterm_gpui_ui::{
         toolbar_button,
     },
     select::SelectAnchorId,
-    switch::switch,
+    switch::switch_with,
 };
 use oxideterm_settings::{
     BackgroundAlignment, BackgroundScope, BackgroundStyle, MAX_TERMINAL_BACKGROUND_OPACITY,
@@ -127,12 +127,20 @@ impl BackgroundPage<'_> {
                 self.appearance_row(
                     "settings_view.terminal.bg_enabled",
                     "settings_view.terminal.bg_enabled_hint",
-                    switch(&self.tokens, "background-enabled", String::new(), enabled)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            self.edit(move |style| style.enabled = !enabled),
-                        )
-                        .into_any_element(),
+                    oxideterm_gpui_ui::switch::switch_with(
+                        &self.tokens,
+                        "background-enabled",
+                        String::new(),
+                        enabled,
+                        oxideterm_gpui_ui::switch::SwitchOptions::default().accessibility_label(
+                            self.i18n.t("settings_view.terminal.bg_enabled"),
+                        ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        self.edit(move |style| style.enabled = !enabled),
+                    )
+                    .into_any_element(),
                 ),
             );
         }
@@ -154,6 +162,7 @@ impl BackgroundPage<'_> {
                         (MAX_TERMINAL_BACKGROUND_OPACITY * SETTINGS_PERCENT_SCALE) as f32,
                         (terminal.background_opacity * SETTINGS_PERCENT_SCALE).round() as f32,
                         "%",
+                        "settings_view.terminal.bg_opacity",
                         cx,
                     ),
                 ),
@@ -167,6 +176,7 @@ impl BackgroundPage<'_> {
                         20.0,
                         blur as f32,
                         "px",
+                        "settings_view.terminal.bg_blur",
                         cx,
                     ),
                 ),
@@ -327,6 +337,7 @@ impl BackgroundPage<'_> {
                     100.0,
                     (surface_opacity * 100.0).round(),
                     "%",
+                    "settings_view.terminal.bg_surface_opacity",
                     cx,
                 ),
             ));
@@ -340,6 +351,7 @@ impl BackgroundPage<'_> {
                     100.0,
                     terminal.background_readability * 100.0,
                     "%",
+                    "settings_view.terminal.bg_readability",
                     cx,
                 ),
             ));
@@ -398,6 +410,7 @@ impl BackgroundPage<'_> {
                 100.0,
                 effect.strength * 100.0,
                 "%",
+                "settings_view.terminal.bg_effect_strength",
                 cx,
             ),
         )];
@@ -447,6 +460,7 @@ impl BackgroundPage<'_> {
                     max,
                     value,
                     "%",
+                    &format!("settings_view.terminal.{key}"),
                     cx,
                 ),
             ));
@@ -485,6 +499,7 @@ impl BackgroundPage<'_> {
                     max,
                     value,
                     unit,
+                    &format!("settings_view.terminal.{key}"),
                     cx,
                 ),
             ));
@@ -500,6 +515,7 @@ impl BackgroundPage<'_> {
                     oxideterm_gpui_background::MAX_EFFECT_DENSITY as f32,
                     effect.particle_count as f32,
                     "",
+                    "settings_view.terminal.bg_field_density",
                     cx,
                 ),
             ));
@@ -717,8 +733,15 @@ impl BackgroundPage<'_> {
                 self.appearance_row(
                     &format!("settings_view.terminal.{key}"),
                     &format!("settings_view.terminal.{key}_hint"),
-                    switch(&self.tokens, key, String::new(), enabled)
-                        .on_mouse_down(
+                    switch_with(
+                        &self.tokens,
+                        key,
+                        String::new(),
+                        enabled,
+                        oxideterm_gpui_ui::switch::SwitchOptions::default()
+                            .accessibility_label(self.i18n.t(&format!("settings_view.terminal.{key}"))),
+                    )
+                    .on_mouse_down(
                             MouseButton::Left,
                             self.edit(move |style| match index {
                                 0 => style.pause_on_input = !enabled,
@@ -791,6 +814,7 @@ impl BackgroundPage<'_> {
                             max,
                             value,
                             "%",
+                            &format!("settings_view.terminal.{key}"),
                             cx,
                         ),
                     ));

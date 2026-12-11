@@ -1,3 +1,4 @@
+pub mod accessibility;
 pub mod autostart;
 pub mod native_window;
 #[cfg(not(target_family = "wasm"))]

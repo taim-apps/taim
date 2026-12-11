@@ -153,6 +153,7 @@ impl WorkspaceApp {
             &self.tokens,
             slider_id,
             anchor_id,
+            self.i18n.t("settings_view.appearance.border_radius"),
             min,
             max,
             value,

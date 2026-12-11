@@ -58,9 +58,9 @@ pub use badge::{
 pub use bounds_probe::BoundsProbe;
 pub use button::{
     ActionChipOptions, ActionChipTextTone, ButtonTone, ContextChipOptions, IconButtonOptions,
-    SplitFooterButtonOptions, ToolbarButtonIconPosition, ToolbarButtonOptions, action_chip,
-    action_chip_foreground, button, button_focus_visible, context_chip, icon_button,
-    split_footer_button, tauri_focus_visible_ring, toolbar_button,
+    ToolbarButtonIconPosition, ToolbarButtonOptions, action_chip, action_chip_foreground, button,
+    button_focus_visible, context_chip, icon_button, modal_footer_action, tauri_focus_visible_ring,
+    toolbar_button,
 };
 pub use checkbox::{CheckboxOptions, CheckboxState, checkbox, checkbox_with, checkbox_with_state};
 pub use command_panel::{CommandPanelOptions, command_panel, command_panel_body};

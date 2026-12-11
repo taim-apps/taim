@@ -183,11 +183,14 @@ pub(super) fn card(
             page.appearance_row(
                 "settings_view.terminal.bg_enabled",
                 "",
-                oxideterm_gpui_ui::switch::switch(
+                oxideterm_gpui_ui::switch::switch_with(
                     page.tokens,
                     "browser-background-enabled",
                     String::new(),
                     terminal.background_enabled,
+                    oxideterm_gpui_ui::switch::SwitchOptions::default().accessibility_label(
+                        page.i18n.t("settings_view.terminal.bg_enabled"),
+                    ),
                 )
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                     let _ = toggle_owner.update(cx, |s, cx| {
@@ -209,6 +212,7 @@ pub(super) fn card(
                 (MAX_TERMINAL_BACKGROUND_OPACITY * 100.) as f32,
                 (terminal.background_opacity * 100.).round() as f32,
                 "%",
+                "settings_view.terminal.bg_opacity",
                 cx,
             ),
         ));

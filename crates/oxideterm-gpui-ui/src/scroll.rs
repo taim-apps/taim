@@ -1,9 +1,27 @@
-use std::{cell::Cell, panic::Location, rc::Rc};
+use std::{
+    cell::Cell,
+    panic::Location,
+    rc::Rc,
+    sync::Arc,
+};
 
 use gpui::{
-    AnyElement, App, AppContext, CursorStyle, Div, Element, ElementId, EmptyView,
+    AnyElement, App, AppContext, CursorStyle, Div, Element, ElementId, EmptyView, Entity,
     InteractiveElement, IntoElement, ParentElement, Point, RenderOnce, ScrollHandle, Stateful,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder, px,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, point, px,
+    prelude::FluentBuilder,
+};
+
+use self::physics::ScrollPhysics;
+use crate::motion::visual_offset;
+
+pub mod physics;
+
+pub use physics::{
+    ScrollAxisPhysics, ScrollMomentumDetector, ScrollPhysicsOptions, ScrollPhysicsResponse,
+    ScrollPhysicsStep, ScrollVelocitySampler, bounce_spring_config, decay_velocity,
+    projected_landing, projected_travel, rubber_band_offset, rubber_band_signed, scroll_motion,
+    set_scroll_motion,
 };
 
 const SCROLLBAR_LAYER_WIDTH: f32 = 10.0;
@@ -252,12 +270,26 @@ where
             .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
+        // 物理状态与 `ScrollHandle` 同生命周期：挂在同一个 keyed state 作用域下，
+        // 元素重建时一起重建，不会留下指向旧滚动区的惯性。
+        let physics = window.use_keyed_state(
+            ElementId::NamedChild(Arc::new(self.id.clone()), "scroll-physics".into()),
+            cx,
+            |_, _| ScrollPhysics::new(scroll_motion()),
+        );
+        let visual = physics.read(cx).visual();
         let style = self.element.style().clone();
         let restrict_scroll_to_axis = style.restrict_scroll_to_axis == Some(true);
         *self.element.style() = StyleRefinement::default();
 
         let mut root = div().id(self.id).size_full().relative();
         *root.style() = style;
+
+        let driver = ScrollPhysicsDriver {
+            physics,
+            scroll_handle: scroll_handle.clone(),
+        };
+        let observer = driver.clone();
 
         root.child(
             div()
@@ -273,13 +305,109 @@ where
                 .when(restrict_scroll_to_axis, |area| {
                     area.restrict_scroll_to_axis()
                 })
-                .child(self.element.flex_1()),
+                .on_scroll(move |event, window, cx| observer.observe(event, window, cx))
+                .child(visual_offset(
+                    self.element.flex_1(),
+                    point(px(visual.0), px(visual.1)),
+                )),
         )
         .child(
             Scrollbar::new(&scroll_handle)
                 .id("scrollbar")
                 .axis(self.axis),
         )
+    }
+}
+
+/// 把滚动事件接到 `ScrollPhysics`，并在需要时只调度一帧继续推进。
+#[derive(Clone)]
+struct ScrollPhysicsDriver {
+    physics: Entity<ScrollPhysics>,
+    scroll_handle: ScrollHandle,
+}
+
+impl ScrollPhysicsDriver {
+    fn observe(&self, event: &gpui::ScrollEvent, window: &mut Window, cx: &mut App) {
+        let now = cx.background_executor().now();
+        let line_height = window.line_height();
+        let delta = event.delta.pixel_delta(line_height);
+        let max_offset = self.scroll_handle.max_offset();
+        let bounds = self.scroll_handle.bounds();
+        let offset = self.scroll_handle.offset();
+        let max = (f32::from(max_offset.x), f32::from(max_offset.y));
+        let viewport = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let touch_phase = event.touch_phase;
+        let precise = event.delta.precise();
+
+        let mut write_back = None;
+        let mut needs_frame = false;
+        let mut visual_changed = false;
+        let previous_visual = self.physics.read(cx).visual();
+        let motion = scroll_motion();
+        self.physics.update(cx, |physics, _| {
+            // 动效档位可能在会话中改变：每次事件对齐最新快照，
+            // 只在档位真的不同时重建参数，避免每帧重复构造。
+            if physics.options() != ScrollPhysicsOptions::from_motion(motion) {
+                physics.set_motion(motion);
+            }
+            physics.reconcile((f32::from(offset.x), f32::from(offset.y)), max, viewport);
+            let response = physics.observe(
+                now,
+                (f32::from(delta.x), f32::from(delta.y)),
+                max,
+                viewport,
+                touch_phase,
+                precise,
+            );
+            write_back = response.offset;
+            needs_frame = response.needs_frame;
+            visual_changed = response.visual != previous_visual;
+        });
+
+        // 越界期间由本模块把逻辑偏移钉在边界，越界量只进入渲染偏移；
+        // 这样反向回拉能原路消耗，内容不会在越过边界时跳一下。
+        if let Some((x, y)) = write_back {
+            self.scroll_handle.set_offset(point(px(x), px(y)));
+        }
+        if visual_changed {
+            // 拖动中的橡皮筋不产生帧回调，只能靠重绘把新的视觉偏移画出来。
+            window.refresh();
+        }
+        if needs_frame {
+            self.schedule(window, cx);
+        }
+    }
+
+    /// 保证同一时刻最多一个在途的帧回调：滚动事件每帧可能有多个。
+    fn schedule(&self, window: &mut Window, cx: &mut App) {
+        let should_schedule = self
+            .physics
+            .update(cx, |physics, _| physics.begin_frame());
+        if !should_schedule {
+            return;
+        }
+        let driver = self.clone();
+        window.on_next_frame(move |window, cx| driver.advance(window, cx));
+    }
+
+    fn advance(&self, window: &mut Window, cx: &mut App) {
+        let now = cx.background_executor().now();
+        let reduced = cx.reduce_motion();
+        let mut offset = None;
+        let mut keep_going = false;
+        self.physics.update(cx, |physics, _| {
+            let step = physics.step(now, reduced);
+            offset = step.offset;
+            keep_going = physics.end_frame();
+        });
+        if let Some((x, y)) = offset {
+            self.scroll_handle.set_offset(point(px(x), px(y)));
+        }
+        // 推进一帧会改变视觉偏移，必须重绘才能看到回弹与惯性。
+        window.refresh();
+        if keep_going {
+            self.schedule(window, cx);
+        }
     }
 }
 

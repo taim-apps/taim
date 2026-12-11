@@ -28,7 +28,7 @@ gpui_web = { package = "gpui-pre-web", version = "=0.3.12", default-features = f
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.9"
 objc2 = "0.6.4"
-objc2-app-kit = { version = "0.3.2", features = ["NSResponder", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3.2", features = ["NSResponder", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 raw-window-handle.workspace = true
 system-configuration = "0.7"

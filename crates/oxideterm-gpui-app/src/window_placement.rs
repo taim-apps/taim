@@ -97,15 +97,16 @@ fn restore_window_rect(
     let Some(desired) = desired else {
         return centered_default_window(primary_display);
     };
-
-    let selected_display = visible_displays
+    // 保存时所在的屏幕可能已被拔掉或重排：只要窗口与任何可见屏幕不再相交，
+    // 就保留尺寸并居中到主屏，而不是把窗口留在不可见坐标里。
+    let best_display = visible_displays
         .iter()
         .copied()
         .map(|display| (display, desired.intersection_area(display)))
         .max_by(|left, right| left.1.total_cmp(&right.1))
         .filter(|(_, area)| *area > 0.0)
         .map(|(display, _)| display);
-    match selected_display {
+    match best_display {
         Some(display) => fit_window_to_display(desired, display),
         None => center_window_on_display(desired, primary_display),
     }
@@ -258,6 +259,22 @@ mod tests {
                 LogicalWindowRect {
                     x: 250.0,
                     y: 90.0,
+                    width: 1100.0,
+                    height: 720.0,
+                },
+            ),
+            (
+                // 屏幕重排后窗口只剩一半可见：保留尺寸，夹回剩余可见区域。
+                "straddling display edge",
+                Some(WindowGeometry {
+                    x: -500,
+                    y: 100,
+                    width: 1100,
+                    height: 720,
+                }),
+                LogicalWindowRect {
+                    x: 0.0,
+                    y: 100.0,
                     width: 1100.0,
                     height: 720.0,
                 },

@@ -467,30 +467,6 @@ pub struct IconButtonOptions {
     pub disabled_opacity: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SplitFooterButtonOptions {
-    pub text_color: Rgba,
-    pub hover_text_color: Rgba,
-    pub hover_background: Rgba,
-    pub font_weight: gpui::FontWeight,
-    pub focus_visible: bool,
-    pub right_separator: bool,
-    pub separator_color: Option<Rgba>,
-    pub disabled: bool,
-    pub loading: bool,
-    pub height: Option<f32>,
-    pub padding_y: Option<f32>,
-    pub font_size: Option<f32>,
-    pub edge: SplitFooterButtonEdge,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SplitFooterButtonEdge {
-    None,
-    Left,
-    Right,
-}
-
 impl IconButtonOptions {
     pub fn compact(size: f32) -> Self {
         Self {
@@ -525,6 +501,27 @@ impl IconButtonOptions {
 
 pub fn button_with(tokens: &ThemeTokens, label: String, options: ButtonOptions) -> Div {
     button_base(tokens, options, false).child(label)
+}
+
+/// 模态底部动作按钮的通用外壳。
+///
+/// 底部动作固定为 `ui_control_height` 与主按钮内边距，与全应用控件同高；
+/// 颜色、填充与悬停由调用方按动作语义覆盖（主动作强调色填充、危险动作幽灵态红字），
+/// 避免每个弹窗各自拼一套高度和内边距。
+pub fn modal_footer_action(tokens: &ThemeTokens) -> Div {
+    let metrics = tokens.metrics;
+    div()
+        .h(px(metrics.ui_control_height))
+        .px(px(metrics.ui_button_default_padding_x))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(button_radius_px(tokens, ButtonRadius::Md)))
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .text_size(px(metrics.ui_text_sm))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .cursor(CursorStyle::PointingHand)
 }
 
 pub fn action_chip(
@@ -785,11 +782,7 @@ fn toolbar_hover_background(
         return explicit;
     }
     match variant {
-        ButtonVariant::Default => rgb(mix_toward(
-            tokens.ui.text,
-            tokens.ui.bg_panel,
-            BUTTON_FILLED_HOVER_MIX,
-        )),
+        ButtonVariant::Default => rgb(tokens.ui.accent_hover),
         ButtonVariant::Destructive => color_with_alpha(
             mix_toward(tokens.ui.error, tokens.ui.bg_panel, BUTTON_FILLED_HOVER_MIX),
             BUTTON_DESTRUCTIVE_FILL_ALPHA,
@@ -877,65 +870,6 @@ pub fn icon_button(tokens: &ThemeTokens, icon: AnyElement, options: IconButtonOp
     button_focus_visible(tokens, button, options.focus_visible)
 }
 
-pub fn split_footer_button(
-    tokens: &ThemeTokens,
-    label: impl IntoElement,
-    options: SplitFooterButtonOptions,
-) -> Div {
-    // Tauri confirm-style dialogs sometimes use two equal-width footer cells
-    // rather than normal DialogFooter spacing. Keep that split geometry shared
-    // while reusing the same focus-visible helper as ordinary buttons.
-    let disabled = options.disabled || options.loading;
-    let button = div()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .text_align(gpui::TextAlign::Center)
-        .font_weight(options.font_weight)
-        .text_color(options.text_color)
-        .opacity(if disabled { 0.5 } else { 1.0 })
-        .cursor(if disabled {
-            CursorStyle::OperationNotAllowed
-        } else {
-            CursorStyle::PointingHand
-        })
-        .when_some(options.height, |button, height| button.h(px(height)))
-        .when_some(options.padding_y, |button, padding_y| {
-            button.py(px(padding_y))
-        })
-        .when_some(options.font_size, |button, font_size| {
-            button.text_size(px(font_size))
-        })
-        .hover(move |button| {
-            if disabled {
-                button
-            } else {
-                button
-                    .bg(options.hover_background)
-                    .text_color(options.hover_text_color)
-            }
-        })
-        .when(options.right_separator, |button| {
-            button.border_r_1().border_color(
-                options
-                    .separator_color
-                    .unwrap_or_else(|| rgb(tokens.ui.border)),
-            )
-        })
-        .when(options.edge == SplitFooterButtonEdge::Left, |button| {
-            button.rounded_bl(px(button_radius_px(tokens, ButtonRadius::Md)))
-        })
-        .when(options.edge == SplitFooterButtonEdge::Right, |button| {
-            button.rounded_br(px(button_radius_px(tokens, ButtonRadius::Md)))
-        })
-        .child(label);
-
-    button_focus_visible(tokens, button, options.focus_visible)
-}
-
 fn button_base(tokens: &ThemeTokens, options: ButtonOptions, has_background: bool) -> Div {
     let theme = tokens.ui;
     let metrics = tokens.metrics;
@@ -963,7 +897,13 @@ fn button_base(tokens: &ThemeTokens, options: ButtonOptions, has_background: boo
     };
     let radius = button_radius_px(tokens, options.radius);
     let (bg, border, text) = match options.variant {
-        ButtonVariant::Default => (rgb(theme.text), rgba(0x00000000), rgb(theme.bg)),
+        // 主按钮按 macOS 标准取强调色填充，文字用经过对比度校验的
+        // accent_text；用 ui.text 反色填充会让主操作与普通深色块混淆。
+        ButtonVariant::Default => (
+            rgb(theme.accent),
+            rgba(0x00000000),
+            rgb(theme.accent_text),
+        ),
         ButtonVariant::Secondary => (
             color_for_background(
                 theme.bg_panel,
@@ -1046,10 +986,10 @@ mod tests {
 
         let primary = toolbar_hover_background(&tokens, ButtonVariant::Default, false, None);
         assert_eq!(primary.a, 1.0, "hover must stay opaque over any background");
-        assert_ne!(
+        assert_eq!(
             primary,
-            rgb(tokens.ui.text),
-            "hover must mute the resting tone"
+            rgb(tokens.ui.accent_hover),
+            "a primary button hovers with its accent tint, not a neutral grey"
         );
         assert_ne!(primary, neutral, "a primary button must not hover grey");
         assert_eq!(
@@ -1058,18 +998,15 @@ mod tests {
             "filled variants ignore the surrounding background flag"
         );
 
-        // A light theme must keep a dark primary hover; the colour comes from
-        // the theme's own text/panel tokens, not from a fixed shade.
-        let mut light = oxideterm_theme::default_tokens();
-        light.ui.text = 0x101010;
-        light.ui.bg_panel = 0xffffff;
-        let light_primary = toolbar_hover_background(&light, ButtonVariant::Default, false, None);
-        assert_eq!(light_primary.a, 1.0);
-        assert!(
-            light_primary.r < 0.2,
-            "a light theme needs a dark hover fill"
+        // The primary fill follows the theme's accent, so a retuned accent must
+        // move the hover with it instead of leaving a stale fixed shade.
+        let mut retuned = oxideterm_theme::default_tokens();
+        retuned.ui.accent = 0x00ff00;
+        retuned.ui.accent_hover = 0x008800;
+        assert_eq!(
+            toolbar_hover_background(&retuned, ButtonVariant::Default, false, None),
+            rgb(0x008800)
         );
-        assert_ne!(light_primary, rgb(light.ui.text));
 
         let destructive =
             toolbar_hover_background(&tokens, ButtonVariant::Destructive, false, None);

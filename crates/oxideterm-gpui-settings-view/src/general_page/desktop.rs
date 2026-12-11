@@ -559,7 +559,11 @@ impl GeneralPage<'_> {
                 "launch-at-login",
                 String::new(),
                 enabled,
-                SwitchOptions::default().disabled(loading),
+                SwitchOptions::default()
+                    .disabled(loading)
+                    .accessibility_label(
+                        self.i18n.t("settings_view.general.launch_at_login"),
+                    ),
             )
             .on_mouse_down(
                 MouseButton::Left,

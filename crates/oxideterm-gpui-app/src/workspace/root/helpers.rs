@@ -101,12 +101,25 @@ pub(crate) fn tokens_from_settings(settings: &PersistedSettings, system_dark: bo
     tokens.apply_ui_font_scale(
         settings.appearance.ui_font_size as f32 / oxideterm_settings::DEFAULT_UI_FONT_SIZE as f32,
     );
-    tokens.apply_motion(match settings.appearance.animation_speed {
+    // 系统无障碍偏好只收敛用户档位：降低动态封顶为 Reduced，减少透明度与
+    // 提高对比度直接作用于材质/结构线，不写回设置文件。
+    let accessibility = oxideterm_gpui_platform::accessibility::preferences();
+    let motion_profile = match settings.appearance.animation_speed {
         oxideterm_settings::AnimationSpeed::Off => UiMotionProfile::Off,
         oxideterm_settings::AnimationSpeed::Reduced => UiMotionProfile::Reduced,
         oxideterm_settings::AnimationSpeed::Normal => UiMotionProfile::Normal,
         oxideterm_settings::AnimationSpeed::Fast => UiMotionProfile::Fast,
-    });
+    };
+    tokens.apply_motion(accessibility.clamp_motion_profile(motion_profile));
+    if accessibility.reduce_transparency {
+        tokens.apply_reduced_transparency();
+    }
+    if accessibility.increase_contrast {
+        tokens.apply_increased_contrast();
+    }
+    // 滚动区是叶子元素，读不到这份令牌；在唯一汇聚点写入共享快照，
+    // 保证所有滚动区的手感跟随同一个动效档位。
+    oxideterm_gpui_ui::scroll::set_scroll_motion(tokens.motion);
     tokens
 }
 
@@ -126,6 +139,11 @@ pub(in crate::workspace) fn effective_vibrancy_mode(
     settings: &PersistedSettings,
     policy: &EffectiveRenderPolicy,
 ) -> NativeVibrancyMode {
+    // 「减少透明度」要求材质退化为实色：此时再让窗口采样桌面毛玻璃，
+    // 会与已经抬到实底的表面透明度互相矛盾。
+    if oxideterm_gpui_platform::accessibility::preferences().reduce_transparency {
+        return NativeVibrancyMode::Off;
+    }
     if policy.allow_vibrancy {
         native_vibrancy_mode(settings.appearance.frosted_glass)
     } else {

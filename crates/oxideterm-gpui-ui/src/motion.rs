@@ -5,7 +5,7 @@ use gpui::{
     InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Point, SpringAnimation,
     SpringConfig, SpringPlayback, Styled, Svg, Transformation, Window, point, px, radians, size,
 };
-use oxideterm_theme::ThemeTokens;
+use oxideterm_theme::{ThemeTokens, UiMotion};
 
 mod auto_height;
 pub use auto_height::auto_height;
@@ -76,10 +76,15 @@ impl ExitPresence {
 }
 
 pub fn duration(tokens: &ThemeTokens, tier: MotionDuration) -> Duration {
+    motion_duration(tokens.motion, tier)
+}
+
+/// 按动效令牌取一档时长；不依赖主题其余部分，滚动等叶子元素可直接使用。
+pub fn motion_duration(motion: UiMotion, tier: MotionDuration) -> Duration {
     let millis = match tier {
-        MotionDuration::Micro => tokens.motion.short_duration_ms,
-        MotionDuration::Control => tokens.motion.normal_duration_ms,
-        MotionDuration::Overlay => tokens.motion.long_duration_ms,
+        MotionDuration::Micro => motion.short_duration_ms,
+        MotionDuration::Control => motion.normal_duration_ms,
+        MotionDuration::Overlay => motion.long_duration_ms,
     };
     Duration::from_millis(millis)
 }
@@ -139,9 +144,32 @@ pub fn phase_spring_config(
     tier: MotionDuration,
     phase: MotionPhase,
 ) -> SpringConfig {
+    spring_config_for(tokens, tier, phase, CRITICAL_DAMPING)
+}
+
+/// 临界阻尼比：默认无过冲，见 `detail/动效.md` §4.1。
+pub const CRITICAL_DAMPING: f32 = 1.0;
+
+/// 允许过冲的阻尼比下限：动量型交互（甩动、回弹）才使用欠阻尼。
+pub const BOUNCY_DAMPING: f32 = 0.9;
+
+/// 按给定的动效令牌与阻尼比推导弹簧参数。
+///
+/// 阻尼比是唯一的过冲开关：`1.0` 为临界阻尼（默认），`0.9`–`1.0` 之间只允许
+/// 极轻过冲。业务代码不得自行写死 `SpringConfig`，否则会绕开用户动效档位。
+pub fn spring_config_for(
+    tokens: &ThemeTokens,
+    tier: MotionDuration,
+    phase: MotionPhase,
+    damping_ratio: f32,
+) -> SpringConfig {
     let seconds = phase_duration(tokens, tier, phase).as_secs_f32().max(0.001);
     let frequency = SETTLE_RESPONSE / seconds;
-    SpringConfig::new(frequency * frequency, 2.0 * frequency, 1.0)
+    SpringConfig::new(
+        frequency * frequency,
+        2.0 * frequency * damping_ratio.clamp(BOUNCY_DAMPING, CRITICAL_DAMPING),
+        1.0,
+    )
 }
 
 pub fn spring(tokens: &ThemeTokens, tier: MotionDuration, target: f32) -> SpringAnimation<f32> {

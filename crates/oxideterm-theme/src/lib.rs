@@ -602,6 +602,20 @@ pub struct UiMotion {
     pub short_duration_ms: u64,
     pub normal_duration_ms: u64,
     pub long_duration_ms: u64,
+    /// 滚动越界橡皮筋系数，越小越“黏”。见 `detail/动效.md` §7.8。
+    pub scroll_rubber_band_coefficient: f32,
+    /// 滚轮回弹后的摩擦衰减率（每秒），速度按 `v ← v · exp(-k · dt)` 衰减。
+    pub scroll_friction_per_second: f32,
+    /// 速度采样的时间窗口，覆盖触控板事件频率。
+    pub scroll_velocity_window_ms: u64,
+    /// 投射衰减时间：甩动落点约为 `位置 + 速度 × 该时间`。
+    pub scroll_projection_decay_ms: u64,
+    /// 低于该速度视为精确停靠，不再把越界量投射成惯性。
+    pub scroll_snap_velocity_threshold: f32,
+    /// 惯性衰减到该速度后归零，避免无意义的亚像素帧。
+    pub scroll_inertia_stop_velocity: f32,
+    /// 连续事件间隔小于该值时，速度递减可判定为系统惯性投递。
+    pub scroll_momentum_handoff_gap_ms: u64,
 }
 
 impl UiMotion {
@@ -612,10 +626,18 @@ impl UiMotion {
             short_duration_ms: 90,
             normal_duration_ms: 150,
             long_duration_ms: 220,
+            scroll_rubber_band_coefficient: 0.55,
+            scroll_friction_per_second: 6.0,
+            scroll_velocity_window_ms: 80,
+            scroll_projection_decay_ms: 300,
+            scroll_snap_velocity_threshold: 400.0,
+            scroll_inertia_stop_velocity: 12.0,
+            scroll_momentum_handoff_gap_ms: 50,
         }
     }
 
     pub const fn from_profile(profile: UiMotionProfile) -> Self {
+        let normal = Self::normal();
         match profile {
             UiMotionProfile::Off => Self {
                 enabled: false,
@@ -623,6 +645,7 @@ impl UiMotion {
                 short_duration_ms: 0,
                 normal_duration_ms: 0,
                 long_duration_ms: 0,
+                ..normal
             },
             UiMotionProfile::Reduced => Self {
                 enabled: true,
@@ -630,14 +653,16 @@ impl UiMotion {
                 short_duration_ms: 80,
                 normal_duration_ms: 120,
                 long_duration_ms: 150,
+                ..normal
             },
-            UiMotionProfile::Normal => Self::normal(),
+            UiMotionProfile::Normal => normal,
             UiMotionProfile::Fast => Self {
                 enabled: true,
                 spatial_enabled: true,
                 short_duration_ms: 75,
                 normal_duration_ms: 120,
                 long_duration_ms: 175,
+                ..normal
             },
         }
     }
@@ -812,6 +837,31 @@ impl ThemeTokens {
 
     pub fn apply_motion(&mut self, profile: UiMotionProfile) {
         self.motion = UiMotion::from_profile(profile);
+    }
+
+    /// 系统「减少透明度」：材质退化为实底，避免透明背景上出现不可读文字。
+    pub fn apply_reduced_transparency(&mut self) {
+        self.metrics.sidebar_vibrancy_alpha = 1.0;
+        self.metrics.panel_vibrancy_alpha = 1.0;
+        self.metrics.terminal_vibrancy_alpha = 1.0;
+        self.metrics.window_vibrancy_tint_alpha = 1.0;
+    }
+
+    /// 按系统「提高对比度」偏好加深结构线并压平半透明表面。
+    ///
+    /// 只在偏好开启时叠加：边框改用不透明色而不是仅提高透明度，
+    /// 材质透明度抬到近乎实底，保证文字下方始终有可读承接。
+    pub fn apply_increased_contrast(&mut self) {
+        let ui = &mut self.ui;
+        let background = ui.bg;
+        // 结构线至少保证 3:1，对状态色语义之外的边框统一加深。
+        ui.border = ensure_minimum_contrast(ui.border, background, 3.0);
+        ui.border_strong = ensure_minimum_contrast(ui.border_strong, background, 4.5);
+        ui.divider = ensure_minimum_contrast(ui.divider, background, 3.0);
+        // 禁用与次要文字不能靠透明度区分，否则高对比度下反而更糊。
+        ui.text_muted = ensure_minimum_contrast(ui.text_muted, background, 4.5);
+        ui.text_secondary = ensure_minimum_contrast(ui.text_secondary, background, 4.5);
+        self.apply_reduced_transparency();
     }
 }
 

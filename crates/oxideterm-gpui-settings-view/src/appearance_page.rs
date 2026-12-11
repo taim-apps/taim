@@ -82,12 +82,14 @@ impl CoreAppearancePage<'_> {
         min: f32,
         max: f32,
         value: f32,
+        accessibility_label: &str,
         _: &App,
     ) -> AnyElement {
         render_appearance_slider(
             self.tokens,
             id,
             anchor,
+            accessibility_label.to_string(),
             min,
             max,
             value,
@@ -382,6 +384,7 @@ impl CoreAppearancePage<'_> {
                     APPEARANCE_UI_FONT_SIZE_MAX,
                     settings.appearance.ui_font_size as f32,
                     "px",
+                    "settings_view.appearance.ui_font_size",
                     cx,
                 ),
             ),
@@ -457,6 +460,7 @@ impl CoreAppearancePage<'_> {
                 APPEARANCE_BORDER_RADIUS_MIN,
                 APPEARANCE_BORDER_RADIUS_MAX,
                 settings.appearance.border_radius as f32,
+                &self.i18n.t("settings_view.appearance.border_radius"),
                 cx,
             ),
         )
@@ -654,6 +658,7 @@ impl CoreAppearancePage<'_> {
         max: f32,
         value: f32,
         unit: &'static str,
+        label_key: &str,
         cx: &App,
     ) -> AnyElement {
         self.appearance_slider_labeled_control(
@@ -663,6 +668,7 @@ impl CoreAppearancePage<'_> {
             max,
             value,
             format!("{}{}", value.round() as i64, unit),
+            label_key,
             cx,
         )
     }
@@ -676,6 +682,7 @@ impl CoreAppearancePage<'_> {
         max: f32,
         value: f32,
         label: String,
+        label_key: &str,
         cx: &App,
     ) -> AnyElement {
         div()
@@ -683,7 +690,17 @@ impl CoreAppearancePage<'_> {
             .flex_row()
             .items_center()
             .gap(px(12.0))
-            .child(self.appearance_slider_control(slider, anchor_id, min, max, value, cx))
+            .child(
+                self.appearance_slider_control(
+                    slider,
+                    anchor_id,
+                    min,
+                    max,
+                    value,
+                    label_key,
+                    cx,
+                ),
+            )
             .child(
                 div()
                     .w(px(48.0))

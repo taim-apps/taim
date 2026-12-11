@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use gpui::{
-    AnimationExt, BoxShadow, CursorStyle, Div, ElementId, ParentElement, SharedString, Styled, div,
-    point, px, rgb, rgba,
+    AnimationExt, BoxShadow, CursorStyle, Div, ElementId, InteractiveElement, ParentElement,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, div, point, px, rgb, rgba,
 };
 use oxideterm_theme::ThemeTokens;
 
@@ -25,10 +25,13 @@ const SWITCH_FOCUS_RING_OFFSET: f32 = 2.0;
 const SWITCH_FOCUS_RING_WIDTH: f32 = 2.0;
 const SWITCH_FOCUS_RING_ALPHA: u32 = 0xb3;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct SwitchOptions {
     pub focused: bool,
     pub disabled: bool,
+    /// 读屏名称。为空时读屏只能拿到可见标签；图标行开关没有可见标签，
+    /// 必须显式提供名称才能被辅助技术识别。
+    pub accessibility_label: Option<SharedString>,
 }
 
 impl SwitchOptions {
@@ -41,6 +44,11 @@ impl SwitchOptions {
         self.disabled = disabled;
         self
     }
+
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
+        self
+    }
 }
 
 pub fn switch(
@@ -48,8 +56,25 @@ pub fn switch(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     checked: bool,
-) -> Div {
+) -> Stateful<Div> {
     switch_with(tokens, id, label, checked, SwitchOptions::default())
+}
+
+/// 可访问名与可见标签分离的开关：图标行或紧凑工具栏里的开关没有可见文字，
+/// 读屏仍需要一个描述动作的名称。
+pub fn labeled_switch(
+    tokens: &ThemeTokens,
+    id: impl Into<ElementId>,
+    accessibility_label: impl Into<SharedString>,
+    checked: bool,
+) -> Stateful<Div> {
+    switch_with(
+        tokens,
+        id,
+        String::new(),
+        checked,
+        SwitchOptions::default().accessibility_label(accessibility_label),
+    )
 }
 
 pub fn switch_with(
@@ -58,7 +83,7 @@ pub fn switch_with(
     label: impl Into<SharedString>,
     checked: bool,
     options: SwitchOptions,
-) -> Div {
+) -> Stateful<Div> {
     let label = label.into();
     let theme = tokens.ui;
     let id = id.into();
@@ -102,7 +127,7 @@ pub fn switch_with(
                 },
             ])
             .with_spring(
-                id,
+                id.clone(),
                 spatial_spring(
                     tokens,
                     MotionDuration::Micro,
@@ -152,11 +177,26 @@ pub fn switch_with(
             div()
                 .text_size(px(tokens.metrics.ui_text_sm))
                 .text_color(rgb(theme.text))
-                .child(label),
+                .child(label.clone()),
         );
     }
 
-    root
+    // 开关是二元控件：读屏需要角色、开关状态与名称，缺一项就只能报「分组」。
+    let accessibility_label = options
+        .accessibility_label
+        .clone()
+        .filter(|label| !label.is_empty())
+        .unwrap_or(label);
+    let root = root.id(id).role(gpui::Role::Switch).aria_toggled(if checked {
+        gpui::Toggled::True
+    } else {
+        gpui::Toggled::False
+    });
+    if accessibility_label.is_empty() {
+        root
+    } else {
+        root.aria_label(accessibility_label)
+    }
 }
 
 fn switch_focus_ring(tokens: &ThemeTokens) -> Vec<BoxShadow> {

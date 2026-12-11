@@ -159,14 +159,11 @@ where
 }
 use std::rc::Rc;
 
-use crate::button::{SplitFooterButtonEdge, SplitFooterButtonOptions, split_footer_button};
-use crate::modal::{
-    TauriBackdropRole, rounded_shell_child_radius, staged_overlay_root, staged_overlay_scrim,
-};
+use crate::button::modal_footer_action;
+use crate::modal::{TauriBackdropRole, dialog_footer, staged_overlay_root, staged_overlay_scrim};
 
 const CONFIRM_DIALOG_WIDTH: f32 = 384.0; // Tauri useConfirm max-w-sm
 const CONFIRM_BORDER_ALPHA: u32 = 0x99; // Tauri border-theme-border/60
-const CONFIRM_DIVIDER_ALPHA: u32 = 0x66; // Tauri border-theme-border/40
 const CONFIRM_SHADOW_ALPHA: u32 = 0x66; // Tauri shadow-black/40
 const CONFIRM_ICON_BG_ALPHA: u32 = 0x1a; // Tauri bg-*-500/10
 const CONFIRM_ICON_RING_ALPHA: u32 = 0x33; // Tauri ring-*-500/20
@@ -177,7 +174,6 @@ const CONFIRM_BODY_PAD_X: f32 = 24.0; // Tauri px-6
 const CONFIRM_BODY_PAD_TOP: f32 = 24.0; // Tauri pt-6
 const CONFIRM_BODY_PAD_BOTTOM: f32 = 16.0; // Tauri pb-4
 const CONFIRM_BODY_GAP: f32 = 12.0; // Tauri gap-3
-const CONFIRM_ACTION_HEIGHT: f32 = 40.0; // Tauri py-2.5 text-sm
 const TW_BLACK: u32 = 0x000000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -245,12 +241,6 @@ pub fn confirm_dialog_with_focus_motion(
     };
     let accent = if is_danger { theme.error } else { theme.accent };
     let icon_color = accent;
-    let confirm_color = accent;
-    let confirm_hover_color = if is_danger {
-        theme.error
-    } else {
-        theme.accent_hover
-    };
     let on_cancel = Rc::new(on_cancel);
     let on_backdrop_cancel = on_cancel.clone();
 
@@ -320,64 +310,45 @@ pub fn confirm_dialog_with_focus_motion(
                     }),
             )
             .child(
-                div()
-                    .w_full()
-                    .flex()
-                    // Tauri clips split footer button backgrounds through
-                    // DialogContent's rounded overflow-hidden surface.
-                    // GPUI needs the footer row to own that bottom clip too.
-                    .rounded_b(px(rounded_shell_child_radius(tokens.radii.lg)))
-                    .overflow_hidden()
-                    .border_t_1()
-                    .border_color(rgba((theme.border << 8) | CONFIRM_DIVIDER_ALPHA))
+                dialog_footer(tokens)
                     .child(
-                        split_footer_button(
+                        crate::button::button_focus_visible(
                             tokens,
-                            view.cancel_label,
-                            SplitFooterButtonOptions {
-                                text_color: rgb(theme.text_muted),
-                                hover_text_color: rgb(theme.text),
-                                hover_background: rgb(theme.bg_hover),
-                                font_weight: gpui::FontWeight::MEDIUM,
-                                focus_visible: focused_action == Some(ConfirmDialogAction::Cancel),
-                                right_separator: true,
-                                separator_color: Some(rgba(
-                                    (theme.border << 8) | CONFIRM_DIVIDER_ALPHA,
-                                )),
-                                disabled: false,
-                                loading: false,
-                                height: Some(CONFIRM_ACTION_HEIGHT),
-                                padding_y: None,
-                                font_size: Some(tokens.metrics.ui_text_sm),
-                                edge: SplitFooterButtonEdge::Left,
-                            },
+                            modal_footer_action(tokens)
+                                .border_color(rgb(theme.border))
+                                .bg(rgb(theme.bg))
+                                .text_color(rgb(theme.text))
+                                .hover(move |button| button.bg(rgb(theme.bg_hover)))
+                                .child(view.cancel_label),
+                            focused_action == Some(ConfirmDialogAction::Cancel),
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            move |event, window, cx| {
-                                on_cancel(event, window, cx);
-                            },
-                        ),
+                        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                            on_cancel(event, window, cx);
+                        }),
                     )
                     .child(
-                        split_footer_button(
+                        crate::button::button_focus_visible(
                             tokens,
-                            view.confirm_label,
-                            SplitFooterButtonOptions {
-                                text_color: rgb(confirm_color),
-                                hover_text_color: rgb(confirm_hover_color),
-                                hover_background: rgba((accent << 8) | CONFIRM_ACTION_HOVER_ALPHA),
-                                font_weight: gpui::FontWeight::SEMIBOLD,
-                                focus_visible: focused_action == Some(ConfirmDialogAction::Confirm),
-                                right_separator: false,
-                                separator_color: None,
-                                disabled: false,
-                                loading: false,
-                                height: Some(CONFIRM_ACTION_HEIGHT),
-                                padding_y: None,
-                                font_size: Some(tokens.metrics.ui_text_sm),
-                                edge: SplitFooterButtonEdge::Right,
-                            },
+                            // 危险确认是 macOS 原生风格：幽灵按钮 + 错误色文字，
+                            // 只有悬停才出现低透明度红底，避免整块红填充压过内容。
+                            modal_footer_action(tokens)
+                                .when(is_danger, |button| {
+                                    button
+                                        .text_color(rgb(theme.error))
+                                        .hover(move |button| {
+                                            button
+                                                .bg(rgba((accent << 8) | CONFIRM_ACTION_HOVER_ALPHA))
+                                                .text_color(rgb(theme.error))
+                                        })
+                                })
+                                .when(!is_danger, |button| {
+                                    button
+                                        .bg(rgb(theme.accent))
+                                        .text_color(rgb(theme.accent_text))
+                                        .hover(move |button| button.bg(rgb(theme.accent_hover)))
+                                })
+                                .child(view.confirm_label),
+                            focused_action == Some(ConfirmDialogAction::Confirm),
                         )
                         .on_mouse_down(MouseButton::Left, on_confirm),
                     ),

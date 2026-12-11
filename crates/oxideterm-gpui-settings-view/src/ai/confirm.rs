@@ -6,10 +6,7 @@ use gpui::{
 };
 use oxideterm_gpui_ui::{
     ConfirmDialogAction,
-    button::{
-        ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, SplitFooterButtonEdge,
-        SplitFooterButtonOptions, ToolbarButtonOptions, split_footer_button, toolbar_button,
-    },
+    button::{ButtonVariant, button_focus_visible, modal_footer_action},
     icons::LucideIcon,
     modal::{
         dialog_content, dialog_description, dialog_footer, dialog_header, dialog_title,
@@ -160,73 +157,55 @@ impl AiSettingsConfirm {
         action: ConfirmDialogAction,
         cx: &Context<Self>,
     ) -> Div {
-        toolbar_button(
-            &self.tokens,
-            label,
-            None,
-            ToolbarButtonOptions {
-                button: ButtonOptions {
-                    variant,
-                    disabled: false,
-                    size: ButtonSize::Sm,
-                    radius: ButtonRadius::Md,
-                },
-                focus_visible: self.focus == Some(action),
-                ..Default::default()
-            },
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                this.begin_exit(action == ConfirmDialogAction::Confirm, cx);
-                cx.stop_propagation();
-            }),
-        )
+        let ui = self.tokens.ui;
+        // 模态底部动作固定为 ui_control_height 的独立按钮；颜色按动作语义取，
+        // 不再使用 Tauri 时期的分割按钮。
+        let button = modal_footer_action(&self.tokens);
+        let button = match variant {
+            ButtonVariant::Default => button
+                .bg(rgb(ui.accent))
+                .text_color(rgb(ui.accent_text))
+                .hover(move |button| button.bg(rgb(ui.accent_hover))),
+            _ => button
+                .border_color(rgb(ui.border))
+                .bg(rgb(ui.bg))
+                .text_color(rgb(ui.text))
+                .hover(move |button| button.bg(rgb(ui.bg_hover))),
+        };
+        button_focus_visible(&self.tokens, button.child(label), self.focus == Some(action))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.begin_exit(action == ConfirmDialogAction::Confirm, cx);
+                    cx.stop_propagation();
+                }),
+            )
     }
 
-    fn split_confirm_footer_action_button(
+    fn danger_footer_action_button(
         &self,
         label: String,
         action: ConfirmDialogAction,
-        destructive: bool,
-        draw_right_separator: bool,
         cx: &Context<Self>,
     ) -> Div {
         let ui = self.tokens.ui;
-        split_footer_button(
-            &self.tokens,
-            label,
-            SplitFooterButtonOptions {
-                text_color: rgb(if destructive { ui.error } else { ui.text_muted }),
-                hover_text_color: rgb(if destructive { ui.error } else { ui.text }),
-                hover_background: if destructive {
-                    rgba((ui.error << 8) | 0x1a)
-                } else {
-                    rgba((ui.bg_hover << 8) | 0x80)
-                },
-                font_weight: if destructive {
-                    gpui::FontWeight::SEMIBOLD
-                } else {
-                    gpui::FontWeight::MEDIUM
-                },
-                focus_visible: self.focus == Some(action),
-                right_separator: draw_right_separator,
-                separator_color: Some(rgba((ui.border << 8) | 0x66)),
-                disabled: false,
-                loading: false,
-                height: None,
-                padding_y: Some(10.0),
-                font_size: Some(self.tokens.metrics.ui_text_sm),
-                edge: SplitFooterButtonEdge::None,
-            },
-        )
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, _, cx| {
-                this.begin_exit(action == ConfirmDialogAction::Confirm, cx);
-                cx.stop_propagation();
-            }),
-        )
+        // 危险确认用幽灵按钮 + error 文字，只有悬停才出现低透明度红底；
+        // 整块红填充留给行内/工具条的 Destructive 动作。
+        let button = modal_footer_action(&self.tokens)
+            .text_color(rgb(ui.error))
+            .hover(move |button| {
+                button
+                    .bg(rgba((ui.error << 8) | 0x1a))
+                    .text_color(rgb(ui.error))
+            });
+        button_focus_visible(&self.tokens, button.child(label), self.focus == Some(action))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    this.begin_exit(action == ConfirmDialogAction::Confirm, cx);
+                    cx.stop_propagation();
+                }),
+            )
     }
 
     fn render_lucide_icon(icon: LucideIcon, size: f32, color: gpui::Rgba) -> AnyElement {
@@ -311,7 +290,7 @@ impl AiSettingsConfirm {
                         dialog_footer(&self.tokens)
                             .child(self.standard_footer_action_button(
                                 self.i18n.t("settings_view.ai_confirm.cancel"),
-                                ButtonVariant::Ghost,
+                                ButtonVariant::Outline,
                                 ConfirmDialogAction::Cancel,
                                 cx,
                             ))
@@ -410,22 +389,16 @@ impl AiSettingsConfirm {
                             ),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .border_t_1()
-                            .border_color(rgba((self.tokens.ui.border << 8) | 0x66))
-                            .child(self.split_confirm_footer_action_button(
+                        dialog_footer(&self.tokens)
+                            .child(self.standard_footer_action_button(
                                 self.i18n.t("common.actions.cancel"),
+                                ButtonVariant::Outline,
                                 ConfirmDialogAction::Cancel,
-                                false,
-                                true,
                                 cx,
                             ))
-                            .child(self.split_confirm_footer_action_button(
+                            .child(self.danger_footer_action_button(
                                 self.i18n.t("settings_view.ai.remove"),
                                 ConfirmDialogAction::Confirm,
-                                true,
-                                false,
                                 cx,
                             )),
                     ),
@@ -505,22 +478,16 @@ impl AiSettingsConfirm {
                             ),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .border_t_1()
-                            .border_color(rgba((self.tokens.ui.border << 8) | 0x66))
-                            .child(self.split_confirm_footer_action_button(
+                        dialog_footer(&self.tokens)
+                            .child(self.standard_footer_action_button(
                                 self.i18n.t("common.actions.cancel"),
+                                ButtonVariant::Outline,
                                 ConfirmDialogAction::Cancel,
-                                false,
-                                true,
                                 cx,
                             ))
-                            .child(self.split_confirm_footer_action_button(
+                            .child(self.danger_footer_action_button(
                                 self.i18n.t("settings_view.ai.remove"),
                                 ConfirmDialogAction::Confirm,
-                                true,
-                                false,
                                 cx,
                             )),
                     ),

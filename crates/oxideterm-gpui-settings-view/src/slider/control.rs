@@ -15,6 +15,7 @@ pub fn render_appearance_slider(
     tokens: &ThemeTokens,
     id: SettingsSlider,
     anchor: SelectAnchorId,
+    accessibility_label: String,
     min: f32,
     max: f32,
     value: f32,
@@ -36,6 +37,14 @@ pub fn render_appearance_slider(
                     disabled: false,
                 },
             )
+            // 锚点 ID 是全应用唯一的滑块标识：量级浮层与读屏都按它定位，
+            // 直接复用枚举的 Debug 名称，避免再维护第二套字符串。
+            .id(format!("{:?}", anchor))
+            .role(gpui::Role::Slider)
+            .aria_label(accessibility_label)
+            .aria_numeric_value(f64::from(value))
+            .aria_min_numeric_value(f64::from(min))
+            .aria_max_numeric_value(f64::from(max))
             .cursor_pointer()
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 down(

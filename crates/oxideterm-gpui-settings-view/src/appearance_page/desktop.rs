@@ -106,6 +106,7 @@ impl AppearancePage<'_> {
                     1.0,
                     window_opacity_slider_position(settings.appearance.window_opacity),
                     window_opacity_label(settings.appearance.window_opacity),
+                    "settings_view.appearance.window_opacity",
                     cx,
                 ),
             ),
@@ -445,10 +446,11 @@ impl AppearancePage<'_> {
         max: f32,
         value: f32,
         unit: &'static str,
+        label_key: &str,
         cx: &App,
     ) -> AnyElement {
         self.core()
-            .appearance_slider_value_control(slider, anchor_id, min, max, value, unit, cx)
+            .appearance_slider_value_control(slider, anchor_id, min, max, value, unit, label_key, cx)
     }
     pub fn appearance_slider_labeled_control(
         &self,
@@ -458,10 +460,12 @@ impl AppearancePage<'_> {
         max: f32,
         value: f32,
         label: String,
+        label_key: &str,
         cx: &App,
     ) -> AnyElement {
-        self.core()
-            .appearance_slider_labeled_control(slider, anchor_id, min, max, value, label, cx)
+        self.core().appearance_slider_labeled_control(
+            slider, anchor_id, min, max, value, label, label_key, cx,
+        )
     }
     fn core(&self) -> CoreAppearancePage<'_> {
         CoreAppearancePage {

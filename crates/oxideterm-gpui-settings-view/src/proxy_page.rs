@@ -719,7 +719,9 @@ impl ProxyPresentation<'_> {
             label_key,
             String::new(),
             checked,
-            SwitchOptions::default().disabled(!enabled),
+            SwitchOptions::default()
+                .disabled(!enabled)
+                .accessibility_label(self.i18n.t(label_key)),
         );
         if enabled {
             control = control.on_mouse_down(MouseButton::Left, self.press(on_toggle));
