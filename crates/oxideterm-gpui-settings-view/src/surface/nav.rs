@@ -3,7 +3,6 @@ use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent};
 use gpui::{Rgba, img, svg};
 use oxideterm_gpui_ui::{
     button::{ButtonRadius, IconButtonOptions, icon_button},
-    entity_row::EntityListRowDensity,
     scroll::vertical_scrollbar_layer,
     separator::{SeparatorOrientation, separator},
 };
@@ -448,29 +447,44 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             for result in results {
                 let tab = result.tab;
                 let action_result = result.clone();
-                let row = crate::components::settings_nav_entity_row(
-                    &frame.tokens,
-                    EntityListRowDensity::Compact,
-                    Some(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE)
-                        .into_any_element()),
-                    div()
-                        .min_w(px(0.0))
-                        .truncate()
-                        .text_size(px(frame.tokens.metrics.form_text_font_size))
-                        .text_color(rgb(frame.tokens.ui.text))
-                        .child(result.label.clone())
-                        .into_any_element(),
-                    Some(
+                let row = div()
+                    .w_full()
+                    .min_w_0()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(frame.tokens.spacing.two))
+                    .rounded(px(frame.tokens.radii.md))
+                    .px(px(frame.tokens.spacing.two))
+                    .py(px(frame.tokens.spacing.one))
+                    .child(render_settings_badge(
+                        tab.settings_badge(),
+                        SETTINGS_BADGE_SIZE,
+                    ))
+                    .child(
                         div()
-                            .min_w(px(0.0))
-                            .truncate()
-                            .text_size(px(frame.tokens.metrics.ui_text_xs))
-                            .text_color(rgb(frame.tokens.ui.text_muted))
-                            .child(result.breadcrumb.clone())
-                            .into_any_element(),
-                    ),
-                    Vec::new(),
-                )
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(frame.tokens.spacing.one / 2.0))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(frame.tokens.metrics.form_text_font_size))
+                                    .text_color(rgb(frame.tokens.ui.text))
+                                    .child(result.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(frame.tokens.metrics.ui_text_xs))
+                                    .text_color(rgb(frame.tokens.ui.text_muted))
+                                    .child(result.breadcrumb.clone()),
+                            ),
+                    )
                 .cursor_pointer()
                 .on_mouse_down(
                     MouseButton::Left,
