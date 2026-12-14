@@ -9,7 +9,7 @@
 use oxideterm_gpui_ui::select::SelectAnchorId;
 pub use oxideterm_settings_model::{
     SettingsBackgroundTabIcon, SettingsInput, SettingsKeybindingScopeFilter, SettingsSelect,
-    SettingsSlider, SettingsTab, SettingsTabIcon, TerminalSettingsPage,
+    SettingsSlider, SettingsTab, TerminalSettingsPage,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

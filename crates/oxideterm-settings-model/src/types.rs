@@ -606,20 +606,23 @@ impl SettingsTab {
         }
     }
 
-    pub fn icon(self) -> SettingsTabIcon {
+    pub fn settings_badge(self) -> &'static str {
         match self {
-            Self::General | Self::Appearance => SettingsTabIcon::Monitor,
-            Self::Portable | Self::Sftp => SettingsTabIcon::HardDrive,
-            Self::Terminal => SettingsTabIcon::Terminal,
-            Self::Connections => SettingsTabIcon::Shield,
-            Self::Privilege => SettingsTabIcon::Key,
-            Self::Discovery | Self::Network => SettingsTabIcon::Network,
-            Self::Ide => SettingsTabIcon::Code2,
-            Self::Ai => SettingsTabIcon::Sparkles,
-            Self::Knowledge => SettingsTabIcon::BookOpen,
-            Self::Keybindings => SettingsTabIcon::Keyboard,
-            Self::Help => SettingsTabIcon::HelpCircle,
-            Self::Account => SettingsTabIcon::Lock,
+            Self::General => "settings-badges/general.svg",
+            Self::Appearance => "settings-badges/appearance.svg",
+            Self::Portable => "settings-badges/portable.svg",
+            Self::Sftp => "settings-badges/sftp.svg",
+            Self::Terminal => "settings-badges/terminal.svg",
+            Self::Connections => "settings-badges/connections.svg",
+            Self::Privilege => "settings-badges/privilege.svg",
+            Self::Discovery => "settings-badges/discovery.svg",
+            Self::Network => "settings-badges/network.svg",
+            Self::Ide => "settings-badges/ide.svg",
+            Self::Ai => "settings-badges/ai.svg",
+            Self::Knowledge => "settings-badges/knowledge.svg",
+            Self::Keybindings => "settings-badges/keybindings.svg",
+            Self::Help => "settings-badges/help.svg",
+            Self::Account => "settings-badges/account.svg",
         }
     }
 }
@@ -898,23 +901,7 @@ impl SettingsInput {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SettingsTabIcon {
-    BookOpen,
-    Code2,
-    HardDrive,
-    HelpCircle,
-    Key,
-    Keyboard,
-    Lock,
-    Monitor,
-    Network,
-    Shield,
-    Sparkles,
-    Square,
-    Terminal,
-    WifiOff,
-}
+
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SettingsBackgroundTabIcon {

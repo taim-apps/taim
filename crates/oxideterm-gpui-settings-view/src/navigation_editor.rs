@@ -22,7 +22,7 @@ use oxideterm_theme::ThemeTokens;
 use crate::{
     SettingsNavigationDraftAction, SettingsTab,
     entity::SettingsWorkspaceEntity,
-    surface::nav::{render_icon, tab_icon},
+    surface::nav::{SETTINGS_BADGE_SIZE, render_icon, render_settings_badge},
 };
 
 const SETTINGS_NAVIGATION_EDITOR_WIDTH: f32 = 660.0;
@@ -307,7 +307,7 @@ impl NavigationEditorBody<'_> {
             .child(
                 div()
                     .flex_none()
-                    .child(render_icon(tab_icon(tab), 17.0, rgb(theme.accent))),
+                    .child(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE)),
             )
             .child(
                 div()

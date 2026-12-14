@@ -16,6 +16,18 @@ macro_rules! lucide_assets {
     }
 }
 
+macro_rules! settings_badge_assets {
+    ($($file:literal => $svg:ident,)*) => {
+        const SETTINGS_BADGE_FILES: &[&str] = &[$($file,)*];
+        fn settings_badge(path: &str) -> Option<&'static str> {
+            match path {
+                $(concat!("settings-badges/", $file) => Some($svg),)*
+                _ => None,
+            }
+        }
+    }
+}
+
 lucide_assets! {
     "activity.svg" => ACTIVITY,
     "alert-circle.svg" => ALERT_CIRCLE,
@@ -162,13 +174,62 @@ lucide_assets! {
     "zap.svg" => ZAP,
 }
 
+const SETTINGS_BADGE_GENERAL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#1e40af"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></g></svg>"##;
+
+const SETTINGS_BADGE_PORTABLE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#166534"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="6" rx="2"/><path d="M6 8h.01M6 17h.01"/></g></svg>"##;
+
+const SETTINGS_BADGE_TERMINAL: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#3730a3"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></g></svg>"##;
+
+const SETTINGS_BADGE_APPEARANCE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#92400e"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></g></svg>"##;
+
+const SETTINGS_BADGE_CONNECTIONS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#115e59"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z"/></g></svg>"##;
+
+const SETTINGS_BADGE_DISCOVERY: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#1e3a8a"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g></svg>"##;
+
+const SETTINGS_BADGE_PRIVILEGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#991b1b"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8 2 2-2 2 2 2-2 2-2-2-2 2"/></g></svg>"##;
+
+const SETTINGS_BADGE_NETWORK: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#155e75"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M12 7v5M5 17l7-5 7 5"/></g></svg>"##;
+
+const SETTINGS_BADGE_SFTP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#166534"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 10h16M8 14h8"/></g></svg>"##;
+
+const SETTINGS_BADGE_IDE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#5b21b6"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/></g></svg>"##;
+
+const SETTINGS_BADGE_AI: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#6b21a8"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m10 15-1.5-4L4 9.5 8.5 8 10 4l1.5 4L16 9.5 11.5 11zM18 16l-.7-2-2-.7 2-.7.7-2 .7 2 2 .7-2 .7z"/></g></svg>"##;
+
+const SETTINGS_BADGE_KNOWLEDGE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#9d174d"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2-2-5-3-9-2v13c4-1 7 0 9 2 2-2 5-3 9-2V5c-4-1-7 0-9 2zM12 7v13"/></g></svg>"##;
+
+const SETTINGS_BADGE_KEYBINDINGS: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#9a3412"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 14h10"/></g></svg>"##;
+
+const SETTINGS_BADGE_HELP: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#115e59"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2M12 17h.01"/></g></svg>"##;
+
+const SETTINGS_BADGE_ACCOUNT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#4c1d95"/><g fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></g></svg>"##;
+
+settings_badge_assets! {
+    "general.svg" => SETTINGS_BADGE_GENERAL,
+    "portable.svg" => SETTINGS_BADGE_PORTABLE,
+    "terminal.svg" => SETTINGS_BADGE_TERMINAL,
+    "appearance.svg" => SETTINGS_BADGE_APPEARANCE,
+    "connections.svg" => SETTINGS_BADGE_CONNECTIONS,
+    "discovery.svg" => SETTINGS_BADGE_DISCOVERY,
+    "privilege.svg" => SETTINGS_BADGE_PRIVILEGE,
+    "network.svg" => SETTINGS_BADGE_NETWORK,
+    "sftp.svg" => SETTINGS_BADGE_SFTP,
+    "ide.svg" => SETTINGS_BADGE_IDE,
+    "ai.svg" => SETTINGS_BADGE_AI,
+    "knowledge.svg" => SETTINGS_BADGE_KNOWLEDGE,
+    "keybindings.svg" => SETTINGS_BADGE_KEYBINDINGS,
+    "help.svg" => SETTINGS_BADGE_HELP,
+    "account.svg" => SETTINGS_BADGE_ACCOUNT,
+}
+
 impl AssetSource for PortableAssets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
         let bytes = match path {
             "icons/oxide-mark.svg" => {
                 Some(include_bytes!("../resources/icons/oxide-mark.svg").as_slice())
             }
-            _ => lucide(path)
+            _ => settings_badge(path)
+                .or_else(|| lucide(path))
                 .map(str::as_bytes)
                 .or_else(|| oxideterm_gpui_ui::file_icons::load_asset(path)),
         };
@@ -179,14 +240,14 @@ impl AssetSource for PortableAssets {
         let files: &[&str] = match path {
             "lucide" => LUCIDE_FILES,
             "icons" => &["oxide-mark.svg"],
+            "settings-badges" => SETTINGS_BADGE_FILES,
             _ => &[],
         };
         Ok(files.iter().copied().map(SharedString::from).collect())
     }
 }
 
-// Lucide icons are from lucide, licensed ISC. Settings navigation icons match
-// the lucide-react v0.577.0 package used by the Tauri frontend.
+// Lucide 图标来自 lucide，按 ISC 许可使用；设置导航徽标使用项目内嵌的彩色资源。
 // These four icons come from https://github.com/lucide-icons/lucide/tree/main/icons.
 // ISC License — Copyright (c) 2026 Lucide Icons and Contributors
 //

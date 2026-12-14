@@ -23,8 +23,9 @@ use oxideterm_theme::ThemeTokens;
 
 use super::{
     NavigationState, SettingsRouteOwner, SettingsSectionList, SettingsSurfaceFrame,
-    SettingsSurfaceRequest, drilldown_card, nav, search_filter::SettingsSearchFilter,
-    settings_content, settings_layout,
+    SettingsSurfaceRequest, ai_page_badge, drilldown_card, nav,
+    search_filter::SettingsSearchFilter, settings_content, settings_layout,
+    terminal_page_badge,
 };
 use crate::{
     SettingsInput, SettingsRouteState, SettingsSearchResult, SettingsSelect,
@@ -1062,6 +1063,7 @@ impl Render for PortableSettingsSurface {
                             .map(|page| {
                                 (
                                     TerminalSettingsPage::label_key(page),
+                                    terminal_page_badge(page),
                                     SettingsSurfaceRequest::SelectTerminalPage(page),
                                 )
                             })
@@ -1081,6 +1083,7 @@ impl Render for PortableSettingsSurface {
                             .map(|page| {
                                 (
                                     AiSettingsPage::label_key(page),
+                                    ai_page_badge(page),
                                     SettingsSurfaceRequest::SelectAiPage(page),
                                 )
                             })

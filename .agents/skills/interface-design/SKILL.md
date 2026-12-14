@@ -21,7 +21,7 @@ This skill contains the general design method; Taim product rules live in the UI
 
 - **令牌**：颜色、圆角、间距与度量只取自 `crates/oxideterm-theme/src/lib.rs` 的 `ThemeTokens`；`taim-app/DESIGN.md` 是工具读取的快照，不是事实源。
 - **可读性**：正文与背景对比度 ≥ 4.5:1，状态色 ≥ 3:1，强调色填充上的文字 ≥ 4.5:1。
-- **材质**：只用于浮层，不用于正文或数据承载面；同一区域不得叠加；平台不支持时退化为实色。
+- **材质**：窗口底、侧栏与浮层可用系统材质；正文与数据承载面保持不透明；同一区域不得叠加；平台不支持或用户要求减少透明度时退化为实色；阴影只用于真正浮起的层，不叠加多层阴影。
 - **形式语言**：圆角与间距只取登记档位；大表面用大圆角，小元素用小圆角。
 - **动效**：参数来自令牌且受用户档位控制；Reduced 保留淡入淡出、取消位移与旋转；动效必须可中断、可反向。
 - **冲突处理**：本节与 `taim-doc/UI 设计规范` 不一致时以规范为准，先按规范执行，再同步本节。
@@ -36,6 +36,8 @@ This skill contains the general design method; Taim product rules live in the UI
 | 字号、字距、行高 | `taim-doc/UI 设计规范/detail/排版.md` |
 | 动效档位与实现 | `taim-doc/UI 设计规范/detail/动效.md` |
 | 布局、按钮、输入、模态底部动作 | `taim-doc/UI 设计规范/detail/布局与组件.md` |
+| 设置页分栏、表单对齐、字体与控件 | `taim-doc/UI 设计规范/detail/设置页视觉细节.md` |
+| 设置页二级/三级入口行高与导航图标 | `taim-doc/UI 设计规范/detail/设置页视觉细节.md` §4 |
 | 控件、菜单浮层、键盘、可访问性、设置页导航 | 对应 `taim-doc/UI 设计规范/detail/` 文档 |
 
 本节随 `taim-doc/UI 设计规范` 变更；更新规范时按 `taim-doc/DESIGN.md` §6（变更传播规则）检查是否需要同步。

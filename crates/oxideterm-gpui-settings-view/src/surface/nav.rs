@@ -1,7 +1,6 @@
 use super::*;
-use crate::SettingsTabIcon;
 use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent};
-use gpui::{Rgba, svg};
+use gpui::{Rgba, img, svg};
 use oxideterm_gpui_ui::{
     button::{ButtonRadius, IconButtonOptions, icon_button},
     entity_row::{EntityListRowOptions, entity_list_row},
@@ -10,6 +9,7 @@ use oxideterm_gpui_ui::{
 };
 
 const SETTINGS_NAVIGATION_ID: &str = "settings-navigation";
+pub(crate) const SETTINGS_BADGE_SIZE: f32 = 24.0;
 
 pub(crate) fn render_icon(icon: &'static str, size: f32, color: Rgba) -> AnyElement {
     svg()
@@ -19,30 +19,19 @@ pub(crate) fn render_icon(icon: &'static str, size: f32, color: Rgba) -> AnyElem
         .into_any_element()
 }
 
+// 只接收自带配色的徽标资源；图片渲染不应用主题前景色。
+pub(crate) fn render_settings_badge(asset: &'static str, size: f32) -> AnyElement {
+    img(asset)
+        .size(px(size))
+        .object_fit(gpui::ObjectFit::Contain)
+        .into_any_element()
+}
+
 fn panel_background(frame: &SettingsSurfaceFrame, color: u32) -> Rgba {
     if frame.has_background {
         rgba((color << 8) | oxideterm_gpui_ui::theme_glass_card_background_alpha(&frame.tokens))
     } else {
         rgb(color)
-    }
-}
-
-pub(crate) fn tab_icon(tab: SettingsTab) -> &'static str {
-    match tab.icon() {
-        SettingsTabIcon::BookOpen => "lucide/book-open.svg",
-        SettingsTabIcon::Code2 => "lucide/code-2.svg",
-        SettingsTabIcon::HardDrive => "lucide/hard-drive.svg",
-        SettingsTabIcon::HelpCircle => "lucide/help-circle.svg",
-        SettingsTabIcon::Key => "lucide/key.svg",
-        SettingsTabIcon::Keyboard => "lucide/keyboard.svg",
-        SettingsTabIcon::Lock => "lucide/lock.svg",
-        SettingsTabIcon::Monitor => "lucide/monitor.svg",
-        SettingsTabIcon::Network => "lucide/network.svg",
-        SettingsTabIcon::Shield => "lucide/shield.svg",
-        SettingsTabIcon::Sparkles => "lucide/sparkles.svg",
-        SettingsTabIcon::Square => "lucide/square.svg",
-        SettingsTabIcon::Terminal => "lucide/terminal.svg",
-        SettingsTabIcon::WifiOff => "lucide/wifi-off.svg",
     }
 }
 
@@ -467,10 +456,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     EntityListRowOptions::new()
                         .compact()
                         .has_background_image(frame.has_background),
-                    Some(
-                        render_icon(tab_icon(tab), 16.0, rgb(frame.tokens.ui.accent))
-                            .into_any_element(),
-                    ),
+                    Some(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE).into_any_element()),
                     div()
                         .min_w(px(0.0))
                         .truncate()
@@ -573,7 +559,7 @@ pub(super) fn nav_row(
         .child(
             div()
                 .flex_none()
-                .child(render_icon(tab_icon(tab), 18.0, rgb(theme.accent))),
+                .child(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE)),
         )
         .child(
             div()

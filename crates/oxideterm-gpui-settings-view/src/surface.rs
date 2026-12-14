@@ -1,3 +1,4 @@
+use crate::surface::nav::{SETTINGS_BADGE_SIZE, render_settings_badge};
 use crate::{SettingsRouteTarget, SettingsSearchResult, SettingsTab, TerminalSettingsPage};
 use gpui::{
     AnyElement, App, Context, Pixels, Point, Rgba, ScrollHandle, SharedString, Task, WeakEntity,
@@ -298,6 +299,7 @@ impl Render for SettingsSurfaceView {
                                 .map(|page| {
                                     (
                                         TerminalSettingsPage::label_key(page),
+                                        terminal_page_badge(page),
                                         SettingsSurfaceRequest::SelectTerminalPage(page),
                                     )
                                 })
@@ -310,6 +312,7 @@ impl Render for SettingsSurfaceView {
                                 .map(|page| {
                                     (
                                         AiSettingsPage::label_key(page),
+                                        ai_page_badge(page),
                                         SettingsSurfaceRequest::SelectAiPage(page),
                                     )
                                 })
@@ -317,6 +320,7 @@ impl Render for SettingsSurfaceView {
                         } else {
                             vec![(
                                 "settings_view.tabs.ssh",
+                                SettingsTab::Connections.settings_badge(),
                                 SettingsSurfaceRequest::SelectedTab(SettingsTab::Connections),
                             )]
                         },
@@ -342,8 +346,34 @@ impl Render for SettingsSurfaceView {
     }
 }
 
+pub(super) fn terminal_page_badge(page: TerminalSettingsPage) -> &'static str {
+    match page {
+        TerminalSettingsPage::Index
+        | TerminalSettingsPage::Display
+        | TerminalSettingsPage::Input
+        | TerminalSettingsPage::Local => SettingsTab::Terminal.settings_badge(),
+        TerminalSettingsPage::CommandBar | TerminalSettingsPage::Highlight => {
+            "settings-badges/ide.svg"
+        }
+        TerminalSettingsPage::Awareness | TerminalSettingsPage::Transfer => {
+            "settings-badges/network.svg"
+        }
+        TerminalSettingsPage::Logging => "settings-badges/help.svg",
+    }
+}
+
+pub(super) fn ai_page_badge(page: AiSettingsPage) -> &'static str {
+    match page {
+        AiSettingsPage::Index
+        | AiSettingsPage::General
+        | AiSettingsPage::Providers
+        | AiSettingsPage::Context => SettingsTab::Ai.settings_badge(),
+        AiSettingsPage::Tools => SettingsTab::Ide.settings_badge(),
+    }
+}
+
 fn drilldown_card(
-    pages: Vec<(&'static str, SettingsSurfaceRequest)>,
+    pages: Vec<(&'static str, &'static str, SettingsSurfaceRequest)>,
     dispatch: impl Fn(SettingsSurfaceRequest, &mut Window, &mut App) + 'static,
     frame: &SettingsSurfaceFrame,
 ) -> AnyElement {
@@ -357,14 +387,14 @@ fn drilldown_card(
     let mut rows = Vec::with_capacity(pages.len());
     let page_count = pages.len();
     let dispatch = Rc::new(dispatch);
-    for (index, (label, request)) in pages.into_iter().enumerate() {
+    for (index, (label, badge, request)) in pages.into_iter().enumerate() {
         let dispatch = dispatch.clone();
         let row = entity_list_row(
             &tokens,
             EntityListRowOptions::new()
                 .compact()
                 .has_background_image(frame.has_background),
-            None,
+            Some(render_settings_badge(badge, SETTINGS_BADGE_SIZE).into_any_element()),
             div()
                 .min_w(px(0.0))
                 .truncate()
