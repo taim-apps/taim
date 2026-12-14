@@ -26,6 +26,10 @@ pub(crate) fn render_settings_badge(asset: &'static str, size: f32) -> AnyElemen
         .into_any_element()
 }
 
+fn nav_hover_background(theme: oxideterm_theme::AppUiColors) -> Rgba {
+    rgba((theme.bg_hover << 8) | 0x80)
+}
+
 fn panel_background(frame: &SettingsSurfaceFrame, color: u32) -> Rgba {
     if frame.has_background {
         rgba((color << 8) | oxideterm_gpui_ui::theme_glass_card_background_alpha(&frame.tokens))
@@ -64,7 +68,7 @@ pub(super) struct SearchPanel<'a> {
     pub query: &'a str,
     pub input: Option<AnyElement>,
     pub results: Vec<&'a SettingsSearchResult>,
-    pub selected_index: usize,
+    pub selected_index: Option<usize>,
 }
 
 pub(super) struct Sidebar<'a, T> {
@@ -450,16 +454,9 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             for (index, result) in results.into_iter().enumerate() {
                 let tab = result.tab;
                 let action_result = result.clone();
-                let highlighted = index == selected_index && !query.is_empty();
-                let move_dispatch = self.dispatch.clone();
+                let select_dispatch = self.dispatch.clone();
+                let highlighted = selected_index == Some(index) && !query.is_empty();
                 let row = div()
-                    .on_mouse_move(move |_, window, cx| {
-                        move_dispatch(
-                            SettingsSurfaceRequest::SelectSearchResult(index),
-                            window,
-                            cx,
-                        );
-                    })
                     .w_full()
                     .min_w_0()
                     .flex_none()
@@ -473,7 +470,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     .when(highlighted, |row| row.bg(rgb(theme.nav_selected)))
                     .when(!highlighted, |row| {
                         row.hover(move |item| {
-                            item.bg(rgba((theme.bg_hover << 8) | 0x80))
+                            item.bg(nav_hover_background(theme))
                         })
                     })
                     .child(render_settings_badge(
@@ -517,12 +514,19 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                             ),
                     )
                 .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    self.action(move || {
-                        SettingsSurfaceRequest::SearchResult(action_result.clone())
-                    }),
-                );
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    select_dispatch(
+                        SettingsSurfaceRequest::SelectSearchResult(index),
+                        window,
+                        cx,
+                    );
+                    select_dispatch(
+                        SettingsSurfaceRequest::SearchResult(action_result.clone()),
+                        window,
+                        cx,
+                    );
+                    cx.stop_propagation();
+                });
                 result_list = result_list.child(row);
             }
         }
@@ -589,7 +593,7 @@ pub(super) fn nav_row(
             if active {
                 item
             } else {
-                item.bg(rgba((theme.bg_hover << 8) | 0x80))
+                item.bg(nav_hover_background(theme))
             }
         })
         .when_some(selection_surface, |item, surface| item.child(surface))

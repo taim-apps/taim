@@ -163,7 +163,7 @@ impl SettingsSurfaceView {
 struct NavigationState {
     nav_scroll: ScrollHandle,
     search_scroll: ScrollHandle,
-    search_selected_index: usize,
+    search_selected_index: Option<usize>,
     motion: UserSegmentedControlMotionState,
     tasks: HashMap<&'static str, Task<()>>,
 }

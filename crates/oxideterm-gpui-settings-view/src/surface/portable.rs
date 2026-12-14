@@ -944,7 +944,7 @@ impl PageState {
                 return self.navigate(result.tab, Some(&result), cx);
             }
             SettingsSurfaceRequest::SelectSearchResult(index) => {
-                self.navigation.search_selected_index = index;
+                self.navigation.search_selected_index = Some(index);
             }
             SettingsSurfaceRequest::SelectedTab(tab) => return self.navigate(tab, None, cx),
             SettingsSurfaceRequest::SelectTerminalPage(page) => {
