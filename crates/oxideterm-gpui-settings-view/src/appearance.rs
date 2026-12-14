@@ -162,7 +162,7 @@ pub fn settings_row(
                 .gap(px(4.0))
                 .child(
                     div()
-                        .text_size(px(tokens.metrics.ui_text_sm))
+                        .text_size(px(tokens.metrics.form_text_font_size))
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(tokens.ui.text))
                         .child(label),

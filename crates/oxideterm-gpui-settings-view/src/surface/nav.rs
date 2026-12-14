@@ -3,7 +3,7 @@ use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent};
 use gpui::{Rgba, img, svg};
 use oxideterm_gpui_ui::{
     button::{ButtonRadius, IconButtonOptions, icon_button},
-    entity_row::{EntityListRowOptions, entity_list_row},
+    entity_row::EntityListRowDensity,
     scroll::vertical_scrollbar_layer,
     separator::{SeparatorOrientation, separator},
 };
@@ -192,7 +192,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                 .justify_between()
                 .border_b_1()
                 .border_color(rgb(theme.border))
-                .text_size(px(frame.tokens.metrics.ui_text_sm))
+                .text_size(px(frame.tokens.metrics.form_text_font_size))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(theme.text_heading))
                 .child(
@@ -433,7 +433,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .text_size(px(frame.tokens.metrics.ui_text_sm))
+                    .text_size(px(frame.tokens.metrics.form_text_font_size))
                     .text_color(rgb(frame.tokens.ui.text_muted))
                     .child(render_icon(
                         "lucide/search.svg",
@@ -451,16 +451,15 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             for result in results {
                 let tab = result.tab;
                 let action_result = result.clone();
-                let row = entity_list_row(
+                let row = crate::components::settings_nav_entity_row(
                     &frame.tokens,
-                    EntityListRowOptions::new()
-                        .compact()
-                        .has_background_image(frame.has_background),
-                    Some(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE).into_any_element()),
+                    EntityListRowDensity::Compact,
+                    Some(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE)
+                        .into_any_element()),
                     div()
                         .min_w(px(0.0))
                         .truncate()
-                        .text_size(px(frame.tokens.metrics.ui_text_sm))
+                        .text_size(px(frame.tokens.metrics.form_text_font_size))
                         .text_color(rgb(frame.tokens.ui.text))
                         .child(result.label.clone())
                         .into_any_element(),
@@ -473,7 +472,6 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                             .child(result.breadcrumb.clone())
                             .into_any_element(),
                     ),
-                    Vec::new(),
                     Vec::new(),
                 )
                 .cursor_pointer()
@@ -523,12 +521,9 @@ pub(super) fn nav_row(
 ) -> gpui::Div {
     let theme = tokens.ui;
     div()
-        // Keep selection and hover surfaces stable when the settings
-        // window has spare vertical space. Do not clip overflow on the row
-        // itself: `nav_motion.render_vertical` slides `selection_surface`
-        // across sibling rows from the previous tab's y-offset, while the
-        // label child truncates horizontal text independently.
-        .h(px(tokens.metrics.ui_button_lg_height))
+        // Focus/hover surfaces slide with the active tab, so keep the fixed row
+        // height free of padding that would stretch the 24px badge identity.
+        .h(px(tokens.metrics.settings_nav_entry_height))
         .w_full()
         .min_w_0()
         .flex_none()
@@ -540,7 +535,7 @@ pub(super) fn nav_row(
         .gap(px(10.0))
         .rounded(px(tokens.radii.md))
         .bg(rgba(0x00000000))
-        .text_size(px(tokens.metrics.ui_text_sm))
+        .text_size(px(tokens.metrics.form_text_font_size))
         .font_weight(gpui::FontWeight::NORMAL)
         .text_color(rgb(if active {
             theme.text_heading

@@ -27,7 +27,6 @@ use crate::{
 
 const SETTINGS_NAVIGATION_EDITOR_WIDTH: f32 = 660.0;
 const SETTINGS_NAVIGATION_EDITOR_HEIGHT: f32 = 720.0;
-const SETTINGS_NAVIGATION_ROW_HEIGHT: f32 = 46.0;
 
 #[derive(Clone, Copy, Debug)]
 enum SettingsNavigationDragKind {
@@ -265,7 +264,7 @@ impl NavigationEditorBody<'_> {
 
         div()
             .id(format!("settings-navigation-page-row-{}", tab.id()))
-            .h(px(SETTINGS_NAVIGATION_ROW_HEIGHT))
+            .h(px(self.tokens.metrics.settings_nav_entry_height))
             .flex_none()
             .px(px(10.0))
             .flex()
@@ -314,7 +313,7 @@ impl NavigationEditorBody<'_> {
                     .min_w(px(0.0))
                     .flex_1()
                     .truncate()
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_size(px(self.tokens.metrics.form_text_font_size))
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(rgb(theme.text))
                     .child(page_label),

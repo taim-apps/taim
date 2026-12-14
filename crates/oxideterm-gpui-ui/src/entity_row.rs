@@ -71,8 +71,14 @@ pub fn entity_list_row(
     trailing: Vec<AnyElement>,
 ) -> Div {
     let min_height = entity_list_row_min_height(tokens, options.density);
+    // 设置导航入口使用独立行档：外框固定 28，紧凑内边距由该行档吸收，
+    // 避免普通实体列表行的 32+16 被紧凑入口继承。
+    let row_height = match options.density {
+        EntityListRowDensity::Compact => tokens.metrics.settings_nav_entry_height,
+        EntityListRowDensity::Normal => min_height,
+    };
     let padding = match options.density {
-        EntityListRowDensity::Compact => SurfacePadding::Compact,
+        EntityListRowDensity::Compact => SurfacePadding::None,
         EntityListRowDensity::Normal => SurfacePadding::Normal,
     };
     // The row owns only the flexible slot. Callers own text style and
@@ -100,7 +106,7 @@ pub fn entity_list_row(
     )
     .w_full()
     .min_w_0()
-    .min_h(px(min_height))
+    .h(px(row_height))
     .flex()
     .items_center()
     .gap(px(tokens.spacing.two))
@@ -140,7 +146,7 @@ pub fn entity_list_row(
 
 fn entity_list_row_min_height(tokens: &ThemeTokens, density: EntityListRowDensity) -> f32 {
     match density {
-        EntityListRowDensity::Compact => tokens.metrics.ui_button_sm_height + tokens.spacing.one,
+        EntityListRowDensity::Compact => tokens.metrics.settings_nav_entry_height,
         EntityListRowDensity::Normal => {
             tokens.metrics.ui_button_default_height + tokens.spacing.one + tokens.spacing.one / 2.0
         }

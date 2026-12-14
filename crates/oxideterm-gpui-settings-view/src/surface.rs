@@ -6,7 +6,7 @@ use gpui::{
 };
 use oxideterm_gpui_ui::{
     button::{ButtonRadius, IconButtonOptions, icon_button},
-    entity_row::{EntityListRowOptions, entity_list_row},
+    entity_row::EntityListRowDensity,
     icons::LucideIcon,
     motion::UserSegmentedControlMotionState,
     scroll::Scrollbar,
@@ -389,21 +389,18 @@ fn drilldown_card(
     let dispatch = Rc::new(dispatch);
     for (index, (label, badge, request)) in pages.into_iter().enumerate() {
         let dispatch = dispatch.clone();
-        let row = entity_list_row(
+        let row = crate::components::settings_nav_entity_row(
             &tokens,
-            EntityListRowOptions::new()
-                .compact()
-                .has_background_image(frame.has_background),
+            EntityListRowDensity::Compact,
             Some(render_settings_badge(badge, SETTINGS_BADGE_SIZE).into_any_element()),
             div()
                 .min_w(px(0.0))
                 .truncate()
-                .text_size(px(tokens.metrics.ui_text_sm))
+                .text_size(px(tokens.metrics.form_text_font_size))
                 .text_color(rgb(tokens.ui.text))
                 .child(frame.i18n.t(label))
                 .into_any_element(),
             None,
-            Vec::new(),
             vec![nav::render_icon("lucide/chevron-right.svg", 14.0, rgb(tokens.ui.text_muted))
                 .into_any_element()],
         )
@@ -446,7 +443,10 @@ fn history_nav_button(
     disabled: bool,
     action: impl Fn(&mut Window, &mut App) + 'static,
 ) -> AnyElement {
-    let options = IconButtonOptions::opaque_toolbar(26.0, ButtonRadius::Sm);
+    let options = IconButtonOptions::opaque_toolbar(
+        frame.tokens.metrics.settings_history_button_size,
+        ButtonRadius::Sm,
+    );
     icon_button(
         &frame.tokens,
         svg()
@@ -558,8 +558,8 @@ fn page_header(
     cx: &mut App,
 ) -> AnyElement {
     let tokens = frame.tokens;
-    let size = tokens.metrics.ui_text_2xl;
-    let description_size = tokens.metrics.ui_text_sm;
+    let size = tokens.metrics.modal_title_font_size;
+    let description_size = tokens.metrics.form_text_font_size;
     let header = div()
         .w_full()
         .min_w(px(0.0))
@@ -605,7 +605,7 @@ fn page_header(
                 .text_size(px(size))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(tokens.ui.text_heading))
-                .line_height(px(size + 6.0))
+                .line_height(px(size + 5.0))
                 .child(frame.i18n.t(frame.route.page_label_key())),
         ))
         .child(
@@ -614,7 +614,7 @@ fn page_header(
                 .min_w(px(0.0))
                 .text_size(px(description_size))
                 .text_color(rgb(tokens.ui.text_muted))
-                .line_height(px(description_size + 6.0))
+                .line_height(px(description_size + 3.0))
                 .child(frame.i18n.t(tab.description_key())),
         )
         .when(tab == SettingsTab::Keybindings, |header| {

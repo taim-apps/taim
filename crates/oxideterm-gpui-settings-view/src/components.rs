@@ -1,4 +1,5 @@
 use gpui::{AnyElement, App, Div, Rgba, SharedString, div, prelude::*, px, rgb, rgba};
+use oxideterm_gpui_ui::entity_row::{EntityListRowDensity, EntityListRowOptions, entity_list_row};
 use oxideterm_i18n::I18n;
 use oxideterm_settings::PersistedSettings;
 use oxideterm_theme::ThemeTokens;
@@ -18,6 +19,30 @@ pub enum SettingsCalloutTone {
     Info,
     Warning,
     Error,
+}
+
+/// 设置导航入口专用行：24 徽标的上下留白纳入 28 行档，不改动普通实体列表行。
+pub(crate) fn settings_nav_entity_row(
+    tokens: &ThemeTokens,
+    density: EntityListRowDensity,
+    leading: Option<AnyElement>,
+    title: AnyElement,
+    subtitle: Option<AnyElement>,
+    trailing: Vec<AnyElement>,
+) -> Div {
+    entity_list_row(
+        tokens,
+        EntityListRowOptions {
+            density,
+            ..EntityListRowOptions::new()
+        },
+        leading,
+        title,
+        subtitle,
+        Vec::new(),
+        trailing,
+    )
+    .py(px(tokens.spacing.one))
 }
 
 /// Shared page styling; does not own input focus or application state.
@@ -67,7 +92,7 @@ impl SettingsComponents<'_> {
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .text_size(px(self.tokens.metrics.ui_text_sm))
+                    .text_size(px(self.tokens.metrics.form_label_font_size))
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(self.tokens.ui.text_heading))
                     .child(title),
