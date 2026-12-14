@@ -721,13 +721,51 @@ impl SettingsWorkspaceEntity {
         true
     }
 
+    pub fn navigate_to_target(
+        &mut self,
+        target: crate::SettingsRouteTarget,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let tab = target.tab;
+        let changed = self.route.go_to_target(target);
+        if !changed {
+            return false;
+        }
+        if tab == SettingsTab::Connections {
+            self.refresh_known_hosts(cx);
+        }
+        if tab == SettingsTab::Account {
+            cx.emit(SettingsWorkspaceEvent::RequestAccountRefresh);
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.route.go_back() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn go_forward(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.route.go_forward() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
     pub fn open_ai_section(&mut self, section: &str, cx: &mut Context<Self>) {
+        let mut target = self.route_snapshot().target;
         if let Some(tab) = crate::settings_tab_from_ai_section(section) {
-            self.set_active_tab(tab, cx);
+            target = target.with_tab(tab);
         }
         if let Some(page) = crate::terminal_settings_page_from_ai_section(section) {
-            self.set_terminal_page(page, cx);
+            target = target.with_terminal_page(page);
         }
+        self.navigate_to_target(target, cx);
     }
 
     pub fn set_terminal_page(
@@ -2575,10 +2613,10 @@ mod tests {
         });
         entity.read_with(cx, |entity, _cx| {
             let route = entity.route_snapshot();
-            assert_eq!(route.active_tab, SettingsTab::Ai);
+            assert_eq!(route.target.tab, SettingsTab::Ai);
             // The tool-use toggle lives on the Tools page, so a chat-panel jump
             // must not leave the user on the General page.
-            assert_eq!(route.ai_page, AiSettingsPage::Tools);
+            assert_eq!(route.target.ai_page, AiSettingsPage::Tools);
         });
     }
 
@@ -2747,7 +2785,7 @@ mod tests {
         );
         assert!(events.try_recv().is_err());
         entity.read_with(cx, |entity, _cx| {
-            assert_eq!(entity.route_snapshot().active_tab, SettingsTab::Help);
+            assert_eq!(entity.route_snapshot().target.tab, SettingsTab::Help);
             assert!(entity.external_store_watch_task.is_some());
         });
 

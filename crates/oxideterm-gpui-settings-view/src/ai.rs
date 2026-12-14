@@ -811,7 +811,7 @@ pub fn hash_section_layout(
     use oxideterm_settings_model::{SettingsSectionId::*, ai_provider_views};
     use std::hash::Hash;
 
-    format!("{:?}", state.route_snapshot().ai_page).hash(hasher);
+    format!("{:?}", state.route_snapshot().target.ai_page).hash(hasher);
     // An expansion only invalidates the virtual row whose height may change.
     match section {
         Some(AiProvidersSettings) => {

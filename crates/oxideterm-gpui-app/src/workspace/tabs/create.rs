@@ -2395,16 +2395,16 @@ impl WorkspaceApp {
         self.needs_active_pane_focus = false;
         // Opening Settings must preserve the user's current primary-sidebar state.
         self.reveal_active_tab(window, cx);
-        if self.settings_workspace.read(cx).route_snapshot().active_tab == SettingsTab::General {
+        if self.settings_workspace.read(cx).route_snapshot().target.tab == SettingsTab::General {
             self.refresh_cli_companion_status(cx);
             #[cfg(not(target_os = "macos"))]
             self.refresh_launch_at_login_status(cx);
         }
-        if self.settings_workspace.read(cx).route_snapshot().active_tab == SettingsTab::Ai {
+        if self.settings_workspace.read(cx).route_snapshot().target.tab == SettingsTab::Ai {
             // 目录未到手时补拉：启动预热可能还没回来，也可能这次刚切到托管后端。
             self.refresh_ai_backend_catalog(cx);
         }
-        if self.settings_workspace.read(cx).route_snapshot().active_tab == SettingsTab::Account {
+        if self.settings_workspace.read(cx).route_snapshot().target.tab == SettingsTab::Account {
             // 额度批次会到期：重新打开设置页时也要取一次当下的额度。
             self.refresh_account_balance(cx);
             self.refresh_subscription_status(cx);

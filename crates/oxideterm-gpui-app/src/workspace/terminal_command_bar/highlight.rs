@@ -316,8 +316,12 @@ impl WorkspaceApp {
     fn open_highlight_rule_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminal_highlight_popover_open = false;
         self.settings_workspace.update(cx, |settings, cx| {
-            settings.set_active_tab(SettingsTab::Terminal, cx);
-            settings.set_terminal_page(TerminalSettingsPage::Highlight, cx);
+            let target = settings
+                .route_snapshot()
+                .target
+                .with_tab(SettingsTab::Terminal)
+                .with_terminal_page(TerminalSettingsPage::Highlight);
+            settings.navigate_to_target(target, cx);
         });
         self.open_settings(window, cx);
     }

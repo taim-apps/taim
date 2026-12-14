@@ -2,7 +2,7 @@
 use gpui::{Context, KeyDownEvent};
 use oxideterm_settings::{BackgroundStyle, PersistedSettings};
 
-use crate::SettingsInput;
+use crate::{SettingsInput, SettingsTab};
 #[cfg(not(target_family = "wasm"))]
 use crate::{entity::SettingsWorkspaceEntity, terminal_triggers::is_terminal_trigger_input};
 
@@ -46,12 +46,18 @@ impl SettingsWorkspaceEntity {
             SettingsSectionId::TerminalAwarenessTriggers => self.terminal_triggers.pane = None,
             _ => {}
         }
-        self.set_active_tab(result.tab, cx);
+        let mut target = self.route_snapshot().target.with_tab(result.tab);
         if let Some(page) = result.terminal_page {
-            self.set_terminal_page(page, cx);
+            target = target.with_terminal_page(page);
         }
         if let Some(page) = result.ai_page {
-            self.set_ai_page(page, cx);
+            target = target.with_ai_page(page);
+        }
+        self.navigate_to_target(target, cx);
+        self.totp_draft = None;
+        self.totp_error = None;
+        if result.tab == SettingsTab::Connections {
+            self.refresh_known_hosts(cx);
         }
         self.set_slider_drag(None);
         if self.settings_entity_focused_input() == Some(SettingsInput::SettingsSearch) {
@@ -168,13 +174,13 @@ mod tests {
                     .find(|result| result.section == section)
                     .unwrap();
                 settings.navigate_to_search_result(result, cx);
-                assert_eq!(settings.route_snapshot().active_tab, tab);
+                assert_eq!(settings.route_snapshot().target.tab, tab);
                 assert!(settings.settings_search_open());
                 assert_eq!(settings.settings_search_query(), "font");
                 assert_eq!(settings.settings_entity_focused_input(), None);
             }
             assert_eq!(
-                settings.route_snapshot().terminal_page,
+                settings.route_snapshot().target.terminal_page,
                 TerminalSettingsPage::Display
             );
         });

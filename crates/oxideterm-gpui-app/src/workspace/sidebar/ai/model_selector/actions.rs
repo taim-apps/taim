@@ -32,7 +32,7 @@ impl WorkspaceApp {
         });
         let settings_surface = !self.app_lock.locked
             && settings_visible
-            && self.settings_workspace.read(cx).route_snapshot().active_tab == SettingsTab::Ai;
+            && self.settings_workspace.read(cx).route_snapshot().target.tab == SettingsTab::Ai;
         let visibility = AiWorkspaceVisibility {
             model_selector_surface: !self.app_lock.locked && model_selector_surface,
             settings_surface,

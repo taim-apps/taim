@@ -353,7 +353,8 @@ impl Render for DetachedTabWindow {
                             .settings_workspace
                             .read(cx)
                             .route_snapshot()
-                            .active_tab
+                            .target
+                            .tab
                             == SettingsTab::Keybindings
                     {
                         session.handle_keybinding_recording_key(event, cx);

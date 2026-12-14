@@ -1219,7 +1219,7 @@ impl PortableSettingsSurface {
                         let _ = owner.update(cx, |s, cx| s.menu_action(req, cx));
                     }),
                 }
-                .render(state.route.route_snapshot().active_tab, select, width, cx)
+                .render(state.route.route_snapshot().target.tab, select, width, cx)
             };
             if let Some(popup) = popup {
                 let owner = self.state.clone();

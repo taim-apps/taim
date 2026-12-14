@@ -28,7 +28,7 @@ impl SettingsSectionLayout<'_> {
         counts: SettingsDynamicSectionCounts,
         mut extend: impl FnMut(SettingsTab, Option<SettingsSectionId>, &mut DefaultHasher),
     ) -> Vec<u64> {
-        let tab = self.state.route_snapshot().active_tab;
+        let tab = self.state.route_snapshot().target.tab;
         (0..settings_section_list_item_count(tab, counts))
             .map(|index| {
                 let section = index
@@ -183,7 +183,7 @@ fn hash_settings_section_layout(
 ) {
     let route = state.route_snapshot();
     let dark = state.appearance_edit_dark.unwrap_or(false);
-    match route.active_tab {
+    match route.target.tab {
         SettingsTab::General => {
             let launch_at_login = state.launch_at_login_snapshot();
             launch_at_login.enabled.hash(hasher);
@@ -202,7 +202,7 @@ fn hash_settings_section_layout(
             }
         }
         SettingsTab::Terminal => {
-            format!("{:?}", route.terminal_page).hash(hasher);
+            format!("{:?}", route.target.terminal_page).hash(hasher);
             if section == Some(SettingsSectionId::TerminalCommandBarFocusHandoff) {
                 // Selected chips can change width and wrap this card, but
                 // they must not invalidate measurements for every terminal row.
@@ -212,7 +212,7 @@ fn hash_settings_section_layout(
                     .focus_handoff_commands
                     .hash(hasher);
             }
-            if route.terminal_page == TerminalSettingsPage::Local {
+            if route.target.terminal_page == TerminalSettingsPage::Local {
                 settings.local_terminal.oh_my_posh_enabled.hash(hasher);
                 settings.local_terminal.default_shell_id.hash(hasher);
                 shell_count.hash(hasher);

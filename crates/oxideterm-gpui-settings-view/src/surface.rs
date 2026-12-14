@@ -1,23 +1,29 @@
-use crate::{SettingsSearchResult, SettingsTab};
+use crate::{SettingsRouteTarget, SettingsSearchResult, SettingsTab, TerminalSettingsPage};
 use gpui::{
     AnyElement, App, Context, Pixels, Point, Rgba, ScrollHandle, SharedString, Task, WeakEntity,
     Window, div, prelude::*, px, rgb, rgba,
 };
 use oxideterm_gpui_ui::{
-    motion::UserSegmentedControlMotionState, scroll::Scrollbar, virtual_list::tauri_virtual_list,
+    button::{ButtonRadius, IconButtonOptions, icon_button},
+    entity_row::{EntityListRowOptions, entity_list_row},
+    icons::LucideIcon,
+    motion::UserSegmentedControlMotionState,
+    scroll::Scrollbar,
+    surface::{SurfaceKind, SurfaceOptions, surface_chrome},
+    virtual_list::tauri_virtual_list,
 };
 use oxideterm_i18n::I18n;
 use oxideterm_settings_model::{
-    SETTINGS_SECTION_HEADER_ITEM_COUNT, SettingsDynamicSectionCounts, SettingsSectionId,
+    AiSettingsPage, SETTINGS_SECTION_HEADER_ITEM_COUNT, SettingsDynamicSectionCounts,
+    SettingsSectionId, settings_tab_section_at,
 };
 use oxideterm_theme::ThemeTokens;
 use std::{collections::HashMap, rc::Rc};
 
 #[cfg(not(target_family = "wasm"))]
 use {
-    crate::{TerminalSettingsPage, entity::SettingsWorkspaceEntity},
-    gpui::{Entity, Render, Subscription},
-    oxideterm_settings_model::{AiSettingsPage, settings_tab_section_at},
+    crate::entity::SettingsWorkspaceEntity,
+    gpui::{Entity, MouseButton, Render, Subscription, svg},
 };
 #[cfg(not(target_family = "wasm"))]
 mod host;
@@ -49,6 +55,7 @@ pub use portable::{
     WallpaperTile,
 };
 
+#[derive(Clone)]
 pub struct SettingsSurfaceFrame {
     pub tokens: ThemeTokens,
     pub i18n: I18n,
@@ -58,6 +65,9 @@ pub struct SettingsSurfaceFrame {
     pub signatures: Vec<u64>,
     pub divider: Rgba,
     pub groups: Vec<Vec<SettingsTab>>,
+    pub route: SettingsRouteTarget,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
 }
 
 /// The application supplies data and window operations; the surface owns page layout.
@@ -82,12 +92,17 @@ pub struct SettingsSurfaceBindings {
     pub account_section: Rc<dyn Fn(SettingsSectionId, &mut App) -> AnyElement>,
 }
 
+#[derive(Clone)]
 pub enum SettingsSurfaceRequest {
     ToggleSearch,
     ClearSearch,
     SearchResult(SettingsSearchResult),
     OpenNavigationEditor,
     SelectedTab(SettingsTab),
+    SelectTerminalPage(TerminalSettingsPage),
+    SelectAiPage(AiSettingsPage),
+    NavigateBack,
+    NavigateForward,
     Tooltip(String, Option<Point<Pixels>>),
 }
 
@@ -108,7 +123,7 @@ impl SettingsSurfaceView {
         cx: &mut Context<Self>,
     ) {
         cx.observe(source, |surface, _, cx| {
-            if surface.settings.read(cx).route_snapshot().active_tab == SettingsTab::Knowledge {
+            if surface.settings.read(cx).route_snapshot().target.tab == SettingsTab::Knowledge {
                 cx.notify();
             }
         })
@@ -191,7 +206,7 @@ impl SettingsRouteOwner for SettingsSurfaceView {
     }
 
     fn active_tab(&self, cx: &App) -> SettingsTab {
-        self.settings.read(cx).route_snapshot().active_tab
+        self.settings.read(cx).route_snapshot().target.tab
     }
 
     fn select_tab(&mut self, tab: SettingsTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -201,55 +216,6 @@ impl SettingsRouteOwner for SettingsSurfaceView {
     }
 }
 
-const TERMINAL_PAGE_SWITCHER: &str = "terminal-settings-page-switcher";
-
-fn page_switcher<T: SettingsRouteOwner, Page: Copy + Eq + 'static>(
-    navigation: &NavigationState,
-    frame: &SettingsSurfaceFrame,
-    id: &'static str,
-    pages: &[Page],
-    current: Page,
-    previous: Page,
-    label: impl Fn(Page) -> &'static str,
-    set_page: impl Fn(&mut T, Page, &mut Context<T>) -> bool + Copy + 'static,
-    view: &WeakEntity<T>,
-) -> AnyElement {
-    let active_index = pages.iter().position(|page| *page == current).unwrap_or(0);
-    let previous_index = pages
-        .iter()
-        .position(|page| *page == previous)
-        .unwrap_or(active_index);
-    let tokens = frame.tokens;
-    let items = pages
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(index, page)| {
-            let view = view.clone();
-            let title = label(page);
-            oxideterm_gpui_ui::segmented_control_item(&tokens, frame.i18n.t(title), page == current)
-                .debug_selector(move || title.into())
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    let _ = view.update(cx, |view, cx| {
-                        if set_page(view, page, cx) {
-                            view.animate_route(id, &tokens, index, None, cx);
-                        }
-                    });
-                })
-                .into_any_element()
-        })
-        .collect::<Vec<_>>();
-    oxideterm_gpui_ui::segmented_control(
-        &tokens,
-        id,
-        oxideterm_gpui_ui::SegmentedControlOptions::new(active_index, previous_index, pages.len())
-            .user_transition_active(navigation.motion.is_active_for(id, active_index))
-            .has_background_image(frame.has_background),
-        items,
-    )
-    .into_any_element()
-}
-
 #[cfg(not(target_family = "wasm"))]
 impl Render for SettingsSurfaceView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -257,7 +223,7 @@ impl Render for SettingsSurfaceView {
             return div().into_any_element();
         };
         let settings = self.settings.read(cx);
-        let tab = settings.route_snapshot().active_tab;
+        let tab = settings.route_snapshot().target.tab;
         settings
             .section_list
             .sync(tab, frame.counts, &frame.signatures);
@@ -299,55 +265,64 @@ impl Render for SettingsSurfaceView {
         let settings_owner = self.settings.clone();
         let scrolled = self.bindings.scrolled.clone();
         let keybinding_note = self.bindings.keybinding_note.clone();
-        let view = cx.entity().downgrade();
+        let dispatch = self.bindings.dispatch.clone();
         let tokens = frame.tokens;
         let has_background = frame.has_background;
         let counts = frame.counts;
         let content = settings_content(
-            frame,
+            frame.clone(),
             tab,
             state,
             move |index| settings_tab_section_at(tab, index, counts),
             move |s, color, cx| keybinding_note(s, color, cx),
             move |cx| scrolled(cx),
+            {
+                let dispatch = self.bindings.dispatch.clone();
+                Rc::new(move |request, window, cx| {
+                    let dispatch = dispatch.clone();
+                    window.defer(cx, move |window, cx| dispatch(request, window, cx));
+                })
+            },
             move |frame, id, cx| match id {
-                SettingsSectionId::TerminalPageSwitcher | SettingsSectionId::AiPageSwitcher => {
-                    let Some(owner) = view.upgrade() else {
-                        return div().into_any_element();
-                    };
-                    let surface = owner.read(cx);
-                    let route = surface.settings.read(cx).route_snapshot();
-                    if id == SettingsSectionId::TerminalPageSwitcher {
-                        page_switcher(
-                            &surface.navigation,
-                            frame,
-                            TERMINAL_PAGE_SWITCHER,
-                            TerminalSettingsPage::all(),
-                            route.terminal_page,
-                            route.previous_terminal_page,
-                            TerminalSettingsPage::label_key,
-                            |view, page, cx| {
-                                view.settings
-                                    .update(cx, |settings, cx| settings.set_terminal_page(page, cx))
-                            },
-                            &view,
-                        )
-                    } else {
-                        page_switcher(
-                            &surface.navigation,
-                            frame,
-                            "ai-settings-page-switcher",
-                            AiSettingsPage::all(),
-                            route.ai_page,
-                            route.previous_ai_page,
-                            AiSettingsPage::label_key,
-                            |view, page, cx| {
-                                view.settings
-                                    .update(cx, |settings, cx| settings.set_ai_page(page, cx))
-                            },
-                            &view,
-                        )
-                    }
+                SettingsSectionId::TerminalPageSwitcher
+                | SettingsSectionId::AiPageSwitcher
+                | SettingsSectionId::ConnectionsSshKeys => {
+                    let dispatch = dispatch.clone();
+                    let shell_frame = frame.clone();
+                    drilldown_card(
+                        if id == SettingsSectionId::TerminalPageSwitcher {
+                            TerminalSettingsPage::all()
+                                .iter()
+                                .copied()
+                                .filter(|page| *page != TerminalSettingsPage::Index)
+                                .map(|page| {
+                                    (
+                                        TerminalSettingsPage::label_key(page),
+                                        SettingsSurfaceRequest::SelectTerminalPage(page),
+                                    )
+                                })
+                                .collect()
+                        } else if id == SettingsSectionId::AiPageSwitcher {
+                            AiSettingsPage::all()
+                                .iter()
+                                .copied()
+                                .filter(|page| *page != AiSettingsPage::Index)
+                                .map(|page| {
+                                    (
+                                        AiSettingsPage::label_key(page),
+                                        SettingsSurfaceRequest::SelectAiPage(page),
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            vec![(
+                                "settings_view.tabs.ssh",
+                                SettingsSurfaceRequest::SelectedTab(SettingsTab::Connections),
+                            )]
+                        },
+                        move |request, window, cx| dispatch(request, window, cx),
+                        &shell_frame,
+                    )
                 }
                 id @ (SettingsSectionId::AccountProfile
                 | SettingsSectionId::AccountSubscription
@@ -367,6 +342,98 @@ impl Render for SettingsSurfaceView {
     }
 }
 
+fn drilldown_card(
+    pages: Vec<(&'static str, SettingsSurfaceRequest)>,
+    dispatch: impl Fn(SettingsSurfaceRequest, &mut Window, &mut App) + 'static,
+    frame: &SettingsSurfaceFrame,
+) -> AnyElement {
+    let tokens = frame.tokens;
+    let chrome = surface_chrome(
+        &tokens,
+        SurfaceOptions::new(SurfaceKind::Inspector)
+            .padding(oxideterm_gpui_ui::surface::SurfacePadding::None)
+            .has_background_image(frame.has_background),
+    );
+    let mut rows = Vec::with_capacity(pages.len());
+    let page_count = pages.len();
+    let dispatch = Rc::new(dispatch);
+    for (index, (label, request)) in pages.into_iter().enumerate() {
+        let dispatch = dispatch.clone();
+        let row = entity_list_row(
+            &tokens,
+            EntityListRowOptions::new()
+                .compact()
+                .has_background_image(frame.has_background),
+            None,
+            div()
+                .min_w(px(0.0))
+                .truncate()
+                .text_size(px(tokens.metrics.ui_text_sm))
+                .text_color(rgb(tokens.ui.text))
+                .child(frame.i18n.t(label))
+                .into_any_element(),
+            None,
+            Vec::new(),
+            vec![nav::render_icon("lucide/chevron-right.svg", 14.0, rgb(tokens.ui.text_muted))
+                .into_any_element()],
+        )
+        .debug_selector(move || label.into())
+        .cursor(gpui::CursorStyle::PointingHand)
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            dispatch(request.clone(), window, cx);
+            cx.stop_propagation();
+        });
+        rows.push(row.into_any_element());
+        if index + 1 < page_count {
+            rows.push(
+                oxideterm_gpui_ui::separator::separator(
+                    &tokens,
+                    oxideterm_gpui_ui::separator::SeparatorOrientation::Horizontal,
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    div()
+        .w_full()
+        .min_w(px(0.0))
+        .rounded(px(chrome.radius.max(10.0)))
+        .border_1()
+        .border_color(chrome.border)
+        .bg(chrome.background)
+        .p(px(tokens.metrics.settings_card_padding))
+        .flex()
+        .flex_col()
+        .gap(px(tokens.metrics.settings_card_gap))
+        .children(rows)
+        .into_any_element()
+}
+
+fn history_nav_button(
+    frame: &SettingsSurfaceFrame,
+    icon: LucideIcon,
+    label: String,
+    disabled: bool,
+    action: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let options = IconButtonOptions::opaque_toolbar(26.0, ButtonRadius::Sm);
+    icon_button(
+        &frame.tokens,
+        svg()
+            .path(icon.path())
+            .size(px(14.0))
+            .text_color(rgb(frame.tokens.ui.text))
+            .into_any_element(),
+        IconButtonOptions { disabled, ..options },
+    )
+    .id(label)
+    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        action(window, cx);
+        cx.stop_propagation();
+    })
+    .into_any_element()
+}
+
 fn settings_content(
     frame: SettingsSurfaceFrame,
     tab: SettingsTab,
@@ -374,6 +441,7 @@ fn settings_content(
     section_at: impl Fn(usize) -> Option<SettingsSectionId> + 'static,
     keybinding_note: impl Fn(String, u32, &mut App) -> Option<AnyElement> + 'static,
     scrolled: impl Fn(&mut App) + 'static,
+    history_nav: Rc<dyn Fn(SettingsSurfaceRequest, &mut Window, &mut App)>,
     mut render_section: impl FnMut(&SettingsSurfaceFrame, SettingsSectionId, &mut App) -> AnyElement
     + 'static,
 ) -> AnyElement {
@@ -389,7 +457,7 @@ fn settings_content(
                 .and_then(&section_at);
             let row = match section {
                 Some(id) => render_section(&frame, id, cx),
-                None if index == 0 => page_header(&frame, tab, &keybinding_note, cx),
+                None if index == 0 => page_header(&frame, tab, &keybinding_note, &history_nav, cx),
                 None => div().into_any_element(),
             };
             let padding = tokens.metrics.settings_content_padding;
@@ -456,6 +524,7 @@ fn page_header(
     frame: &SettingsSurfaceFrame,
     tab: SettingsTab,
     keybinding_note: &dyn Fn(String, u32, &mut App) -> Option<AnyElement>,
+    history_nav: &Rc<dyn Fn(SettingsSurfaceRequest, &mut Window, &mut App)>,
     cx: &mut App,
 ) -> AnyElement {
     let tokens = frame.tokens;
@@ -472,12 +541,43 @@ fn page_header(
             div()
                 .w_full()
                 .min_w(px(0.0))
+                .flex()
+                .items_center()
+                .gap(px(tokens.spacing.two))
+                .child(history_nav_button(
+                    frame,
+                    LucideIcon::ChevronLeft,
+                    frame.i18n.t("plugin.previous_page"),
+                    !frame.can_go_back,
+                    {
+                        let history_nav = history_nav.clone();
+                        move |window, cx| {
+                            history_nav(SettingsSurfaceRequest::NavigateBack, window, cx)
+                        }
+                    },
+                ))
+                .child(history_nav_button(
+                    frame,
+                    LucideIcon::ChevronRight,
+                    frame.i18n.t("plugin.next_page"),
+                    !frame.can_go_forward,
+                    {
+                        let history_nav = history_nav.clone();
+                        move |window, cx| {
+                            history_nav(SettingsSurfaceRequest::NavigateForward, window, cx)
+                        }
+                    },
+                ))
+                .child(
+            div()
+                .w_full()
+                .min_w(px(0.0))
                 .text_size(px(size))
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(rgb(tokens.ui.text_heading))
                 .line_height(px(size + 6.0))
-                .child(frame.i18n.t(tab.title_key())),
-        )
+                .child(frame.i18n.t(frame.route.page_label_key())),
+        ))
         .child(
             div()
                 .w_full()
@@ -590,23 +690,26 @@ mod tests {
     }
 
     #[gpui::test]
-    fn terminal_subpage_click_replaces_rows_without_dispatching_to_the_host(
+    fn terminal_subpage_click_replaces_the_index_page(
         cx: &mut gpui::TestAppContext,
     ) {
         let settings = cx.new(SettingsWorkspaceEntity::new);
         settings.update(cx, |state, cx| {
             state.set_active_tab(SettingsTab::Terminal, cx)
         });
+        let seen_pages = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = cx.add_window_view(|_, cx| {
-            let state = settings.clone();
+            let frame_state = settings.clone();
+            let dispatch_state = settings.clone();
+            let seen_pages = seen_pages.clone();
             SettingsSurfaceView::new(
                 settings.clone(),
                 SettingsSurfaceBindings {
                     frame: Rc::new(move |cx| {
-                        let route = state.read(cx).route_snapshot();
+                        let route = frame_state.read(cx).route_snapshot();
                         let counts = SettingsDynamicSectionCounts {
-                            terminal_page: route.terminal_page,
-                            ai_page: route.ai_page,
+                            terminal_page: route.target.terminal_page,
+                            ai_page: route.target.ai_page,
                             visible_keybinding_scope_count: 0,
                             knowledge_has_error: false,
                             knowledge_has_selected_collection: false,
@@ -619,21 +722,33 @@ mod tests {
                             counts,
                             signatures: (0
                                 ..oxideterm_settings_model::settings_section_list_item_count(
-                                    route.active_tab,
+                                    route.target.tab,
                                     counts,
                                 ) as u64)
                                 .collect(),
                             divider: rgb(0xcccccc),
                             groups: vec![vec![SettingsTab::Terminal]],
+                            route: route.target,
+                            can_go_back: route.can_go_back,
+                            can_go_forward: route.can_go_forward,
                         })
                     }),
                     page: Rc::new(|_, _, _| None),
                     prepare_page: Rc::new(|_, _| None),
                     scrolled: Rc::new(|_| {}),
                     keybinding_note: Rc::new(|_, _, _| None),
-                    dispatch: Rc::new(|request, _, _| {
-                        assert!(matches!(request, SettingsSurfaceRequest::Tooltip(..)));
-                    }),
+                    dispatch: {
+                        let seen_pages = seen_pages.clone();
+                        let dispatch_state = dispatch_state.clone();
+                        Rc::new(move |request, _, cx| {
+                            if let SettingsSurfaceRequest::SelectTerminalPage(page) = request {
+                                seen_pages.borrow_mut().push(page);
+                                dispatch_state.update(cx, |state, cx| {
+                                    state.set_terminal_page(page, cx);
+                                });
+                            }
+                        })
+                    },
                     search_field: Rc::new(|_, _, _| None),
                     knowledge_available: Rc::new(|_| false),
                     account_section: Rc::new(|_, _| div().into_any_element()),
@@ -643,7 +758,7 @@ mod tests {
         });
         cx.simulate_resize(gpui::size(px(1280.0), px(750.0)));
         cx.update(|window, app| window.draw(app).clear(app));
-        assert!(cx.debug_bounds("Some(TerminalDisplayFont)").is_some());
+        assert!(cx.debug_bounds("Some(TerminalPageSwitcher)").is_some());
         let logging = cx
             .debug_bounds(TerminalSettingsPage::Logging.label_key())
             .unwrap();
@@ -653,12 +768,13 @@ mod tests {
             gpui::Modifiers::default(),
         );
         cx.update(|window, app| window.draw(app).clear(app));
+        assert_eq!(*seen_pages.borrow(), vec![TerminalSettingsPage::Logging]);
         assert_eq!(
-            settings.read_with(cx, |state, _| state.route_snapshot().terminal_page),
+            settings.read_with(cx, |state, _| state.route_snapshot().target.terminal_page),
             TerminalSettingsPage::Logging
         );
         assert!(cx.debug_bounds("Some(TerminalLoggingSession)").is_some());
-        assert!(cx.debug_bounds("Some(TerminalDisplayFont)").is_none());
+        assert!(cx.debug_bounds("Some(TerminalPageSwitcher)").is_none());
     }
 
     #[gpui::test]
@@ -695,6 +811,12 @@ mod tests {
                                 .collect(),
                             divider: rgb(0xcccccc),
                             groups: vec![vec![SettingsTab::Account]],
+                            route: SettingsRouteTarget {
+                                tab: SettingsTab::Account,
+                                ..Default::default()
+                            },
+                            can_go_back: false,
+                            can_go_forward: false,
                         })
                     }),
                     page: Rc::new(|_, _, _| None),

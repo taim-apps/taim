@@ -196,7 +196,7 @@ impl WorkspaceApp {
         let active_tab = if knowledge_dialog_visible {
             SettingsTab::Knowledge
         } else {
-            self.settings_workspace.read(cx).route_snapshot().active_tab
+            self.settings_workspace.read(cx).route_snapshot().target.tab
         };
 
         let owner = cx.entity().downgrade();

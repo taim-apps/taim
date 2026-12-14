@@ -23,8 +23,8 @@ use oxideterm_theme::ThemeTokens;
 
 use super::{
     NavigationState, SettingsRouteOwner, SettingsSectionList, SettingsSurfaceFrame,
-    SettingsSurfaceRequest, TERMINAL_PAGE_SWITCHER, nav, page_switcher,
-    search_filter::SettingsSearchFilter, settings_content, settings_layout,
+    SettingsSurfaceRequest, drilldown_card, nav, search_filter::SettingsSearchFilter,
+    settings_content, settings_layout,
 };
 use crate::{
     SettingsInput, SettingsRouteState, SettingsSearchResult, SettingsSelect,
@@ -90,7 +90,7 @@ mod browser_tests {
             s.navigate(hit.tab, Some(hit), cx);
             s.navigate(SettingsTab::Portable, None, cx);
             let (frame, sections) = s.frame(true);
-            assert_eq!(s.route.route_snapshot().active_tab, SettingsTab::Ai);
+            assert_eq!(s.route.route_snapshot().target.tab, SettingsTab::Ai);
             assert_eq!(
                 sections,
                 [
@@ -485,16 +485,16 @@ impl PortableSettingsSurface {
 
     pub fn open_ai_providers(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| {
-            s.route.set_ai_page(AiSettingsPage::Providers);
-            s.navigate(SettingsTab::Ai, None, cx);
+            let target = s.route.route_snapshot().target.with_ai_page(AiSettingsPage::Providers);
+            s.go_to_target(target, cx);
         });
     }
 
     /// 工具指示器与安全模式菜单的「打开设置」入口：直接落到「工具」子页。
     pub fn open_ai_tools(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| {
-            s.route.set_ai_page(AiSettingsPage::Tools);
-            s.navigate(SettingsTab::Ai, None, cx);
+            let target = s.route.route_snapshot().target.with_ai_page(AiSettingsPage::Tools);
+            s.go_to_target(target, cx);
             // 复用搜索跳转的目标机制，渲染时滚到工具调用卡片。
             s.target.set(Some(SettingsSectionId::AiToolsToolUse));
             cx.notify();
@@ -604,6 +604,39 @@ impl PageState {
         cx.notify();
     }
 
+    fn go_to_target(&mut self, target: crate::SettingsRouteTarget, cx: &mut Context<Self>) -> bool {
+        if !self.route.go_to_target(target) {
+            return false;
+        }
+        self.target.set(None);
+        self.search_open = false;
+        self.fields.blur();
+        cx.notify();
+        true
+    }
+
+    fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.route.go_back() {
+            return false;
+        }
+        self.target.set(None);
+        self.search_open = false;
+        self.fields.blur();
+        cx.notify();
+        true
+    }
+
+    fn go_forward(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.route.go_forward() {
+            return false;
+        }
+        self.target.set(None);
+        self.search_open = false;
+        self.fields.blur();
+        cx.notify();
+        true
+    }
+
     fn navigate(
         &mut self,
         tab: SettingsTab,
@@ -620,13 +653,14 @@ impl PageState {
         if tab != SettingsTab::Network {
             self.clear_proxy_password();
         }
-        self.route.set_active_tab(tab);
+        let mut target = self.route.route_snapshot().target.with_tab(tab);
         if let Some(page) = result.and_then(|r| r.terminal_page) {
-            self.route.set_terminal_page(page);
+            target = target.with_terminal_page(page);
         }
         if let Some(page) = result.and_then(|r| r.ai_page) {
-            self.route.set_ai_page(page);
+            target = target.with_ai_page(page);
         }
+        self.route.go_to_target(target);
         self.target.set(result.map(|r| r.section));
         self.search_open = false;
         self.query.clear();
@@ -675,9 +709,9 @@ impl PageState {
     fn section_counts(&self) -> SettingsDynamicSectionCounts {
         let route = self.route.route_snapshot();
         SettingsDynamicSectionCounts {
-            terminal_page: route.terminal_page,
-            ai_page: route.ai_page,
-            visible_keybinding_scope_count: if route.active_tab == SettingsTab::Keybindings {
+            terminal_page: route.target.terminal_page,
+            ai_page: route.target.ai_page,
+            visible_keybinding_scope_count: if route.target.tab == SettingsTab::Keybindings {
                 crate::keybinding_page::scope_count(&self.catalog, &self.shortcuts, |a| {
                     a.label
                         .clone()
@@ -726,7 +760,7 @@ impl PageState {
                 (!tabs.is_empty()).then_some(tabs)
             })
             .collect();
-        let sections = self.sections_for(route.active_tab, counts);
+        let sections = self.sections_for(route.target.tab, counts);
         let signatures = std::iter::once(None)
             .chain(sections.iter().copied().map(Some))
             .map(|section| {
@@ -868,6 +902,9 @@ impl PageState {
                     (tokens.ui.border << 8) | if self.has_wallpaper() { 0x26 } else { 0x66 },
                 ),
                 groups,
+                route: route.target,
+                can_go_back: route.can_go_back,
+                can_go_forward: route.can_go_forward,
             },
             sections,
         )
@@ -880,7 +917,7 @@ impl SettingsRouteOwner for PageState {
     }
 
     fn active_tab(&self, _: &App) -> SettingsTab {
-        self.route.route_snapshot().active_tab
+        self.route.route_snapshot().target.tab
     }
 
     fn select_tab(&mut self, tab: SettingsTab, _: &mut Window, cx: &mut Context<Self>) {
@@ -906,6 +943,24 @@ impl PageState {
                 return self.navigate(result.tab, Some(&result), cx);
             }
             SettingsSurfaceRequest::SelectedTab(tab) => return self.navigate(tab, None, cx),
+            SettingsSurfaceRequest::SelectTerminalPage(page) => {
+                let target = self.route.route_snapshot().target.with_terminal_page(page);
+                self.go_to_target(target, cx);
+                return;
+            }
+            SettingsSurfaceRequest::SelectAiPage(page) => {
+                let target = self.route.route_snapshot().target.with_ai_page(page);
+                self.go_to_target(target, cx);
+                return;
+            }
+            SettingsSurfaceRequest::NavigateBack => {
+                self.go_back(cx);
+                return;
+            }
+            SettingsSurfaceRequest::NavigateForward => {
+                self.go_forward(cx);
+                return;
+            }
             SettingsSurfaceRequest::OpenNavigationEditor | SettingsSurfaceRequest::Tooltip(..) => {
                 unreachable!("desktop toolbar actions use host bindings")
             }
@@ -923,7 +978,7 @@ impl Render for PortableSettingsSurface {
         });
         let state = self.state.read(cx);
         let (frame, sections) = state.frame(dark);
-        let tab = state.route.route_snapshot().active_tab;
+        let tab = state.route.route_snapshot().target.tab;
         state.list.sync(tab, frame.counts, &frame.signatures);
         if let Some(target) = state.target.take()
             && let Some(index) = sections.iter().position(|s| *s == target)
@@ -969,6 +1024,7 @@ impl Render for PortableSettingsSurface {
         let ui_font = frame.ui_font.clone();
         let has_background = frame.has_background;
         let scroll_owner = self.state.downgrade();
+        let section_owner = self.state.downgrade();
         let section_dispatch = dispatch.clone();
         let ai_providers = self.ai_providers.clone();
         let content = settings_content(
@@ -985,88 +1041,54 @@ impl Render for PortableSettingsSurface {
                     }
                 });
             },
+            {
+                let navigation_owner = self.state.downgrade();
+                Rc::new(move |request, window, cx| {
+                    let owner = navigation_owner.clone();
+                    window.defer(cx, move |_, cx| {
+                        let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
+                    });
+                })
+            },
             move |frame, section, cx| {
+                // 便携模式沿用桌面端下钻卡片，子页请求走同一个导航分发入口。
                 if section == SettingsSectionId::TerminalPageSwitcher {
-                    let state = owner.read(cx);
-                    let route = state.route.route_snapshot();
-                    page_switcher(
-                        &state.navigation,
-                        frame,
-                        TERMINAL_PAGE_SWITCHER,
-                        &[
-                            TerminalSettingsPage::Display,
-                            TerminalSettingsPage::Input,
-                            TerminalSettingsPage::Local,
-                            TerminalSettingsPage::Transfer,
-                            TerminalSettingsPage::CommandBar,
-                            TerminalSettingsPage::Awareness,
-                            TerminalSettingsPage::Logging,
-                            TerminalSettingsPage::Highlight,
-                        ]
-                        .into_iter()
-                        .filter(|&page| {
-                            state
-                                .sections_for(
-                                    SettingsTab::Terminal,
-                                    SettingsDynamicSectionCounts {
-                                        terminal_page: page,
-                                        ..frame.counts
-                                    },
+                    let owner = section_owner.clone();
+                    drilldown_card(
+                        TerminalSettingsPage::all()
+                            .iter()
+                            .copied()
+                            .filter(|page| *page != TerminalSettingsPage::Index)
+                            .map(|page| {
+                                (
+                                    TerminalSettingsPage::label_key(page),
+                                    SettingsSurfaceRequest::SelectTerminalPage(page),
                                 )
-                                .iter()
-                                .any(|s| *s != SettingsSectionId::TerminalPageSwitcher)
-                        })
-                        .collect::<Vec<_>>(),
-                        route.terminal_page,
-                        route.previous_terminal_page,
-                        TerminalSettingsPage::label_key,
-                        |s: &mut PageState, page, cx| {
-                            s.fields.blur();
-                            s.select = None;
-                            let changed = s.route.set_terminal_page(page);
-                            cx.notify();
-                            changed
+                            })
+                            .collect(),
+                        move |request, _, cx| {
+                            let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
                         },
-                        &owner.downgrade(),
+                        frame,
                     )
                 } else if section == SettingsSectionId::AiPageSwitcher {
-                    let state = owner.read(cx);
-                    let route = state.route.route_snapshot();
-                    page_switcher(
-                        &state.navigation,
-                        frame,
-                        "settings-ai-page-switcher",
-                        &[
-                            AiSettingsPage::General,
-                            AiSettingsPage::Providers,
-                            AiSettingsPage::Context,
-                            AiSettingsPage::Tools,
-                        ]
-                        .into_iter()
-                        .filter(|&page| {
-                            state
-                                .sections_for(
-                                    SettingsTab::Ai,
-                                    SettingsDynamicSectionCounts {
-                                        ai_page: page,
-                                        ..frame.counts
-                                    },
+                    let owner = section_owner.clone();
+                    drilldown_card(
+                        AiSettingsPage::all()
+                            .iter()
+                            .copied()
+                            .filter(|page| *page != AiSettingsPage::Index)
+                            .map(|page| {
+                                (
+                                    AiSettingsPage::label_key(page),
+                                    SettingsSurfaceRequest::SelectAiPage(page),
                                 )
-                                .iter()
-                                .any(|s| *s != SettingsSectionId::AiPageSwitcher)
-                        })
-                        .collect::<Vec<_>>(),
-                        route.ai_page,
-                        route.previous_ai_page,
-                        AiSettingsPage::label_key,
-                        |s: &mut PageState, page, cx| {
-                            s.fields.blur();
-                            s.select = None;
-                            let changed = s.route.set_ai_page(page);
-                            cx.notify();
-                            changed
+                            })
+                            .collect(),
+                        move |request, _, cx| {
+                            let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
                         },
-                        &owner.downgrade(),
+                        frame,
                     )
                 } else if section == SettingsSectionId::AiProvidersSettings {
                     ai_providers.clone().into_any_element()

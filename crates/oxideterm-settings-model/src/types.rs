@@ -45,8 +45,10 @@ pub enum SettingsTab {
     Account,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum TerminalSettingsPage {
+    /// 下钻入口页，完整内容只有子页列表。
+    Index,
     Display,
     Input,
     Local,
@@ -57,8 +59,10 @@ pub enum TerminalSettingsPage {
     Highlight,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AiSettingsPage {
+    /// 下钻入口页，完整内容只有子页列表。
+    Index,
     General,
     Providers,
     Context,
@@ -392,6 +396,7 @@ pub enum SettingsSlider {
 impl TerminalSettingsPage {
     pub fn all() -> &'static [Self] {
         &[
+            Self::Index,
             Self::Display,
             Self::Input,
             Self::Local,
@@ -405,6 +410,7 @@ impl TerminalSettingsPage {
 
     pub fn label_key(self) -> &'static str {
         match self {
+            Self::Index => "settings_view.tabs.terminal",
             Self::Display => "settings_view.terminal.page_display",
             Self::Input => "settings_view.terminal.page_input",
             Self::Local => "settings_view.terminal.page_local",
@@ -419,11 +425,18 @@ impl TerminalSettingsPage {
 
 impl AiSettingsPage {
     pub fn all() -> &'static [Self] {
-        &[Self::General, Self::Providers, Self::Context, Self::Tools]
+        &[
+            Self::Index,
+            Self::General,
+            Self::Providers,
+            Self::Context,
+            Self::Tools,
+        ]
     }
 
     pub fn label_key(self) -> &'static str {
         match self {
+            Self::Index => "settings_view.tabs.ai",
             Self::General => "settings_view.ai.page_general",
             Self::Providers => "settings_view.ai.page_providers",
             Self::Context => "settings_view.ai.page_context",

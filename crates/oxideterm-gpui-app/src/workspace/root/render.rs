@@ -659,7 +659,7 @@ impl WorkspaceApp {
                     .keybinding_recording_action_id()
                     .is_some()
                     && this.active_surface == ActiveSurface::Settings
-                    && this.settings_workspace.read(cx).route_snapshot().active_tab
+                    && this.settings_workspace.read(cx).route_snapshot().target.tab
                         == SettingsTab::Keybindings
                 {
                     this.handle_keybinding_recording_key(event, cx);

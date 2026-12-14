@@ -106,6 +106,7 @@ impl SettingsSurfaceBindings {
                 let host = entity.read(cx);
                 let controls = host.controls(entity, cx);
                 let (counts, signatures, divider) = host.layout(cx);
+                let route = host.settings_state().read(cx).route_snapshot();
                 Some(SettingsSurfaceFrame {
                     tokens: *controls.tokens,
                     i18n: controls.i18n.clone(),
@@ -119,6 +120,9 @@ impl SettingsSurfaceBindings {
                     counts,
                     signatures,
                     divider,
+                    route: route.target,
+                    can_go_back: route.can_go_back,
+                    can_go_forward: route.can_go_forward,
                 })
             }),
             page: bind!(|weak, section, prepared, cx| {
@@ -323,7 +327,7 @@ impl<'a> SettingsPageFrame<'a> {
             AccountProfile | AccountSubscription | AccountUsage | AccountVault => {
                 return None;
             }
-            _ => match state.route_snapshot().active_tab {
+            _ => match state.route_snapshot().target.tab {
                 SettingsTab::Sftp => SettingsPageData::Sftp,
                 SettingsTab::Ide => SettingsPageData::Ide,
                 SettingsTab::Terminal => SettingsPageData::Terminal(match section {

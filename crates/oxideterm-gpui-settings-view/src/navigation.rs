@@ -4,33 +4,76 @@ use oxideterm_settings_model::{
     AiSettingsPage, SettingsNavigationLayout, SettingsTab, TerminalSettingsPage,
 };
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct SettingsRouteTarget {
+    pub tab: SettingsTab,
+    pub terminal_page: TerminalSettingsPage,
+    pub ai_page: AiSettingsPage,
+}
+
+impl Default for SettingsRouteTarget {
+    fn default() -> Self {
+        Self {
+            tab: SettingsTab::General,
+            terminal_page: TerminalSettingsPage::Index,
+            ai_page: AiSettingsPage::Index,
+        }
+    }
+}
+
+impl SettingsRouteTarget {
+    pub fn with_tab(self, tab: SettingsTab) -> Self {
+        match tab {
+            SettingsTab::Terminal => self.with_terminal_page(TerminalSettingsPage::Index),
+            SettingsTab::Ai => self.with_ai_page(AiSettingsPage::Index),
+            _ => Self { tab, ..self },
+        }
+    }
+
+    pub fn with_terminal_page(self, terminal_page: TerminalSettingsPage) -> Self {
+        Self {
+            tab: SettingsTab::Terminal,
+            terminal_page,
+            ..self
+        }
+    }
+
+    pub fn with_ai_page(self, ai_page: AiSettingsPage) -> Self {
+        Self {
+            tab: SettingsTab::Ai,
+            ai_page,
+            ..self
+        }
+    }
+
+    pub fn page_label_key(self) -> &'static str {
+        match self.tab {
+            SettingsTab::Terminal => self.terminal_page.label_key(),
+            SettingsTab::Ai => self.ai_page.label_key(),
+            _ => self.tab.title_key(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SettingsRouteSnapshot {
-    pub active_tab: SettingsTab,
-    pub terminal_page: TerminalSettingsPage,
-    pub previous_terminal_page: TerminalSettingsPage,
-    pub ai_page: AiSettingsPage,
-    pub previous_ai_page: AiSettingsPage,
+    pub target: SettingsRouteTarget,
+    pub can_go_back: bool,
+    pub can_go_forward: bool,
 }
 
 /// Keeps settings route history and its navigation editor draft under one writer.
 pub struct SettingsRouteState {
-    active_tab: SettingsTab,
-    terminal_page: TerminalSettingsPage,
-    previous_terminal_page: TerminalSettingsPage,
-    ai_page: AiSettingsPage,
-    previous_ai_page: AiSettingsPage,
+    history: Vec<SettingsRouteTarget>,
+    history_index: usize,
     navigation_draft: Option<Arc<SettingsNavigationLayout>>,
 }
 
 impl Default for SettingsRouteState {
     fn default() -> Self {
         Self {
-            active_tab: SettingsTab::General,
-            terminal_page: TerminalSettingsPage::Display,
-            previous_terminal_page: TerminalSettingsPage::Display,
-            ai_page: AiSettingsPage::General,
-            previous_ai_page: AiSettingsPage::General,
+            history: vec![SettingsRouteTarget::default()],
+            history_index: 0,
             navigation_draft: None,
         }
     }
@@ -68,37 +111,59 @@ pub enum SettingsNavigationDraftAction {
 impl SettingsRouteState {
     pub fn route_snapshot(&self) -> SettingsRouteSnapshot {
         SettingsRouteSnapshot {
-            active_tab: self.active_tab,
-            terminal_page: self.terminal_page,
-            previous_terminal_page: self.previous_terminal_page,
-            ai_page: self.ai_page,
-            previous_ai_page: self.previous_ai_page,
+            target: self.history[self.history_index],
+            can_go_back: self.history_index > 0,
+            can_go_forward: self.history_index + 1 < self.history.len(),
         }
     }
 
     pub fn set_active_tab(&mut self, tab: SettingsTab) -> bool {
-        if self.active_tab == tab {
-            return false;
-        }
-        self.active_tab = tab;
-        true
+        self.navigate(self.route_snapshot().target.with_tab(tab))
     }
 
     pub fn set_terminal_page(&mut self, page: TerminalSettingsPage) -> bool {
-        if self.terminal_page == page {
-            return false;
-        }
-        self.previous_terminal_page = self.terminal_page;
-        self.terminal_page = page;
-        true
+        self.navigate(self.route_snapshot().target.with_terminal_page(page))
     }
 
     pub fn set_ai_page(&mut self, page: AiSettingsPage) -> bool {
-        if self.ai_page == page {
+        self.navigate(self.route_snapshot().target.with_ai_page(page))
+    }
+
+    /// 搜索与外部跳入点共用的完整目标跳转。
+    pub fn go_to_target(&mut self, target: SettingsRouteTarget) -> bool {
+        if self.history_index + 1 < self.history.len()
+            && self.history[self.history_index + 1] == target
+        {
+            self.history_index += 1;
+            return true;
+        }
+        self.navigate(target)
+    }
+
+    pub fn go_back(&mut self) -> bool {
+        if self.history_index == 0 {
             return false;
         }
-        self.previous_ai_page = self.ai_page;
-        self.ai_page = page;
+        // 返回只移动历史游标；重新进入同一目标时才追加新记录。
+        self.history_index -= 1;
+        true
+    }
+
+    pub fn go_forward(&mut self) -> bool {
+        if self.history_index + 1 >= self.history.len() {
+            return false;
+        }
+        self.history_index += 1;
+        true
+    }
+
+    fn navigate(&mut self, target: SettingsRouteTarget) -> bool {
+        if self.route_snapshot().target == target {
+            return false;
+        }
+        self.history.truncate(self.history_index + 1);
+        self.history.push(target);
+        self.history_index = self.history.len() - 1;
         true
     }
 
@@ -188,6 +253,27 @@ impl SettingsRouteState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn route_history_moves_between_full_targets() {
+        let mut route = SettingsRouteState::default();
+        let initial = route.route_snapshot().target;
+        let terminal = initial.with_terminal_page(TerminalSettingsPage::Logging);
+
+        assert!(route.go_to_target(terminal));
+        assert_eq!(route.route_snapshot().target.tab, SettingsTab::Terminal);
+        assert!(route.route_snapshot().can_go_back);
+        assert!(!route.route_snapshot().can_go_forward);
+
+        assert!(route.go_back());
+        assert_eq!(route.route_snapshot().target, initial);
+        assert!(!route.route_snapshot().can_go_back);
+        assert!(route.route_snapshot().can_go_forward);
+
+        assert!(route.go_forward());
+        assert_eq!(route.route_snapshot().target, terminal);
+        assert!(!route.route_snapshot().can_go_forward);
+    }
 
     #[test]
     fn navigation_draft_persists_reordered_group_but_not_restored_defaults() {

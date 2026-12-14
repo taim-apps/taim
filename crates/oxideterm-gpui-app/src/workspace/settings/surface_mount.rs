@@ -312,6 +312,26 @@ impl SettingsSurfaceHost for WorkspaceApp {
             SettingsSurfaceRequest::OpenNavigationEditor => {
                 self.open_settings_navigation_editor(cx)
             }
+            SettingsSurfaceRequest::SelectTerminalPage(page) => {
+                self.settings_workspace.update(cx, |settings, cx| {
+                    settings.set_terminal_page(page, cx);
+                });
+            }
+            SettingsSurfaceRequest::SelectAiPage(page) => {
+                self.settings_workspace.update(cx, |settings, cx| {
+                    settings.set_ai_page(page, cx);
+                });
+            }
+            SettingsSurfaceRequest::NavigateBack => {
+                self.settings_workspace.update(cx, |settings, cx| {
+                    settings.go_back(cx);
+                });
+            }
+            SettingsSurfaceRequest::NavigateForward => {
+                self.settings_workspace.update(cx, |settings, cx| {
+                    settings.go_forward(cx);
+                });
+            }
             SettingsSurfaceRequest::SelectedTab(tab) => {
                 let had_select = self.open_settings_select.is_some();
                 self.close_settings_select();

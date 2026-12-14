@@ -28,7 +28,9 @@ pub mod types;
 pub use ai::*;
 pub use appearance::*;
 pub use labels::*;
-pub use navigation::{SettingsNavigationDraftAction, SettingsRouteSnapshot, SettingsRouteState};
+pub use navigation::{
+    SettingsNavigationDraftAction, SettingsRouteSnapshot, SettingsRouteState, SettingsRouteTarget,
+};
 pub use options::*;
 pub use search::{SettingsSearchResult, settings_search_results};
 pub use types::*;

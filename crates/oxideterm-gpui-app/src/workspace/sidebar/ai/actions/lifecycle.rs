@@ -112,8 +112,11 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         self.settings_workspace.update(cx, |settings, cx| {
-            settings.set_active_tab(SettingsTab::Ai, cx);
-            settings.set_ai_page(oxideterm_settings_model::AiSettingsPage::Tools, cx);
+            let target = settings
+                .route_snapshot()
+                .target
+                .with_ai_page(oxideterm_settings_model::AiSettingsPage::Tools);
+            settings.navigate_to_target(target, cx);
         });
         self.close_settings_select();
         self.focused_settings_input = None;

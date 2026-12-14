@@ -280,10 +280,18 @@ impl SettingsNavigationLayout {
     }
 }
 
+pub fn terminal_index_sections() -> &'static [SettingsSectionId] {
+    &[SettingsSectionId::TerminalPageSwitcher]
+}
+
+pub fn ai_index_sections() -> &'static [SettingsSectionId] {
+    &[SettingsSectionId::AiPageSwitcher]
+}
+
 pub fn terminal_settings_sections(page: TerminalSettingsPage) -> &'static [SettingsSectionId] {
     match page {
+        TerminalSettingsPage::Index => terminal_index_sections(),
         TerminalSettingsPage::Display => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalDisplayFont,
             SettingsSectionId::TerminalDisplayBehavior,
             SettingsSectionId::TerminalDisplayCursor,
@@ -291,41 +299,34 @@ pub fn terminal_settings_sections(page: TerminalSettingsPage) -> &'static [Setti
             SettingsSectionId::TerminalDisplayBuffer,
         ],
         TerminalSettingsPage::Input => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalInputClipboard,
             SettingsSectionId::TerminalInputMouseLinks,
             SettingsSectionId::TerminalInputKeyboard,
         ],
         // The dedicated keybindings page owns shortcut discovery and editing.
         TerminalSettingsPage::Local => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalLocalShell,
             SettingsSectionId::TerminalLocalShellProfile,
             SettingsSectionId::TerminalLocalPrivilegeCredentials,
         ],
         TerminalSettingsPage::Transfer => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalTransferInBand,
             SettingsSectionId::TerminalTransferXmodem,
         ],
         TerminalSettingsPage::CommandBar => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalCommandBarControls,
             SettingsSectionId::TerminalCommandBarFocusHandoff,
             SettingsSectionId::TerminalCommandBarQuickCommands,
         ],
         TerminalSettingsPage::Awareness => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalAwarenessControls,
             SettingsSectionId::TerminalAwarenessShellIntegration,
             SettingsSectionId::TerminalAwarenessTriggers,
         ],
         TerminalSettingsPage::Logging => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalLoggingSession,
         ],
         TerminalSettingsPage::Highlight => &[
-            SettingsSectionId::TerminalPageSwitcher,
             SettingsSectionId::TerminalHighlightSelection,
             SettingsSectionId::TerminalHighlightSemantic,
             SettingsSectionId::TerminalHighlightRules,
@@ -335,20 +336,18 @@ pub fn terminal_settings_sections(page: TerminalSettingsPage) -> &'static [Setti
 
 pub fn ai_settings_sections(page: AiSettingsPage) -> &'static [SettingsSectionId] {
     match page {
+        AiSettingsPage::Index => ai_index_sections(),
         // Feature activation and privacy guidance are independent cards.
         AiSettingsPage::General => &[
-            SettingsSectionId::AiPageSwitcher,
             SettingsSectionId::AiGeneralSettings,
             SettingsSectionId::AiGeneralPrivacy,
         ],
         AiSettingsPage::Providers => &[
-            SettingsSectionId::AiPageSwitcher,
             SettingsSectionId::AiProvidersSettings,
         ],
         // Context controls, prompt, memory, and model windows are
         // separate cards so each virtual row owns one stable responsibility.
         AiSettingsPage::Context => &[
-            SettingsSectionId::AiPageSwitcher,
             SettingsSectionId::AiContextControls,
             SettingsSectionId::AiContextSystemPrompt,
             SettingsSectionId::AiContextMemory,
@@ -356,7 +355,6 @@ pub fn ai_settings_sections(page: AiSettingsPage) -> &'static [SettingsSectionId
         ],
         // Global tool policy, web access, subagents, skills, and MCP have separate cards.
         AiSettingsPage::Tools => &[
-            SettingsSectionId::AiPageSwitcher,
             SettingsSectionId::AiToolsToolUse,
             SettingsSectionId::AiToolsWebSearch,
             SettingsSectionId::AiToolsAgents,
@@ -386,7 +384,13 @@ pub fn settings_tab_sections(
             sections
         }
         SettingsTab::Portable => vec![SettingsSectionId::PortableRuntime],
-        SettingsTab::Terminal => terminal_settings_sections(dynamic.terminal_page).to_vec(),
+        SettingsTab::Terminal => {
+            if dynamic.terminal_page == TerminalSettingsPage::Index {
+                terminal_index_sections().to_vec()
+            } else {
+                terminal_settings_sections(dynamic.terminal_page).to_vec()
+            }
+        }
         SettingsTab::Appearance => vec![
             SettingsSectionId::AppearanceTheme,
             SettingsSectionId::AppearanceBackground,
@@ -426,7 +430,13 @@ pub fn settings_tab_sections(
             SettingsSectionId::IdeAgent,
             SettingsSectionId::IdeAgentPrivacy,
         ],
-        SettingsTab::Ai => ai_settings_sections(dynamic.ai_page).to_vec(),
+        SettingsTab::Ai => {
+            if dynamic.ai_page == AiSettingsPage::Index {
+                ai_index_sections().to_vec()
+            } else {
+                ai_settings_sections(dynamic.ai_page).to_vec()
+            }
+        }
         SettingsTab::Knowledge => {
             let mut sections = Vec::with_capacity(4);
             if dynamic.knowledge_has_error {
@@ -506,6 +516,10 @@ pub fn settings_tab_section_count(
     dynamic: SettingsDynamicSectionCounts,
 ) -> usize {
     match tab {
+        SettingsTab::Terminal if dynamic.terminal_page == TerminalSettingsPage::Index => {
+            terminal_index_sections().len()
+        }
+        SettingsTab::Ai if dynamic.ai_page == AiSettingsPage::Index => ai_index_sections().len(),
         SettingsTab::Terminal => terminal_settings_section_count(dynamic.terminal_page),
         SettingsTab::Ai => ai_settings_section_count(dynamic.ai_page),
         SettingsTab::Keybindings => {
@@ -557,6 +571,41 @@ pub struct SettingsDynamicSectionCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subpages_render_without_the_drilldown_index() {
+        let index_counts = SettingsDynamicSectionCounts {
+            terminal_page: TerminalSettingsPage::Index,
+            ai_page: AiSettingsPage::Index,
+            visible_keybinding_scope_count: 0,
+            knowledge_has_error: false,
+            knowledge_has_selected_collection: false,
+        };
+        assert_eq!(
+            settings_tab_sections(SettingsTab::Terminal, index_counts),
+            vec![SettingsSectionId::TerminalPageSwitcher]
+        );
+        assert_eq!(
+            settings_tab_sections(SettingsTab::Ai, index_counts),
+            vec![SettingsSectionId::AiPageSwitcher]
+        );
+
+        let display_counts = SettingsDynamicSectionCounts {
+            terminal_page: TerminalSettingsPage::Display,
+            ..index_counts
+        };
+        let sections = settings_tab_sections(SettingsTab::Terminal, display_counts);
+        assert!(!sections.contains(&SettingsSectionId::TerminalPageSwitcher));
+        assert!(sections.contains(&SettingsSectionId::TerminalDisplayFont));
+
+        let tools_counts = SettingsDynamicSectionCounts {
+            ai_page: AiSettingsPage::Tools,
+            ..index_counts
+        };
+        let sections = settings_tab_sections(SettingsTab::Ai, tools_counts);
+        assert!(!sections.contains(&SettingsSectionId::AiPageSwitcher));
+        assert!(sections.contains(&SettingsSectionId::AiToolsToolUse));
+    }
 
     #[test]
     fn persisted_navigation_layout_ignores_invalid_entries_and_appends_new_tabs() {

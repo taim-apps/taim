@@ -200,7 +200,7 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn sync_settings_section_list_state(&self, cx: &App) {
         let state = self.settings_workspace.read(cx);
         state.section_list.sync(
-            state.route_snapshot().active_tab,
+            state.route_snapshot().target.tab,
             self.settings_dynamic_section_counts(cx),
             &self.settings_section_list_signatures(cx),
         );
@@ -209,7 +209,7 @@ impl WorkspaceApp {
     pub(in crate::workspace) fn settings_section_list_signatures(&self, cx: &App) -> Vec<u64> {
         let state = self.settings_workspace.read(cx);
         let settings = self.settings_store.settings();
-        let tab = state.route_snapshot().active_tab;
+        let tab = state.route_snapshot().target.tab;
         let (clients, approvals) = if tab == SettingsTab::Network {
             (self.public_mcp.clients(), self.public_mcp.approvals())
         } else {
@@ -307,14 +307,14 @@ impl WorkspaceApp {
         cx: &App,
     ) -> SettingsDynamicSectionCounts {
         let route = self.settings_workspace.read(cx).route_snapshot();
-        let knowledge_has_selected_collection = if route.active_tab == SettingsTab::Knowledge {
+        let knowledge_has_selected_collection = if route.target.tab == SettingsTab::Knowledge {
             self.knowledge_has_selected_collection(cx)
         } else {
             false
         };
         SettingsDynamicSectionCounts {
-            terminal_page: route.terminal_page,
-            ai_page: route.ai_page,
+            terminal_page: route.target.terminal_page,
+            ai_page: route.target.ai_page,
             visible_keybinding_scope_count: self.visible_keybinding_scope_count(cx),
             knowledge_has_error: self.knowledge_page(cx).read(cx).knowledge_error().is_some(),
             knowledge_has_selected_collection,
