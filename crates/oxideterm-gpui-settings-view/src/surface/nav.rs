@@ -64,6 +64,7 @@ pub(super) struct SearchPanel<'a> {
     pub query: &'a str,
     pub input: Option<AnyElement>,
     pub results: Vec<&'a SettingsSearchResult>,
+    pub selected_index: usize,
 }
 
 pub(super) struct Sidebar<'a, T> {
@@ -364,8 +365,10 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             query,
             input,
             results,
+            selected_index,
         }: SearchPanel<'_>,
     ) -> AnyElement {
+        let theme = frame.tokens.ui;
         // The navigation surface already owns its image tint.
         let search_input = div()
             .w_full()
@@ -444,10 +447,19 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     ),
             );
         } else {
-            for result in results {
+            for (index, result) in results.into_iter().enumerate() {
                 let tab = result.tab;
                 let action_result = result.clone();
+                let highlighted = index == selected_index && !query.is_empty();
+                let move_dispatch = self.dispatch.clone();
                 let row = div()
+                    .on_mouse_move(move |_, window, cx| {
+                        move_dispatch(
+                            SettingsSurfaceRequest::SelectSearchResult(index),
+                            window,
+                            cx,
+                        );
+                    })
                     .w_full()
                     .min_w_0()
                     .flex_none()
@@ -457,6 +469,12 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     .rounded(px(frame.tokens.radii.md))
                     .px(px(frame.tokens.spacing.two))
                     .py(px(frame.tokens.spacing.one))
+                    .when(highlighted, |row| row.bg(rgb(theme.nav_selected)))
+                    .when(!highlighted, |row| {
+                        row.hover(move |item| {
+                            item.bg(rgba((theme.bg_hover << 8) | 0x80))
+                        })
+                    })
                     .child(render_settings_badge(
                         tab.settings_badge(),
                         SETTINGS_BADGE_SIZE,
@@ -476,7 +494,11 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                                     .items_center()
                                     .truncate()
                                     .text_size(px(frame.tokens.metrics.form_text_font_size))
-                                    .text_color(rgb(frame.tokens.ui.text))
+                                    .text_color(rgb(if highlighted {
+                                        0xffffff
+                                    } else {
+                                        theme.text
+                                    }))
                                     .child(result.label.clone()),
                             )
                             .child(
@@ -485,7 +507,11 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                                     .truncate()
                                     .line_height(px(frame.tokens.metrics.ui_text_xs))
                                     .text_size(px(frame.tokens.metrics.ui_text_xs))
-                                    .text_color(rgb(frame.tokens.ui.text_muted))
+                                    .text_color(rgb(if highlighted {
+                                        0xffffff
+                                    } else {
+                                        theme.text_muted
+                                    }))
                                     .child(result.breadcrumb.clone()),
                             ),
                     )

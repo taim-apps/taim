@@ -309,6 +309,11 @@ impl SettingsSurfaceHost for WorkspaceApp {
             SettingsSurfaceRequest::SearchResult(result) => {
                 self.activate_settings_search_result(result, cx)
             }
+            SettingsSurfaceRequest::SelectSearchResult(index) => {
+                self.settings_workspace.update(cx, |settings, cx| {
+                    settings.select_settings_search_result(index, cx);
+                });
+            }
             SettingsSurfaceRequest::OpenNavigationEditor => {
                 self.open_settings_navigation_editor(cx)
             }

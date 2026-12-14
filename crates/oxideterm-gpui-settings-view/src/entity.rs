@@ -459,6 +459,7 @@ pub struct SettingsWorkspaceEntity {
     theme_editor_results: VecDeque<ThemeEditorOperationResult>,
     settings_search_open: bool,
     settings_search_query: String,
+    settings_search_selected_index: usize,
     pub(crate) shortcuts: crate::keybinding_page::KeybindingState,
 
     pub skill_search_query: String,
@@ -664,6 +665,7 @@ impl SettingsWorkspaceEntity {
             theme_editor_results: VecDeque::new(),
             settings_search_open: false,
             settings_search_query: String::new(),
+            settings_search_selected_index: 0,
             shortcuts: Default::default(),
 
             skill_search_query: String::new(),
@@ -2091,8 +2093,20 @@ impl SettingsWorkspaceEntity {
         &self.settings_search_query
     }
 
+    pub fn settings_search_selected_index(&self) -> usize {
+        self.settings_search_selected_index
+    }
+
+    pub fn select_settings_search_result(&mut self, index: usize, cx: &mut Context<Self>) {
+        if self.settings_search_selected_index != index {
+            self.settings_search_selected_index = index;
+            cx.notify();
+        }
+    }
+
     pub fn open_settings_search(&mut self, cx: &mut Context<Self>) {
         self.settings_search_open = true;
+        self.settings_search_selected_index = 0;
         cx.notify();
     }
 

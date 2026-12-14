@@ -943,6 +943,9 @@ impl PageState {
             SettingsSurfaceRequest::SearchResult(result) => {
                 return self.navigate(result.tab, Some(&result), cx);
             }
+            SettingsSurfaceRequest::SelectSearchResult(index) => {
+                self.navigation.search_selected_index = index;
+            }
             SettingsSurfaceRequest::SelectedTab(tab) => return self.navigate(tab, None, cx),
             SettingsSurfaceRequest::SelectTerminalPage(page) => {
                 let target = self.route.route_snapshot().target.with_terminal_page(page);
@@ -1002,6 +1005,7 @@ impl Render for PortableSettingsSurface {
             Some(nav::SearchPanel {
                 query: &state.query,
                 input: Some(input),
+                selected_index: state.navigation.search_selected_index,
                 results: cached.iter().collect(),
             })
         } else {

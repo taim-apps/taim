@@ -98,6 +98,7 @@ pub enum SettingsSurfaceRequest {
     ToggleSearch,
     ClearSearch,
     SearchResult(SettingsSearchResult),
+    SelectSearchResult(usize),
     OpenNavigationEditor,
     SelectedTab(SettingsTab),
     SelectTerminalPage(TerminalSettingsPage),
@@ -162,6 +163,7 @@ impl SettingsSurfaceView {
 struct NavigationState {
     nav_scroll: ScrollHandle,
     search_scroll: ScrollHandle,
+    search_selected_index: usize,
     motion: UserSegmentedControlMotionState,
     tasks: HashMap<&'static str, Task<()>>,
 }
@@ -241,6 +243,7 @@ impl Render for SettingsSurfaceView {
                         == Some(crate::SettingsInput::SettingsSearch),
                     cx,
                 ),
+                selected_index: settings.settings_search_selected_index(),
                 results: cached
                     .iter()
                     .filter(|result| {
