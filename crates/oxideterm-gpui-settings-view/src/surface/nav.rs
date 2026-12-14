@@ -468,7 +468,8 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     .gap(px(frame.tokens.spacing.two))
                     .rounded(px(frame.tokens.radii.md))
                     .px(px(frame.tokens.spacing.two))
-                    .py(px(frame.tokens.spacing.one))
+                    .pt(px(frame.tokens.spacing.one))
+                    .pb(px(frame.tokens.spacing.two))
                     .when(highlighted, |row| row.bg(rgb(theme.nav_selected)))
                     .when(!highlighted, |row| {
                         row.hover(move |item| {
