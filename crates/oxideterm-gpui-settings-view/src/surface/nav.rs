@@ -325,10 +325,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                 .absolute()
                 .inset_0()
                 .rounded(px(frame.tokens.radii.md))
-                .border_1()
-                .border_color(rgb(theme.border))
-                .bg(panel_background(frame, theme.bg_panel));
-            let surface = oxideterm_gpui_ui::theme_card_surface_shadow(surface, &frame.tokens);
+                .bg(rgb(theme.nav_selected));
 
             match nav_item_index {
                 Some(index) => self.state.motion.render_vertical(
@@ -538,7 +535,7 @@ pub(super) fn nav_row(
         .text_size(px(tokens.metrics.form_text_font_size))
         .font_weight(gpui::FontWeight::NORMAL)
         .text_color(rgb(if active {
-            theme.text_heading
+            0xffffff
         } else {
             theme.text
         }))

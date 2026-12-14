@@ -65,6 +65,7 @@ pub struct AppUiColors {
     pub bg_card: u32,
     pub bg_hover: u32,
     pub bg_active: u32,
+    pub nav_selected: u32,
     pub bg_secondary: u32,
     pub bg_elevated: u32,
     pub bg_sunken: u32,
@@ -136,6 +137,7 @@ impl AppUiColors {
             bg_card: blend(self.bg_card, target.bg_card),
             bg_hover: blend(self.bg_hover, target.bg_hover),
             bg_active: blend(self.bg_active, target.bg_active),
+            nav_selected: blend(self.nav_selected, target.nav_selected),
             bg_secondary: blend(self.bg_secondary, target.bg_secondary),
             bg_elevated: blend(self.bg_elevated, target.bg_elevated),
             bg_sunken: blend(self.bg_sunken, target.bg_sunken),
@@ -962,6 +964,7 @@ pub fn derive_ui_colors_from_terminal(theme: TerminalTheme) -> AppUiColors {
             bg_card,
             bg_hover: shift(theme.background, -14),
             bg_active: shift(theme.background, -22),
+            nav_selected: 0x0070f5,
             bg_secondary: shift(theme.background, -6),
             bg_elevated: shift(theme.background, 6),
             bg_sunken: shift(theme.background, -12),
@@ -993,6 +996,7 @@ pub fn derive_ui_colors_from_terminal(theme: TerminalTheme) -> AppUiColors {
             bg_card,
             bg_hover: shift(theme.background, 20),
             bg_active: shift(theme.background, 28),
+            nav_selected: 0x007aff,
             bg_secondary: shift(theme.background, 6),
             bg_elevated: shift(theme.background, 18),
             bg_sunken: shift(theme.background, -7),
@@ -1049,7 +1053,7 @@ fn mix(c1: u32, c2: u32, ratio: f32) -> u32 {
     (r.min(255) << 16) | (g.min(255) << 8) | b.min(255)
 }
 
-fn color_relative_luminance(color: u32) -> f32 {
+pub fn color_relative_luminance(color: u32) -> f32 {
     let channel = |shift: u32| {
         let value = ((color >> shift) & 0xff_u32) as f32 / 255.0;
         if value <= 0.04045 {

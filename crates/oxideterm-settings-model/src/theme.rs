@@ -283,6 +283,10 @@ pub const UI_THEME_COLOR_FIELDS: &[ThemeColorField] = &[
         label_key: "ui_active",
     },
     ThemeColorField {
+        json_key: "navSelected",
+        label_key: "ui_active",
+    },
+    ThemeColorField {
         json_key: "bgSecondary",
         label_key: "ui_bg_secondary",
     },
@@ -592,12 +596,20 @@ pub fn app_ui_colors_from_value(value: &serde_json::Value) -> Option<AppUiColors
     // 老自定义主题缺饱和三键：按最终卡片底自动推导，保证旧数据仍可打开。
     let bg_card = color_value(value, "bgCard")?;
     let (fallback_green, fallback_blue, fallback_violet) = saturated_for_card(bg_card);
+    let nav_selected = if value.get("navSelected").is_some() {
+        color_value(value, "navSelected")?
+    } else if oxideterm_theme::color_relative_luminance(bg_card) >= 0.55 {
+        0x0070f5
+    } else {
+        0x007aff
+    };
     Some(AppUiColors {
         bg: color_value(value, "bg")?,
         bg_panel: color_value(value, "bgPanel")?,
         bg_card,
         bg_hover: color_value(value, "bgHover")?,
         bg_active: color_value(value, "bgActive")?,
+        nav_selected,
         bg_secondary: color_value(value, "bgSecondary")?,
         bg_elevated: color_value(value, "bgElevated")?,
         bg_sunken: color_value(value, "bgSunken")?,
@@ -703,6 +715,7 @@ pub fn app_ui_colors_to_colors(ui: AppUiColors) -> Vec<String> {
         format_hex_color(ui.bg_card),
         format_hex_color(ui.bg_hover),
         format_hex_color(ui.bg_active),
+        format_hex_color(ui.nav_selected),
         format_hex_color(ui.bg_secondary),
         format_hex_color(ui.bg_elevated),
         format_hex_color(ui.bg_sunken),
@@ -781,27 +794,28 @@ pub fn editor_ui_colors(colors: &[String]) -> AppUiColors {
         bg_card: color(2, fallback.bg_card),
         bg_hover: color(3, fallback.bg_hover),
         bg_active: color(4, fallback.bg_active),
-        bg_secondary: color(5, fallback.bg_secondary),
-        bg_elevated: color(6, fallback.bg_elevated),
-        bg_sunken: color(7, fallback.bg_sunken),
-        text: color(8, fallback.text),
-        text_muted: color(9, fallback.text_muted),
-        text_secondary: color(10, fallback.text_secondary),
-        text_heading: color(11, fallback.text_heading),
-        border: color(12, fallback.border),
-        border_strong: color(13, fallback.border_strong),
-        divider: color(14, fallback.divider),
-        accent: color(15, fallback.accent),
-        accent_hover: color(16, fallback.accent_hover),
-        accent_text: color(17, fallback.accent_text),
-        accent_secondary: color(18, fallback.accent_secondary),
-        success: color(19, fallback.success),
-        warning: color(20, fallback.warning),
-        error: color(21, fallback.error),
-        info: color(22, fallback.info),
-        saturated_green: color(23, fallback.saturated_green),
-        saturated_blue: color(24, fallback.saturated_blue),
-        saturated_violet: color(25, fallback.saturated_violet),
+        nav_selected: color(5, fallback.nav_selected),
+        bg_secondary: color(6, fallback.bg_secondary),
+        bg_elevated: color(7, fallback.bg_elevated),
+        bg_sunken: color(8, fallback.bg_sunken),
+        text: color(9, fallback.text),
+        text_muted: color(10, fallback.text_muted),
+        text_secondary: color(11, fallback.text_secondary),
+        text_heading: color(12, fallback.text_heading),
+        border: color(13, fallback.border),
+        border_strong: color(14, fallback.border_strong),
+        divider: color(15, fallback.divider),
+        accent: color(16, fallback.accent),
+        accent_hover: color(17, fallback.accent_hover),
+        accent_text: color(18, fallback.accent_text),
+        accent_secondary: color(19, fallback.accent_secondary),
+        success: color(20, fallback.success),
+        warning: color(21, fallback.warning),
+        error: color(22, fallback.error),
+        info: color(23, fallback.info),
+        saturated_green: color(24, fallback.saturated_green),
+        saturated_blue: color(25, fallback.saturated_blue),
+        saturated_violet: color(26, fallback.saturated_violet),
     }
 }
 
@@ -1297,6 +1311,14 @@ mod tests {
     }
 
     #[test]
+    fn theme_editor_preserves_selected_navigation_color() {
+        let mut colors = app_ui_colors_to_colors(ThemeTokens::from_builtin(theme_by_id("azurite")).ui);
+        colors[5] = "#123456".into();
+        let ui = editor_ui_colors(&colors);
+        assert_eq!(ui.nav_selected, 0x123456);
+    }
+
+    #[test]
     fn legacy_custom_theme_without_saturated_keys_derives_card_contrast_fallback() {
         // 旧自定义主题缺饱和三键：解析不得失败，按卡片底推导回填。
         let azurite = ThemeTokens::from_builtin(theme_by_id("azurite")).ui;
@@ -1327,6 +1349,7 @@ mod tests {
         });
         let ui = app_ui_colors_from_value(&value).expect("旧主题仍可打开");
         let (green, blue, violet) = saturated_for_card(azurite.bg_card);
+        assert_eq!(ui.nav_selected, 0x007aff);
         assert_eq!(ui.saturated_green, green);
         assert_eq!(ui.saturated_blue, blue);
         assert_eq!(ui.saturated_violet, violet);
