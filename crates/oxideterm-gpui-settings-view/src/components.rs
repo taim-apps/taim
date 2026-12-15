@@ -43,6 +43,9 @@ pub(crate) fn settings_nav_entity_row(
         trailing,
     )
     .py(px(tokens.spacing.one))
+    // 与主菜单 nav_row 的 px_3 对齐：悬停底色要从徽标左侧留出同样的内缩，
+    // 否则色块会贴着图标边缘开始，看起来像没有包住图标。
+    .px(px(tokens.spacing.three))
 }
 
 /// Shared page styling; does not own input focus or application state.
