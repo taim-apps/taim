@@ -259,30 +259,30 @@ impl GeneralPage<'_> {
                 )
             }
             SettingsSectionId::GeneralNavigationEditor => {
-                let mut rows = Vec::new();
-                if cfg!(any(target_os = "windows", target_os = "macos")) {
-                    rows.push(
-                        self.workspace_toolbar_action_button(
-                            self.i18n.t("settings_view.navigation_editor.open"),
-                            None,
-                            ToolbarButtonOptions {
-                                button: ButtonOptions {
-                                    variant: ButtonVariant::Outline,
-                                    size: ButtonSize::Sm,
-                                    radius: ButtonRadius::Md,
-                                    disabled: false,
-                                },
-                                ..ToolbarButtonOptions::default()
+                // 与其它设置卡片一致：标题与描述在左侧，操作按钮放右侧。
+                let action = cfg!(any(target_os = "windows", target_os = "macos")).then(|| {
+                    self.workspace_toolbar_action_button(
+                        self.i18n.t("settings_view.navigation_editor.open"),
+                        None,
+                        ToolbarButtonOptions {
+                            button: ButtonOptions {
+                                variant: ButtonVariant::Outline,
+                                size: ButtonSize::Sm,
+                                radius: ButtonRadius::Md,
+                                disabled: false,
                             },
-                            self.action(GeneralRequest::OpenNavigationEditor),
-                        )
-                        .into_any_element(),
-                    );
-                }
-                self.settings_card(
+                            ..ToolbarButtonOptions::default()
+                        },
+                        self.action(GeneralRequest::OpenNavigationEditor),
+                    )
+                    .into_any_element()
+                });
+                self.settings_card_with_header(
                     "settings_view.navigation_editor.title",
                     "settings_view.navigation_editor.description",
-                    rows,
+                    None,
+                    action,
+                    Vec::new(),
                 )
             }
             SettingsSectionId::GeneralCliCompanion => {
