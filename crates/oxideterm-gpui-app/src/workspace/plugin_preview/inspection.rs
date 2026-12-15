@@ -170,15 +170,22 @@ impl PluginFilePreview {
             .p_3()
             .text_size(px(self.tokens.metrics.ui_text_sm))
             .text_color(rgb(self.tokens.ui.text))
-            .child(self.button(
-                self.i18n.t("file_preview.retry"),
-                self.loading,
-                |this, cx| {
-                    this.page = 0;
-                    this.render_page(cx);
-                },
-                cx,
-            ));
+            // body 是纵向容器，直接放按钮会被拉满整行；横向行让按钮保持内容宽度。
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_start()
+                    .child(self.button(
+                        self.i18n.t("file_preview.retry"),
+                        self.loading,
+                        |this, cx| {
+                            this.page = 0;
+                            this.render_page(cx);
+                        },
+                        cx,
+                    )),
+            );
         if let Some(error) = self.error_key {
             return body.child(self.i18n.t(error));
         }

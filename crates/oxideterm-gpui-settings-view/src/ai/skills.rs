@@ -464,19 +464,26 @@ impl AiSkillsPage<'_> {
                         ),
                     )
                 })
-                .child(self.workspace_toolbar_action_button(
-                    self.i18n.t("settings_view.ai.skills_open_folder"),
-                    Some(Self::icon(
-                        LucideIcon::FolderOpen,
-                        14.0,
-                        rgb(self.tokens.ui.text_muted),
-                    )),
-                    ToolbarButtonOptions::default(),
-                    move |_, _, cx| {
-                        cx.reveal_path(&path);
-                        cx.stop_propagation();
-                    },
-                ));
+                // details 是纵向容器，直接放按钮会被拉满整行；横向行让按钮保持内容宽度。
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .justify_start()
+                        .child(self.workspace_toolbar_action_button(
+                            self.i18n.t("settings_view.ai.skills_open_folder"),
+                            Some(Self::icon(
+                                LucideIcon::FolderOpen,
+                                14.0,
+                                rgb(self.tokens.ui.text_muted),
+                            )),
+                            ToolbarButtonOptions::default(),
+                            move |_, _, cx| {
+                                cx.reveal_path(&path);
+                                cx.stop_propagation();
+                            },
+                        )),
+                );
             content = content.child(details);
         }
         content.into_any_element()

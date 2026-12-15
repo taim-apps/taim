@@ -115,12 +115,19 @@ impl CredentialPage<'_> {
             .flex()
             .flex_col()
             .gap_3()
-            .child(self.workspace_toolbar_action_button(
-                self.i18n.t("settings_view.totp.add"),
-                None,
-                ToolbarButtonOptions::default(),
-                self.press(CredentialRequest::EditTotp(None)),
-            ));
+            // 纵向容器默认拉伸子元素，外面套一层横向行让按钮保持内容宽度。
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_start()
+                    .child(self.workspace_toolbar_action_button(
+                        self.i18n.t("settings_view.totp.add"),
+                        None,
+                        ToolbarButtonOptions::default(),
+                        self.press(CredentialRequest::EditTotp(None)),
+                    )),
+            );
         for credential in entries {
             let edit = credential.id.clone();
             let id = credential.id.clone();

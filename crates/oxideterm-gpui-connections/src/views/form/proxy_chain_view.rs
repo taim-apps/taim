@@ -1906,17 +1906,25 @@ impl ConnectionFormView {
                                     .pt(px(12.0))
                                     .border_t_1()
                                     .border_color(rgb(theme.border))
-                                    .child(self.render_connection_checkbox(
-                                        "jump-kerberos",
-                                        self.i18n.t("ssh.form.kerberos_preferred"),
-                                        jump_form.gssapi_enabled,
-                                        |form| {
-                                            if let Some(jump) = form.jump_server_form.as_mut() {
-                                                jump.gssapi_enabled = !jump.gssapi_enabled;
-                                            }
-                                        },
-                                        cx,
-                                    ))
+                                    // 纵向容器会把复选框拉到整行宽，导致整行都可点击；
+                                    // 外套横向行让点击区域只覆盖复选框自身。
+                                    .child(
+                                        div().w_full().flex().justify_start().child(
+                                            self.render_connection_checkbox(
+                                                "jump-kerberos",
+                                                self.i18n.t("ssh.form.kerberos_preferred"),
+                                                jump_form.gssapi_enabled,
+                                                |form| {
+                                                    if let Some(jump) =
+                                                        form.jump_server_form.as_mut()
+                                                    {
+                                                        jump.gssapi_enabled = !jump.gssapi_enabled;
+                                                    }
+                                                },
+                                                cx,
+                                            ),
+                                        ),
+                                    )
                                     .when(jump_form.gssapi_enabled, |content| {
                                         content
                                             .child(self.render_connection_hint(

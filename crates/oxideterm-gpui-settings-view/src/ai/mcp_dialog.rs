@@ -517,40 +517,50 @@ impl AiMcpDialogView {
                     )),
             );
         }
-        rows = rows.child(self.workspace_toolbar_action_button(
-            add_label,
-            Some(Self::render_lucide_icon(
-                LucideIcon::Plus,
-                14.0,
-                rgb(self.tokens.ui.text),
-            )),
-            ToolbarButtonOptions {
-                button: ButtonOptions {
-                    variant: ButtonVariant::Outline,
-                    size: ButtonSize::Sm,
-                    radius: ButtonRadius::Md,
-                    disabled: false,
-                },
-                icon_gap: Some(6.0),
-                ..ToolbarButtonOptions::default()
-            },
-            cx.listener(move |this, _event, _window, cx| {
-                this.state.update(cx, |state, cx| {
-                    state.update_ai_mcp(
-                        |draft| {
-                            let (rows, prefix) = if env {
-                                (&mut draft.env, "KEY")
-                            } else {
-                                (&mut draft.headers, "HEADER")
-                            };
-                            rows.push((format!("{prefix}_{}", rows.len() + 1), String::new()));
+        // rows 是纵向容器，直接放按钮会被拉满整行；横向行让按钮保持内容宽度。
+        rows = rows.child(
+            div()
+                .w_full()
+                .flex()
+                .justify_start()
+                .child(self.workspace_toolbar_action_button(
+                    add_label,
+                    Some(Self::render_lucide_icon(
+                        LucideIcon::Plus,
+                        14.0,
+                        rgb(self.tokens.ui.text),
+                    )),
+                    ToolbarButtonOptions {
+                        button: ButtonOptions {
+                            variant: ButtonVariant::Outline,
+                            size: ButtonSize::Sm,
+                            radius: ButtonRadius::Md,
+                            disabled: false,
                         },
-                        cx,
-                    )
-                });
-                cx.stop_propagation();
-            }),
-        ));
+                        icon_gap: Some(6.0),
+                        ..ToolbarButtonOptions::default()
+                    },
+                    cx.listener(move |this, _event, _window, cx| {
+                        this.state.update(cx, |state, cx| {
+                            state.update_ai_mcp(
+                                |draft| {
+                                    let (rows, prefix) = if env {
+                                        (&mut draft.env, "KEY")
+                                    } else {
+                                        (&mut draft.headers, "HEADER")
+                                    };
+                                    rows.push((
+                                        format!("{prefix}_{}", rows.len() + 1),
+                                        String::new(),
+                                    ));
+                                },
+                                cx,
+                            )
+                        });
+                        cx.stop_propagation();
+                    }),
+                )),
+        );
         div()
             .flex()
             .flex_col()

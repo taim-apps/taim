@@ -1147,21 +1147,29 @@ impl WorkspaceApp {
             .flex()
             .flex_col()
             .gap(px(16.0))
-            .child(self.render_native_plugin_action_button(
-                if expanded {
-                    LucideIcon::ChevronDown
-                } else {
-                    LucideIcon::ChevronRight
-                },
-                self.i18n.t("plugin.url_install_title"),
-                false,
-                cx.listener(|this, _event, _window, cx| {
-                    this.update_plugin_manager_state(cx, |manager| {
-                        manager.package_manager_expanded = !manager.package_manager_expanded;
-                    });
-                    cx.notify();
-                }),
-            ))
+            // 纵向容器会把按钮拉满整行；横向行让折叠开关保持按钮自身宽度。
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_start()
+                    .child(self.render_native_plugin_action_button(
+                        if expanded {
+                            LucideIcon::ChevronDown
+                        } else {
+                            LucideIcon::ChevronRight
+                        },
+                        self.i18n.t("plugin.url_install_title"),
+                        false,
+                        cx.listener(|this, _event, _window, cx| {
+                            this.update_plugin_manager_state(cx, |manager| {
+                                manager.package_manager_expanded =
+                                    !manager.package_manager_expanded;
+                            });
+                            cx.notify();
+                        }),
+                    )),
+            )
             .when(expanded, |content| {
                 content
                     .child(self.render_native_plugin_package_manager(has_background, cx))

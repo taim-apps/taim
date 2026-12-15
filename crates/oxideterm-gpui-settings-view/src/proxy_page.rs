@@ -214,8 +214,12 @@ impl ProxyPresentation<'_> {
                     cx,
                 ))
                 .child(
+                    // 与已配置状态下右对齐的「移除共享代理」保持同一收尾位置，
+                    // 外层撑满后由 justify_end 决定按钮的实际宽度与落点。
                     div()
-                        .flex_none()
+                        .w_full()
+                        .flex()
+                        .justify_end()
                         .child(self.workspace_toolbar_action_button(
                             self.i18n.t("settings_view.network.add_shared_proxy"),
                             None,
