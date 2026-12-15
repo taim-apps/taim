@@ -294,35 +294,50 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
         let query = search.query;
         let input = search.input.take().expect("settings search field is available");
         // The navigation surface already owns its image tint.
+        // 外层留白只负责与侧栏边缘的间距，输入框本体用圆角底色区分于导航列表。
         div()
             .w_full()
             .min_w_0()
             .flex_none()
-            .h(px(36.0))
-            .px_3()
-            .flex()
-            .items_center()
-            .gap(px(frame.tokens.spacing.one))
-            .border_b_1()
-            .border_color(frame.divider)
-            .bg(rgba(0x00000000))
-            .child(input)
-            .when(!query.is_empty(), |input| {
-                input.child(self.nav_button(
-                    frame,
-                    "lucide/x.svg",
-                    13.0,
-                    rgb(frame.tokens.ui.text_muted),
-                    IconButtonOptions {
-                        hover_background: Some(rgb(frame.tokens.ui.bg_hover)),
-                        ..IconButtonOptions::opaque_toolbar(28.0, ButtonRadius::Sm)
-                    },
-                    frame.i18n.t("settings_view.search.clear"),
-                    "settings-search-clear",
-                    true,
-                    self.action(|| SettingsSurfaceRequest::ClearSearch),
-                ))
-            })
+            .px_2()
+            .py_2()
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .h(px(30.0))
+                    .px_2()
+                    .flex()
+                    .items_center()
+                    .gap(px(frame.tokens.spacing.one))
+                    .rounded_full()
+                    // 与应用内其它输入框保持一致：bg_sunken 高不透明度打底，加一圈细边框。
+                    .bg(rgba((frame.tokens.ui.bg_sunken << 8) | 0xd9))
+                    .border_1()
+                    .border_color(rgba((frame.tokens.ui.border << 8) | 0x80))
+                    .child(render_icon(
+                        "lucide/search.svg",
+                        14.0,
+                        rgb(frame.tokens.ui.text_muted),
+                    ))
+                    .child(input)
+                    .when(!query.is_empty(), |input| {
+                        input.child(self.nav_button(
+                            frame,
+                            "lucide/x.svg",
+                            12.0,
+                            rgb(frame.tokens.ui.text_muted),
+                            IconButtonOptions {
+                                hover_background: Some(rgb(frame.tokens.ui.bg_hover)),
+                                ..IconButtonOptions::opaque_toolbar(22.0, ButtonRadius::Sm)
+                            },
+                            frame.i18n.t("settings_view.search.clear"),
+                            "settings-search-clear",
+                            true,
+                            self.action(|| SettingsSurfaceRequest::ClearSearch),
+                        ))
+                    }),
+            )
             .into_any_element()
     }
 
