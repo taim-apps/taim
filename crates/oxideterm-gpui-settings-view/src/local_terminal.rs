@@ -381,6 +381,8 @@ impl LocalTerminalPage<'_> {
         // Keep reconnect controls in one virtual-list item so the shared card
         // surface cannot be split by list spacing or independent measurement.
         let strategy = div()
+            .w_full()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(px(self.tokens.metrics.settings_card_gap))

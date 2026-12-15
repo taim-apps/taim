@@ -112,6 +112,8 @@ impl CredentialPage<'_> {
         let tokens = self.tokens;
         let entries = self.store.totp_credentials().to_vec();
         let mut body = div()
+            .w_full()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap_3()

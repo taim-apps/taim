@@ -180,6 +180,8 @@ impl HelpPresentation<'_> {
     ) -> AnyElement {
         let channel_label = update_channel_label(self.settings.general.update_channel, &self.i18n);
         let version_rows = div()
+            .w_full()
+            .min_w(px(0.0))
             .flex()
             .flex_col()
             .gap(px(12.0))
@@ -245,7 +247,7 @@ impl HelpPresentation<'_> {
     }
 
     fn tech_badges(&self, stack: &[(&'static str, u32)]) -> AnyElement {
-        let mut badges = div().flex().flex_row().flex_wrap().gap(px(8.0));
+        let mut badges = div().w_full().flex().flex_row().flex_wrap().gap(px(8.0));
         for &(label, color) in stack {
             badges = badges.child(
                 div()
@@ -302,7 +304,7 @@ impl HelpPresentation<'_> {
             "settings_view.help.safety_secrets",
             "settings_view.help.safety_ai",
         ];
-        let mut safety_rows = div().flex().flex_col().gap(px(10.0));
+        let mut safety_rows = div().w_full().flex().flex_col().gap(px(10.0));
         for key in safety_items {
             safety_rows = safety_rows.child(self.help_safety_row(key));
         }

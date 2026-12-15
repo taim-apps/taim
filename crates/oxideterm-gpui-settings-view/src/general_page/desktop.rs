@@ -118,6 +118,8 @@ pub fn render_focus_handoff_commands(
     }
 
     div()
+        .w_full()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .gap(px(8.0))

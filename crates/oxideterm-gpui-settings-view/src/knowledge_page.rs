@@ -149,6 +149,7 @@ impl KnowledgeSettingsPage<'_> {
     ) -> AnyElement {
         let mut rows = vec![
             div()
+                .w_full()
                 .flex()
                 .items_center()
                 .justify_end()
@@ -395,6 +396,8 @@ impl KnowledgeSettingsPage<'_> {
         let delete_id = collection.id.clone();
         let delete_name = collection.name.clone();
         div()
+            .w_full()
+            .min_w(px(0.0))
             .flex()
             .items_center()
             .justify_between()

@@ -68,6 +68,9 @@ impl SettingsComponents<'_> {
             .p(px(self.tokens.metrics.settings_card_padding))
             .flex()
             .flex_col()
+            // 默认不拉伸子元素：按钮等控件按内容宽度排布，否则单个按钮会被拉满整行。
+            // 需要占满整行的行、输入框与分隔线自身都声明了 w_full()。
+            .items_start()
             .gap(px(self.tokens.metrics.settings_card_gap))
             .children(children);
         self.settings_card_surface(card, self.tokens.ui.bg_card)
