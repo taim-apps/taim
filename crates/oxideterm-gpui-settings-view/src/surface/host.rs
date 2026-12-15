@@ -251,6 +251,7 @@ impl<'a> SettingsPageFrame<'a> {
             | GeneralExternalConnectionUris
             | GeneralDataDirectory
             | GeneralCliCompanion
+            | GeneralNavigationEditor
             | TerminalCommandBarControls
             | TerminalCommandBarFocusHandoff
             | TerminalCommandBarQuickCommands

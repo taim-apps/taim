@@ -123,6 +123,12 @@ fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
         ),
         settings_search_entry(
             SettingsTab::General,
+            SettingsSectionId::GeneralNavigationEditor,
+            "settings_view.navigation_editor.title",
+            &["settings_view.navigation_editor.description"],
+        ),
+        settings_search_entry(
+            SettingsTab::General,
             SettingsSectionId::GeneralCliCompanion,
             "settings_view.general.cli_companion",
             &[

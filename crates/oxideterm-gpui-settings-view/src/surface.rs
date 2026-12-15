@@ -139,11 +139,7 @@ impl SettingsSurfaceView {
     ) -> Self {
         let settings_changed = cx.observe(&settings, |view, settings, cx| {
             let state = settings.read(cx);
-            let query = if state.settings_search_open() {
-                state.settings_search_query().trim()
-            } else {
-                ""
-            };
+            let query = state.settings_search_query().trim();
             if query != view.search_filter.observed_query() {
                 view.queue_search_filter(query.to_owned(), cx);
             }
@@ -232,28 +228,25 @@ impl Render for SettingsSurfaceView {
             .sync(tab, frame.counts, &frame.signatures);
         let state = settings.section_list.state().clone();
         let cached;
-        let search = if settings.settings_search_open() {
-            let query = settings.settings_search_query();
-            cached = self.search_filter.results(&frame.i18n);
-            Some(nav::SearchPanel {
+        let query = settings.settings_search_query();
+        cached = self.search_filter.results(&frame.i18n);
+        let search = nav::SearchPanel {
+            query,
+            input: (self.bindings.search_field)(
                 query,
-                input: (self.bindings.search_field)(
-                    query,
-                    settings.settings_entity_focused_input()
-                        == Some(crate::SettingsInput::SettingsSearch),
-                    cx,
-                ),
-                selected_index: settings.settings_search_selected_index(),
-                results: cached
-                    .iter()
-                    .filter(|result| {
-                        result.section != SettingsSectionId::KnowledgeDocuments
-                            || (self.bindings.knowledge_available)(cx)
-                    })
-                    .collect(),
-            })
-        } else {
-            None
+                settings.settings_entity_focused_input()
+                    == Some(crate::SettingsInput::SettingsSearch),
+                cx,
+            ),
+            selected_index: settings.settings_search_selected_index(),
+            show_results: !query.trim().is_empty(),
+            results: cached
+                .iter()
+                .filter(|result| {
+                    result.section != SettingsSectionId::KnowledgeDocuments
+                        || (self.bindings.knowledge_available)(cx)
+                })
+                .collect(),
         };
         let navigation = nav::Sidebar {
             state: &self.navigation,
@@ -676,7 +669,7 @@ mod tests {
                     scrolled: Rc::new(|_| {}),
                     keybinding_note: Rc::new(|_, _, _| None),
                     dispatch: Rc::new(|_, _, _| {}),
-                    search_field: Rc::new(|_, _, _| None),
+                    search_field: Rc::new(|_, _, _| Some(div().into_any_element())),
                     knowledge_available: Rc::new(|_| false),
                     account_section: Rc::new(|_, _| div().into_any_element()),
                 },
@@ -782,7 +775,7 @@ mod tests {
                             }
                         })
                     },
-                    search_field: Rc::new(|_, _, _| None),
+                    search_field: Rc::new(|_, _, _| Some(div().into_any_element())),
                     knowledge_available: Rc::new(|_| false),
                     account_section: Rc::new(|_, _| div().into_any_element()),
                 },
@@ -857,7 +850,7 @@ mod tests {
                     scrolled: Rc::new(|_| {}),
                     keybinding_note: Rc::new(|_, _, _| None),
                     dispatch: Rc::new(|_, _, _| {}),
-                    search_field: Rc::new(|_, _, _| None),
+                    search_field: Rc::new(|_, _, _| Some(div().into_any_element())),
                     knowledge_available: Rc::new(|_| false),
                     account_section: Rc::new(move |section, _| {
                         seen.borrow_mut().push(section);

@@ -26,6 +26,7 @@ pub enum SettingsSectionId {
     GeneralExternalConnectionUris,
     GeneralDataDirectory,
     GeneralCliCompanion,
+    GeneralNavigationEditor,
     PortableRuntime,
     AppearanceTheme,
     AppearanceBackground,
@@ -381,6 +382,9 @@ pub fn settings_tab_sections(
                 SettingsSectionId::GeneralDataDirectory,
                 SettingsSectionId::GeneralCliCompanion,
             ]);
+            if cfg!(target_os = "macos") || cfg!(target_os = "windows") {
+                sections.push(SettingsSectionId::GeneralNavigationEditor);
+            }
             sections
         }
         SettingsTab::Portable => vec![SettingsSectionId::PortableRuntime],

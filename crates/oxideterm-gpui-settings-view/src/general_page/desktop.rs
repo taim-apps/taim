@@ -34,6 +34,7 @@ pub enum GeneralRequest {
     ResetDataDirectory,
     ClearCommandHistory,
     OpenCommandSpecs,
+    OpenNavigationEditor,
 }
 
 pub struct GeneralPage<'a> {
@@ -255,6 +256,33 @@ impl GeneralPage<'_> {
                             )
                             .into_any_element(),
                     ],
+                )
+            }
+            SettingsSectionId::GeneralNavigationEditor => {
+                let mut rows = Vec::new();
+                if cfg!(any(target_os = "windows", target_os = "macos")) {
+                    rows.push(
+                        self.workspace_toolbar_action_button(
+                            self.i18n.t("settings_view.navigation_editor.open"),
+                            None,
+                            ToolbarButtonOptions {
+                                button: ButtonOptions {
+                                    variant: ButtonVariant::Outline,
+                                    size: ButtonSize::Sm,
+                                    radius: ButtonRadius::Md,
+                                    disabled: false,
+                                },
+                                ..ToolbarButtonOptions::default()
+                            },
+                            self.action(GeneralRequest::OpenNavigationEditor),
+                        )
+                        .into_any_element(),
+                    );
+                }
+                self.settings_card(
+                    "settings_view.navigation_editor.title",
+                    "settings_view.navigation_editor.description",
+                    rows,
                 )
             }
             SettingsSectionId::GeneralCliCompanion => {

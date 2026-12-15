@@ -46,6 +46,7 @@ impl WorkspaceApp {
                 self.open_command_history_clear_confirm(true, cx)
             }
             GeneralRequest::OpenCommandSpecs => self.open_terminal_command_specs_editor(window, cx),
+            GeneralRequest::OpenNavigationEditor => self.open_settings_navigation_editor(cx),
         }
     }
 

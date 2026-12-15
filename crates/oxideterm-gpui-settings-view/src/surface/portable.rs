@@ -995,21 +995,18 @@ impl Render for PortableSettingsSurface {
         let tokens = frame.tokens;
         let dispatch = actions::window_dispatch(self.state.downgrade(), self.picker.downgrade());
         let cached;
-        let search = if state.search_open {
-            let controls = state.controls(&tokens, dispatch.clone());
-            let input = controls.navigation_search_field(
-                SettingsImeSource::frame(state, SettingsInput::SettingsSearch, &state.query, cx),
-                dispatch.clone(),
-            );
-            cached = state.search.results(&frame.i18n);
-            Some(nav::SearchPanel {
-                query: &state.query,
-                input: Some(input),
-                selected_index: state.navigation.search_selected_index,
-                results: cached.iter().collect(),
-            })
-        } else {
-            None
+        let controls = state.controls(&tokens, dispatch.clone());
+        let input = controls.navigation_search_field(
+            SettingsImeSource::frame(state, SettingsInput::SettingsSearch, &state.query, cx),
+            dispatch.clone(),
+        );
+        cached = state.search.results(&frame.i18n);
+        let search = nav::SearchPanel {
+            query: &state.query,
+            input: Some(input),
+            selected_index: state.navigation.search_selected_index,
+            show_results: state.search_open,
+            results: cached.iter().collect(),
         };
         let owner = self.state.downgrade();
         let nav = nav::Sidebar {

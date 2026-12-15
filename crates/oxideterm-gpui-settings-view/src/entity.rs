@@ -457,7 +457,6 @@ pub struct SettingsWorkspaceEntity {
     theme_editor_exit_action: Option<ThemeEditorExitAction>,
     theme_editor_exit_task: Option<Task<()>>,
     theme_editor_results: VecDeque<ThemeEditorOperationResult>,
-    settings_search_open: bool,
     settings_search_query: String,
     settings_search_selected_index: Option<usize>,
     pub(crate) shortcuts: crate::keybinding_page::KeybindingState,
@@ -663,7 +662,6 @@ impl SettingsWorkspaceEntity {
             theme_editor_exit_action: None,
             theme_editor_exit_task: None,
             theme_editor_results: VecDeque::new(),
-            settings_search_open: false,
             settings_search_query: String::new(),
             settings_search_selected_index: None,
             shortcuts: Default::default(),
@@ -2085,8 +2083,9 @@ impl SettingsWorkspaceEntity {
         self.settings_focused_input
     }
 
+    /// 搜索模式由输入框内容派生：有文字即为搜索模式，清空即退出。
     pub fn settings_search_open(&self) -> bool {
-        self.settings_search_open
+        !self.settings_search_query.trim().is_empty()
     }
 
     pub fn settings_search_query(&self) -> &str {
@@ -2105,13 +2104,12 @@ impl SettingsWorkspaceEntity {
     }
 
     pub fn open_settings_search(&mut self, cx: &mut Context<Self>) {
-        self.settings_search_open = true;
         self.settings_search_selected_index = None;
         cx.notify();
     }
 
     pub fn close_settings_search(&mut self, clear_query: bool, cx: &mut Context<Self>) -> bool {
-        let mut changed = std::mem::take(&mut self.settings_search_open);
+        let mut changed = self.settings_search_selected_index.take().is_some();
         if self.settings_focused_input == Some(SettingsInput::SettingsSearch) {
             self.settings_focused_input = None;
             changed = true;
@@ -2269,7 +2267,7 @@ impl SettingsWorkspaceEntity {
             | SettingsInput::DiscoveryMultiline(_) => {
                 self.settings_entity_input_value(input).is_some()
             }
-            SettingsInput::SettingsSearch => self.settings_search_open,
+            SettingsInput::SettingsSearch => true,
             SettingsInput::CustomThemeName
             | SettingsInput::CustomThemeTerminalColor(_)
             | SettingsInput::CustomThemeUiColor(_) => self.theme_editor.is_some(),

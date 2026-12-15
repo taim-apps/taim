@@ -30,14 +30,6 @@ fn nav_hover_background(theme: oxideterm_theme::AppUiColors) -> Rgba {
     rgba((theme.bg_hover << 8) | 0x80)
 }
 
-fn panel_background(frame: &SettingsSurfaceFrame, color: u32) -> Rgba {
-    if frame.has_background {
-        rgba((color << 8) | oxideterm_gpui_ui::theme_glass_card_background_alpha(&frame.tokens))
-    } else {
-        rgb(color)
-    }
-}
-
 fn settings_nav_item_index(groups: &[Vec<SettingsTab>], tab: SettingsTab) -> Option<usize> {
     let mut item_index = 0;
     for (group_index, group) in groups.iter().enumerate() {
@@ -69,6 +61,7 @@ pub(super) struct SearchPanel<'a> {
     pub input: Option<AnyElement>,
     pub results: Vec<&'a SettingsSearchResult>,
     pub selected_index: Option<usize>,
+    pub show_results: bool,
 }
 
 pub(super) struct Sidebar<'a, T> {
@@ -149,14 +142,13 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
     pub(super) fn render(
         &self,
         frame: &SettingsSurfaceFrame,
-        search: Option<SearchPanel<'_>>,
+        mut search: SearchPanel<'_>,
     ) -> AnyElement {
         let theme = frame.tokens.ui;
-        let settings_search_open = search.is_some();
         let settings_nav_scroll = self.state.nav_scroll.clone();
         let settings_nav_width = frame.tokens.metrics.settings_nav_width;
         let navigation_groups = &frame.groups;
-        let mut nav = div()
+        let nav = div()
             .w(px(settings_nav_width))
             .min_w(px(settings_nav_width))
             .max_w(px(settings_nav_width))
@@ -182,82 +174,8 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             .border_r_1()
             .border_color(rgb(theme.border));
 
-        nav = nav.child(
-            div()
-                .flex_none()
-                .w_full()
-                .min_w_0()
-                .h(px(48.0))
-                .px(px(16.0))
-                .gap_2()
-                .when(!settings_search_open, |header| header.mb(px(8.0)))
-                .flex()
-                .items_center()
-                .justify_between()
-                .border_b_1()
-                .border_color(rgb(theme.border))
-                .text_size(px(frame.tokens.metrics.form_text_font_size))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(theme.text_heading))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex_1()
-                        .truncate()
-                        .child(frame.i18n.t("settings_view.title")),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(
-                            self.nav_button(
-                                frame,
-                                "lucide/search.svg",
-                                15.0,
-                                rgb(if settings_search_open {
-                                    theme.accent
-                                } else {
-                                    theme.text_muted
-                                }),
-                                IconButtonOptions {
-                                    background: settings_search_open
-                                        .then(|| panel_background(frame, theme.bg_active)),
-                                    hover_background: Some(rgb(theme.bg_hover)),
-                                    ..IconButtonOptions::opaque_toolbar(28.0, ButtonRadius::Sm)
-                                },
-                                frame.i18n.t("settings_view.search.open"),
-                                "settings-search",
-                                true,
-                                self.action(|| SettingsSurfaceRequest::ToggleSearch),
-                            ),
-                        )
-                        .when(self.desktop_toolbar, |toolbar| {
-                            toolbar.child(self.nav_button(
-                                frame,
-                                "lucide/list-tree.svg",
-                                15.0,
-                                rgb(theme.text_muted),
-                                IconButtonOptions {
-                                    hover_background: Some(rgb(theme.bg_hover)),
-                                    ..IconButtonOptions::opaque_toolbar(28.0, ButtonRadius::Sm)
-                                },
-                                frame.i18n.t("settings_view.navigation_editor.open"),
-                                "settings-navigation-editor",
-                                true,
-                                self.action(|| SettingsSurfaceRequest::OpenNavigationEditor),
-                            ))
-                        }),
-                ),
-        );
-
-        if let Some(search) = search {
-            return nav
-                .child(self.render_settings_search_panel(frame, search))
-                .into_any_element();
-        }
+        let show_results = search.show_results;
+        let search_field = self.render_settings_search_field(frame, &mut search);
 
         let mut list = div()
             .id("settings-nav-scroll")
@@ -293,21 +211,27 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             }
         }
 
-        nav.child(
-            div()
-                .w_full()
-                .min_w_0()
-                .flex_1()
-                .min_h(px(0.0))
-                .overflow_hidden()
-                .relative()
-                .child(list)
-                .child(vertical_scrollbar_layer(
-                    "settings-nav-scrollbar",
-                    &settings_nav_scroll,
-                )),
-        )
-        .into_any_element()
+        if show_results {
+            nav.child(search_field)
+                .child(self.render_settings_search_results(frame, search))
+                .into_any_element()
+        } else {
+            nav.child(search_field).child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .relative()
+                    .child(list)
+                    .child(vertical_scrollbar_layer(
+                        "settings-nav-scrollbar",
+                        &settings_nav_scroll,
+                    )),
+            )
+            .into_any_element()
+        }
     }
 
     fn render_settings_nav_item(
@@ -362,19 +286,15 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             .into_any_element()
     }
 
-    fn render_settings_search_panel(
+    fn render_settings_search_field(
         &self,
         frame: &SettingsSurfaceFrame,
-        SearchPanel {
-            query,
-            input,
-            results,
-            selected_index,
-        }: SearchPanel<'_>,
+        search: &mut SearchPanel<'_>,
     ) -> AnyElement {
-        let theme = frame.tokens.ui;
+        let query = search.query;
+        let input = search.input.take().expect("settings search field is available");
         // The navigation surface already owns its image tint.
-        let search_input = div()
+        div()
             .w_full()
             .min_w_0()
             .flex_none()
@@ -386,7 +306,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             .border_b_1()
             .border_color(frame.divider)
             .bg(rgba(0x00000000))
-            .children(input)
+            .child(input)
             .when(!query.is_empty(), |input| {
                 input.child(self.nav_button(
                     frame,
@@ -402,7 +322,21 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     true,
                     self.action(|| SettingsSurfaceRequest::ClearSearch),
                 ))
-            });
+            })
+            .into_any_element()
+    }
+
+    fn render_settings_search_results(
+        &self,
+        frame: &SettingsSurfaceFrame,
+        SearchPanel {
+            query,
+            results,
+            selected_index,
+            ..
+        }: SearchPanel<'_>,
+    ) -> AnyElement {
+        let theme = frame.tokens.ui;
         let result_scroll = self.state.search_scroll.clone();
         let mut result_list = div()
             .id("settings-search-results-scroll")
@@ -537,23 +471,12 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             .flex_1()
             .min_h(px(0.0))
             .overflow_hidden()
-            .flex()
-            .flex_col()
-            .child(search_input)
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_hidden()
-                    .relative()
-                    .child(result_list)
-                    .child(vertical_scrollbar_layer(
-                        "settings-search-results-scrollbar",
-                        &result_scroll,
-                    )),
-            )
+            .relative()
+            .child(result_list)
+            .child(vertical_scrollbar_layer(
+                "settings-search-results-scrollbar",
+                &result_scroll,
+            ))
             .into_any_element()
     }
 }
