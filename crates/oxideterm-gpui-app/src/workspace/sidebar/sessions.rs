@@ -823,7 +823,7 @@ impl WorkspaceApp {
         self.workspace_tooltip_icon_button(
             LucideIcon::Search,
             self.tokens.metrics.sidebar_action_icon_size,
-            rgb(if open { theme.text } else { theme.text_muted }),
+            rgb(if open { theme.accent } else { theme.text_muted }),
             IconButtonOptions {
                 has_background: open,
                 background: open.then_some(rgb(theme.bg_active)),
@@ -881,7 +881,7 @@ impl WorkspaceApp {
         let button = self.workspace_tooltip_icon_button(
             LucideIcon::ArrowDownAZ,
             self.tokens.metrics.sidebar_action_icon_size,
-            rgb(if open { theme.text } else { theme.text_muted }),
+            rgb(if open { theme.accent } else { theme.text_muted }),
             IconButtonOptions {
                 has_background: open,
                 background: open.then_some(rgb(theme.bg_active)),

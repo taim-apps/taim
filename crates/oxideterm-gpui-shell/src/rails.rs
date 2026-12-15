@@ -534,30 +534,20 @@ pub fn activity_rail<H: ShellHost>(
         .path(icon.path())
         .size(px(tokens.metrics.sidebar_collapse_icon_size))
         .text_color(rgb(theme.text_muted));
-    let button = if left {
-        div()
-            .size(px(tokens.metrics.activity_icon_size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(tokens.radii.md))
-            .cursor_pointer()
-            .id(side.toggle_id())
-            .hover(move |style| style.bg(rgb(theme.bg_hover)))
-            .child(glyph)
-    } else {
-        icon_button(
-            tokens,
-            glyph.into_any_element(),
-            IconButtonOptions {
-                radius: ButtonRadius::Md,
-                hover_background: Some(rgb(theme.bg_hover)),
-                idle_opacity: 1.0,
-                ..IconButtonOptions::compact(tokens.metrics.activity_icon_size)
-            },
-        )
-        .id(side.toggle_id())
-    };
+    // 左右两侧的收起/展开按钮共用同一套图标按钮外壳，避免一侧是裸 div、
+    // 另一侧是 icon_button 导致圆角、悬停与点击区域不一致。
+    let button = icon_button(
+        tokens,
+        glyph.into_any_element(),
+        IconButtonOptions {
+            radius: ButtonRadius::Md,
+            hover_background: Some(rgb(theme.bg_hover)),
+            idle_opacity: 1.0,
+            ..IconButtonOptions::compact(tokens.metrics.activity_icon_size)
+        },
+    )
+    .id(side.toggle_id())
+    .active(move |style| style.bg(rgb(theme.bg_active)));
     let label = env.i18n.t(if visible {
         "sidebar.actions.collapse"
     } else {

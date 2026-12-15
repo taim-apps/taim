@@ -280,6 +280,7 @@ impl WorkspaceApp {
         let tooltip_request_id = tooltip.clone();
         let tooltip_workspace = workspace.clone();
         let clear_workspace = workspace;
+        let pressed_background = rgb(self.tokens.ui.bg_active);
 
         // FileManager, SFTP, and launcher toolbar buttons all map to Tauri
         // icon buttons with hover tooltips. Keep tooltip ownership and the
@@ -291,6 +292,10 @@ impl WorkspaceApp {
             options,
         )
         .id((gpui::ElementId::from(element_id_prefix), tooltip_element_id))
+        // 按下反馈与激活态共用同一套背景层级：悬停提亮，按下再压深一档。
+        .when(actionable, |button| {
+            button.active(move |style| style.bg(pressed_background))
+        })
         .on_mouse_move(move |event: &MouseMoveEvent, _window, cx| {
             let _ = tooltip_workspace.update(cx, |this, cx| {
                 this.queue_workspace_tooltip(

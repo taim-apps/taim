@@ -760,6 +760,7 @@ impl WorkspaceApp {
         );
         button
             .id("activity-app-lock")
+            .active(move |style| style.bg(rgb(theme.bg_active)))
             .relative()
             .on_mouse_move(
                 cx.listener(move |this, event: &MouseMoveEvent, _window, cx| {

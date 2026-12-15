@@ -272,6 +272,8 @@ impl WorkspaceApp {
             badge_color,
         )
         .id(("activity-icon", section as u64))
+        // 与侧栏工具按钮共用按下反馈：悬停提亮后按下再压深一档。
+        .active(move |style| style.bg(rgb(theme.bg_active)))
         .on_mouse_move(cx.listener({
             move |this, event: &MouseMoveEvent, _window, cx| {
                 this.queue_workspace_tooltip(
@@ -376,6 +378,7 @@ impl WorkspaceApp {
                 "activity-plugin-icon",
                 native_plugin_sidebar_activity_id(&panel),
             ))
+            .active(move |style| style.bg(rgb(theme.bg_active)))
             .relative()
             .mb(px(self.tokens.metrics.activity_icon_gap))
             .on_mouse_move(cx.listener({
@@ -458,6 +461,7 @@ impl WorkspaceApp {
                 "activity-plugin-action",
                 native_plugin_activity_bar_item_id(&item),
             ))
+            .active(move |style| style.bg(rgb(theme.bg_active)))
             .relative()
             .mb(px(self.tokens.metrics.activity_icon_gap))
             .on_mouse_move(

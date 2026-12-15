@@ -488,7 +488,12 @@ impl WorkspaceApp {
             .child(self.workspace_tooltip_icon_button(
                 icon,
                 self.tokens.metrics.sidebar_action_icon_size,
-                rgb(if active { theme.text } else { theme.text_muted }),
+                // 与左侧活动栏一致：激活态用强调色描图标，未激活才降到弱化色。
+                rgb(if active {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                }),
                 IconButtonOptions {
                     has_background: active,
                     background: active.then_some(rgb(theme.bg_active)),
