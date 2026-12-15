@@ -64,12 +64,12 @@ pub fn settings_appearance_card_shell(
         .flex_col()
         .gap(px(tokens.metrics.settings_card_gap))
         .children(rows);
-    let surface = oxideterm_gpui_ui::theme_card_surface(
-        card,
-        tokens,
+    // 与其它设置卡片保持一致：只保留描边和背景色，不加边缘高光造成的立体感。
+    let surface = card.bg(oxideterm_gpui_ui::color_for_background(
+        tokens.ui.bg_card,
         background_active,
         oxideterm_gpui_ui::theme_glass_card_background_alpha(tokens),
-    );
+    ));
     div()
         .w_full()
         .min_w(px(0.0))

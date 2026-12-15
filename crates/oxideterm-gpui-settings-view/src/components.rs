@@ -341,21 +341,11 @@ impl SettingsComponents<'_> {
                 .padding(oxideterm_gpui_ui::SurfacePadding::None)
                 .has_background_image(self.has_background),
         );
-        // Settings cards sit flat in the Z=0 ground plane with a crisp border
-        // and translucent glass fallback when custom background media is active.
-        let card = card
-            .rounded(px(chrome.radius.max(10.0)))
+        // 设置卡片保持平面：只保留清晰描边与自定义背景图时的半透明玻璃回退，
+        // 不加边缘高光造成的立体感。
+        card.rounded(px(chrome.radius.max(10.0)))
             .border_color(chrome.border)
-            .bg(chrome.background);
-        card.child(oxideterm_gpui_ui::surface::panel_edge_highlight(
-            &self.tokens,
-            if self.has_background {
-                oxideterm_gpui_ui::theme_glass_card_background_alpha(&self.tokens) as f32 / 255.0
-            } else {
-                1.0
-            },
-            chrome.radius.max(10.0),
-        ))
+            .bg(chrome.background)
     }
 
     pub fn text_badge(&self, label: String, color: u32) -> AnyElement {
