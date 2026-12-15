@@ -1,4 +1,5 @@
 //! Notification presentation; the host owns delivery, storage and action targets.
+use chrono::Datelike;
 use gpui::{
     AnyElement, App, Context, MouseButton, MouseDownEvent, Window, div, prelude::*, px, rgb, rgba,
     svg,
@@ -520,8 +521,20 @@ impl NotificationFrame {
         let timestamp = entry
             .created_at
             .duration_since(web_time::SystemTime::UNIX_EPOCH)
-            .map(|duration| duration.as_secs().to_string())
-            .unwrap_or_else(|_| "0".to_string());
+            .ok()
+            .and_then(|duration| {
+                chrono::DateTime::from_timestamp(duration.as_secs() as i64, 0)
+            })
+            .map(|time| {
+                // 通知属于本地操作，时间按本机时区展示；跨年时补上年份避免歧义。
+                let local = time.with_timezone(&chrono::Local);
+                if local.year() == chrono::Local::now().year() {
+                    local.format("%m-%d %H:%M").to_string()
+                } else {
+                    local.format("%Y-%m-%d %H:%M").to_string()
+                }
+            })
+            .unwrap_or_else(|| "0".to_string());
         let scope = match &entry.scope {
             NotificationScope::Global => "global".to_string(),
             NotificationScope::Node(node_id) => node_id.clone(),

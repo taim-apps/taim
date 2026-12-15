@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "로그인 실패",
     "signed_out": "로그인되지 않음",
-    "signed_in_as": "테넌트 {{tenant_id}}(으)로 로그인됨"
+    "signed_in": "로그인됨"
   }
 }

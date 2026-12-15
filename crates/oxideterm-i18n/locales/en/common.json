@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Sign-in failed",
     "signed_out": "Not signed in",
-    "signed_in_as": "Signed in as tenant {{tenant_id}}"
+    "signed_in": "Signed in"
   }
 }

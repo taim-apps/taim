@@ -48,9 +48,8 @@ pub(crate) enum SignInOutcome {
     /// The keychain load itself failed; we surface this once at
     /// startup so the user knows persisted sessions are not visible.
     PersistedSessionInvalid(String),
-    /// Sign-in completed successfully. Carries the tenant id so the
-    /// GUI can format the "signed in as tenant X" notification.
-    Success(u64),
+    /// Sign-in completed successfully.
+    Success,
     Cancelled,
     Timeout,
     BridgeExpired,
@@ -77,7 +76,7 @@ impl SignInOutcome {
                 "account.error.misconfigured_modal_title",
                 "account.error.misconfigured",
             ),
-            Self::Success(_) => ("account.signed_in_as", "account.signed_in_as"),
+            Self::Success => ("account.signed_in", "account.signed_in"),
             Self::Cancelled => ("account.error.cancelled", "account.error.cancelled"),
             Self::Timeout => ("account.error.timeout", "account.error.timeout"),
             Self::BridgeExpired => (
@@ -156,14 +155,12 @@ impl AccountState {
         match token_store::load_session() {
             Ok(Some(blob)) => {
                 let session = AccountSession::from_blob(&blob);
-                let tenant_id = session.tenant_id;
                 *self.session.borrow_mut() = Some(session);
                 // 恢复出来的会话也是一代：在途请求据此识别自己属于哪一代。
                 self.session_generation = self.session_generation.wrapping_add(1);
                 // Loading a previously-persisted session counts as a
                 // successful sign-in for the notification surface —
                 // we never want to pop a "you're signed in" toast here.
-                let _ = tenant_id;
                 None
             }
             Ok(None) => None,
@@ -226,12 +223,11 @@ impl AccountState {
                 // reads `token-store::current_token()` per request.
                 match token_store::install_session(&token_store::SessionBlob::from(&new_session)) {
                     Ok(()) => {
-                        let tenant_id = new_session.tenant_id;
                         *session_ref.borrow_mut() = Some(new_session);
                         // 新会话是新的一代：旧会话期间在途的请求回来时
                         // 代次对不上，不会把这份新会话当成失效会话清掉。
                         self.session_generation = self.session_generation.wrapping_add(1);
-                        SignInOutcome::Success(tenant_id)
+                        SignInOutcome::Success
                     }
                     Err(err) => SignInOutcome::Other(format!(
                         "failed to persist session in token-store: {err}"
@@ -324,7 +320,7 @@ fn map_error(err: &TaimMemberError) -> SignInOutcome {
 fn outcome_label(outcome: &SignInOutcome) -> &'static str {
     match outcome {
         SignInOutcome::PersistedSessionInvalid(_) => "persisted-invalid",
-        SignInOutcome::Success(_) => "success",
+        SignInOutcome::Success => "success",
         SignInOutcome::Cancelled => "cancelled",
         SignInOutcome::Timeout => "timeout",
         SignInOutcome::BridgeExpired => "bridge-expired",
@@ -499,9 +495,7 @@ impl super::WorkspaceApp {
         let title = self.i18n.t(title_key);
         let body_text = self.i18n.t(body_key);
         let severity = match outcome {
-            SignInOutcome::Success(_) => {
-                oxideterm_notification_center::NotificationSeverity::Info
-            }
+            SignInOutcome::Success => oxideterm_notification_center::NotificationSeverity::Info,
             SignInOutcome::PersistedSessionInvalid(_)
             | SignInOutcome::Misconfigured
             | SignInOutcome::IdentityTokenRejected => {

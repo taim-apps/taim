@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Falha ao entrar",
     "signed_out": "Não conectado",
-    "signed_in_as": "Conectado como tenant {{tenant_id}}"
+    "signed_in": "Conectado"
   }
 }

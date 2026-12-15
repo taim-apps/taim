@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Error al iniciar sesión",
     "signed_out": "Sesión no iniciada",
-    "signed_in_as": "Sesión iniciada en el inquilino {{tenant_id}}"
+    "signed_in": "Sesión iniciada"
   }
 }

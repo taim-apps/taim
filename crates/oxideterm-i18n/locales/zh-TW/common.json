@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "登入失敗",
     "signed_out": "未登入",
-    "signed_in_as": "已登入,租戶 {{tenant_id}}"
+    "signed_in": "已登入"
   }
 }

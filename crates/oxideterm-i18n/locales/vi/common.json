@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Đăng nhập thất bại",
     "signed_out": "Chưa đăng nhập",
-    "signed_in_as": "Đã đăng nhập với tenant {{tenant_id}}"
+    "signed_in": "Đã đăng nhập"
   }
 }

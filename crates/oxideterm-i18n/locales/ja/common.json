@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "サインインに失敗しました",
     "signed_out": "サインインしていません",
-    "signed_in_as": "テナント {{tenant_id}} としてサインイン中"
+    "signed_in": "サインイン済み"
   }
 }

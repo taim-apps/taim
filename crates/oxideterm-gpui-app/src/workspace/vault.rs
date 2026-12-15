@@ -1433,7 +1433,7 @@ impl super::WorkspaceApp {
                 workspace.account = Some(state);
                 workspace.vault_gate.pending = false;
                 match outcome {
-                    crate::workspace::member::SignInOutcome::Success(_) => {
+                    crate::workspace::member::SignInOutcome::Success => {
                         // 复核通过：推进到打短语那一步。这里走状态机层的
                         // 推进而不是工作区层的：工作区层在复核阶段会再发起
                         // 一次复核，那样就成了自己等自己的死循环。

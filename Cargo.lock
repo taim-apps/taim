@@ -8397,6 +8397,7 @@ dependencies = [
 name = "oxideterm-gpui-shell"
 version = "0.0.1"
 dependencies = [
+ "chrono",
  "gpui-pre",
  "oxideterm-editor-core",
  "oxideterm-gpui-ui",

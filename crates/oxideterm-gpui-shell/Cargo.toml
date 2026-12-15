@@ -9,6 +9,7 @@ version.workspace = true
 
 [dependencies]
 gpui.workspace = true
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 oxideterm-notification-center = { path = "../oxideterm-notification-center" }
@@ -18,3 +19,7 @@ oxideterm-workspace = { path = "../oxideterm-workspace", default-features = fals
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-theme = { path = "../oxideterm-theme" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+# web 端没有系统时区数据库，chrono 需要 wasmbind 才能取到本地时间。
+chrono = { workspace = true, features = ["wasmbind"] }

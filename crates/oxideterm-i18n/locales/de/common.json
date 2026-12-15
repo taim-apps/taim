@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Anmeldung fehlgeschlagen",
     "signed_out": "Nicht angemeldet",
-    "signed_in_as": "Angemeldet als Mandant {{tenant_id}}"
+    "signed_in": "Angemeldet"
   }
 }

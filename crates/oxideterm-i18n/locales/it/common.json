@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Accesso non riuscito",
     "signed_out": "Non connesso",
-    "signed_in_as": "Accesso effettuato come tenant {{tenant_id}}"
+    "signed_in": "Accesso effettuato"
   }
 }

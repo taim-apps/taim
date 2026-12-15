@@ -1551,6 +1551,6 @@
     },
     "sign_in_failed_modal": "Échec de la connexion",
     "signed_out": "Non connecté",
-    "signed_in_as": "Connecté au locataire : tenant {{tenant_id}}"
+    "signed_in": "Connecté"
   }
 }
