@@ -13,6 +13,9 @@ pub(in crate::workspace) fn isolated_workspace_fixture(
     if let Some(fixture_dir) = std::env::var_os(fixture_key) {
         let fixture_dir = std::path::PathBuf::from(fixture_dir);
         assert!(default_settings_path().starts_with(&fixture_dir));
+        // 工作区会起真实的转发运行时与文件监听，后台线程的唤醒不属于测试
+        // 调度器；不放开停车时，用例会随机器负载随机报非确定性错误。
+        cx.executor().allow_parking();
         return Some(fixture_dir);
     }
 

@@ -4221,6 +4221,8 @@ mod terminal_open_tests {
         settings.settings_mut().ssh_config.auto_load_hosts = false;
         settings.settings_mut().onboarding_completed = true;
         settings.save().unwrap();
+        // 工作区会起真实的转发运行时与文件监听，后台线程的唤醒不属于测试调度器。
+        cx.executor().allow_parking();
         let (response_tx, _response_rx) = tokio::sync::oneshot::channel();
         let (view, cx) = cx.add_window_view(move |window, cx| {
             let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());

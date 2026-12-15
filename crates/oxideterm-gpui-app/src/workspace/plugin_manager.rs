@@ -4288,6 +4288,8 @@ mod tests {
         settings.settings_mut().ssh_config.auto_load_hosts = false;
         settings.settings_mut().onboarding_completed = true;
         settings.save().unwrap();
+        // 工作区会起真实的转发运行时与文件监听，后台线程的唤醒不属于测试调度器。
+        cx.executor().allow_parking();
         let (shell, cx) = cx.add_window_view(|window, cx| {
             let workspace = cx.new(|cx| WorkspaceApp::new(window, cx, None, None).unwrap());
             WorkspaceWindowShell::new(workspace, window, cx)

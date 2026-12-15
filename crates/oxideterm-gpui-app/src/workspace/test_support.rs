@@ -10,6 +10,10 @@
 
 /// 装上进程期运行时与 HTTP 客户端。
 ///
+/// 必须在测试进程启动时就装好，而不是由各用例自己调用：`WorkspaceApp::new`
+/// 在构造阶段就会发后端请求，忘记调用的用例会在构造窗口时 panic。安装入口
+/// 走 `#[ctor]`，保证任何用例开始前都已完成。
+///
 /// `install_handle` 与 `install_api_client` 都只允许装一次，而同一测试二进制
 /// 里的用例并行跑，所以真正的安装必须只发生一次：这里用 `OnceLock` 记住
 /// 结果，重复调用直接返回。
@@ -29,4 +33,9 @@ pub(in crate::workspace) fn install_test_runtime() {
         process_runtime::install_api_client(&base_config::ApiProfile::for_env(env))
             .expect("测试用的 API 客户端必须能建起来");
     });
+}
+
+#[ctor::ctor(unsafe)]
+fn install_test_runtime_at_process_start() {
+    install_test_runtime();
 }

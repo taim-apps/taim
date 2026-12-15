@@ -2353,10 +2353,26 @@ mod tests {
                 assert_eq!(toast.notice.title, format!("The {name} plugin is not installed. Install it from the plugin marketplace, then retry."));
                 let action = toast.action.as_ref().unwrap();
                 assert_eq!(action.target, NoticeActionTarget::Plugin(id.to_string()));
-                assert_eq!(action.label, "Plugin Marketplace");
+                // 市场入口默认关闭，通知按钮与跳转都落在已安装页的本地安装区。
+                let marketplace_enabled = oxideterm_settings_model::PLUGIN_MARKETPLACE_ENABLED;
+                assert_eq!(
+                    action.label,
+                    if marketplace_enabled {
+                        "Plugin Marketplace"
+                    } else {
+                        "Manage plugin"
+                    }
+                );
                 assert_eq!(action.workspace.upgrade().unwrap().entity_id(), cx.entity().entity_id());
                 workspace.open_required_plugin(id, window, cx);
-                assert_eq!(workspace.plugin_manager_state(cx).active_tab, plugin_manager::NativePluginManagerTab::Marketplace);
+                assert_eq!(
+                    workspace.plugin_manager_state(cx).active_tab,
+                    if marketplace_enabled {
+                        plugin_manager::NativePluginManagerTab::Marketplace
+                    } else {
+                        plugin_manager::NativePluginManagerTab::Installed
+                    }
+                );
                 assert_eq!(workspace.plugin_manager_state(cx).marketplace_search_draft, id);
                 let directory = plugin_host::native_plugins_dir(workspace.settings_store.path()).join(id);
                 fs::create_dir_all(directory.join("bin")).unwrap();
