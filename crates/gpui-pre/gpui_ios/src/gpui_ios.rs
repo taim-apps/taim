@@ -7,6 +7,10 @@
 #[cfg(target_os = "ios")]
 pub mod ios;
 
+// 编辑菜单的放行策略只在 iOS 上被 UIKit 层使用；主机上仅由单元测试使用。
+#[cfg(any(target_os = "ios", test))]
+mod edit_menu;
+
 #[cfg(target_os = "ios")]
 pub use ios::{IosPlatform, current_platform};
 

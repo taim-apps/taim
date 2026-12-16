@@ -12,6 +12,7 @@
 //! The window is backed by a UIWindow containing a UIViewController
 //! whose view hosts a CAMetalLayer.
 
+use accesskit_ios::SubclassingAdapter;
 use super::events::*;
 use super::keyboard::{KeyResponder, Press, PressPhase, Primary};
 use super::keyboard_inset::{
@@ -20,9 +21,10 @@ use super::keyboard_inset::{
 };
 use super::text_input::TextInputView;
 use super::{CallbackSlot, IosDisplay, platform::IosPlatformState};
+use gpui::accesskit::{ActionHandler, ActivationHandler, DeactivationHandler};
 use gpui::{
-    AnyWindowHandle, BackGestureEvent, BackGesturePhase, Bounds, Capslock, Corners, DevicePixels,
-    DispatchEventResult, DisplayId, Edges, GpuSpecs, Modifiers, Pixels, PlatformAtlas,
+    A11yCallbacks, AnyWindowHandle, BackGestureEvent, BackGesturePhase, Bounds, Capslock, Corners,
+    DevicePixels, DispatchEventResult, DisplayId, Edges, GpuSpecs, Modifiers, Pixels, PlatformAtlas,
     PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, TextInputConfiguration, TextInputStateChange,
     TouchEvent, TouchId, TouchPhase, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
@@ -54,8 +56,9 @@ use objc2_ui_kit::{
     UICornerConfiguration, UICornerRadius, UIEvent, UIGestureRecognizer,
     UIGestureRecognizerDelegate, UIPanGestureRecognizer, UIPress, UIPressPhase, UIPressesEvent,
     UIRectCorner, UIRectEdge, UIScreen, UIScreenEdgePanGestureRecognizer, UIScrollTypeMask,
-    UITouch, UITraitCollection, UITraitEnvironment, UIUserInterfaceLayoutDirection,
-    UIUserInterfaceStyle, UIView, UIViewAutoresizing, UIViewController, UIWindow, UIWindowScene,
+    UITextInteraction, UITextInteractionDelegate, UITextInteractionMode, UITouch, UITraitCollection,
+    UITraitEnvironment, UIUserInterfaceLayoutDirection, UIUserInterfaceStyle, UIView,
+    UIViewAutoresizing, UIViewController, UIWindow, UIWindowScene,
 };
 use parking_lot::Mutex;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, UiKitDisplayHandle, UiKitWindowHandle};
@@ -68,6 +71,32 @@ use std::{
 };
 
 const KEYBOARD_DISMISS_DISTANCE: Pixels = px(24.);
+
+/// 把 gpui 的无障碍回调转成 accesskit_ios 需要的 handler trait 实现。
+/// 回调由 gpui 提供且带 `Send`，而 UIKit 适配器只在主线程调用它们，因此这里直接转发。
+struct A11yActivationHandler(Box<dyn Fn() -> Option<gpui::accesskit::TreeUpdate> + Send>);
+
+impl ActivationHandler for A11yActivationHandler {
+    fn request_initial_tree(&mut self) -> Option<gpui::accesskit::TreeUpdate> {
+        (self.0)()
+    }
+}
+
+struct A11yActionHandler(Box<dyn Fn(gpui::accesskit::ActionRequest) + Send>);
+
+impl ActionHandler for A11yActionHandler {
+    fn do_action(&mut self, request: gpui::accesskit::ActionRequest) {
+        (self.0)(request)
+    }
+}
+
+struct A11yDeactivationHandler(Box<dyn Fn() + Send>);
+
+impl DeactivationHandler for A11yDeactivationHandler {
+    fn deactivate_accessibility(&mut self) {
+        (self.0)()
+    }
+}
 
 #[derive(Clone, Copy)]
 struct KeyboardDismissTouch {
@@ -276,6 +305,47 @@ define_class!(
                 .unwrap_or(false)
         }
     }
+
+    unsafe impl UITextInteractionDelegate for MetalView {
+        // 只有焦点元素既接受文本输入、触点又落在它的边界内，系统才应启动选择交互。
+        #[unsafe(method(interactionShouldBegin:atPoint:))]
+        fn interaction_should_begin_at_point(
+            &self,
+            _interaction: &UITextInteraction,
+            location: CGPoint,
+        ) -> bool {
+            let point = gpui::point(px(location.x as f32), px(location.y as f32));
+            let state = self
+                .ivars()
+                .with_window(|window| {
+                    window.with_input_handler(|handler| {
+                        (
+                            handler.query_accepts_focused_text_input(),
+                            handler.element_bounds(),
+                        )
+                    })
+                })
+                .flatten();
+            let (focused, bounds) = state.unwrap_or((false, None));
+            focused && bounds.is_some_and(|bounds| bounds.contains(&point))
+        }
+
+        // 交互开始时让软键盘与现有 reconcileTextInput 的状态保持一致。
+        #[unsafe(method(interactionWillBegin:))]
+        fn interaction_will_begin(&self, _interaction: &UITextInteraction) {
+            let accepts_input = self
+                .ivars()
+                .with_window(|window| {
+                    window
+                        .with_input_handler(|handler| handler.query_accepts_focused_text_input())
+                })
+                .flatten()
+                .unwrap_or(false);
+            if accepts_input {
+                self.ivars().with_window(IosWindowState::show_keyboard);
+            }
+        }
+    }
 );
 
 impl MetalView {
@@ -317,6 +387,9 @@ pub(crate) struct IosWindowState {
     view: Retained<MetalView>,
     /// The hidden text input view for keyboard input
     text_input_view: Retained<TextInputView>,
+    /// 挂在金属视图上的系统文本交互（长按 / 双击选择与编辑菜单），
+    /// 由它把菜单动作转发到隐藏的文本输入视图。
+    text_interaction: Retained<UITextInteraction>,
     /// Current bounds in pixels
     bounds: Cell<Bounds<Pixels>>,
     /// Scale factor
@@ -327,6 +400,8 @@ pub(crate) struct IosWindowState {
     force_next_frame: Cell<bool>,
     /// Callback for input events
     input_callback: CallbackSlot<Box<dyn FnMut(PlatformInput) -> DispatchEventResult>>,
+    /// UIKit 无障碍适配器。只在 a11y_init 之后存在；屏幕阅读器未激活时它保留但不产生事件。
+    a11y_adapter: RefCell<Option<SubclassingAdapter>>,
     /// Callback for active status changes
     active_status_callback: CallbackSlot<Box<dyn FnMut(bool)>>,
     visibility: Cell<WindowVisibility>,
@@ -493,6 +568,15 @@ impl IosWindow {
         text_input_view.setUserInteractionEnabled(true);
         view.addSubview(&text_input_view);
 
+        // 系统选择与编辑菜单只对“被交互绑定”的文本输入生效。绑定已有的隐藏视图，
+        // 不新建第二个响应者，否则菜单动作会落到错误的对象上。
+        let text_interaction =
+            UITextInteraction::textInteractionForMode(UITextInteractionMode::Editable, main_thread);
+        // SAFETY: TextInputView 实现了完整的 UITextInput 协议。
+        unsafe { text_interaction.setTextInput(Some(text_input_view.as_super().as_super())) };
+        text_interaction.setDelegate(Some(ProtocolObject::from_ref(&*view)));
+        view.addInteraction(ProtocolObject::from_ref(&*text_interaction));
+
         let keyboard_animation_view = UIView::new(main_thread);
         keyboard_animation_view.setHidden(true);
         view.addSubview(&keyboard_animation_view);
@@ -506,12 +590,14 @@ impl IosWindow {
             view_controller,
             view,
             text_input_view,
+            text_interaction,
             bounds: Cell::new(screen_bounds),
             scale_factor: Cell::new(scale_factor),
             input_handler: CallbackSlot::default(),
             request_frame_callback: CallbackSlot::default(),
             force_next_frame: Cell::new(true),
             input_callback: CallbackSlot::default(),
+            a11y_adapter: RefCell::default(),
             active_status_callback: CallbackSlot::default(),
             visibility: Cell::new(WindowVisibility::Visible),
             visibility_callback: CallbackSlot::default(),
@@ -1148,6 +1234,12 @@ impl Drop for IosWindow {
 
         *self.view_controller.ivars().0.borrow_mut() = Weak::new();
         *self.view.ivars().0.borrow_mut() = Weak::new();
+        // 拆除顺序不可颠倒：interaction 仍持有 delegate 或 textInput 时释放它们会造成悬垂引用。
+        self.view
+            .removeInteraction(ProtocolObject::from_ref(&*self.text_interaction));
+        self.text_interaction.setDelegate(None);
+        // SAFETY: 释放此前设置的 textInput。
+        unsafe { self.text_interaction.setTextInput(None) };
         self.text_input_view.set_window(Weak::new());
         self.text_input_view.removeFromSuperview();
     }
@@ -1381,6 +1473,44 @@ impl PlatformWindow for IosWindow {
 
     fn set_text_input_configuration(&mut self, configuration: TextInputConfiguration) {
         self.text_input_view.set_configuration(&configuration);
+    }
+
+    fn a11y_init(&self, callbacks: A11yCallbacks) {
+        // accesskit_ios 通过关联对象在视图上安装动态子类，重复安装会 panic。
+        // 先释放旧适配器（它的 Drop 会还原原类并清掉关联对象），再安装新的；
+        // 释放放在借用之外，避免适配器的 Drop 运行时仍持有 RefCell 借用。
+        let previous = self.a11y_adapter.borrow_mut().take();
+        drop(previous);
+        let adapter = unsafe {
+            SubclassingAdapter::for_window(
+                Retained::<UIWindow>::as_ptr(&self.window)
+                    .cast_mut()
+                    .cast::<c_void>(),
+                A11yActivationHandler(callbacks.activation),
+                A11yActionHandler(callbacks.action),
+                A11yDeactivationHandler(callbacks.deactivation),
+            )
+        };
+        self.a11y_adapter.borrow_mut().replace(adapter);
+    }
+
+    fn a11y_tree_update(&self, tree_update: gpui::accesskit::TreeUpdate) {
+        update_a11y_adapter(self.a11y_adapter.borrow().as_ref(), tree_update);
+    }
+
+    fn a11y_update_window_bounds(&self) {
+        // 适配器的节点边界来自树更新本身，UIKit 里没有单独的窗口边界入口。
+    }
+}
+
+/// 把树更新交给已安装的适配器，并在需要时 raise 排队的事件。
+///
+/// 适配器是否存在由 `a11y_init` 决定；屏幕阅读器是否激活由 `update_if_active` 自己判断，
+/// 这里不再包第二层状态判断。没有适配器时什么也不做，也不 panic。
+fn update_a11y_adapter(adapter: Option<&SubclassingAdapter>, tree_update: gpui::accesskit::TreeUpdate) {
+    let events = adapter.and_then(|adapter| adapter.update_if_active(|| tree_update));
+    if let Some(events) = events {
+        events.raise();
     }
 }
 

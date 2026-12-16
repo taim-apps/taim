@@ -1,10 +1,11 @@
 use super::window::{IosWindowState, WindowReference};
+use crate::edit_menu::{EditAction, EditActionFacts, edit_action_available};
 use gpui::{
     Autocapitalize, PlatformInputHandler, TextInputAction, TextInputConfiguration,
     TextInputStateChange, px,
 };
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{AnyObject, ProtocolObject};
+use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
@@ -153,6 +154,91 @@ define_class!(
                 self.ivars().keyboard_eligible.set(false);
             }
             resigned
+        }
+
+        // 系统编辑菜单先问响应者能做哪些动作。只接管选择、复制、剪切、粘贴四个，
+        // 其余（如翻译、查找）仍由 UIKit 自己的实现决定。
+        #[unsafe(method(canPerformAction:withSender:))]
+        unsafe fn can_perform_action(&self, action: Sel, sender: Option<&AnyObject>) -> bool {
+            let Some(edit_action) = edit_action_from_selector(action) else {
+                // SAFETY: UIResponder 自己的 canPerformAction:withSender:。
+                return unsafe {
+                    msg_send![super(self), canPerformAction: action, withSender: sender]
+                };
+            };
+            // 剪贴板只在菜单询问粘贴时才需要访问。
+            let pasteboard_has_strings = edit_action == EditAction::Paste && pasteboard_has_strings();
+            self.with_handler(|handler| {
+                edit_action_available(
+                    edit_action,
+                    &edit_action_facts(handler, pasteboard_has_strings),
+                )
+            })
+            .unwrap_or(false)
+        }
+
+        #[unsafe(method(selectAll:))]
+        fn select_all(&self, _sender: Option<&AnyObject>) {
+            let mut changed = false;
+            self.edit(|handler| {
+                if let Some(range) = document_range(handler)
+                    && handler
+                        .selected_text_range(false)
+                        .is_none_or(|selection| selection.range != range)
+                {
+                    handler.set_selected_text_range(range);
+                    changed = true;
+                }
+            });
+            if changed {
+                self.notify_edit_menu_change(false);
+            }
+        }
+
+        #[unsafe(method(copy:))]
+        fn copy(&self, _sender: Option<&AnyObject>) {
+            let selected = self
+                .with_handler(|handler| {
+                    handler
+                        .query_accepts_focused_text_input()
+                        .then(|| selected_text(handler))
+                        .flatten()
+                })
+                .flatten();
+            if let Some((_, text)) = selected {
+                write_pasteboard(&text);
+            }
+        }
+
+        #[unsafe(method(cut:))]
+        fn cut(&self, _sender: Option<&AnyObject>) {
+            let mut changed = false;
+            self.edit(|handler| {
+                if let Some((range, text)) = selected_text(handler) {
+                    write_pasteboard(&text);
+                    handler.replace_text_in_range(Some(range), "");
+                    changed = true;
+                }
+            });
+            if changed {
+                self.notify_edit_menu_change(true);
+            }
+        }
+
+        #[unsafe(method(paste:))]
+        fn paste(&self, _sender: Option<&AnyObject>) {
+            let mut changed = false;
+            self.edit(|handler| {
+                // 只在确实能写入时才读剪贴板：不可编辑时不该触碰系统剪贴板状态。
+                let Some(text) = pasteboard_string() else {
+                    return;
+                };
+                handler.replace_text_in_range(None, &text);
+                changed = true;
+            });
+            if changed {
+                self.notify_edit_menu_change(true);
+            }
         }
 
         #[unsafe(method(reconcileTextInput))]
@@ -554,6 +640,15 @@ impl TextInputView {
         self.with_handler(document_range).flatten()
     }
 
+    /// 菜单动作改了 GPUI 文档后，通知 UIKit 重算选择与菜单项。
+    fn notify_edit_menu_change(&self, content_changed: bool) {
+        self.ivars().selection_changed.set(true);
+        if content_changed {
+            self.ivars().content_changed.set(true);
+        }
+        self.refresh_keyboard();
+    }
+
     fn bounds(&self, range: Range<usize>) -> Option<CGRect> {
         self.with_handler(|handler| {
             if !allowed_range(handler, &range) {
@@ -712,6 +807,78 @@ fn composed_character_range(text: &NSString, offset: usize) -> Option<Range<usiz
 fn checked_offset(position: usize, offset: isize, document_length: usize) -> Option<usize> {
     let position = position.checked_add_signed(offset)?;
     (position <= document_length).then_some(position)
+}
+
+/// 系统编辑菜单里由 GPUI 接管的四个动作在 UIKit 侧的映射。
+///
+/// 放行条件本身在 `edit_menu.rs`，那里不依赖 UIKit，可以在主机上测试。
+fn edit_action_from_selector(selector: Sel) -> Option<EditAction> {
+    // Sel 只实现相等比较，不能作为 match 模式，所以按顺序比较。
+    if selector == sel!(selectAll:) {
+        Some(EditAction::SelectAll)
+    } else if selector == sel!(copy:) {
+        Some(EditAction::Copy)
+    } else if selector == sel!(cut:) {
+        Some(EditAction::Cut)
+    } else if selector == sel!(paste:) {
+        Some(EditAction::Paste)
+    } else {
+        None
+    }
+}
+
+/// 从当前 handler 读取放行条件所需的事实。
+fn edit_action_facts(
+    handler: &mut PlatformInputHandler,
+    pasteboard_has_strings: bool,
+) -> EditActionFacts {
+    let accepts_text_input = handler.query_accepts_focused_text_input();
+    let document = document_range(handler);
+    let selection = handler
+        .selected_text_range(false)
+        .map(|selection| selection.range);
+    let can_edit = selection
+        .as_ref()
+        .is_some_and(|selection| allowed_range(handler, selection))
+        && handler
+            .marked_text_range()
+            .is_none_or(|range| allowed_range(handler, &range));
+    EditActionFacts {
+        accepts_text_input,
+        document,
+        selection,
+        can_edit,
+        pasteboard_has_strings,
+    }
+}
+
+fn pasteboard_has_strings() -> bool {
+    // SAFETY: UIPasteboard 的通用剪贴板，只在主线程访问。
+    unsafe { UIPasteboard::generalPasteboard().hasStrings() }
+}
+
+fn pasteboard_string() -> Option<String> {
+    // SAFETY: 同上；返回的 NSString 是拷贝。
+    unsafe { UIPasteboard::generalPasteboard().string() }.map(|text| text.to_string())
+}
+
+fn write_pasteboard(text: &str) {
+    // SAFETY: 同上。
+    unsafe { UIPasteboard::generalPasteboard().setString(Some(&NSString::from_str(text))) };
+}
+
+/// 非空选中及其文本。
+fn selected_text(handler: &mut PlatformInputHandler) -> Option<(Range<usize>, String)> {
+    let range = handler.selected_text_range(false)?.range;
+    if range.is_empty() || !allowed_range(handler, &range) {
+        return None;
+    }
+    let mut adjusted = None;
+    let text = handler.text_for_range(range.clone(), &mut adjusted)?;
+    if adjusted.is_some_and(|adjusted| adjusted != range) {
+        return None;
+    }
+    Some((range, text))
 }
 
 #[cfg(test)]
