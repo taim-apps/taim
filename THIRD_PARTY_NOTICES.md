@@ -384,7 +384,7 @@ This section is a review prompt for binary distribution; it does not replace leg
 | gpui-pre-collections | 0.3.12 | Apache-2.0 | https://crates.io/crates/gpui-pre-collections |
 | gpui-pre-derive-refineable | 0.3.12 | Apache-2.0 | https://crates.io/crates/gpui-pre-derive-refineable |
 | gpui-pre-http-client | 0.3.12 | Apache-2.0 | https://crates.io/crates/gpui-pre-http-client |
-| gpui-pre-ios | 0.3.12 | Apache-2.0 | https://crates.io/crates/gpui-pre-ios |
+| gpui-pre-ios | 0.3.12 | Apache-2.0 | vendored in repository |
 | gpui-pre-linux | 0.3.12 | Apache-2.0 | vendored in repository |
 | gpui-pre-macos | 0.3.12 | Apache-2.0 | vendored in repository |
 | gpui-pre-macros | 0.3.12 | Apache-2.0 | https://crates.io/crates/gpui-pre-macros |

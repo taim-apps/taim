@@ -113,6 +113,7 @@ members = [
   "crates/taim-pay",
   "crates/gpui-pre/gpui",
   "crates/gpui-pre/gpui_apple",
+  "crates/gpui-pre/gpui_ios",
   "crates/gpui-pre/gpui_linux",
   "crates/gpui-pre/gpui_macos",
   "crates/gpui-pre/gpui_web",
@@ -131,6 +132,7 @@ zed-xim = { path = "crates/gpui-pre/zed-xim" }
 alacritty_terminal = { path = "crates/alacritty-terminal" }
 gpui-pre = { path = "crates/gpui-pre/gpui" }
 gpui-pre-apple = { path = "crates/gpui-pre/gpui_apple" }
+gpui-pre-ios = { path = "crates/gpui-pre/gpui_ios" }
 gpui-pre-macos = { path = "crates/gpui-pre/gpui_macos" }
 gpui-pre-windows = { path = "crates/gpui-pre/gpui_windows" }
 gpui-pre-linux = { path = "crates/gpui-pre/gpui_linux" }

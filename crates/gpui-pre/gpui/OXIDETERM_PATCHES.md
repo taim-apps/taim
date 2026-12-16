@@ -1,7 +1,7 @@
 # OxideTerm GPUI Vendor Ledger
 
 OxideTerm uses Longbridge's crates.io `gpui-pre` 0.3.12 publication, the version
-pinned by GPUI Kit v0.9.1. The seven locally patched packages retain
+pinned by GPUI Kit v0.9.1. The eight locally patched packages retain
 OxideTerm framework changes and selected capabilities inherited from GPUI-CE.
 This is not an unmodified Zed tree.
 
@@ -24,12 +24,13 @@ samples with that graph.
 
 ## Local Patch Boundary
 
-Seven published GPUI packages are patched to local workspace members:
+Eight published GPUI packages are patched to local workspace members:
 
 | Published package | Local directory |
 | --- | --- |
 | `gpui-pre` | `crates/gpui-pre/gpui` |
 | `gpui-pre-apple` | `crates/gpui-pre/gpui_apple` |
+| `gpui-pre-ios` | `crates/gpui-pre/gpui_ios` |
 | `gpui-pre-macos` | `crates/gpui-pre/gpui_macos` |
 | `gpui-pre-windows` | `crates/gpui-pre/gpui_windows` |
 | `gpui-pre-linux` | `crates/gpui-pre/gpui_linux` |
@@ -37,7 +38,7 @@ Seven published GPUI packages are patched to local workspace members:
 | `gpui-pre-web` | `crates/gpui-pre/gpui_web` |
 
 The root `[patch.crates-io]` mapping makes the product and registry platform
-packages use the same seven patched packages. Other gpui-pre dependencies are
+packages use the same eight patched packages. Other gpui-pre dependencies are
 resolved from crates.io, including utility, collection, macro, scheduling,
 platform, and metrics packages. Their registry checksums are enforced by Cargo.
 The old 18-directory CE closure is not the new dependency boundary.
@@ -753,6 +754,22 @@ gpui-pre API and the full workspace builds without it.
 - `src/platform.rs` maps `CursorStyle::None` to CSS `"none"`;
 - `Cargo.toml` activates `parking_lot/nightly` under the `multithreaded` feature rather than unconditionally on `wasm`, so single-threaded `--no-default-features` WASM builds compile on stable Rust while `multithreaded` preserves upstream's behavior.
 
+### iOS platform (`gpui_ios`) input and keyboard
+
+`crates/gpui-pre/gpui_ios` vendors the upstream `gpui-pre-ios` 0.3.12 backend and adds the iPadOS input capabilities that upstream still lacks. The source is Parallax's patch series, applied in order; each patch is Apache-2.0 GPUI-derived code from `https://github.com/xuckless/parallax` and must keep its attribution when refreshed.
+
+| Patch | Adds |
+| --- | --- |
+| `0031-ios-hardware-keyboard` | UIKit `pressesBegan:`/`Changed:`/`Ended:`/`Cancelled:` → GPUI `KeyDown`/`KeyUp`/`ModifiersChanged`, `UIKeyCommand` shortcuts, Caps Lock state, key repeat |
+| `0032-ios-keyboard-inset` | Animated docked-keyboard inset and the spring animation it runs on |
+| `0033-ios-keyboard-layout-change` | `UITextInputCurrentInputModeDidChangeNotification` → `Platform::on_keyboard_layout_change` |
+
+Why these belong in the vendored crate rather than a product crate: the view controller and platform observers are private to `gpui_ios`, so neither an extension trait nor a downstream crate can install them. `0031` also keeps a key from being delivered twice: a press GPUI does not bind still reaches UIKit's text system, and a press GPUI handles never reaches it. A key's up and cancel follow its down to the same consumer.
+
+Deliberately not carried over yet: Parallax's `0036-ios-edit-actions`, `0037-ios-text-content-type`, and `0038-ios-text-interaction`, plus quiet-md's `0040 ios-key-events` and `0041 ios-scene-window`. Add them only with the corresponding product need.
+
+Validation gate: `cargo check -p gpui-pre-ios --target aarch64-apple-ios-sim --features runtime_shaders` with `SDKROOT` set to the iPhoneSimulator SDK. The `runtime_shaders` feature avoids requiring the Metal Toolchain component. The upstream examples and the `text_input` integration test target do not compile in this workspace because their dev-dependencies are not declared; that is upstream state, not a consequence of these patches.
+
 ## Product-Owned Remote Desktop Integration
 
 Remote desktop behavior belongs to OxideTerm product crates and must not be
@@ -781,9 +798,9 @@ framebuffer uses `DynamicTexture`.
 
 Refresh only in an isolated migration branch or worktree.
 
-1. Select the gpui-pre publication version and obtain the seven pristine registry
+1. Select the gpui-pre publication version and obtain the eight pristine registry
    archives. Verify their registry checksums and Zed metadata before importing.
-2. Update only the seven recorded local patch directories. Keep other package
+2. Update only the eight recorded local patch directories. Keep other package
    dependencies registry-resolved; do not import unrelated application crates,
    examples, font assets, Blade code, or an assumed fixed dependency closure.
 3. Reconcile each local patch above with the candidate source and preserve
@@ -809,7 +826,7 @@ python3 scripts/quality/verify_gpui_vendor.py
 python3 scripts/quality/verify_gpui_vendor.py --registry-archives /path/to/pristine-archives
 ```
 
-The archive directory contains `<package-name>.crate` files for the six listed
+The archive directory contains `<package-name>.crate` files for the eight listed
 packages. The optional `--gpui-ce-checkout` argument verifies the retained
 historical root and Apache licenses against the recorded CE commit.
 

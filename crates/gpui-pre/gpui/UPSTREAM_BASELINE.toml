@@ -58,6 +58,13 @@ zed_version = "0.1.0"
 registry_checksum = "54bab418d0b7c027af9495f278619b46887362b3bd6446e246c87c5b0fa167df"
 
 [[crates]]
+name = "gpui-pre-ios"
+local_path = "crates/gpui-pre/gpui_ios"
+zed_crate = "gpui_ios"
+zed_version = "0.1.0"
+registry_checksum = "10656f6db4bbedb60bd7fcbb8a70f7c7eeee45bc4582fb8933ca807d2ddf52ad"
+
+[[crates]]
 name = "gpui-pre-wgpu"
 local_path = "crates/gpui-pre/gpui_wgpu"
 zed_crate = "gpui_wgpu"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Taim's seven local gpui-pre patches and their source licenses."""
+"""Verify Taim's local gpui-pre patches and their source licenses."""
 
 from __future__ import annotations
 
@@ -79,8 +79,8 @@ def main() -> None:
     crates = baseline["crates"]
     names = {entry["name"] for entry in crates}
     paths = {entry["local_path"] for entry in crates}
-    if len(crates) != 7 or len(names) != 7 or len(paths) != 7:
-        raise RuntimeError("baseline must describe seven distinct local GPUI patch packages")
+    if len(crates) != 8 or len(names) != 8 or len(paths) != 8:
+        raise RuntimeError("baseline must describe eight distinct local GPUI patch packages")
     workspace = load_toml(ROOT_DIR / "Cargo.toml")
     missing = paths - set(workspace["workspace"]["members"])
     if missing:
@@ -92,7 +92,7 @@ def main() -> None:
     }
     expected_patches = {entry["name"]: {"path": entry["local_path"]} for entry in crates}
     if patches != expected_patches:
-        raise RuntimeError("root crates.io patches differ from the seven recorded GPUI paths")
+        raise RuntimeError("root crates.io patches differ from the recorded GPUI paths")
 
     canonical_license = CANONICAL_LICENSE.read_bytes()
     ROOT_UPSTREAM_LICENSE.read_bytes()
@@ -145,7 +145,7 @@ def main() -> None:
         ):
             raise RuntimeError("retained GPUI-CE root license differs from historical source")
     print(
-        f"verified seven gpui-pre {baseline['gpui_pre_version']} local patches "
+        f"verified eight gpui-pre {baseline['gpui_pre_version']} local patches "
         f"with Zed source metadata {baseline['zed_commit']}"
     )
 

@@ -30,6 +30,7 @@ VENDORED_WORKSPACE_PACKAGES = {
     "alacritty_terminal",
     "gpui-pre",
     "gpui-pre-apple",
+    "gpui-pre-ios",
     "gpui-pre-linux",
     "gpui-pre-macos",
     "gpui-pre-wgpu",
