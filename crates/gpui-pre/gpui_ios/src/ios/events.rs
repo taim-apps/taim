@@ -1,14 +1,18 @@
+// Ported from itsbalamurali/gpui-mobile src/ios/window.rs (`step_pinch_delta`) @ gpui-mobile 0.1.0.
+// Copyright Balamurali Pandranki. GPL-3.0-or-later OR AGPL-3.0-or-later OR Apache-2.0, see
+// https://github.com/itsbalamurali/gpui-mobile.
 //! Conversion from UIKit events to GPUI input events.
 
 use gpui::{
-    BackGestureEvent, BackGesturePhase, Modifiers, Pixels, Point, ScrollDelta, ScrollEvent,
-    ScrollSource, TouchId, TouchPhase, px,
+    BackGestureEvent, BackGesturePhase, Modifiers, PinchEvent, Pixels, Point, ScrollDelta,
+    ScrollEvent, ScrollSource, TouchId, TouchPhase, px,
 };
 use objc2_core_foundation::CGPoint;
 use objc2_ui_kit::{
-    UIGestureRecognizerState, UIKeyModifierFlags, UIPanGestureRecognizer, UIRectEdge,
-    UIScreenEdgePanGestureRecognizer, UITouch, UITouchPhase, UIView,
+    UIGestureRecognizerState, UIKeyModifierFlags, UIPanGestureRecognizer, UIPinchGestureRecognizer,
+    UIRectEdge, UIScreenEdgePanGestureRecognizer, UITouch, UITouchPhase, UIView,
 };
+use std::cell::Cell;
 
 /// A release faster than this, in points per second toward going back, commits
 /// a back gesture regardless of how far it travelled.
@@ -109,6 +113,53 @@ pub fn scroll_event(recognizer: &UIPanGestureRecognizer, view: &UIView) -> Optio
     })
 }
 
+/// Converts one step of a two-finger pinch into GPUI's incremental delta.
+///
+/// UIKit's `scale` is cumulative from the gesture's start, while GPUI's
+/// [`PinchEvent::delta`] is the change since the previous event (positive when
+/// zooming in). `scale` therefore holds the recognizer's current scale on entry
+/// and is reset to `1.0` on every read, so a caller writing it back keeps each
+/// event independent of the ones before it. Returns `None` when the scale is
+/// unusable (non-finite or not positive), which UIKit can briefly report while
+/// the fingers settle.
+pub fn step_pinch_delta(phase: TouchPhase, scale: &Cell<f64>) -> Option<f32> {
+    let scale = scale.replace(1.0);
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    match phase {
+        // 手势刚开始（以及结束时）没有位移；结束态也返回 0，让消费者只做收尾。
+        TouchPhase::Started | TouchPhase::Ended | TouchPhase::Cancelled => Some(0.0),
+        TouchPhase::Moved => Some((scale - 1.0) as f32),
+    }
+}
+
+/// Converts one step of a two-finger pinch gesture.
+///
+/// Returns `None` for states that carry no pinch.
+pub fn pinch_event(recognizer: &UIPinchGestureRecognizer, view: &UIView) -> Option<PinchEvent> {
+    let phase = match recognizer.state() {
+        UIGestureRecognizerState::Began => TouchPhase::Started,
+        UIGestureRecognizerState::Changed => TouchPhase::Moved,
+        UIGestureRecognizerState::Ended => TouchPhase::Ended,
+        UIGestureRecognizerState::Cancelled | UIGestureRecognizerState::Failed => {
+            TouchPhase::Cancelled
+        }
+        _ => return None,
+    };
+    // 识别器的 scale 是累计值：先读进 Cell 交给换算函数，再把它重置后的 1.0 写回识别器。
+    let scale = Cell::new(recognizer.scale());
+    let delta = step_pinch_delta(phase, &scale);
+    recognizer.setScale(scale.get());
+    let location = recognizer.locationInView(Some(view));
+    Some(PinchEvent {
+        position: Point::new(px(location.x as f32), px(location.y as f32)),
+        delta: delta?,
+        modifiers: modifiers(recognizer.modifierFlags()),
+        phase,
+    })
+}
+
 fn modifiers(flags: UIKeyModifierFlags) -> Modifiers {
     Modifiers {
         control: flags.contains(UIKeyModifierFlags::Control),
@@ -125,4 +176,49 @@ pub fn touch_force(touch: &UITouch) -> Option<f32> {
         return None;
     }
     Some((touch.force() / maximum_force).clamp(0.0, 1.0) as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_pinch_delta;
+    use gpui::TouchPhase;
+    use std::cell::Cell;
+
+    #[test]
+    fn step_pinch_delta_reports_growth_as_positive() {
+        let scale = Cell::new(1.5);
+        assert_eq!(step_pinch_delta(TouchPhase::Moved, &scale), Some(0.5));
+    }
+
+    #[test]
+    fn step_pinch_delta_reports_shrink_as_negative() {
+        let scale = Cell::new(0.8);
+        let delta = step_pinch_delta(TouchPhase::Moved, &scale).unwrap();
+        assert!((delta - -0.2).abs() < 1e-6, "delta was {delta}");
+    }
+
+    #[test]
+    fn step_pinch_delta_resets_the_scale_it_read() {
+        let scale = Cell::new(1.5);
+        step_pinch_delta(TouchPhase::Moved, &scale);
+        assert_eq!(scale.get(), 1.0);
+    }
+
+    #[test]
+    fn step_pinch_delta_keeps_consecutive_events_independent() {
+        // 识别器每次都被写回 1.0，所以第二次读到的 scale 只相对上一次读取，
+        // 增量不会把第一次的缩放重复计入。
+        let scale = Cell::new(2.0);
+        assert_eq!(step_pinch_delta(TouchPhase::Moved, &scale), Some(1.0));
+        scale.set(1.25);
+        assert_eq!(step_pinch_delta(TouchPhase::Moved, &scale), Some(0.25));
+    }
+
+    #[test]
+    fn step_pinch_delta_rejects_unusable_scale() {
+        for unusable in [0.0, -1.0, f64::NAN] {
+            let scale = Cell::new(unusable);
+            assert_eq!(step_pinch_delta(TouchPhase::Moved, &scale), None);
+        }
+    }
 }

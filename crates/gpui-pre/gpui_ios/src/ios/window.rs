@@ -54,11 +54,12 @@ use objc2_ui_kit::{
 };
 use objc2_ui_kit::{
     UICornerConfiguration, UICornerRadius, UIEvent, UIGestureRecognizer,
-    UIGestureRecognizerDelegate, UIPanGestureRecognizer, UIPress, UIPressPhase, UIPressesEvent,
-    UIRectCorner, UIRectEdge, UIScreen, UIScreenEdgePanGestureRecognizer, UIScrollTypeMask,
-    UITextInteraction, UITextInteractionDelegate, UITextInteractionMode, UITouch, UITraitCollection,
-    UITraitEnvironment, UIUserInterfaceLayoutDirection, UIUserInterfaceStyle, UIView,
-    UIViewAutoresizing, UIViewController, UIWindow, UIWindowScene,
+    UIGestureRecognizerDelegate, UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress,
+    UIPressPhase, UIPressesEvent, UIRectCorner, UIRectEdge, UIScreen,
+    UIScreenEdgePanGestureRecognizer, UIScrollTypeMask, UITextInteraction, UITextInteractionDelegate,
+    UITextInteractionMode, UITouch, UITraitCollection, UITraitEnvironment,
+    UIUserInterfaceLayoutDirection, UIUserInterfaceStyle, UIView, UIViewAutoresizing,
+    UIViewController, UIWindow, UIWindowScene,
 };
 use parking_lot::Mutex;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, UiKitDisplayHandle, UiKitWindowHandle};
@@ -293,6 +294,12 @@ define_class!(
         fn handle_back_gesture(&self, recognizer: &UIScreenEdgePanGestureRecognizer) {
             self.ivars()
                 .with_window(|window| window.handle_back_gesture(recognizer));
+        }
+
+        #[unsafe(method(handlePinch:))]
+        fn handle_pinch(&self, recognizer: &UIPinchGestureRecognizer) {
+            self.ivars()
+                .with_window(|window| window.handle_pinch(recognizer));
         }
     }
 
@@ -551,6 +558,21 @@ impl IosWindow {
         );
         back_recognizer.setDelegate(Some(ProtocolObject::from_ref(&*view)));
         view.addGestureRecognizer(&back_recognizer);
+
+        // 双指捏合由 UIKit 原生识别，换算成 GPUI 的 Pinch 事件。
+        // 不吞掉触摸：终端视图仍要收到手指的 touches 与滚动。
+        let pinch_target: &AnyObject = &view;
+        // SAFETY: `MetalView` implements `handlePinch:` and owns the recognizer.
+        let pinch_recognizer = unsafe {
+            UIPinchGestureRecognizer::initWithTarget_action(
+                UIPinchGestureRecognizer::alloc(main_thread),
+                Some(pinch_target),
+                Some(sel!(handlePinch:)),
+            )
+        };
+        pinch_recognizer.setCancelsTouchesInView(false);
+        pinch_recognizer.setDelaysTouchesEnded(false);
+        view.addGestureRecognizer(&pinch_recognizer);
 
         let view_controller = ViewController::new(main_thread);
         view_controller.setView(Some(&view));
@@ -987,6 +1009,17 @@ impl IosWindowState {
         }
         self.input_callback
             .with(|callback| callback(PlatformInput::BackGesture(event)));
+    }
+
+    /// Delivers one step of a two-finger pinch gesture.
+    fn handle_pinch(&self, recognizer: &UIPinchGestureRecognizer) {
+        let Some(event) = pinch_event(recognizer, &self.view) else {
+            return;
+        };
+        self.mouse_position.set(event.position);
+        self.modifiers.set(event.modifiers);
+        self.input_callback
+            .with(|callback| callback(PlatformInput::Pinch(event)));
     }
 
     fn handle_keyboard_dismiss_touch(&self, event: &TouchEvent) {
