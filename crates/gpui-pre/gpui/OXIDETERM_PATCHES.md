@@ -84,6 +84,28 @@ category and record any upstream-equivalent replacement explicitly.
   acknowledged, and X11 retains the connection for subsequent valid input.
   Decoder tests and real client commit/preedit dispatch tests cover these paths.
 
+### AccessKit 0.25 dependency set
+
+The vendored platform backends and the iOS adapter must resolve one AccessKit
+core version. `gpui` uses `accesskit` 0.25.2; macOS uses `accesskit_macos`
+0.27.3, Windows `accesskit_windows` 0.35.3, Linux `accesskit_unix` 0.24.2, and
+`gpui_ios` uses `accesskit_ios` 0.3.0. Adapters are compiled against the core
+crate, so a partial bump produces two `accesskit` versions and mismatched
+`Node`/`TreeUpdate` types.
+
+The only source change required by 0.25 is `accesskit::Tree` becoming a
+deprecated alias of `TreeInfo`: `gpui/src/window.rs` and
+`gpui/src/window/a11y.rs` construct `TreeInfo::new` directly. No behavioral
+patch is carried for this bump.
+
+Adapter `Drop` remains the teardown contract: both `accesskit_macos` and
+`accesskit_ios` clear the view's associated object and restore the previous
+class only when the view still has their subclass, because AppKit/UIKit KVO may
+have subclassed it again. `gpui_macos/src/window.rs` keeps dropping its adapter
+with the window to break the adapter/content-view/`MacWindowState` cycle, and
+`gpui_ios/src/ios/window.rs::a11y_init` keeps releasing the previous adapter
+before installing a new one.
+
 ## Renderer Baseline: No Blade
 
 This vendor baseline does not contain the old Blade renderer, Blade shaders, or
