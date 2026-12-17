@@ -61,7 +61,7 @@ async fn fetch_catalog() -> Result<Vec<Entry>, ()> {
     opts.set_referrer_policy(web_sys::ReferrerPolicy::NoReferrer);
     opts.set_redirect(web_sys::RequestRedirect::Error);
     let req =
-        Request::new_with_str_and_init(catalog::OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL, &opts)
+        Request::new_with_str_and_init(catalog::OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL, &opts)
             .map_err(|_| ())?;
     let resp: Response = JsFuture::from(web_sys::window().ok_or(())?.fetch_with_request(&req))
         .await

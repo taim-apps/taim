@@ -128,7 +128,6 @@ fn decode_history(
         return Err("Catalog history identity differs".into());
     }
     registry::validate_native_plugin_registry(&NativePluginRegistryIndex {
-        version: 1,
         plugins: vec![entry.clone()],
     })?;
     let latest = entry
@@ -196,7 +195,6 @@ pub(super) fn summary(entry: &NativePluginRegistryEntry) -> NativePluginRegistry
 
 pub(super) fn summaries(index: &NativePluginRegistryIndex) -> NativePluginRegistryIndex {
     NativePluginRegistryIndex {
-        version: index.version,
         plugins: index.plugins.iter().map(summary).collect(),
     }
 }
@@ -355,8 +353,7 @@ mod tests {
             }
             assert!(decode_history(&invalid, &bytes).is_err(), "{case}");
         }
-        let mut root = NativePluginRegistryIndex {
-            version: 2,
+        let root = NativePluginRegistryIndex {
             plugins: vec![summary],
         };
         registry::validate_native_plugin_registry(&root).unwrap();
@@ -368,8 +365,6 @@ mod tests {
         assert!(registry::validate_native_plugin_registry(&missing_range).is_err());
         validate_history_origins("https://example.com/index.json", &root).unwrap();
         assert!(validate_history_origins("https://other.example/index.json", &root).is_err());
-        root.version = 1;
-        assert!(registry::validate_native_plugin_registry(&root).is_err());
     }
 
     #[test]
@@ -386,7 +381,6 @@ mod tests {
         let hydrated = decode_history(&summary, &bytes).unwrap();
         let mut manifest = crate::tests::minimal_manifest();
         let root = NativePluginRegistryIndex {
-            version: 2,
             plugins: vec![hydrated],
         };
         NativePluginRegistry::cache_official_catalog(&settings, &root).unwrap();
@@ -449,7 +443,6 @@ mod tests {
             NativePluginRegistry::cache_official_catalog(
                 &settings,
                 &NativePluginRegistryIndex {
-                    version: 2,
                     plugins: vec![summary],
                 },
             )

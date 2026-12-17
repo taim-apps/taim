@@ -6,11 +6,9 @@
 use super::*;
 
 /// Official catalog endpoint shipped with Taim builds.
-/// 插件目录由 `AnalyseDeCircuit/oxideterm-plugins` 仓库发布，其仓库名与目录格式
-/// 属于上游发布合同，改名会让客户端取不到目录。
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v1/index.json";
-pub use oxideterm_plugin_manifest::catalog::OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL;
-const NATIVE_PLUGIN_REGISTRY_VERSION: u32 = 1;
+/// 目录由 Taim 自己的 `taim-apps/taim-extensions` 仓库发布，客户端只认这一处，
+/// 不得回退到上游目录。
+pub use oxideterm_plugin_manifest::catalog::OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL;
 // The catalog is metadata, not a package transport. Keep malformed endpoints
 // from allocating package-sized responses on the application runtime.
 pub(crate) use oxideterm_plugin_manifest::catalog::MAX_CATALOG_BYTES as NATIVE_PLUGIN_REGISTRY_MAX_BYTES;
@@ -285,7 +283,7 @@ impl NativePluginRegistry {
     /// The terminal session owns this process and its private pipe.
     pub fn mosh_executable(&self) -> Option<PathBuf> {
         self.plugins.iter().find_map(|plugin| {
-            if plugin.manifest.id != "com.oxideterm.terminal.mosh"
+            if plugin.manifest.id != "com.taim.terminal.mosh"
                 || !native_plugin_state_is_active_like(plugin.state)
                 || native_plugin_requires_permission_review(
                     &plugin.manifest,
@@ -308,7 +306,7 @@ impl NativePluginRegistry {
     /// Only the approved FIDO provider may receive private SSH key handles.
     pub fn security_key_executable(&self) -> Option<PathBuf> {
         self.plugins.iter().find_map(|plugin| {
-            if plugin.manifest.id != "com.oxideterm.auth.fido2"
+            if plugin.manifest.id != "com.taim.auth.fido2"
                 || !native_plugin_state_is_active_like(plugin.state)
                 || native_plugin_requires_permission_review(
                     &plugin.manifest,
@@ -510,9 +508,8 @@ impl NativePluginRegistry {
     }
 
     pub async fn fetch_official_plugin_registry() -> Result<NativePluginRegistryIndex, String> {
-        // Frozen v1 cannot replace newer compatibility corrections when v2 is
-        // unavailable. The workspace keeps its last valid cache on fetch failure.
-        Self::fetch_plugin_registry(OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL).await
+        // The workspace keeps its last valid cache on fetch failure.
+        Self::fetch_plugin_registry(OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL).await
     }
 
     pub fn cache_official_catalog(
@@ -1177,19 +1174,10 @@ fn select_registry_release_for(
 pub(crate) fn validate_native_plugin_registry(
     registry: &NativePluginRegistryIndex,
 ) -> Result<(), String> {
-    if registry.version != NATIVE_PLUGIN_REGISTRY_VERSION && registry.version != 2 {
-        return Err(format!(
-            "Unsupported plugin registry version {}",
-            registry.version
-        ));
-    }
     let mut plugin_ids = std::collections::HashSet::new();
     for entry in &registry.plugins {
         if let Some(language) = &entry.language {
             language.validate()?;
-        }
-        if registry.version == 2 && entry.history.is_none() {
-            return Err("Catalog v2 entries require history references".into());
         }
         if entry.history_pending()
             && entry
@@ -1201,9 +1189,6 @@ pub(crate) fn validate_native_plugin_registry(
             return Err("Catalog summaries must declare engines.taim".into());
         }
         if let Some(history) = &entry.history {
-            if registry.version != 2 {
-                return Err("History references require catalog v2".into());
-            }
             catalog::validate_history_reference(history)?;
         }
         validate_native_plugin_id(&entry.id)
@@ -1389,7 +1374,6 @@ mod release_tests {
             })
         };
         serde_json::from_value(json!({
-            "version": 1,
             "plugins": [{
                 "id": "com.example.history",
                 "name": "History",

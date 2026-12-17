@@ -3157,7 +3157,7 @@ impl ConnectionFormView {
                 if available {
                     self.i18n.t("mosh_plugin.ready")
                 } else {
-                    self.plugin_requirement_message("com.oxideterm.terminal.mosh", "Mosh", cx)
+                    self.plugin_requirement_message("com.taim.terminal.mosh", "Mosh", cx)
                 },
                 if available {
                     self.tokens.ui.success
@@ -3679,7 +3679,7 @@ impl ConnectionFormView {
                             } else {
                                 self.plugin_requirement_message(
                                     &format!(
-                                        "com.oxideterm.remote-desktop.{}",
+                                        "com.taim.remote-desktop.{}",
                                         protocol.provider_id()
                                     ),
                                     &protocol.provider_id().to_uppercase(),

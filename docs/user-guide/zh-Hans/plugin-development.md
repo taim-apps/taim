@@ -263,7 +263,7 @@ readline.createInterface({
 - 运行时界面不是 React，而是通过 `sidebar-panel` 或 `tab` 注册的声明式结构。
 - 需要返回值的宿主调用用出站 `callHostApi` 帧发送；宿主会把结果写回插件的 stdin。
 
-如果需要完整的仓库示例，可参考 [Host Tools Dashboard](https://github.com/AnalyseDeCircuit/oxideterm-plugins/tree/main/plugins/host-tools-dashboard)。它会同时注册标签页和左侧活动栏面板，自动发现活动节点，并运行清单中声明的自定义 Host Tools 监控。
+如果需要完整的仓库示例，可参考 [Host Tools Dashboard](https://github.com/taim-apps/taim-extensions/tree/develop/plugins/host-tools-dashboard)。它会同时注册标签页和左侧活动栏面板，自动发现活动节点，并运行清单中声明的自定义 Host Tools 监控。
 
 ## 运行时通信过程
 
@@ -730,7 +730,7 @@ TypeScript 与 TSX 分别打包为独立插件。
 语言包声明 `runtime.kind: "language"` 和 `contributes.language`，包含 Tree-sitter
 WebAssembly 解析器、高亮查询、各自的 SHA-256 校验值、宿主版本范围及上游许可证。
 它不使用通用 WASI 插件的宿主接口。市场仓库维护
-[固定版本的构建配方与发布流程](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/language-plugins.md)。
+[固定版本的构建配方与发布流程](https://github.com/taim-apps/taim-extensions/blob/develop/docs/language-plugins.md)。
 每种语言在 `plugins/` 下有独立目录、版本和发布资产。
 语言插件自身采用 Apache-2.0，上游许可证单独保留；安装需要严格高于 2.2.0 且包含语言加载能力的主程序。
 
@@ -1150,7 +1150,7 @@ com.example.native-dashboard/
 应用升级和降级后同样生效。不兼容插件保留文件与设置，但停止加载。
 启动激活前会刷新官方目录并缓存，离线时读取缓存；有记录的兼容性纠错优先于包内声明，
 但不会改写安装包。未收录且未声明范围的旧安装包仍允许使用；旧版主应用不会因此自动获得兼容检查。
-目录格式和发布流程见[发布指南](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/PUBLISHING.md)。
+目录格式和发布流程见[发布指南](https://github.com/taim-apps/taim-extensions/blob/develop/docs/PUBLISHING.md)。
 
 如果宿主范围只写了稳定版本，预发行版按主版本号、次版本号和修订号判断。
 例如，`2.3.4-beta.1` 满足 `>2.2.0`，但不满足 `<2.3.4`。

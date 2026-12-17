@@ -1,7 +1,7 @@
 //! Browsing the catalog only reads published summaries; selecting a runnable release belongs to the host.
 use crate::{NativePluginRegistryEntry, NativePluginRegistryIndex};
 
-pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL: &str = "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/main/registry/v2/index.json";
+pub const OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL: &str = "https://raw.githubusercontent.com/taim-apps/taim-extensions/develop/registry/index.json";
 pub const MAX_CATALOG_BYTES: u64 = 2 * 1024 * 1024;
 
 /// Read display metadata without selecting a package or requiring permission to run it.
@@ -11,14 +11,16 @@ pub fn read_summaries(bytes: &[u8]) -> Option<Vec<NativePluginRegistryEntry>> {
     }
     let index: NativePluginRegistryIndex = serde_json::from_slice(bytes).ok()?;
     let mut ids = std::collections::HashSet::new();
-    (index.version == 2
-        && index.plugins.iter().all(|p| {
+    index
+        .plugins
+        .iter()
+        .all(|p| {
             !p.id.trim().is_empty()
                 && !p.name.trim().is_empty()
                 && !p.version.trim().is_empty()
                 && ids.insert(&p.id)
-        }))
-    .then_some(index.plugins)
+        })
+        .then_some(index.plugins)
 }
 
 pub fn sort_entries(
@@ -78,12 +80,12 @@ mod tests {
     #[test]
     fn summary_catalog_browses_without_packages_and_rejects_ambiguous_ids() {
         let summary = serde_json::json!({"id":"org.example.highlight","name":"Highlight","version":"1.4.0","tags":["language"]});
-        let source = |rows| serde_json::json!({"version":2,"plugins": rows}).to_string();
+        let source = |rows| serde_json::json!({"plugins": rows}).to_string();
         let entries = read_summaries(source(vec![&summary]).as_bytes()).unwrap();
         assert_eq!(entries[0].id, "org.example.highlight");
         assert_eq!(entries[0].version, "1.4.0");
         assert!(read_summaries(source(vec![&summary, &summary]).as_bytes()).is_none());
-        assert!(read_summaries(br#"{"version":1,"plugins":[]}"#).is_none());
+        assert!(read_summaries(br#"{}"#).is_none());
     }
 }
 

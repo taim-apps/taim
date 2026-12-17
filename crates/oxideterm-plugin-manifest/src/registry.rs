@@ -140,7 +140,6 @@ pub struct NativePluginRegistryPackage {
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct NativePluginRegistryIndex {
-    pub version: u32,
     pub plugins: Vec<NativePluginRegistryEntry>,
 }
 

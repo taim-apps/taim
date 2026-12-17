@@ -196,14 +196,14 @@ impl AcpAgentPreset {
                 display_name: "Claude Code",
                 command: "",
                 args: &[],
-                plugin_id: Some("com.oxideterm.acp.claude-code"),
+                plugin_id: Some("com.taim.acp.claude-code"),
             },
             Self::Codex => AcpAgentPresetTemplate {
                 base_id: "codex",
                 display_name: "Codex",
                 command: "",
                 args: &[],
-                plugin_id: Some("com.oxideterm.acp.codex"),
+                plugin_id: Some("com.taim.acp.codex"),
             },
             Self::GeminiCli => AcpAgentPresetTemplate {
                 base_id: "gemini-cli",
@@ -701,7 +701,7 @@ pub fn ai_add_acp_plugin_agent(settings: &mut PersistedSettings, plugin_id: &str
         return;
     }
     // Preserve conversation identity when the built-in OpenCode preset becomes a plugin.
-    if plugin_id == "com.oxideterm.acp.opencode" {
+    if plugin_id == "com.taim.acp.opencode" {
         let mut migrated = false;
         for agent in &mut settings.ai.acp_agents {
             if agent.plugin_id.is_none() && agent.command == "opencode" && agent.args == ["acp"] {
@@ -953,7 +953,7 @@ mod tests {
 
         assert_eq!(
             claude.plugin_id.as_deref(),
-            Some("com.oxideterm.acp.claude-code")
+            Some("com.taim.acp.claude-code")
         );
         assert_eq!(claude.command, "");
         assert_eq!(claude.args, Vec::<String>::new());
@@ -961,7 +961,7 @@ mod tests {
 
         let codex = &settings.ai.acp_agents[1];
         assert_eq!(codex.id, "codex");
-        assert_eq!(codex.plugin_id.as_deref(), Some("com.oxideterm.acp.codex"));
+        assert_eq!(codex.plugin_id.as_deref(), Some("com.taim.acp.codex"));
         assert_eq!(codex.command, "");
         assert_eq!(codex.args, Vec::<String>::new());
 
@@ -1030,12 +1030,12 @@ mod tests {
             .capability_policy
             .fs_read_text_file = true;
         settings.ai.active_acp_agent_id = Some("opencode".into());
-        ai_add_acp_plugin_agent(&mut settings, "com.oxideterm.acp.opencode", "OpenCode");
+        ai_add_acp_plugin_agent(&mut settings, "com.taim.acp.opencode", "OpenCode");
         let migrated = &settings.ai.acp_agents[index];
         assert_eq!(migrated.id, "opencode");
         assert_eq!(
             migrated.plugin_id.as_deref(),
-            Some("com.oxideterm.acp.opencode")
+            Some("com.taim.acp.opencode")
         );
         assert_eq!(migrated.command, "");
         assert_eq!(migrated.args, Vec::<String>::new());

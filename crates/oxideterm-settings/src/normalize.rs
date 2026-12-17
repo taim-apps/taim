@@ -294,10 +294,10 @@ fn migrate_acp_agent_presets(settings: &mut Value, warnings: &mut Vec<String>) {
             .then(|| args.strip_prefix(&["--acp-adapter"]))
             .flatten();
         let plugin = match (command, args.as_slice(), bundled_provider) {
-            (_, _, Some(["codex", ..])) | ("codex-acp", [], _) => Some("com.oxideterm.acp.codex"),
+            (_, _, Some(["codex", ..])) | ("codex-acp", [], _) => Some("com.taim.acp.codex"),
             (_, _, Some(["claude-code", ..]))
             | ("npx", ["-y", "@agentclientprotocol/claude-agent-acp"], _) => {
-                Some("com.oxideterm.acp.claude-code")
+                Some("com.taim.acp.claude-code")
             }
             _ => None,
         };
@@ -1516,13 +1516,13 @@ mod tests {
         let agents = sanitized.settings.ai.acp_agents;
         assert_eq!(
             agents[0].plugin_id.as_deref(),
-            Some("com.oxideterm.acp.claude-code")
+            Some("com.taim.acp.claude-code")
         );
         assert_eq!(agents[0].command, "");
         assert_eq!(agents[0].args, Vec::<String>::new());
         assert_eq!(
             agents[1].plugin_id.as_deref(),
-            Some("com.oxideterm.acp.codex")
+            Some("com.taim.acp.codex")
         );
         assert_eq!(agents[1].command, "");
         assert_eq!(agents[1].args, Vec::<String>::new());
@@ -1535,8 +1535,8 @@ mod tests {
     #[test]
     fn bundled_acp_migration_preserves_identity_and_user_overrides() {
         for (provider, plugin_id) in [
-            ("codex", "com.oxideterm.acp.codex"),
-            ("claude-code", "com.oxideterm.acp.claude-code"),
+            ("codex", "com.taim.acp.codex"),
+            ("claude-code", "com.taim.acp.claude-code"),
         ] {
             let result = sanitize_settings_value(json!({"ai": {
                 "activeAcpAgentId": "my-agent",

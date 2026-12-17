@@ -842,7 +842,7 @@ impl WorkspaceApp {
                 checked_hop: None,
                 status: HostKeyStatus::Error {
                     message: self.plugin_requirement_message(
-                        "com.oxideterm.terminal.mosh",
+                        "com.taim.terminal.mosh",
                         "Mosh",
                         cx,
                     ),

@@ -436,10 +436,10 @@ impl PluginWorkspaceEntity {
             || self.release_shutdown_started
             || self
                 .remote_desktop_install_pending
-                .contains("com.oxideterm.terminal.mosh")
+                .contains("com.taim.terminal.mosh")
             || self
                 .remote_desktop_removals
-                .contains("com.oxideterm.terminal.mosh")
+                .contains("com.taim.terminal.mosh")
         {
             None
         } else {
@@ -1370,10 +1370,10 @@ impl PluginWorkspaceEntity {
         if overwrite
             && expected_id
                 .as_deref()
-                .is_none_or(|id| id == "com.oxideterm.terminal.mosh")
+                .is_none_or(|id| id == "com.taim.terminal.mosh")
         {
             self.remote_desktop_install_pending
-                .insert("com.oxideterm.terminal.mosh".into());
+                .insert("com.taim.terminal.mosh".into());
         }
         let delivery_tx = self.manager_delivery_tx.clone();
         let mut audit = plugin_management_audit(
@@ -1605,7 +1605,7 @@ impl PluginWorkspaceEntity {
             .filter(|provider| overwrite && expected_id == provider.id)
             .map(|provider| provider.id)
             .collect();
-        if overwrite && expected_id == "com.oxideterm.terminal.mosh" {
+        if overwrite && expected_id == "com.taim.terminal.mosh" {
             self.remote_desktop_install_pending
                 .insert(expected_id.clone());
         }
@@ -1793,7 +1793,6 @@ impl PluginWorkspaceEntity {
                     let _ = plugin_host::NativePluginRegistry::cache_official_catalog(
                         settings_path,
                         &plugin_host::NativePluginRegistryIndex {
-                            version: self.manager_state.catalog_version,
                             plugins: self.manager_state.marketplace_entries.clone(),
                         },
                     );
@@ -1886,7 +1885,6 @@ impl PluginWorkspaceEntity {
                                 registry.clone(),
                                 &installed,
                             );
-                        self.manager_state.catalog_version = registry.version;
                         self.manager_state.marketplace_entries = registry.plugins;
                         self.sync_language_plugins(cx);
                         self.manager_state.marketplace_load_state =
@@ -3002,7 +3000,6 @@ mod tests {
             "version":"1.0.0", "engines":{"oxideterm":">=2.0.0"}, "packages":history.packages
         })).unwrap()];
         entity.update(cx, |entity, cx| {
-            entity.manager_state.catalog_version = 2;
             entity.manager_state.marketplace_entries = vec![summary.clone()];
             entity.manager_state.history_page_ids = vec![summary.id.clone()];
             entity

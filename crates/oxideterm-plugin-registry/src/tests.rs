@@ -498,7 +498,7 @@ fn language_packages_validate_assets_and_follow_install_update_disable_uninstall
     let directory = unique_temp_dir("language-package");
     let settings = directory.join("settings.json");
     let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/elixir.zip");
-    let id = "com.oxideterm.language.elixir";
+    let id = "com.taim.language.elixir";
     NativePluginRegistry::install_managed_plugin_package(&settings, id, None, package, false)
         .unwrap();
     let mut registry = NativePluginRegistry::discover(&settings);
@@ -593,7 +593,7 @@ fn language_icon_assets_are_validated_on_install_and_verified_on_load() {
     let directory = unique_temp_dir("language-icon-assets");
     let settings = directory.join("settings.json");
     let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/elixir.zip");
-    let id = "com.oxideterm.language.elixir";
+    let id = "com.taim.language.elixir";
     let dark_svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><circle cx=\"8\" cy=\"8\" r=\"6\"/></svg>".to_vec();
     let light_svg = b"<?xml version=\"1.0\"?><!-- light --><svg viewBox=\"0 0 16 16\"><rect width=\"12\" height=\"12\"/></svg>".to_vec();
     let dark_sha = install::native_plugin_sha256_hex(&dark_svg);
@@ -806,7 +806,7 @@ fn embedded_language_assets_are_verified_before_replacing_a_package() {
     let directory = unique_temp_dir("embedded-language-assets");
     let settings = directory.join("settings.json");
     let package = include_bytes!("../../oxideterm-editor-syntax/tests/fixtures/vue.zip");
-    let id = "com.oxideterm.language.vue";
+    let id = "com.taim.language.vue";
     NativePluginRegistry::install_managed_plugin_package(&settings, id, None, package, false)
         .unwrap();
     for unsafe_path in [false, true] {
@@ -901,7 +901,7 @@ fn cached_catalog_corrections_apply_on_offline_restart_and_install() {
         "checksum": native_plugin_sha256_hex(&package), "size": package.len()
     });
     let mut catalog: NativePluginRegistryIndex = serde_json::from_value(serde_json::json!({
-        "version": 1, "plugins": [{
+        "plugins": [{
             "id": "com.example.demo", "name": "Demo", "version": "1.0.0",
             "packages": [package_record],
             "releases": [{
@@ -987,7 +987,6 @@ fn cached_catalog_tags_are_available_offline_and_follow_catalog_updates() {
     fs::create_dir_all(&directory).unwrap();
     let settings = directory.join("settings.json");
     let mut catalog: NativePluginRegistryIndex = serde_json::from_value(serde_json::json!({
-        "version": 1,
         "plugins": [{"id": "com.example.demo", "name": "Demo", "version": "1.0.0", "tags": ["preview", "future-tag"]}]
     })).unwrap();
     NativePluginRegistry::cache_official_catalog(&settings, &catalog).unwrap();
@@ -1010,9 +1009,8 @@ fn cached_catalog_tags_are_available_offline_and_follow_catalog_updates() {
 #[test]
 fn official_catalog_published_engine_key_resolves_host_range() {
     let catalog: NativePluginRegistryIndex = serde_json::from_value(serde_json::json!({
-        "version": 2,
         "plugins": [{
-            "id": "com.oxideterm.examples.host-tools-dashboard",
+            "id": "com.taim.examples.host-tools-dashboard",
             "name": "Workspace Dashboard",
             "version": "0.4.2",
             "engines": {"oxideterm": ">2.2.0"},
@@ -1036,22 +1034,15 @@ fn official_catalog_published_engine_key_resolves_host_range() {
     crate::registry::validate_native_plugin_registry(&catalog).unwrap();
 }
 
-/// 目录仓库名属于上游发布合同，改名后客户端会取不到目录。
+/// 目录仓库名属于发布合同，改名后客户端会取不到目录。
 #[test]
-fn official_catalog_endpoints_point_at_the_published_repository() {
-    for url in [
-        OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL,
-        OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL,
-    ] {
-        assert!(
-            url.starts_with(
-                "https://raw.githubusercontent.com/AnalyseDeCircuit/oxideterm-plugins/"
-            ),
-            "官方目录地址必须指向已发布的目录仓库: {url}"
-        );
-    }
-    assert!(OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL.contains("/registry/v1/index.json"));
-    assert!(OFFICIAL_NATIVE_PLUGIN_REGISTRY_V2_URL.contains("/registry/v2/index.json"));
+fn official_catalog_endpoint_points_at_the_published_repository() {
+    assert!(
+        OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL
+            .starts_with("https://raw.githubusercontent.com/taim-apps/taim-extensions/"),
+        "官方目录地址必须指向 Taim 自己的目录仓库: {OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL}"
+    );
+    assert!(OFFICIAL_NATIVE_PLUGIN_REGISTRY_URL.ends_with("/registry/index.json"));
 }
 
 #[test]
@@ -1326,7 +1317,6 @@ fn plugin_package_install_supports_flat_nested_conflict_and_updates() {
 
     let updates = NativePluginRegistry::check_plugin_updates(
         NativePluginRegistryIndex {
-            version: 1,
             plugins: vec![
                 NativePluginRegistryEntry {
                     id: "com.example.demo".to_string(),
@@ -1796,7 +1786,7 @@ fn helper_manifests_preserve_published_provider_routes_and_approvals() {
         fs::create_dir_all(directory.join("bin")).unwrap();
         fs::write(directory.join("bin/helper"), b"fixture").unwrap();
         let mut manifest = minimal_manifest();
-        manifest.id = "com.oxideterm.terminal.mosh".into();
+        manifest.id = "com.taim.terminal.mosh".into();
         manifest.runtime = Some(NativePluginRuntime {
             kind,
             entry: "bin/helper".into(),
@@ -2097,7 +2087,7 @@ fn mosh_transport_requires_a_compatible_trusted_provider_and_supported_pipe_vers
     fs::create_dir_all(directory.join("bin")).unwrap();
     fs::write(directory.join("bin/helper"), b"fixture").unwrap();
     let mut manifest = minimal_manifest();
-    manifest.id = "com.oxideterm.terminal.mosh".into();
+    manifest.id = "com.taim.terminal.mosh".into();
     manifest.tags = Some(vec!["remote-connections".into()]);
     manifest.runtime = Some(NativePluginRuntime {
         kind: NativePluginRuntimeKind::TerminalTransport,
@@ -2153,7 +2143,7 @@ fn security_key_provider_requires_trust_compatibility_and_private_runtime() {
     fs::create_dir_all(directory.join("bin")).unwrap();
     fs::write(directory.join("bin/helper"), b"fixture").unwrap();
     let mut manifest = minimal_manifest();
-    manifest.id = "com.oxideterm.auth.fido2".into();
+    manifest.id = "com.taim.auth.fido2".into();
     manifest.runtime = Some(NativePluginRuntime {
         kind: NativePluginRuntimeKind::Helper,
         entry: "bin/helper".into(),

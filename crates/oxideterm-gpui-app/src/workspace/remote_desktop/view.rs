@@ -11,7 +11,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         self.show_required_plugin_notice(
-            &format!("com.oxideterm.remote-desktop.{}", protocol.provider_id()),
+            &format!("com.taim.remote-desktop.{}", protocol.provider_id()),
             &protocol.provider_id().to_uppercase(),
             cx,
         );

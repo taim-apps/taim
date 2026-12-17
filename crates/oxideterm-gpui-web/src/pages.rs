@@ -28,7 +28,7 @@ const MONITOR_RED: u32 = 0xef4444;
 const PLUGIN_MANAGER_TAB_BAR_WIDTH: f32 = 340.0;
 const CLOUD_SYNC_TAB_BAR_WIDTH: f32 = 396.0;
 const OFFICIAL_PLUGIN_MARKETPLACE_HOME: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm-plugins";
+    "https://github.com/taim-apps/taim-extensions";
 
 const PLUGIN_TAGS: &[(&str, &str)] = &[
     ("language", "plugin.marketplace_languages"),

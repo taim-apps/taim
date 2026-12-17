@@ -44,7 +44,7 @@ impl WorkspaceApp {
         } else {
             Vec::new()
         };
-        if args.replace_existing && expected_identity == "com.oxideterm.terminal.mosh" {
+        if args.replace_existing && expected_identity == "com.taim.terminal.mosh" {
             retired_desktops.push(self.mosh_plugin_sessions.stop());
         }
         let receiver = self.plugin_entity.update(cx, |plugins, _cx| {
@@ -197,7 +197,7 @@ impl WorkspaceApp {
         let mut workers = self.remote_desktop.update(cx, |desktops, cx| {
             desktops.stop_plugins(Some(&plugin_id), cx)
         });
-        if plugin_id == "com.oxideterm.terminal.mosh" {
+        if plugin_id == "com.taim.terminal.mosh" {
             workers.push(self.mosh_plugin_sessions.stop());
         }
         let receiver = self.plugin_entity.update(cx, |plugins, cx| {

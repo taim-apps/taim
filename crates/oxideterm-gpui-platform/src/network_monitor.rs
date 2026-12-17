@@ -180,7 +180,7 @@ mod platform {
                         callout: on_dynamic_store_change,
                         info: on_change,
                     };
-                    let Some(store) = SCDynamicStoreBuilder::new("com.oxideterm.network-monitor")
+                    let Some(store) = SCDynamicStoreBuilder::new("com.taim.network-monitor")
                         .callback_context(context)
                         .build()
                     else {

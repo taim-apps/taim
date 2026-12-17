@@ -263,7 +263,7 @@ This example demonstrates the important contract:
 - Runtime UI is not React. It is a declarative schema registered through a `sidebar-panel` or `tab` contribution.
 - A returnable host call is sent as an outbound `callHostApi` frame; the host writes the response back on stdin.
 
-For a complete repository example that registers both a tab and a left activity-bar panel, discovers an active node, and runs a manifest-declared custom Host Tools monitor, see [Host Tools Dashboard](https://github.com/AnalyseDeCircuit/oxideterm-plugins/tree/main/plugins/host-tools-dashboard).
+For a complete repository example that registers both a tab and a left activity-bar panel, discovers an active node, and runs a manifest-declared custom Host Tools monitor, see [Host Tools Dashboard](https://github.com/taim-apps/taim-extensions/tree/develop/plugins/host-tools-dashboard).
 
 ## Runtime Conversation
 
@@ -736,7 +736,7 @@ A language package declares `runtime.kind: "language"` and `contributes.language
 It contains a Tree-sitter WebAssembly parser, highlight queries, their SHA-256
 checksums, a host version range, and the upstream licenses. It does not receive the
 general-purpose WASI plugin host API. The marketplace repository maintains the
-[pinned build recipes and release workflow](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/language-plugins.en.md).
+[pinned build recipes and release workflow](https://github.com/taim-apps/taim-extensions/blob/develop/docs/language-plugins.en.md).
 Each language has its own directory under `plugins/`, version, and release asset.
 Language plugin files use Apache-2.0, with upstream licenses retained separately.
 Packages require a host strictly newer than 2.2.0 with the language loader.
@@ -1169,7 +1169,7 @@ but do not load. The official catalog is refreshed before startup activation and
 offline use. Recorded compatibility corrections take precedence without changing package files.
 Unlisted older packages without a declared range remain permitted; older app builds
 do not gain these checks retroactively. See the
-[publishing guide](https://github.com/AnalyseDeCircuit/oxideterm-plugins/blob/main/docs/PUBLISHING.en.md)
+[publishing guide](https://github.com/taim-apps/taim-extensions/blob/develop/docs/PUBLISHING.en.md)
 for the catalog format and release workflow.
 
 If the host range contains only stable versions, a prerelease is checked using its

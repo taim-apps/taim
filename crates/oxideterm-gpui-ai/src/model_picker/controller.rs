@@ -145,7 +145,7 @@ impl AiWorkspaceEntity {
             .iter()
             .find(|agent| agent.id == agent_id && agent.enabled)?;
         // Other ACP agents discover models after the first prompt or use an explicit model.
-        (agent.plugin_id.as_deref() == Some("com.oxideterm.acp.codex")
+        (agent.plugin_id.as_deref() == Some("com.taim.acp.codex")
             || oxideterm_ai::acp_model_report_is_available_during_session_start(&agent.args))
         .then(|| (conversation.clone(), agent.clone()))
     }
@@ -258,7 +258,7 @@ impl AiWorkspaceEntity {
         }
         if self.picker_acp_discovery_pending(&agent.id) {
             i18n.t("ai.model_selector.agent_model_loading")
-        } else if agent.plugin_id.as_deref() == Some("com.oxideterm.acp.claude-code")
+        } else if agent.plugin_id.as_deref() == Some("com.taim.acp.claude-code")
             || oxideterm_ai::acp_model_report_is_deferred_until_first_prompt(&agent.args)
         {
             i18n.t("ai.model_selector.agent_model_after_first_message")

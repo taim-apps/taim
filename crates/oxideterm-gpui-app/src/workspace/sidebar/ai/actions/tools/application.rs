@@ -213,7 +213,7 @@ impl WorkspaceApp {
                 let mut workers = self.remote_desktop.update(cx, |desktops, cx| {
                     desktops.stop_plugins(Some(plugin_id), cx)
                 });
-                if plugin_id == "com.oxideterm.terminal.mosh" {
+                if plugin_id == "com.taim.terminal.mosh" {
                     workers.push(self.mosh_plugin_sessions.stop());
                 }
                 let plugin_id = plugin_id.to_string();

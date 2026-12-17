@@ -30,9 +30,9 @@ const PLUGIN_MANAGER_TW_ALPHA_50: u32 = 0x80;
 // Keep legacy panel fills aligned with the shared light-theme card strength.
 const PLUGIN_MANAGER_BG_ACTIVE_THEME_ALPHA: u32 = 0x99;
 const PLUGIN_MANAGER_BG_ACTIVE_BORDER_HALF_ALPHA: u32 = 0x60;
-// 插件市场首页指向官方目录仓库，仓库名属于上游发布合同。
+// 插件市场首页指向 Taim 自己的目录仓库。
 const OFFICIAL_PLUGIN_MARKETPLACE_HOME: &str =
-    "https://github.com/AnalyseDeCircuit/oxideterm-plugins";
+    "https://github.com/taim-apps/taim-extensions";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum NativePluginManagerOperationStatus {
@@ -154,7 +154,6 @@ pub(super) struct NativePluginManagerState {
     marketplace_expanded_ids: HashSet<String>,
     package_manager_expanded: bool,
     pub(super) marketplace_entries: Vec<plugin_host::NativePluginRegistryEntry>,
-    pub(super) catalog_version: u32,
     pub(super) history_page_ids: Vec<String>,
     pub(super) pending_histories: HashSet<String>,
     pub(super) failed_histories: HashSet<String>,
@@ -198,7 +197,6 @@ impl NativePluginManagerState {
             marketplace_expanded_ids: HashSet::new(),
             package_manager_expanded: false,
             marketplace_entries: Vec::new(),
-            catalog_version: 1,
             history_page_ids: Vec::new(),
             pending_histories: HashSet::new(),
             failed_histories: HashSet::new(),
@@ -422,7 +420,7 @@ impl WorkspaceApp {
         cx: &mut Context<Self>,
     ) {
         self.open_required_plugin(
-            &format!("com.oxideterm.remote-desktop.{}", protocol.provider_id()),
+            &format!("com.taim.remote-desktop.{}", protocol.provider_id()),
             window,
             cx,
         );
@@ -1394,7 +1392,7 @@ impl WorkspaceApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_required_plugin("com.oxideterm.terminal.mosh", window, cx);
+        self.open_required_plugin("com.taim.terminal.mosh", window, cx);
     }
 
     pub(in crate::workspace) fn open_acp_plugin_manager(
@@ -2922,7 +2920,7 @@ impl WorkspaceApp {
         if overwrite
             && expected_id
                 .as_deref()
-                .is_none_or(|id| id == "com.oxideterm.terminal.mosh")
+                .is_none_or(|id| id == "com.taim.terminal.mosh")
         {
             retired_desktops.push(self.mosh_plugin_sessions.stop());
         }
@@ -3442,7 +3440,7 @@ impl WorkspaceApp {
                                                 desktops
                                                     .stop_plugins(Some(&uninstall_plugin_id), cx)
                                             });
-                                        if uninstall_plugin_id == "com.oxideterm.terminal.mosh" {
+                                        if uninstall_plugin_id == "com.taim.terminal.mosh" {
                                             workers.push(this.mosh_plugin_sessions.stop());
                                         }
                                         if let Some(worker) =
