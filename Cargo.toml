@@ -111,6 +111,7 @@ members = [
   "crates/e2ee-vault",
   "crates/taim-member",
   "crates/taim-pay",
+  "crates/taim-gpui-ios",
   "crates/gpui-pre/gpui",
   "crates/gpui-pre/gpui_apple",
   "crates/gpui-pre/gpui_ios",

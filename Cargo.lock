@@ -13095,6 +13095,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "taim-gpui-ios"
+version = "0.0.1"
+dependencies = [
+ "gpui-pre",
+ "gpui-pre-platform",
+]
+
+[[package]]
 name = "taim-member"
 version = "0.0.1"
 dependencies = [

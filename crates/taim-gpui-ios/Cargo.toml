@@ -1,0 +1,21 @@
+[lints]
+workspace = true
+
+[package]
+name = "taim-gpui-ios"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+# 移动外壳默认不开启任何能力 feature：各功能在后续阶段以具名能力逐项开启，
+# 未启用的桌面专属能力因此不会进入 iOS 依赖图。
+[features]
+default = []
+
+[[bin]]
+name = "taim"
+path = "src/main.rs"
+
+[dependencies]
+gpui.workspace = true
+gpui_platform = { workspace = true, features = ["font-kit"] }
