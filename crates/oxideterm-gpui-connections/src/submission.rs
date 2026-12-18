@@ -5,15 +5,23 @@ mod dispatch;
 pub use dispatch::*;
 
 use gpui::Context;
+#[cfg(feature = "ble")]
 use oxideterm_ble::BleAdapterGuard;
+#[cfg(feature = "ble")]
+use oxideterm_connections::SaveBleProfileRequest;
+#[cfg(feature = "remote-desktop")]
+use oxideterm_connections::SaveRemoteDesktopProfileRequest;
+// `RemoteDesktopProfile` 始终可用，提交入口的参数类型不随能力变化。
+use oxideterm_connections::RemoteDesktopProfile;
 use oxideterm_connections::{
-    ConnectionStore, ConnectionTerminalOptions, FtpProfile, FtpSecurity, RemoteDesktopProfile,
-    SaveBleProfileRequest, SaveContainerProfileRequest, SaveFtpProfileRequest,
-    SaveMoshProfileRequest, SaveRemoteDesktopProfileRequest, SaveSerialProfileRequest,
-    SaveStandaloneSftpProfileRequest, SaveTelnetProfileRequest, SavedProxyHop,
-    SavedUpstreamProxyAuth, SavedUpstreamProxyPolicy, SecretString, StandaloneSftpTransferMode,
+    ConnectionStore, ConnectionTerminalOptions, FtpProfile, FtpSecurity,
+    SaveContainerProfileRequest, SaveFtpProfileRequest, SaveMoshProfileRequest,
+    SaveSerialProfileRequest, SaveStandaloneSftpProfileRequest, SaveTelnetProfileRequest,
+    SavedProxyHop, SavedUpstreamProxyAuth, SavedUpstreamProxyPolicy, SecretString,
+    StandaloneSftpTransferMode,
 };
 use oxideterm_i18n::I18n;
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::{
     RemoteDesktopConnectionProfile, RemoteDesktopEndpoint, RemoteDesktopProtocol,
 };
@@ -27,8 +35,11 @@ use oxideterm_terminal::{SerialSessionConfig, TelnetSessionConfig};
 use std::time::Duration;
 use zeroize::Zeroize;
 
+#[cfg(feature = "ble")]
+use crate::ble::{BleOpenRequest, BleStandaloneTarget, BleTraceTarget};
+#[cfg(feature = "ble")]
+use crate::form_state::terminal_serial_runtime_options_from_ble_form;
 use crate::{
-    ble::{BleOpenRequest, BleStandaloneTarget, BleTraceTarget},
     configuration::{
         RuntimeSecretHandoff, save_request_from_form_with_existing_auth,
         save_request_from_form_with_proxy_hop_prefix, saved_upstream_proxy_policy_from_form,
@@ -38,7 +49,6 @@ use crate::{
     form_state::{
         ContainerFormLaunchMode, NewConnectionForm, NewConnectionSubmitAction, SshAuthTab,
         identity_agent_from_form, terminal_serial_line_ending_from_profile,
-        terminal_serial_runtime_options_from_ble_form,
         terminal_serial_runtime_options_from_profile,
     },
     launch::{MoshConnectionOptions, SshConnectionIntent, SshTerminalConnectionOptions},
@@ -117,7 +127,7 @@ impl ConnectionFlowEntity {
 impl ConnectionFlowEntity {
     pub fn default_submit_action(&self) -> NewConnectionSubmitAction {
         if self.form.form.as_ref().is_some_and(|form| {
-            form.standalone_connection_id.is_some() || form.discovery_origin.is_some()
+            form.standalone_connection_id.is_some() || discovery_origin_is_set(form)
         }) {
             NewConnectionSubmitAction::Connect
         } else {
@@ -432,6 +442,7 @@ pub struct ContainerOpenRequest {
     pub terminal_options: ConnectionTerminalOptions,
 }
 
+#[cfg(feature = "remote-desktop")]
 pub struct DesktopFormOpen {
     pub profile: RemoteDesktopConnectionProfile,
     pub password: Option<SecretString>,
@@ -542,6 +553,7 @@ impl ConnectionFlowEntity {
         ))
     }
 
+    #[cfg(feature = "ble")]
     fn submit_ble(
         &mut self,
         store: &mut ConnectionStore,
@@ -909,6 +921,7 @@ impl ConnectionFlowEntity {
         })
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn submit_desktop(
         &mut self,
         store: &mut ConnectionStore,
@@ -1185,9 +1198,11 @@ enum FormSubmission {
     Serial,
     Telnet,
     Container,
+    #[cfg(feature = "ble")]
     Ble,
     Mosh,
     StandaloneSftp,
+    #[cfg(feature = "remote-desktop")]
     RemoteDesktop,
     WslGraphics,
     SavedAuthentication,
@@ -1248,8 +1263,10 @@ fn plan_form_submission(
             NewConnectionTransport::Serial => Some(FormSubmission::Serial),
             NewConnectionTransport::Telnet => Some(FormSubmission::Telnet),
             NewConnectionTransport::Container => Some(FormSubmission::Container),
+            #[cfg(feature = "ble")]
             NewConnectionTransport::Ble => Some(FormSubmission::Ble),
             NewConnectionTransport::Mosh => Some(FormSubmission::Mosh),
+            #[cfg(feature = "remote-desktop")]
             NewConnectionTransport::Rdp | NewConnectionTransport::Vnc => {
                 Some(FormSubmission::RemoteDesktop)
             }
@@ -1294,6 +1311,7 @@ fn plan_form_submission(
     })
 }
 
+#[cfg(feature = "ble")]
 pub struct PendingBleOpen {
     pub form_id: uuid::Uuid,
     pub adapter_guard: Option<BleAdapterGuard>,
@@ -1806,6 +1824,7 @@ pub fn prepare_standalone_sftp_form(
     Some((request, auth_override, secondary_auth_override))
 }
 
+#[cfg(feature = "remote-desktop")]
 pub fn prepare_remote_desktop_form(
     form: &mut NewConnectionForm,
     store: &ConnectionStore,
@@ -1973,6 +1992,7 @@ pub fn prepare_remote_desktop_form(
     ))
 }
 
+#[cfg(feature = "ble")]
 pub fn prepare_ble_form(
     form: &mut NewConnectionForm,
     store: &ConnectionStore,
@@ -2314,6 +2334,7 @@ impl crate::entity::ConnectionFlowEntity {
     }
 }
 
+#[cfg(feature = "remote-desktop")]
 pub enum SavedDesktopOpen {
     Prompt(Box<NewConnectionForm>),
     Launch {
@@ -2323,6 +2344,7 @@ pub enum SavedDesktopOpen {
     },
 }
 
+#[cfg(feature = "remote-desktop")]
 pub fn prepare_saved_desktop_open(
     store: &ConnectionStore,
     settings: &PersistedSettings,

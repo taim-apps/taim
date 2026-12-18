@@ -267,7 +267,7 @@ impl ConnectionFormView {
         }
         self.reset_studio_form_scroll();
         let mut should_refresh_ports = false;
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
         let mut should_refresh_ble_adapters = false;
         let mut should_refresh_container_engines = false;
         self.update_connection_form_state(cx, |state| {
@@ -287,7 +287,7 @@ impl ConnectionFormView {
                     form.standalone_connection_id = None;
                     form.active_drawer = None;
                 }
-                #[cfg(not(target_family = "wasm"))]
+                #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
                 if transport != NewConnectionTransport::Ble {
                     form.ble.scan_generation += 1;
                     form.ble.scanning = false;
@@ -326,7 +326,7 @@ impl ConnectionFormView {
                 should_refresh_ports = transport == NewConnectionTransport::Serial
                     && form.serial_ports.is_empty()
                     && !form.serial_ports_loading;
-                #[cfg(not(target_family = "wasm"))]
+                #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
                 {
                     should_refresh_ble_adapters = transport == NewConnectionTransport::Ble
                         && form.ble.adapters.is_empty()
@@ -341,7 +341,7 @@ impl ConnectionFormView {
         if should_refresh_ports {
             self.refresh_serial_ports(cx);
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
         if should_refresh_ble_adapters {
             self.refresh_ble_adapters(cx);
         }
@@ -387,33 +387,47 @@ impl ConnectionFormView {
                     NewConnectionField::Name,
                 ),
             ],
+            // 远程桌面协议只在 `remote-desktop` 能力内可选；关闭时该分组为空并被剔除。
             {
-                let mut remote_desktop = vec![
-                    ProtocolEntry::BuiltIn(NewConnectionTransport::Rdp, NewConnectionField::Host),
-                    ProtocolEntry::BuiltIn(NewConnectionTransport::Vnc, NewConnectionField::Host),
-                ];
-                if cfg!(target_os = "windows") {
-                    remote_desktop.push(ProtocolEntry::BuiltIn(
-                        NewConnectionTransport::WslGraphics,
-                        NewConnectionField::Name,
-                    ));
+                #[cfg(feature = "remote-desktop")]
+                {
+                    let mut remote_desktop = vec![
+                        ProtocolEntry::BuiltIn(NewConnectionTransport::Rdp, NewConnectionField::Host),
+                        ProtocolEntry::BuiltIn(NewConnectionTransport::Vnc, NewConnectionField::Host),
+                    ];
+                    if cfg!(target_os = "windows") {
+                        remote_desktop.push(ProtocolEntry::BuiltIn(
+                            NewConnectionTransport::WslGraphics,
+                            NewConnectionField::Name,
+                        ));
+                    }
+                    remote_desktop
                 }
-                remote_desktop
+                #[cfg(not(feature = "remote-desktop"))]
+                {
+                    Vec::new()
+                }
             },
-            vec![
-                ProtocolEntry::BuiltIn(
-                    NewConnectionTransport::Serial,
-                    NewConnectionField::SerialPortPath,
-                ),
-                ProtocolEntry::BuiltIn(
-                    NewConnectionTransport::Container,
-                    NewConnectionField::ContainerShell,
-                ),
-                ProtocolEntry::BuiltIn(
+            {
+                #[allow(unused_mut)]
+                let mut local = vec![
+                    ProtocolEntry::BuiltIn(
+                        NewConnectionTransport::Serial,
+                        NewConnectionField::SerialPortPath,
+                    ),
+                    ProtocolEntry::BuiltIn(
+                        NewConnectionTransport::Container,
+                        NewConnectionField::ContainerShell,
+                    ),
+                ];
+                // 蓝牙串口只在 `ble` 能力内可选。
+                #[cfg(feature = "ble")]
+                local.push(ProtocolEntry::BuiltIn(
                     NewConnectionTransport::Ble,
                     NewConnectionField::BleProfileName,
-                ),
-            ],
+                ));
+                local
+            },
             vec![
                 ProtocolEntry::BuiltIn(
                     NewConnectionTransport::StandaloneSftp,
@@ -423,6 +437,8 @@ impl ConnectionFormView {
                 ProtocolEntry::Tunnel,
             ],
         ];
+
+        groups.retain(|group| !group.is_empty());
 
         if let Some(caps) = self.environment.browser {
             for group in &mut groups {

@@ -30,7 +30,12 @@ pub fn preflight(
     let upstream_proxy = config.upstream_proxy.take();
     let worker_config = config;
     let worker_title = title;
-    let routed_preflight = worker_config.discovery_origin.is_some()
+    // 发现来源只在 `discovery` 能力内存在，关闭时不参与路由判断。
+    #[cfg(feature = "discovery")]
+    let routed_by_discovery = worker_config.discovery_origin.is_some();
+    #[cfg(not(feature = "discovery"))]
+    let routed_by_discovery = false;
+    let routed_preflight = routed_by_discovery
         || intent.uses_embedded_route(&worker_config)
         || (matches!(&intent, SshConnectionIntent::Mosh(_))
             && worker_config

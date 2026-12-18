@@ -86,7 +86,7 @@ impl SessionManagerState {
         self.expanded_groups = groups;
         self.expanded_discovery
             .extend(self.discovery_groups.iter().map(|g| vec![g.id.clone()]));
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
         for entry in &self.discovery_entries {
             for path in &entry.group_paths {
                 let mut key = vec![entry.source_id.clone()];

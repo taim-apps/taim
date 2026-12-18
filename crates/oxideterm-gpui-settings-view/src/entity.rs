@@ -24,6 +24,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use oxideterm_gpui_ui::confirm as browser_behavior;
 
+#[cfg(feature = "native-update")]
 use super::native_update::NativeUpdateRuntime;
 use oxideterm_settings_model::CliCompanionStatus;
 
@@ -36,6 +37,7 @@ pub use completion::SettingsCompletion;
 mod connections;
 mod known_hosts;
 mod network;
+#[cfg(feature = "portable-runtime")]
 mod portable;
 mod privilege;
 mod totp;
@@ -44,6 +46,7 @@ pub use connections::{ManagedKeyFileImportRequest, ManagedKeyPasteImportRequest}
 pub use known_hosts::KnownHostsState;
 pub use totp::TotpDraft;
 
+#[cfg(feature = "portable-runtime")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PortableSettingsDialog {
     ChangePassword,
@@ -62,6 +65,7 @@ pub enum SettingsManagedKeyDialog {
     },
 }
 
+#[cfg(feature = "portable-runtime")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PortableSettingsAction {
     AutoUnlock,
@@ -124,12 +128,14 @@ impl ExternalStoreWatch {
 }
 
 /// Non-secret result produced by the portable runtime status worker.
+#[cfg(feature = "portable-runtime")]
 pub struct PortableStatusRefresh {
     pub status: Result<oxideterm_portable_runtime::PortableStatusSnapshot, String>,
     pub exportable_secret_count: usize,
 }
 
 /// Read-only projection used after releasing the settings Entity borrow.
+#[cfg(feature = "portable-runtime")]
 #[derive(Clone)]
 pub struct PortableStatusSnapshot {
     pub status: Option<oxideterm_portable_runtime::PortableStatusSnapshot>,
@@ -138,6 +144,7 @@ pub struct PortableStatusSnapshot {
     pub refresh_pending: bool,
 }
 
+#[cfg(feature = "portable-runtime")]
 pub struct PortablePasswordDialogSnapshot {
     pub open: bool,
     pub pending: bool,
@@ -364,16 +371,27 @@ pub struct SettingsWorkspaceEntity {
     pub(crate) slider_drag: Option<SettingsSlider>,
     external_store_watch: Option<ExternalStoreWatch>,
     external_store_watch_task: Option<Task<()>>,
+    #[cfg(feature = "portable-runtime")]
     portable_status: Option<oxideterm_portable_runtime::PortableStatusSnapshot>,
+    #[cfg(feature = "portable-runtime")]
     portable_status_error: Option<String>,
+    #[cfg(feature = "portable-runtime")]
     portable_exportable_secret_count: Option<usize>,
+    #[cfg(feature = "portable-runtime")]
     portable_refresh_pending: bool,
+    #[cfg(feature = "portable-runtime")]
     portable_refresh_task: Option<Task<()>>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_dialog: Option<PortableSettingsDialog>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_action_pending: Option<PortableSettingsAction>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_action_error: Option<String>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_current_password: Zeroizing<String>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_new_password: Zeroizing<String>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_confirm_password: Zeroizing<String>,
     pub settings_focused_input: Option<SettingsInput>,
     provider_input_draft: Zeroizing<String>,
@@ -382,8 +400,11 @@ pub struct SettingsWorkspaceEntity {
     trigger_input_draft: Zeroizing<String>,
     pub terminal_cjk_font_custom: bool,
     pub ide_cjk_font_custom: bool,
+    #[cfg(feature = "portable-runtime")]
     pub portable_dialog_presence: oxideterm_gpui_ui::motion::ExitPresence,
+    #[cfg(feature = "portable-runtime")]
     pub portable_dialog_exit_task: Option<Task<()>>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_action_task: Option<Task<()>>,
     pub managed_key_dialog: Option<SettingsManagedKeyDialog>,
     pub managed_key_status: Option<String>,
@@ -398,7 +419,9 @@ pub struct SettingsWorkspaceEntity {
     pub managed_key_dialog_presence: oxideterm_gpui_ui::motion::ExitPresence,
     pub managed_key_dialog_exit_task: Option<Task<()>>,
     pub managed_key_file_picker_task: Option<Task<()>>,
+    #[cfg(feature = "public-mcp")]
     pub public_mcp_client_editor: Option<String>,
+    #[cfg(feature = "public-mcp")]
     pub new_mcp_client_mode: oxideterm_public_mcp::ClientApprovalMode,
     pub network_proxy_password: Zeroizing<String>,
     pub network_proxy_password_status: Option<String>,
@@ -418,6 +441,7 @@ pub struct SettingsWorkspaceEntity {
     pub cli_companion_loading: bool,
     pub cli_companion_error: Option<String>,
     pub cli_companion_task: Option<Task<()>>,
+    #[cfg(feature = "plugin-manifest")]
     pub(crate) discovery: crate::connections_page::DiscoverySettingsState,
     pub ssh_config_import_dialog_open: bool,
     pub ssh_config_selected_hosts: HashSet<String>,
@@ -487,6 +511,7 @@ pub struct SettingsWorkspaceEntity {
     launch_at_login_error: Option<LaunchAtLoginError>,
     launch_at_login_generation: u64,
     launch_at_login_task: Option<Task<()>>,
+    #[cfg(feature = "native-update")]
     pub(crate) native_update: NativeUpdateRuntime,
 }
 
@@ -572,23 +597,37 @@ impl SettingsWorkspaceEntity {
             slider_drag: None,
             external_store_watch: None,
             external_store_watch_task: None,
+            #[cfg(feature = "portable-runtime")]
             portable_status: None,
+            #[cfg(feature = "portable-runtime")]
             portable_status_error: None,
+            #[cfg(feature = "portable-runtime")]
             portable_exportable_secret_count: None,
+            #[cfg(feature = "portable-runtime")]
             portable_refresh_pending: false,
+            #[cfg(feature = "portable-runtime")]
             portable_refresh_task: None,
+            #[cfg(feature = "portable-runtime")]
             portable_dialog: None,
+            #[cfg(feature = "portable-runtime")]
             portable_action_pending: None,
+            #[cfg(feature = "portable-runtime")]
             portable_action_error: None,
+            #[cfg(feature = "portable-runtime")]
             portable_current_password: Zeroizing::new(String::new()),
+            #[cfg(feature = "portable-runtime")]
             portable_new_password: Zeroizing::new(String::new()),
+            #[cfg(feature = "portable-runtime")]
             portable_confirm_password: Zeroizing::new(String::new()),
             settings_focused_input: None,
             provider_input_draft: Zeroizing::new(String::new()),
             terminal_cjk_font_custom: false,
             ide_cjk_font_custom: false,
+            #[cfg(feature = "portable-runtime")]
             portable_dialog_presence: oxideterm_gpui_ui::motion::ExitPresence::visible(),
+            #[cfg(feature = "portable-runtime")]
             portable_dialog_exit_task: None,
+            #[cfg(feature = "portable-runtime")]
             portable_action_task: None,
             managed_key_dialog: None,
             managed_key_status: None,
@@ -603,7 +642,9 @@ impl SettingsWorkspaceEntity {
             managed_key_dialog_presence: oxideterm_gpui_ui::motion::ExitPresence::visible(),
             managed_key_dialog_exit_task: None,
             managed_key_file_picker_task: None,
+            #[cfg(feature = "public-mcp")]
             public_mcp_client_editor: None,
+            #[cfg(feature = "public-mcp")]
             new_mcp_client_mode: oxideterm_public_mcp::ClientApprovalMode::Standard,
             network_proxy_password: Zeroizing::new(String::new()),
             network_proxy_password_status: None,
@@ -623,6 +664,7 @@ impl SettingsWorkspaceEntity {
             cli_companion_loading: false,
             cli_companion_error: None,
             cli_companion_task: None,
+            #[cfg(feature = "plugin-manifest")]
             discovery: Default::default(),
             ssh_config_import_dialog_open: false,
             ssh_config_selected_hosts: HashSet::new(),
@@ -692,6 +734,7 @@ impl SettingsWorkspaceEntity {
             launch_at_login_error: None,
             launch_at_login_generation: 0,
             launch_at_login_task: None,
+            #[cfg(feature = "native-update")]
             native_update: NativeUpdateRuntime::new(cx),
         }
     }
@@ -706,6 +749,7 @@ impl SettingsWorkspaceEntity {
         }
         self.totp_draft = None;
         self.totp_error = None;
+        #[cfg(feature = "plugin-manifest")]
         if tab != SettingsTab::Discovery {
             self.discovery.editor = None;
         }
@@ -1997,6 +2041,7 @@ impl SettingsWorkspaceEntity {
         std::mem::take(&mut self.keybinding_file_operation_results)
     }
 
+    #[cfg(feature = "portable-runtime")]
     pub fn portable_status_snapshot(&self) -> PortableStatusSnapshot {
         PortableStatusSnapshot {
             status: self.portable_status.clone(),
@@ -2006,12 +2051,14 @@ impl SettingsWorkspaceEntity {
         }
     }
 
+    #[cfg(feature = "portable-runtime")]
     pub fn portable_mode(&self) -> Option<bool> {
         self.portable_status
             .as_ref()
             .map(|status| status.is_portable)
     }
 
+    #[cfg(feature = "portable-runtime")]
     pub fn start_portable_status_refresh(
         &mut self,
         force: bool,
@@ -2041,6 +2088,7 @@ impl SettingsWorkspaceEntity {
         true
     }
 
+    #[cfg(feature = "portable-runtime")]
     fn finish_portable_status_refresh(
         &mut self,
         result: Result<PortableStatusRefresh, String>,
@@ -2073,6 +2121,7 @@ impl SettingsWorkspaceEntity {
         cx.notify();
     }
 
+    #[cfg(feature = "portable-runtime")]
     pub fn invalidate_portable_status(&mut self, cx: &mut Context<Self>) {
         self.portable_status = None;
         self.portable_status_error = None;
@@ -2175,9 +2224,13 @@ impl SettingsWorkspaceEntity {
                 .map(String::as_str),
             SettingsInput::KeybindingSearch => Some(&self.shortcuts.keybinding_search_query),
             SettingsInput::SkillSearch => Some(&self.skill_search_query),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableCurrentPassword => Some(&self.portable_current_password),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableNewPassword => Some(&self.portable_new_password),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableConfirmPassword => Some(&self.portable_confirm_password),
+            #[cfg(feature = "plugin-manifest")]
             SettingsInput::DiscoverySecret(index) => self
                 .discovery
                 .editor
@@ -2185,6 +2238,7 @@ impl SettingsWorkspaceEntity {
                 .fields
                 .get(index)?
                 .secret_value(),
+            #[cfg(feature = "plugin-manifest")]
             SettingsInput::DiscoveryField(index) | SettingsInput::DiscoveryMultiline(index) => self
                 .discovery
                 .editor
@@ -2258,6 +2312,7 @@ impl SettingsWorkspaceEntity {
             cx.notify();
             return true;
         }
+        #[cfg(feature = "portable-runtime")]
         let portable_open = self.portable_dialog == Some(PortableSettingsDialog::ChangePassword);
         let can_focus = match input {
             _ if input.is_ai_mcp() => self.ai_mcp.input(input).is_some(),
@@ -2274,6 +2329,7 @@ impl SettingsWorkspaceEntity {
             SettingsInput::KeybindingSearch => true,
             SettingsInput::SkillSearch => true,
             SettingsInput::AiProviderApiKey(_) | SettingsInput::AiProviderNewModel(_) => true,
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableCurrentPassword
             | SettingsInput::PortableNewPassword
             | SettingsInput::PortableConfirmPassword => portable_open,
@@ -2452,11 +2508,13 @@ impl SettingsWorkspaceEntity {
 
     fn clear_settings_entity_input_error(&mut self, input: SettingsInput) {
         match input {
+            #[cfg(feature = "plugin-manifest")]
             SettingsInput::DiscoveryField(index) | SettingsInput::DiscoveryMultiline(index) => {
                 if let Some(editor) = &mut self.discovery.editor {
                     editor.clear_dependent_secrets(index);
                 }
             }
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableCurrentPassword
             | SettingsInput::PortableNewPassword
             | SettingsInput::PortableConfirmPassword => self.portable_action_error = None,
@@ -2521,9 +2579,13 @@ impl SettingsWorkspaceEntity {
                 .and_then(|editor| editor.ui_colors.get_mut(index)),
             SettingsInput::KeybindingSearch => Some(&mut self.shortcuts.keybinding_search_query),
             SettingsInput::SkillSearch => Some(&mut self.skill_search_query),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableCurrentPassword => Some(&mut self.portable_current_password),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableNewPassword => Some(&mut self.portable_new_password),
+            #[cfg(feature = "portable-runtime")]
             SettingsInput::PortableConfirmPassword => Some(&mut self.portable_confirm_password),
+            #[cfg(feature = "plugin-manifest")]
             SettingsInput::DiscoverySecret(index) => self
                 .discovery
                 .editor
@@ -2531,6 +2593,7 @@ impl SettingsWorkspaceEntity {
                 .fields
                 .get_mut(index)?
                 .secret_value_mut(),
+            #[cfg(feature = "plugin-manifest")]
             SettingsInput::DiscoveryField(index) | SettingsInput::DiscoveryMultiline(index) => self
                 .discovery
                 .editor

@@ -9,6 +9,11 @@ version.workspace = true
 
 # 移动外壳默认不开启任何能力 feature：各功能在后续阶段以具名能力逐项开启，
 # 未启用的桌面专属能力因此不会进入 iOS 依赖图。
+#
+# 共用 crate 的能力 feature 一律 default-features = false 后再逐项开启：
+# Cargo 的 feature 是全图并集，只靠不写依赖项无法挡住别的路径重新打开的默认能力。
+# 首版不做远程桌面、蓝牙串口、局域网发现与原生自更新，因此这里只打开
+# 移动端界面真正使用的通用能力。
 [features]
 default = []
 
@@ -19,3 +24,6 @@ path = "src/main.rs"
 [dependencies]
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
+oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false, features = ["portable-runtime"] }
+oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false, features = ["portable-runtime"] }
+oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }

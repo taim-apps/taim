@@ -42,6 +42,7 @@ pub(super) enum FormAction {
         type_id: String,
     },
     OpenMoshPlugin,
+    #[cfg(feature = "remote-desktop")]
     OpenRemoteDesktopPlugin(oxideterm_remote_desktop::RemoteDesktopProtocol),
     #[cfg(not(target_family = "wasm"))]
     ConnectNextHop {

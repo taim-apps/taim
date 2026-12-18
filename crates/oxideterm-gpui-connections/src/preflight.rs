@@ -103,6 +103,8 @@ pub struct ExistingSftpSurface {
 }
 
 impl ConnectionFlowEntity {
+    /// 发现来源只在 `discovery` 能力内存在；关闭时没有任何表单归属于发现来源。
+    #[cfg(feature = "discovery")]
     pub(crate) fn preflight_owns_form(
         &self,
         origin: Option<&oxideterm_discovery::DiscoveryOrigin>,
@@ -114,12 +116,34 @@ impl ConnectionFlowEntity {
             == origin
     }
 
+    /// 关闭 `discovery` 时 `SshConfig` 的发现来源恒为空，没有表单归属于它。
+    #[cfg(feature = "discovery")]
+    pub(crate) fn preflight_owns_config_form(&self, config: &SshConfig) -> bool {
+        self.preflight_owns_form(config.discovery_origin.as_ref())
+    }
+
+    #[cfg(not(feature = "discovery"))]
+    pub(crate) fn preflight_owns_config_form(&self, _config: &SshConfig) -> bool {
+        false
+    }
+
+    /// 读取 `SshConfig` 的发现来源；关闭 `discovery` 时该字段不参与判断。
+    #[cfg(feature = "discovery")]
+    fn has_discovery_origin(config: &SshConfig) -> bool {
+        config.discovery_origin.is_some()
+    }
+
+    #[cfg(not(feature = "discovery"))]
+    fn has_discovery_origin(_config: &SshConfig) -> bool {
+        false
+    }
+
     pub fn prepare_verified_manual_terminal(
         &mut self,
         config: &SshConfig,
         cx: &mut Context<Self>,
     ) -> VerifiedManualSshRoute {
-        if self.preflight_owns_form(config.discovery_origin.as_ref()) {
+        if self.preflight_owns_config_form(config) {
             self.clear_connected_form(cx);
         }
         self.clear_host_key_challenge(cx);
@@ -127,7 +151,7 @@ impl ConnectionFlowEntity {
             .proxy_chain
             .as_ref()
             .is_some_and(|chain| !chain.is_empty())
-            && config.discovery_origin.is_none()
+            && !Self::has_discovery_origin(config)
         {
             VerifiedManualSshRoute::SessionTree
         } else {
@@ -290,7 +314,7 @@ impl ConnectionFlowEntity {
             RoutePreflight::Test
         } else {
             if let Err(message) = prepare_tree_connect_config(&mut config) {
-                let reported = self.preflight_owns_form(config.discovery_origin.as_ref())
+                let reported = self.preflight_owns_config_form(&config)
                     && self.set_form_feedback(None, Some(message.clone()), cx);
                 return Err((!reported).then_some(message));
             }
@@ -298,7 +322,7 @@ impl ConnectionFlowEntity {
                 // Only the live parent may be able to reach the target.
                 RoutePreflight::AlreadyVerified
             } else {
-                if form_feedback && self.preflight_owns_form(config.discovery_origin.as_ref()) {
+                if form_feedback && self.preflight_owns_config_form(&config) {
                     self.set_form_feedback(
                         Some(true),
                         Some(i18n.t("ssh.form.checking_host_key")),
@@ -336,7 +360,7 @@ impl ConnectionFlowEntity {
         status: HostKeyStatus,
         cx: &mut Context<Self>,
     ) -> PreflightOutcome {
-        let owns_form = self.preflight_owns_form(config.discovery_origin.as_ref());
+        let owns_form = self.preflight_owns_config_form(&config);
         if owns_form {
             self.set_form_feedback(Some(false), None, cx);
         }

@@ -7,6 +7,17 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+default = ["remote-desktop", "ble", "discovery", "portable-runtime"]
+# 远程桌面（RDP/VNC）：表单里的协议选项与桌面控件。
+remote-desktop = ["dep:oxideterm-remote-desktop"]
+# 蓝牙串口：BLE 适配器扫描、设备检查与终端控制台。
+ble = ["dep:oxideterm-ble"]
+# 局域网发现：发现源目录项与表单来源回填。
+discovery = ["dep:oxideterm-discovery"]
+# 便携运行时：便携密钥库读取与批量模板凭据。
+portable-runtime = ["dep:oxideterm-portable-runtime"]
+
 [dependencies]
 anyhow.workspace = true
 chrono.workspace = true
@@ -18,7 +29,7 @@ oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view" }
 oxideterm-plugin-protocol = { path = "../oxideterm-plugin-protocol" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
-oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop" }
+oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop", optional = true }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-settings-model = { path = "../oxideterm-settings-model" }
 oxideterm-theme = { path = "../oxideterm-theme" }
@@ -30,15 +41,15 @@ zeroize.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 oxideterm-audit = { path = "../oxideterm-audit" }
-oxideterm-ble = { path = "../oxideterm-ble" }
+oxideterm-ble = { path = "../oxideterm-ble", optional = true }
 oxideterm-connections = { path = "../oxideterm-connections" }
-oxideterm-discovery = { path = "../oxideterm-discovery" }
+oxideterm-discovery = { path = "../oxideterm-discovery", optional = true }
 oxideterm-docker = { path = "../oxideterm-docker" }
 oxideterm-forwarding = { path = "../oxideterm-forwarding" }
 oxideterm-ftp = { path = "../oxideterm-ftp" }
 oxideterm-local-files = { path = "../oxideterm-local-files" }
 oxideterm-mosh = { path = "../oxideterm-mosh" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-session-adapter = { path = "../oxideterm-session-adapter" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }

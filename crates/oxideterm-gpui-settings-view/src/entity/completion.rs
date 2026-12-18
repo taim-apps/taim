@@ -12,7 +12,9 @@ use super::{
     KeybindingFileOperationResult, SettingsWorkspaceEntity, SettingsWorkspaceEvent,
     SettingsWorkspaceToast, ThemeEditorOperationResult, ThemeImportResult,
 };
-use crate::{components::SettingsEdit, native_update::NativeUpdateRenderState};
+use crate::components::SettingsEdit;
+#[cfg(feature = "native-update")]
+use crate::native_update::NativeUpdateRenderState;
 
 type ThemeSave = Box<dyn FnOnce(&mut PersistedSettings) -> Option<String>>;
 
@@ -188,6 +190,7 @@ impl SettingsWorkspaceEntity {
                     )],
                 })
                 .collect(),
+            #[cfg(feature = "native-update")]
             SettingsWorkspaceEvent::ShowNativeUpdateToast(variant) => {
                 let scheduled = self.native_update_is_portable()
                     && matches!(
@@ -207,6 +210,7 @@ impl SettingsWorkspaceEntity {
                     .map(|message| Notice(message, variant))
                     .collect()
             }
+            #[cfg(feature = "portable-runtime")]
             SettingsWorkspaceEvent::PortablePasswordChangeFinished { success: true } => vec![
                 Notice(
                     i18n.t("settings_view.general.portable_password_changed"),
@@ -214,6 +218,7 @@ impl SettingsWorkspaceEntity {
                 ),
                 RefreshPortableStatus,
             ],
+            #[cfg(feature = "portable-runtime")]
             SettingsWorkspaceEvent::PortablePasswordChangeFinished { success: false } => self
                 .portable_action_error()
                 .map(|error| Notice(error.to_owned(), Error))

@@ -158,6 +158,7 @@ pub enum SessionManagerDisplayItem {
     Plugin(oxideterm_connections::PluginConnectionProfile),
     Connection(ConnectionInfo),
     SshConfig(SessionManagerSshConfigDisplayItem),
+    #[cfg(feature = "discovery")]
     Discovery(oxideterm_discovery::CatalogEntry),
     Serial(SerialProfile),
     Container(oxideterm_connections::ContainerProfile),
@@ -176,13 +177,16 @@ pub fn saved_catalog_profile_form(
     i18n: &oxideterm_i18n::I18n,
 ) -> Option<crate::form_state::NewConnectionForm> {
     use crate::{
-        ble::form_from_ble_profile,
         configuration::form_from_standalone_sftp_profile,
         form_state::{
-            form_from_container_profile, form_from_mosh_profile, form_from_remote_desktop_profile,
-            form_from_serial_profile, form_from_telnet_profile,
+            form_from_container_profile, form_from_mosh_profile, form_from_serial_profile,
+            form_from_telnet_profile,
         },
     };
+    #[cfg(feature = "ble")]
+    use crate::ble::form_from_ble_profile;
+    #[cfg(feature = "remote-desktop")]
+    use crate::form_state::form_from_remote_desktop_profile;
     use SessionManagerOpenTarget as Open;
     let ungrouped = || i18n.t("ssh.form.ungrouped");
     Some(match target {
@@ -194,6 +198,7 @@ pub fn saved_catalog_profile_form(
             store.container_profiles().iter().find(|p| p.id == *id)?,
             ungrouped(),
         ),
+        #[cfg(feature = "ble")]
         Open::Ble(id) => form_from_ble_profile(
             store.ble_profiles().iter().find(|p| p.id == *id)?,
             ungrouped(),
@@ -206,6 +211,7 @@ pub fn saved_catalog_profile_form(
         Open::StandaloneSftp(id) => {
             form_from_standalone_sftp_profile(store.get_standalone_sftp_profile(id)?)
         }
+        #[cfg(feature = "remote-desktop")]
         Open::RemoteDesktop(id) => {
             form_from_remote_desktop_profile(store.get_remote_desktop_profile(id)?, ungrouped())
         }
@@ -253,13 +259,15 @@ impl super::SessionManagerState {
                     .filter(|host| !host.already_imported)
                     .map(SessionManagerSshConfigDisplayItem::from)
                     .map(SessionManagerDisplayItem::SshConfig),
-            )
-            .chain(
-                self.discovery_entries
-                    .iter()
-                    .cloned()
-                    .map(SessionManagerDisplayItem::Discovery),
             );
+        // 发现条目只在 `discovery` 能力内存在，关闭时目录只包含已保存条目。
+        #[cfg(feature = "discovery")]
+        let items = items.chain(
+            self.discovery_entries
+                .iter()
+                .cloned()
+                .map(SessionManagerDisplayItem::Discovery),
+        );
         super::catalog::filtered_catalog(items, self)
     }
 }
@@ -299,6 +307,7 @@ impl SessionManagerDisplayItem {
             Self::Tunnel(item) => &item.forward.id,
             Self::Connection(connection) => &connection.id,
             Self::SshConfig(host) => &host.alias,
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => &host.row_id,
             Self::Serial(profile) => &profile.id,
             Self::Container(profile) => &profile.id,
@@ -347,6 +356,7 @@ impl SessionManagerDisplayItem {
                 profile.id.clone(),
             )),
             Self::SshConfig(_) => None,
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => None,
         }
     }
@@ -386,6 +396,7 @@ impl SessionManagerDisplayItem {
             Self::SshConfig(host) => {
                 Some(SessionManagerRowActionTarget::SshConfig(host.alias.clone()))
             }
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => Some(SessionManagerRowActionTarget::Discovery(host.key())),
         }
     }
@@ -398,6 +409,7 @@ impl SessionManagerDisplayItem {
                 SessionManagerOpenTarget::Connection(connection.id.clone())
             }
             Self::SshConfig(host) => SessionManagerOpenTarget::SshConfig(host.alias.clone()),
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => SessionManagerOpenTarget::Discovery(host.key()),
             Self::Serial(profile) => SessionManagerOpenTarget::Serial(profile.id.clone()),
             Self::Container(profile) => SessionManagerOpenTarget::Container(profile.id.clone()),
@@ -423,6 +435,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(profile) => &profile.name,
             Self::Connection(connection) => &connection.name,
             Self::SshConfig(host) => &host.alias,
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => &host.label,
             Self::Serial(profile) => &profile.name,
             Self::Container(profile) => &profile.name,
@@ -442,6 +455,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(profile) => profile.group.as_deref(),
             Self::Connection(connection) => connection.group.as_deref(),
             Self::SshConfig(_) => None,
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => None,
             Self::Serial(profile) => profile.group.as_deref(),
             Self::Container(profile) => profile.group.as_deref(),
@@ -461,6 +475,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(profile) => profile.last_used_at.map(|time| time.to_rfc3339()),
             Self::Connection(connection) => connection.last_used_at.clone(),
             Self::SshConfig(_) => None,
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => None,
             Self::Serial(profile) => profile.last_used_at.map(|time| time.to_rfc3339()),
             Self::Container(profile) => profile.last_used_at.map(|time| time.to_rfc3339()),
@@ -480,6 +495,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(profile) => &profile.plugin_id,
             Self::Connection(connection) => &connection.host,
             Self::SshConfig(host) => host.hostname.as_deref().unwrap_or(&host.alias),
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => host.scope.as_deref().unwrap_or_default(),
             Self::Serial(profile) => &profile.port_path,
             Self::Container(profile) => &profile.container_name,
@@ -503,6 +519,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(_) => 0,
             Self::Connection(connection) => u32::from(connection.port),
             Self::SshConfig(host) => u32::from(host.port.unwrap_or(22)),
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => 0,
             Self::Serial(profile) => profile.baud_rate,
             Self::Container(_) => 0,
@@ -522,6 +539,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(_) => "",
             Self::Connection(connection) => &connection.username,
             Self::SshConfig(host) => host.user.as_deref().unwrap_or_default(),
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => "",
             Self::Serial(_) | Self::Container(_) | Self::Ble(_) | Self::Telnet(_) => "",
             Self::LocalTerminal(_) => "",
@@ -538,6 +556,7 @@ impl SessionManagerDisplayItem {
             Self::Plugin(profile) => profile.type_id.clone(),
             Self::Connection(connection) => auth_label(connection.auth_type).to_lowercase(),
             Self::SshConfig(_) => "ssh config".to_string(),
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => host.source_name.clone(),
             Self::Serial(_) => "serial".to_string(),
             Self::Container(_) => "container".to_string(),
@@ -586,6 +605,7 @@ impl SessionManagerDisplayItem {
                     host.port.unwrap_or(22)
                 ),
             },
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => match &host.detail {
                 Some(detail) => format!("{detail} · {}", host.subtitle()),
                 None => host.subtitle(),
@@ -610,7 +630,7 @@ impl SessionManagerDisplayItem {
                     .device_name
                     .clone()
                     .unwrap_or_else(|| profile.device_mac.clone().unwrap_or_default()),
-                oxideterm_ble::service_display_name_from_str(&profile.service_uuid)
+                ble_service_display_name(&profile.service_uuid)
             ),
             Self::LocalTerminal(profile) => profile.cwd.clone().unwrap_or_default(),
             Self::Telnet(profile) => format!("{}:{}", profile.host, profile.port),
@@ -654,6 +674,7 @@ impl SessionManagerDisplayItem {
                 host.port.unwrap_or(22),
                 host.user.as_deref().unwrap_or_default()
             ),
+            #[cfg(feature = "discovery")]
             Self::Discovery(host) => host.search_text(),
             Self::Serial(profile) => format!(
                 "{}\n{}\n{}\n{}",
@@ -744,6 +765,7 @@ impl SessionManagerDisplayItem {
                     .unwrap_or(LucideIcon::Server.into())
             }
             Self::SshConfig(_) => LucideIcon::FileTerminal.into(),
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => LucideIcon::Server.into(),
             Self::Serial(profile) => session_icons::session_icon_from_id(profile.icon.as_deref())
                 .unwrap_or(LucideIcon::Radio.into()),
@@ -789,6 +811,7 @@ impl SessionManagerDisplayItem {
             Self::StandaloneSftp(profile) => profile.color.as_deref(),
             Self::RemoteDesktop(profile) => profile.color.as_deref(),
             Self::SshConfig(_) => None,
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => None,
         }
     }
@@ -808,6 +831,7 @@ impl SessionManagerDisplayItem {
             Self::StandaloneSftp(profile) => profile.icon_background_color.as_deref(),
             Self::RemoteDesktop(profile) => profile.icon_background_color.as_deref(),
             Self::SshConfig(_) => None,
+            #[cfg(feature = "discovery")]
             Self::Discovery(_) => None,
         }
     }
@@ -906,15 +930,28 @@ pub fn saved_session_manager_items(
         .collect()
 }
 
+/// 关闭 `ble` 时无法解析服务名，直接展示保存的 UUID 文本。
+#[cfg(feature = "ble")]
+fn ble_service_display_name(service_uuid: &str) -> String {
+    oxideterm_ble::service_display_name_from_str(service_uuid)
+}
+
+#[cfg(not(feature = "ble"))]
+fn ble_service_display_name(service_uuid: &str) -> String {
+    service_uuid.to_string()
+}
+
 impl CatalogEntry for SessionManagerDisplayItem {
-    fn group_paths(&self) -> &[Vec<oxideterm_discovery::DiscoveryGroupSegment>] {
+    fn group_paths(&self) -> &[Vec<oxideterm_plugin_protocol::discovery::DiscoveryGroupSegment>] {
         match self {
+            #[cfg(feature = "discovery")]
             Self::Discovery(entry) => &entry.group_paths,
             _ => &[],
         }
     }
     fn discovery_source(&self) -> Option<&str> {
         match self {
+            #[cfg(feature = "discovery")]
             Self::Discovery(entry) => Some(&entry.source_id),
             _ => None,
         }
@@ -967,6 +1004,7 @@ impl CatalogEntry for SessionManagerDisplayItem {
 impl From<SessionManagerDisplayItem> for CatalogRow {
     fn from(item: SessionManagerDisplayItem) -> Self {
         let discovery_row_id = match &item {
+            #[cfg(feature = "discovery")]
             SessionManagerDisplayItem::Discovery(entry) => entry.row_id.clone(),
             _ => String::new(),
         };
@@ -975,6 +1013,7 @@ impl From<SessionManagerDisplayItem> for CatalogRow {
             group_paths: item.group_paths().to_vec(),
             tags: match &item {
                 SessionManagerDisplayItem::Connection(connection) => connection.tags.clone(),
+                #[cfg(feature = "discovery")]
                 SessionManagerDisplayItem::Discovery(entry) => entry.tags.clone(),
                 _ => Vec::new(),
             },

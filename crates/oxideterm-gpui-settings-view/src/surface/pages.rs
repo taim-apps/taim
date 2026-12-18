@@ -21,13 +21,15 @@ use crate::{
     keybinding_page::{KeybindingPage, KeybindingRequest, KeybindingTextRole},
     knowledge_page::{KnowledgeSettingsFrame, KnowledgeSettingsPage, KnowledgeSettingsRequest},
     local_terminal::{LocalTerminalPage, LocalTerminalRequest},
-    mcp_page::{McpSettingsFrame, McpSettingsPage, McpSettingsRequest},
-    portable_runtime::{PortableSettingsPage, PortableSettingsRequest},
     proxy_page::{ProxyPage, ProxyRequest},
     remote_shell::{RemoteShellIntegrationCardSnapshot, RemoteShellPage, RemoteShellRequest},
     terminal_page::TerminalSettingsSection,
     terminal_triggers::{TerminalTriggerPage, TerminalTriggerRequest},
 };
+#[cfg(feature = "public-mcp")]
+use crate::mcp_page::{McpSettingsFrame, McpSettingsPage, McpSettingsRequest};
+#[cfg(feature = "portable-runtime")]
+use crate::portable_runtime::{PortableSettingsPage, PortableSettingsRequest};
 
 pub enum PreparedSettingsPage {
     Knowledge(crate::knowledge_page::KnowledgeSection),
@@ -74,6 +76,7 @@ pub enum SettingsPageData<'a> {
     KnownHosts,
     AppLock(bool, bool, Option<String>),
     Proxy,
+    #[cfg(feature = "public-mcp")]
     Mcp(
         McpSettingsFrame<'a>,
         Rc<dyn Fn(&oxideterm_public_mcp::ClientRef, &str, &App) -> String>,
@@ -94,6 +97,7 @@ pub enum SettingsPageData<'a> {
         credential_count: usize,
     },
     Help(String),
+    #[cfg(feature = "portable-runtime")]
     Portable(&'a Path),
     RemoteShell(Option<String>, RemoteShellIntegrationCardSnapshot),
     Triggers(TriggerPageRuntime<'a>),
@@ -114,8 +118,10 @@ pub enum SettingsPageAction<'a> {
     Credential(CredentialRequest),
     OpenKnownHostsFile(&'a Path),
     Proxy(ProxyRequest),
+    #[cfg(feature = "public-mcp")]
     Mcp(McpSettingsRequest),
     Help(HelpRequest),
+    #[cfg(feature = "portable-runtime")]
     Portable(PortableSettingsRequest),
     RemoteShell(RemoteShellRequest),
     Appearance(AppearanceAction),
@@ -149,6 +155,7 @@ pub(crate) enum SettingsDialog {
     SshImport,
     Highlight,
     Trigger,
+    #[cfg(feature = "public-mcp")]
     McpClient,
 }
 
@@ -159,6 +166,7 @@ impl SettingsDialog {
             Self::SshImport => SettingsSectionId::ConnectionsSshConfigImport,
             Self::Highlight => SettingsSectionId::TerminalHighlightRules,
             Self::Trigger => SettingsSectionId::TerminalAwarenessTriggers,
+            #[cfg(feature = "public-mcp")]
             Self::McpClient => SettingsSectionId::NetworkPublicMcp,
         }
     }
@@ -279,6 +287,7 @@ impl SettingsPageFrame<'_> {
                 }),
             }
             .section(section, cx),
+            #[cfg(feature = "public-mcp")]
             SettingsPageData::Mcp(frame, target_label) => {
                 let page = McpSettingsPage {
                     controls,
@@ -412,6 +421,7 @@ impl SettingsPageFrame<'_> {
                 dispatch: Rc::new(move |request, cx| action(SettingsPageAction::Help(request), cx)),
             }
             .render(section, cx),
+            #[cfg(feature = "portable-runtime")]
             SettingsPageData::Portable(path) => {
                 let current_data_dir = path.parent().unwrap_or(path).display().to_string();
                 PortableSettingsPage {

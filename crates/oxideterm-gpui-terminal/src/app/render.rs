@@ -1867,7 +1867,7 @@ impl TerminalPane {
                         "{} · {} · {}{}",
                         labels.ble,
                         status.config.device_label,
-                        oxideterm_ble::service_display_name(&status.config.service_uuid),
+                        ble_service_label(&status.config.service_uuid),
                         status
                             .negotiated_mtu
                             .map(|mtu| format!(" · MTU {}", mtu))
@@ -2334,6 +2334,18 @@ fn serial_lifecycle_label(
         TerminalLifecycle::Exited(_) => labels.disconnected.clone(),
         TerminalLifecycle::Closed => labels.closed.clone(),
     }
+}
+
+/// 服务 UUID 的可读名称来自 `oxideterm-ble` 的 GATT 名称表，因此只在 `ble`
+/// 能力开启时调用；关闭时退回规范的 UUID 文本，信息行结构保持不变。
+#[cfg(feature = "ble")]
+fn ble_service_label(service_uuid: &uuid::Uuid) -> String {
+    oxideterm_ble::service_display_name(service_uuid)
+}
+
+#[cfg(not(feature = "ble"))]
+fn ble_service_label(service_uuid: &uuid::Uuid) -> String {
+    service_uuid.to_string()
 }
 
 fn ble_connection_label(

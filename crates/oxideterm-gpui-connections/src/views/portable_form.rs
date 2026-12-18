@@ -55,6 +55,7 @@ pub enum PortableConnectionFormEvent {
         type_id: String,
     },
     OpenMoshPlugin,
+    #[cfg(feature = "remote-desktop")]
     OpenRemoteDesktopPlugin(oxideterm_remote_desktop::RemoteDesktopProtocol),
     RevealSavedPassword(String),
     #[cfg(target_family = "wasm")]
@@ -378,7 +379,6 @@ impl PortableConnectionFormView {
                     | SaveTunnel { .. }
                     | OpenPluginForm { .. }
                     | OpenMoshPlugin
-                    | OpenRemoteDesktopPlugin(_)
             )
         {
             return;
@@ -494,6 +494,7 @@ impl PortableConnectionFormView {
             SaveTunnel { start: true } => self.submit(Event::SaveAndConnect, cx),
             OpenPluginForm { plugin, type_id } => cx.emit(Event::OpenPlugin { plugin, type_id }),
             OpenMoshPlugin => cx.emit(Event::OpenMoshPlugin),
+            #[cfg(feature = "remote-desktop")]
             OpenRemoteDesktopPlugin(p) => cx.emit(Event::OpenRemoteDesktopPlugin(p)),
             _ => return,
         }

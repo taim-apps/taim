@@ -3,9 +3,11 @@ use crate::form_model::{
     ConnectionTerminalBellPolicy, ConnectionTerminalSessionLogPolicy, SshChannelStrategy,
 };
 use gpui::{App, CursorStyle, InteractiveElement};
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::RemoteDesktopRdpNetworkProfile;
 use oxideterm_settings_model::parse_rgb24_hex;
 
+#[cfg(feature = "remote-desktop")]
 const REMOTE_DESKTOP_CLIPBOARD_FEATURES: &[(RemoteDesktopSessionFeature, &str, &str)] = &[
     (
         RemoteDesktopSessionFeature::ClipboardText,
@@ -23,6 +25,7 @@ const REMOTE_DESKTOP_CLIPBOARD_FEATURES: &[(RemoteDesktopSessionFeature, &str, &
         "modals.new_connection.remote_desktop_clipboard_files_hint",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const REMOTE_DESKTOP_AUDIO_FEATURES: &[(RemoteDesktopSessionFeature, &str, &str)] = &[
     (
         RemoteDesktopSessionFeature::AudioPlayback,
@@ -35,16 +38,19 @@ const REMOTE_DESKTOP_AUDIO_FEATURES: &[(RemoteDesktopSessionFeature, &str, &str)
         "modals.new_connection.remote_desktop_audio_capture_hint",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const REMOTE_DESKTOP_DISPLAY_FEATURES: &[(RemoteDesktopSessionFeature, &str, &str)] = &[(
     RemoteDesktopSessionFeature::MultiMonitor,
     "modals.new_connection.remote_desktop_multi_monitor",
     "modals.new_connection.remote_desktop_multi_monitor_hint",
 )];
+#[cfg(feature = "remote-desktop")]
 const RDP_COMPATIBILITY_FEATURES: &[(RemoteDesktopSessionFeature, &str, &str)] = &[(
     RemoteDesktopSessionFeature::DisableRdpGraphicsPipeline,
     "modals.new_connection.remote_desktop_disable_graphics_pipeline",
     "modals.new_connection.remote_desktop_disable_graphics_pipeline_hint",
 )];
+#[cfg(feature = "remote-desktop")]
 const RDP_NETWORK_PROFILES: &[(RemoteDesktopRdpNetworkProfile, &str)] = &[
     (
         RemoteDesktopRdpNetworkProfile::Automatic,
@@ -63,6 +69,7 @@ const RDP_NETWORK_PROFILES: &[(RemoteDesktopRdpNetworkProfile, &str)] = &[
         "modals.new_connection.remote_desktop_rdp_network_low_bandwidth",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const VNC_SECURITY_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
     (
         RemoteDesktopVncPreference::Security(
@@ -81,6 +88,7 @@ const VNC_SECURITY_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
         "modals.new_connection.vnc_security_legacy",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const VNC_SESSION_MODE_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
     (
         RemoteDesktopVncPreference::SessionMode(RemoteDesktopVncSessionMode::Shared),
@@ -91,6 +99,7 @@ const VNC_SESSION_MODE_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
         "modals.new_connection.vnc_session_exclusive",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const VNC_IMAGE_QUALITY_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
     (
         RemoteDesktopVncPreference::ImageQuality(RemoteDesktopVncImageQuality::Performance),
@@ -105,6 +114,7 @@ const VNC_IMAGE_QUALITY_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
         "modals.new_connection.vnc_quality_best",
     ),
 ];
+#[cfg(feature = "remote-desktop")]
 const VNC_COMPRESSION_PREFERENCES: &[(RemoteDesktopVncPreference, &str)] = &[
     (
         RemoteDesktopVncPreference::Compression(RemoteDesktopVncCompression::Low),
@@ -1249,6 +1259,7 @@ impl ConnectionFormView {
         .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     pub(super) fn render_remote_desktop_ssh_gateway_select(
         &self,
         selected_id: Option<&str>,
@@ -3384,6 +3395,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     pub(super) fn render_remote_desktop_form_branch(
         &self,
         protocol: oxideterm_remote_desktop::RemoteDesktopProtocol,
@@ -3837,6 +3849,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_vnc_connection_preferences(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
             .flex()
@@ -3872,6 +3885,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_vnc_preference_group(
         &self,
         title_key: &'static str,
@@ -3926,6 +3940,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_remote_desktop_features(
         &self,
         protocol: oxideterm_remote_desktop::RemoteDesktopProtocol,
@@ -3974,6 +3989,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_rdp_network_profile(&self, cx: &mut Context<Self>) -> AnyElement {
         let selected_profile = self
             .connection_form_state(cx)
@@ -4027,6 +4043,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_remote_desktop_feature_group(
         &self,
         title_key: &str,
@@ -4063,6 +4080,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
+    #[cfg(feature = "remote-desktop")]
     fn render_remote_desktop_feature_row(
         &self,
         label: String,

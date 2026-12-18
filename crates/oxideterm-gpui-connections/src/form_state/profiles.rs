@@ -46,7 +46,7 @@ fn duplicate_template_base_name(source_name: &str) -> String {
     }
 }
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "remote-desktop"))]
 pub fn form_from_remote_desktop_profile(
     profile: &RemoteDesktopProfile,
     ungrouped_label: String,

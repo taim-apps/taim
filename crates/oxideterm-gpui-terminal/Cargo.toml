@@ -8,6 +8,9 @@ license.workspace = true
 version.workspace = true
 
 [features]
+default = ["ble"]
+# 蓝牙串口控制台能力：关闭后不再依赖 oxideterm-ble，控制台信息行也不再解析服务 UUID。
+ble = ["dep:oxideterm-ble"]
 bench = ["oxideterm-gpui-terminal-view/bench"]
 
 [dependencies]
@@ -29,7 +32,7 @@ oxideterm-gpui-editor = { path = "../oxideterm-gpui-editor" }
 oxideterm-modem-transfer = { path = "../oxideterm-modem-transfer" }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
-oxideterm-ble = { path = "../oxideterm-ble" }
+oxideterm-ble = { path = "../oxideterm-ble", optional = true }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-terminal = { path = "../oxideterm-terminal" }
 oxideterm-terminal-recording = { path = "../oxideterm-terminal-recording" }

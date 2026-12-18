@@ -16,9 +16,11 @@ pub enum ConnectionSubmissionEffect {
     Ftp,
     LocalTerminal(LocalFormSubmission),
     Console(ConsoleFormOpen),
+    #[cfg(feature = "ble")]
     Ble(BleOpenRequest),
     Container(crate::submission::ContainerOpenRequest),
     Mosh(Box<PreparedMoshConnect>, Option<String>),
+    #[cfg(feature = "remote-desktop")]
     Desktop(DesktopFormOpen),
     WslGraphics,
     SavedAuthentication(SavedPromptLaunch),
@@ -198,6 +200,8 @@ impl ConnectionFlowEntity {
         settings: &PersistedSettings,
         i18n: &I18n,
         mut parent_prefix: impl FnMut(&NodeId) -> anyhow::Result<Vec<crate::NewConnectionProxyHop>>,
+        // 远程桌面提交分支在关闭 `remote-desktop` 时不存在，参数保留以稳定调用方签名。
+        #[cfg_attr(not(feature = "remote-desktop"), allow(unused_variables))]
         reconnect_profile: impl FnOnce(&str) -> Option<&'a RemoteDesktopProfile>,
         cx: &mut Context<Self>,
     ) -> Option<ConnectionSubmission> {
@@ -225,11 +229,13 @@ impl ConnectionFlowEntity {
             FormSubmission::Telnet => self
                 .submit_telnet(store, i18n, action, cx)?
                 .into_effect(|open| Console(ConsoleFormOpen::Telnet(open))),
+            #[cfg(feature = "ble")]
             FormSubmission::Ble => self.submit_ble(store, i18n, action, cx)?.into_effect(Ble),
             FormSubmission::Container => self.submit_container(store, i18n, action, cx)?,
             FormSubmission::Mosh => self
                 .submit_mosh(store, i18n, action, cx)?
                 .into_effect(|open| Mosh(Box::new(open), self.reconnect_id().map(str::to_owned))),
+            #[cfg(feature = "remote-desktop")]
             FormSubmission::RemoteDesktop => {
                 let restored = self.reconnect_id().and_then(reconnect_profile);
                 self.submit_desktop(store, settings, i18n, action, restored, cx)?

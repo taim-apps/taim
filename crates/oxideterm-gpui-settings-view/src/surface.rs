@@ -32,9 +32,9 @@ pub(crate) mod nav;
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod pages;
 #[cfg(not(target_family = "wasm"))]
-pub use host::{
-    McpTargetLabel, SettingsDocumentText, SettingsSurfaceHost, settings_controls_source,
-};
+pub use host::{SettingsDocumentText, SettingsSurfaceHost, settings_controls_source};
+#[cfg(feature = "public-mcp")]
+pub use host::McpTargetLabel;
 #[cfg(not(target_family = "wasm"))]
 mod desktop_layout;
 mod search_filter;

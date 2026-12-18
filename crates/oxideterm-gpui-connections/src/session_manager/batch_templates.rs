@@ -10,7 +10,7 @@ pub struct BatchTemplates<'a> {
     pub i18n: &'a I18n,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "portable-runtime"))]
 mod tests {
     use super::*;
 
@@ -110,12 +110,25 @@ fn batch_templates_account(settings_path: &std::path::Path, portable: bool) -> S
     }
 }
 
+/// 便携模式判定。未启用 `portable-runtime` 能力时不存在便携数据目录，
+/// 读取与保存都只走系统钥匙串，等价于非便携模式。
+#[cfg(feature = "portable-runtime")]
+fn batch_templates_portable_mode() -> Result<bool, String> {
+    oxideterm_portable_runtime::is_portable_mode()
+        .map_err(|_| "sessionManager.batchAdd.templates_load_failed".to_owned())
+}
+
+#[cfg(not(feature = "portable-runtime"))]
+fn batch_templates_portable_mode() -> Result<bool, String> {
+    Ok(false)
+}
+
 fn read_batch_templates(
     settings_path: &std::path::Path,
 ) -> Result<Vec<BatchTemplatePreset>, String> {
-    let portable = oxideterm_portable_runtime::is_portable_mode()
-        .map_err(|_| "sessionManager.batchAdd.templates_load_failed".to_owned())?;
+    let portable = batch_templates_portable_mode()?;
     let account = batch_templates_account(settings_path, portable);
+    #[cfg(feature = "portable-runtime")]
     let text = if portable {
         match oxideterm_portable_runtime::keystore::get_secret(BATCH_TEMPLATES_SERVICE, &account) {
             Ok(text) => Some(text),
@@ -127,6 +140,10 @@ fn read_batch_templates(
             .get_preserving_multiline(&account)
             .map_err(|_| "sessionManager.batchAdd.templates_load_failed")?
     };
+    #[cfg(not(feature = "portable-runtime"))]
+    let text = oxideterm_secret_store::NativeSecretStore::new(BATCH_TEMPLATES_SERVICE)
+        .get_preserving_multiline(&account)
+        .map_err(|_| "sessionManager.batchAdd.templates_load_failed")?;
     match text {
         Some(text) => serde_json::from_str(&text)
             .map_err(|_| "sessionManager.batchAdd.templates_load_failed".into()),
@@ -153,17 +170,20 @@ pub fn save_batch_templates(
         serde_json::to_string(templates)
             .map_err(|_| "sessionManager.batchAdd.templates_save_failed")?,
     );
-    let portable = oxideterm_portable_runtime::is_portable_mode()
-        .map_err(|_| "sessionManager.batchAdd.templates_load_failed".to_owned())?;
+    let portable = batch_templates_portable_mode()?;
     let account = batch_templates_account(settings_path, portable);
+    #[cfg(feature = "portable-runtime")]
     if portable {
-        oxideterm_portable_runtime::keystore::store_secret(BATCH_TEMPLATES_SERVICE, &account, &text)
-            .map_err(|_| "sessionManager.batchAdd.templates_save_failed".into())
-    } else {
-        oxideterm_secret_store::NativeSecretStore::new(BATCH_TEMPLATES_SERVICE)
-            .store(&account, &text)
-            .map_err(|_| "sessionManager.batchAdd.templates_save_failed".into())
+        return oxideterm_portable_runtime::keystore::store_secret(
+            BATCH_TEMPLATES_SERVICE,
+            &account,
+            &text,
+        )
+        .map_err(|_| "sessionManager.batchAdd.templates_save_failed".into());
     }
+    oxideterm_secret_store::NativeSecretStore::new(BATCH_TEMPLATES_SERVICE)
+        .store(&account, &text)
+        .map_err(|_| "sessionManager.batchAdd.templates_save_failed".into())
 }
 
 /// Two saves within the same millisecond would otherwise share an id, and every

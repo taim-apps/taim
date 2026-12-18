@@ -928,7 +928,9 @@ impl ConnectionFormView {
             }
             #[cfg(target_family = "wasm")]
             NewConnectionSelect::BleAdapter => return None,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), not(feature = "ble")))]
+            NewConnectionSelect::BleAdapter => return None,
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             NewConnectionSelect::BleAdapter => {
                 let selected_index = self
                     .connection_form_state(cx)

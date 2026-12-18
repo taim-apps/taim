@@ -248,7 +248,7 @@ impl ConnectionFlowEntity {
                                 });
                             }
                         };
-                        if self.preflight_owns_form(config.discovery_origin.as_ref()) {
+                        if self.preflight_owns_config_form(&config) {
                             self.clear_form_after_submit(cx);
                         }
                         Some(ReadyProxyTerminal {

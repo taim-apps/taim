@@ -10,6 +10,7 @@ pub struct SettingsWindowChrome {
     pub theme_editor: Option<ExitPhase>,
     pub command_specs: bool,
     pub ssh_import: Option<ExitPhase>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_password: Option<ExitPhase>,
     pub managed_key: Option<ExitPhase>,
     pub keybinding_reset: Option<ExitPhase>,
@@ -18,6 +19,7 @@ pub struct SettingsWindowChrome {
     pub semantic_scheme_editor: bool,
     pub highlight_rule_editor_index: Option<usize>,
     pub recording_keybinding: bool,
+    #[cfg(feature = "public-mcp")]
     pub public_mcp_client: Option<String>,
 }
 
@@ -35,6 +37,7 @@ impl SettingsWindowChrome {
             ssh_import: settings
                 .ssh_config_import_dialog_open()
                 .then(|| settings.ssh_config_import_dialog_phase()),
+            #[cfg(feature = "portable-runtime")]
             portable_password: settings
                 .portable_password_dialog_open()
                 .then(|| settings.portable_password_dialog_phase()),
@@ -49,6 +52,7 @@ impl SettingsWindowChrome {
             semantic_scheme_editor: settings.highlight.semantic_scheme_editor_open,
             highlight_rule_editor_index: settings.highlight.highlight_rule_editor_index,
             recording_keybinding: settings.keybinding_recording_action_id().is_some(),
+            #[cfg(feature = "public-mcp")]
             public_mcp_client: settings.public_mcp_client_editor.clone(),
         }
     }

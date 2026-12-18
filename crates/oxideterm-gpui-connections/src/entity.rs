@@ -7,10 +7,12 @@ use std::{
     time::Duration,
 };
 
+#[cfg(feature = "ble")]
+use super::BleConnectionWorkerResult;
 use super::{
-    BleConnectionWorkerResult, ConnectionFormState, HostKeyChallenge, KeyboardInteractiveChallenge,
-    NewConnectionField, SshConnectionIntent, SshConnectionWorkerResult,
-    form_state::clear_connection_selection, saved_auth::SavedPasswordLoadError,
+    ConnectionFormState, HostKeyChallenge, KeyboardInteractiveChallenge, NewConnectionField,
+    SshConnectionIntent, SshConnectionWorkerResult, form_state::clear_connection_selection,
+    saved_auth::SavedPasswordLoadError,
 };
 use crate::launch::PendingStandaloneSftpPairLaunch;
 use gpui::{Context, EventEmitter, Task};
@@ -58,8 +60,12 @@ pub struct ConnectionFlowEntity {
     ssh_worker_tx: delivery::ActiveDeliverySender<SshConnectionWorkerResult>,
     ssh_worker_rx: std::sync::mpsc::Receiver<SshConnectionWorkerResult>,
     ssh_worker_results: VecDeque<SshConnectionWorkerResult>,
+    // BLE 通道只在 `ble` 能力内存在；关闭时整个能力连同其 worker 结果一起消失。
+    #[cfg(feature = "ble")]
     ble_worker_tx: delivery::ActiveDeliverySender<BleConnectionWorkerResult>,
+    #[cfg(feature = "ble")]
     ble_worker_rx: std::sync::mpsc::Receiver<BleConnectionWorkerResult>,
+    #[cfg(feature = "ble")]
     ble_worker_results: VecDeque<BleConnectionWorkerResult>,
     active_proxy_connect_run: Option<NativeProxyConnectRun>,
     cancelled_proxy_connect_runs: VecDeque<NativeProxyConnectRun>,
@@ -110,6 +116,7 @@ impl ConnectionFlowEntity {
         let delivery_wake = delivery::ActiveDeliveryWake::default();
         let (ssh_worker_tx, ssh_worker_rx) =
             delivery::ActiveDeliverySender::channel_with_wake(delivery_wake.clone());
+        #[cfg(feature = "ble")]
         let (ble_worker_tx, ble_worker_rx) =
             delivery::ActiveDeliverySender::channel_with_wake(delivery_wake.clone());
         let release_wake = delivery_wake.clone();
@@ -146,8 +153,11 @@ impl ConnectionFlowEntity {
             ssh_worker_tx,
             ssh_worker_rx,
             ssh_worker_results: VecDeque::new(),
+            #[cfg(feature = "ble")]
             ble_worker_tx,
+            #[cfg(feature = "ble")]
             ble_worker_rx,
+            #[cfg(feature = "ble")]
             ble_worker_results: VecDeque::new(),
             active_proxy_connect_run: None,
             cancelled_proxy_connect_runs: VecDeque::new(),
@@ -172,6 +182,7 @@ impl ConnectionFlowEntity {
         self.ssh_worker_tx.clone()
     }
 
+    #[cfg(feature = "ble")]
     pub fn ble_worker_sender(&self) -> delivery::ActiveDeliverySender<BleConnectionWorkerResult> {
         self.ble_worker_tx.clone()
     }
@@ -184,6 +195,7 @@ impl ConnectionFlowEntity {
         std::mem::take(&mut self.ssh_worker_results)
     }
 
+    #[cfg(feature = "ble")]
     pub fn take_ble_worker_results(&mut self) -> VecDeque<BleConnectionWorkerResult> {
         std::mem::take(&mut self.ble_worker_results)
     }
@@ -191,19 +203,28 @@ impl ConnectionFlowEntity {
     fn drain_worker_results(&mut self, cx: &mut Context<Self>) -> bool {
         let ssh_batch =
             delivery::drain_channel(&self.ssh_worker_rx, delivery::USER_ACTION_DELIVERY_BUDGET);
+        #[cfg(feature = "ble")]
         let ble_batch =
             delivery::drain_channel(&self.ble_worker_rx, delivery::USER_ACTION_DELIVERY_BUDGET);
+        #[cfg(feature = "ble")]
         let had_results = !ssh_batch.items.is_empty() || !ble_batch.items.is_empty();
+        #[cfg(not(feature = "ble"))]
+        let had_results = !ssh_batch.items.is_empty();
         if !ssh_batch.items.is_empty() {
             self.ssh_worker_results.extend(ssh_batch.items);
         }
+        #[cfg(feature = "ble")]
         if !ble_batch.items.is_empty() {
             self.ble_worker_results.extend(ble_batch.items);
         }
         if had_results {
             cx.emit(ConnectionFlowEvent::WorkerResultsReady);
         }
-        ssh_batch.outcome.backlog_remaining || ble_batch.outcome.backlog_remaining
+        #[cfg(feature = "ble")]
+        let backlog_remaining = ssh_batch.outcome.backlog_remaining || ble_batch.outcome.backlog_remaining;
+        #[cfg(not(feature = "ble"))]
+        let backlog_remaining = ssh_batch.outcome.backlog_remaining;
+        backlog_remaining
     }
 
     pub fn has_active_proxy_connect_run(&self) -> bool {

@@ -76,9 +76,9 @@ impl ConnectionFormModalSnapshot {
     fn from_form(form: &NewConnectionForm) -> Self {
         Self {
             transport: form.transport,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
             discovery: form.discovery_origin.is_some(),
-            #[cfg(target_family = "wasm")]
+            #[cfg(any(target_family = "wasm", not(feature = "discovery")))]
             discovery: false,
             name: form.name.clone(),
             host: form.host.clone(),
@@ -169,7 +169,9 @@ impl ConnectionFormModalSnapshot {
                                 || service.has_write_without_response)
                     })
                 }),
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), not(feature = "ble")))]
+            ble_can_open: false,
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             ble_can_open: form
                 .ble
                 .selected_service_uuid
@@ -303,12 +305,17 @@ impl ConnectionFormView {
                 cx,
             );
         }
-        let remote_desktop_protocol =
-            if !prompt_mode && !duplicate_mode && !edit_properties_mode && !drill_down_mode {
+        // 关闭 `remote-desktop` 时所有分支都返回 None，需要显式标注类型。
+        #[cfg(feature = "remote-desktop")]
+        let remote_desktop_protocol: Option<
+            oxideterm_remote_desktop::RemoteDesktopProtocol,
+        > = if !prompt_mode && !duplicate_mode && !edit_properties_mode && !drill_down_mode {
                 match form.transport {
+                    #[cfg(feature = "remote-desktop")]
                     NewConnectionTransport::Rdp => {
                         Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp)
                     }
+                    #[cfg(feature = "remote-desktop")]
                     NewConnectionTransport::Vnc => {
                         Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Vnc)
                     }
@@ -317,6 +324,9 @@ impl ConnectionFormView {
             } else {
                 None
             };
+        // 关闭 `remote-desktop` 时不存在 RDP/VNC 传输，占位类型保持分支结构不变。
+        #[cfg(not(feature = "remote-desktop"))]
+        let remote_desktop_protocol: Option<()> = None;
         let wsl_graphics_mode = !prompt_mode
             && !duplicate_mode
             && !edit_properties_mode
@@ -325,6 +335,15 @@ impl ConnectionFormView {
         let local_transport_mode = serial_mode || telnet_mode || ble_mode || container_mode;
         let ftp_mode = form.transport == NewConnectionTransport::Ftp;
         let remote_desktop_mode = remote_desktop_protocol.is_some();
+        // 协议比较只在 `remote-desktop` 能力内可用；关闭时协议恒为 None。
+        #[cfg(feature = "remote-desktop")]
+        let remote_desktop_is_rdp =
+            remote_desktop_protocol == Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp);
+        #[cfg(feature = "remote-desktop")]
+        let remote_desktop_is_vnc =
+            remote_desktop_protocol == Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Vnc);
+        #[cfg(not(feature = "remote-desktop"))]
+        let (remote_desktop_is_rdp, remote_desktop_is_vnc) = (false, false);
         let ssh_submission_mode = !local_terminal_mode
             && !ftp_mode
             && !local_transport_mode
@@ -404,12 +423,10 @@ impl ConnectionFormView {
             self.i18n.t("modals.new_connection.serial_description")
         } else if container_mode {
             self.i18n.t("modals.new_connection.container_description")
-        } else if remote_desktop_protocol
-            == Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp)
+        } else if remote_desktop_is_rdp
         {
             self.i18n.t("modals.new_connection.rdp_description")
-        } else if remote_desktop_protocol
-            == Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Vnc)
+        } else if remote_desktop_is_vnc
         {
             self.i18n.t("modals.new_connection.vnc_description")
         } else if wsl_graphics_mode {
@@ -450,8 +467,7 @@ impl ConnectionFormView {
                 && !form.mosh_server_executable.trim().is_empty()
                 && form.port.trim().parse::<u16>().is_ok_and(|port| port > 0)
                 && connect_timeout_valid
-        } else if remote_desktop_protocol
-            == Some(oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp)
+        } else if remote_desktop_is_rdp
         {
             !form.host.trim().is_empty()
                 && !form.username.trim().is_empty()
@@ -816,7 +832,7 @@ impl ConnectionFormView {
                                             {
                                                 content.child(self.render_web_ble_form_branch(cx))
                                             }
-                                            #[cfg(not(target_family = "wasm"))]
+                                            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
                                             {
                                                 content.child(self.render_ble_form_branch(
                                                     form.active_drawer,
@@ -824,6 +840,13 @@ impl ConnectionFormView {
                                                     window,
                                                     cx,
                                                 ))
+                                            }
+                                            #[cfg(all(
+                                                not(target_family = "wasm"),
+                                                not(feature = "ble")
+                                            ))]
+                                            {
+                                                content
                                             }
                                         })
                                         .when(container_mode, |content| {
@@ -852,12 +875,21 @@ impl ConnectionFormView {
                                             content.child(self.render_wsl_graphics_form_branch(cx))
                                         })
                                         .when_some(remote_desktop_protocol, |content, protocol| {
-                                            content.child(self.render_remote_desktop_form_branch(
-                                                protocol,
-                                                form.active_drawer,
-                                                studio_layout,
-                                                cx,
-                                            ))
+                                            #[cfg(feature = "remote-desktop")]
+                                            {
+                                                content.child(self.render_remote_desktop_form_branch(
+                                                    protocol,
+                                                    form.active_drawer,
+                                                    studio_layout,
+                                                    cx,
+                                                ))
+                                            }
+                                            // 关闭 `remote-desktop` 时协议恒为 None，此分支不可达。
+                                            #[cfg(not(feature = "remote-desktop"))]
+                                            {
+                                                let _ = protocol;
+                                                content
+                                            }
                                         })
                                         .when(
                                             !serial_mode

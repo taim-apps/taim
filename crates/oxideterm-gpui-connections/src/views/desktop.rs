@@ -118,6 +118,7 @@ pub enum ConnectionsWindowRequest {
         type_id: String,
     },
     OpenMoshPlugin,
+    #[cfg(feature = "remote-desktop")]
     OpenRemoteDesktopPlugin(oxideterm_remote_desktop::RemoteDesktopProtocol),
     ConnectNextHop {
         parent: oxideterm_ssh::NodeId,
@@ -158,6 +159,7 @@ pub(super) fn form_dispatch(dispatch: &ConnectionsDispatch) -> FormDispatch {
                 ConnectionsWindowRequest::OpenPluginForm { plugin, type_id }
             }
             FormAction::OpenMoshPlugin => ConnectionsWindowRequest::OpenMoshPlugin,
+            #[cfg(feature = "remote-desktop")]
             FormAction::OpenRemoteDesktopPlugin(a) => {
                 ConnectionsWindowRequest::OpenRemoteDesktopPlugin(a)
             }
@@ -405,6 +407,7 @@ impl ConnectionsViews {
             .update(cx, |view, cx| view.refresh_serial_ports(cx));
     }
 
+    #[cfg(feature = "ble")]
     pub fn refresh_ble_adapters(&self, cx: &mut App) {
         self.form_body
             .update(cx, |view, cx| view.refresh_ble_adapters(cx));

@@ -13100,6 +13100,9 @@ version = "0.0.1"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "oxideterm-gpui-connections",
+ "oxideterm-gpui-settings-view",
+ "oxideterm-gpui-terminal",
 ]
 
 [[package]]

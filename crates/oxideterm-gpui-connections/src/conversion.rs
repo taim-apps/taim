@@ -5,6 +5,7 @@ use oxideterm_connections::{
     ConnectionStore, ConnectionX11ForwardingMode, ConnectionX11ForwardingOptions,
     SavedProxyCommand, SavedUpstreamProxyProtocol, SecretString, first_available_default_key_path,
 };
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::RemoteDesktopProtocol;
 use oxideterm_session_adapter::{auth_method_from_saved_auth, proxy_command_from_value};
 use oxideterm_ssh::{
@@ -80,11 +81,13 @@ use zeroize::Zeroize;
 use crate::{
     configuration::{RuntimeSecretHandoff, upstream_proxy_config_from_form},
     form_state::{
-        NewConnectionForm, NewConnectionProxyHop, NewConnectionTransport,
-        NewConnectionUpstreamProxyAuth, NewConnectionUpstreamProxyPolicy, SshAuthTab,
+        NewConnectionForm, NewConnectionProxyHop, NewConnectionUpstreamProxyAuth,
+        NewConnectionUpstreamProxyPolicy, SshAuthTab,
         identity_agent_from_form, identity_agent_selector,
     },
 };
+#[cfg(feature = "remote-desktop")]
+use crate::form_state::NewConnectionTransport;
 
 fn connection_x11_options(policy: Option<X11ForwardPolicy>) -> ConnectionX11ForwardingOptions {
     let Some(policy) = policy else {
@@ -124,6 +127,17 @@ pub fn x11_forward_policy(options: ConnectionX11ForwardingOptions) -> Option<X11
                 .with_timeout_millis(u64::from(options.untrusted_timeout_seconds) * 1_000),
         ),
     }
+}
+
+/// 发现来源只在 `discovery` 能力内存在，关闭时表单不携带来源。
+#[cfg(feature = "discovery")]
+pub(crate) fn discovery_origin_is_set(form: &NewConnectionForm) -> bool {
+    form.discovery_origin.is_some()
+}
+
+#[cfg(not(feature = "discovery"))]
+pub(crate) fn discovery_origin_is_set(_form: &NewConnectionForm) -> bool {
+    false
 }
 
 pub fn build_ssh_config(
@@ -177,7 +191,7 @@ pub fn build_ssh_config(
     };
     let proxy_command = if !form.proxy_command_enabled {
         None
-    } else if form.discovery_origin.is_some() {
+    } else if discovery_origin_is_set(form) {
         Some(ProxyCommandConfig::AuthorizationRequired)
     } else {
         let command = if form.proxy_command.trim().is_empty() {
@@ -274,6 +288,7 @@ pub fn build_ssh_config(
     } else {
         proxy_chain_from_form(store, form, secret_handoff, saved_proxy_hop_auth)
     };
+    #[cfg(feature = "discovery")]
     let discovery_origin = form.discovery_origin.clone().map(|origin| {
         if proxy_command.is_none()
             && form.upstream_proxy_policy == NewConnectionUpstreamProxyPolicy::UseGlobal
@@ -284,6 +299,7 @@ pub fn build_ssh_config(
         }
     });
     let config = SshConfig {
+        #[cfg(feature = "discovery")]
         discovery_origin,
         totp: store.totp_binding(form.totp_credential_id.as_deref()),
         host: host.clone(),
@@ -1052,6 +1068,7 @@ pub fn telnet_profile_name_or_endpoint(name: &str, host: &str, port: u16) -> Str
     }
 }
 
+#[cfg(feature = "remote-desktop")]
 pub fn remote_desktop_protocol_for_transport(
     transport: NewConnectionTransport,
 ) -> Option<RemoteDesktopProtocol> {
@@ -1062,6 +1079,7 @@ pub fn remote_desktop_protocol_for_transport(
     }
 }
 
+#[cfg(feature = "remote-desktop")]
 pub fn remote_desktop_profile_label(
     name: &str,
     protocol: RemoteDesktopProtocol,
@@ -1080,6 +1098,7 @@ pub fn remote_desktop_profile_label(
     }
 }
 
+#[cfg(feature = "remote-desktop")]
 fn remote_desktop_label_host(host: &str) -> String {
     if host.contains(':') && !host.starts_with('[') {
         // Keep IPv6 endpoint labels parseable when shown in tab titles.

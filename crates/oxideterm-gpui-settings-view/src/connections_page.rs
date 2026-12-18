@@ -33,9 +33,12 @@ use oxideterm_i18n::I18n;
 use oxideterm_settings::PersistedSettings;
 use std::{collections::HashSet, ops::Deref, rc::Rc};
 mod actions;
+#[cfg(feature = "plugin-manifest")]
 mod discovery;
 mod importer;
+#[cfg(feature = "plugin-manifest")]
 pub use discovery::DiscoveryProviderChoice;
+#[cfg(feature = "plugin-manifest")]
 pub(crate) use discovery::DiscoverySettingsState;
 pub use importer::{
     connection_import_duplicate_strategy_label, connection_import_source_label,
@@ -150,6 +153,7 @@ impl ConnectionPage<'_> {
             }
             ConnectionsSshKeys => self.settings_ssh_section(0, cx),
             ConnectionsSshConfigImport => self.ssh_config_import_section(cx),
+            #[cfg(feature = "plugin-manifest")]
             DiscoverySources => self.discovery_section(cx),
             ConnectionsImporters => self.connection_importers_section(cx),
             _ => div().into_any_element(),

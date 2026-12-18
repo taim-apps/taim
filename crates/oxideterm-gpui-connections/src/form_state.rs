@@ -1,9 +1,11 @@
 use crate::form_model;
 #[cfg(not(target_family = "wasm"))]
 use oxideterm_connections::{
-    MoshProfile, MoshUdpPortSelection, RemoteDesktopProfile, SavedAuth, SavedConnection,
-    SavedProxyHop, SerialProfile, TelnetProfile,
+    MoshProfile, MoshUdpPortSelection, SavedAuth, SavedConnection, SavedProxyHop, SerialProfile,
+    TelnetProfile,
 };
+#[cfg(all(not(target_family = "wasm"), feature = "remote-desktop"))]
+use oxideterm_connections::RemoteDesktopProfile;
 use std::fmt;
 
 use crate::form_model::{
@@ -23,6 +25,7 @@ pub use crate::form_model::{
 pub const CONNECTION_NOTES_LINE_HEIGHT: f32 = 20.0;
 pub const CONNECTION_NOTES_MIN_HEIGHT: f32 = 84.0;
 pub const CONNECTION_NOTES_VERTICAL_PADDING: f32 = 8.0;
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::{
     RemoteDesktopProviderCapabilities, RemoteDesktopSessionOptions, RemoteDesktopVncCompression,
     RemoteDesktopVncImageQuality, RemoteDesktopVncOptions, RemoteDesktopVncSecurityPolicy,
@@ -254,6 +257,8 @@ pub enum NewConnectionField {
     TunnelTargetPort,
 }
 
+// 远程桌面能力的整段定义随 feature 消失，关闭时不存在任何协议或选项类型。
+#[cfg(feature = "remote-desktop")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemoteDesktopSessionFeature {
     ClipboardText,
@@ -265,6 +270,7 @@ pub enum RemoteDesktopSessionFeature {
     DisableRdpGraphicsPipeline,
 }
 
+#[cfg(feature = "remote-desktop")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RemoteDesktopVncPreference {
     Security(RemoteDesktopVncSecurityPolicy),
@@ -274,6 +280,7 @@ pub enum RemoteDesktopVncPreference {
 }
 
 /// Reads one VNC preference for segmented-control rendering.
+#[cfg(feature = "remote-desktop")]
 pub fn remote_desktop_vnc_preference_selected(
     options: &RemoteDesktopVncOptions,
     preference: RemoteDesktopVncPreference,
@@ -287,6 +294,7 @@ pub fn remote_desktop_vnc_preference_selected(
 }
 
 /// Applies only the VNC preference represented by the selected segment.
+#[cfg(feature = "remote-desktop")]
 pub fn apply_remote_desktop_vnc_preference(
     options: &mut RemoteDesktopVncOptions,
     preference: RemoteDesktopVncPreference,
@@ -300,6 +308,7 @@ pub fn apply_remote_desktop_vnc_preference(
 }
 
 /// Keeps provider support separate from the user's per-session selection.
+#[cfg(feature = "remote-desktop")]
 pub fn remote_desktop_feature_supported(
     capabilities: &RemoteDesktopProviderCapabilities,
     feature: RemoteDesktopSessionFeature,
@@ -317,6 +326,7 @@ pub fn remote_desktop_feature_supported(
 }
 
 /// Reads one feature without duplicating the nested options layout in the view.
+#[cfg(feature = "remote-desktop")]
 pub fn remote_desktop_feature_selected(
     options: &RemoteDesktopSessionOptions,
     feature: RemoteDesktopSessionFeature,
@@ -335,6 +345,7 @@ pub fn remote_desktop_feature_selected(
 }
 
 /// Mutates only the option represented by the clicked feature row.
+#[cfg(feature = "remote-desktop")]
 pub fn toggle_remote_desktop_feature(
     options: &mut RemoteDesktopSessionOptions,
     feature: RemoteDesktopSessionFeature,
@@ -786,7 +797,7 @@ pub enum ConnectionFormDrawer {
 }
 
 pub struct NewConnectionForm {
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
     pub discovery_origin: Option<oxideterm_discovery::DiscoveryOrigin>,
     #[cfg(not(target_family = "wasm"))]
     pub saved_identity: Option<oxideterm_connections::SavedSshIdentity>,
@@ -812,6 +823,7 @@ pub struct NewConnectionForm {
     pub gssapi_credentials_check_pending: bool,
     pub password: FormSecret,
     pub empty_password: bool,
+    #[cfg(feature = "remote-desktop")]
     pub remote_desktop_session_options: RemoteDesktopSessionOptions,
     /// Identifies an existing RDP/VNC asset without overloading SSH edit state.
     pub remote_desktop_profile_id: Option<String>,
@@ -989,11 +1001,11 @@ pub struct BleFormState {
     // Set only when the form edits an existing BLE profile; the save request
     // reuses the stored device identity when no live scan selection is made.
     pub profile_id: Option<String>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
     pub adapters: Vec<oxideterm_ble::BleAdapterInfo>,
     pub adapters_loading: bool,
     pub selected_adapter_index: usize,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
     pub devices: Vec<oxideterm_ble::BleDeviceInfo>,
     #[cfg(target_family = "wasm")]
     pub web_device_id: Option<String>,
@@ -1007,14 +1019,14 @@ pub struct BleFormState {
     // terminal session resolve peripherals against the same BlueZ object
     // (Linux) or peripheral cache (macOS/Windows); the scan it owns stays
     // running until the terminal link is up or the form is dismissed.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
     pub adapter_guard: Option<oxideterm_ble::BleAdapterGuard>,
     // Monotonic token: in-flight discovery writes back only when the generation
     // still matches, so stale adapter or scan results never reach the form.
     pub scan_generation: u64,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
     pub selected_device_id: Option<oxideterm_ble::BlePeripheralId>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
     pub device_details: Option<oxideterm_ble::BleDeviceDetails>,
     pub inspecting: bool,
     // Inspection failure is scoped to the selected device's expanded row, not
@@ -1049,11 +1061,11 @@ impl Default for BleFormState {
             discovery_section_expanded: None,
             profile_name: String::new(),
             profile_id: None,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             adapters: Vec::new(),
             adapters_loading: false,
             selected_adapter_index: 0,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             devices: Vec::new(),
             #[cfg(target_family = "wasm")]
             web_device_id: None,
@@ -1063,12 +1075,12 @@ impl Default for BleFormState {
             web_services: Vec::new(),
             scanning: false,
             scan_started: false,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             adapter_guard: None,
             scan_generation: 0,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             selected_device_id: None,
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "ble"))]
             device_details: None,
             inspecting: false,
             inspect_error: None,
@@ -1088,20 +1100,17 @@ impl Default for BleFormState {
 #[cfg(not(target_family = "wasm"))]
 impl fmt::Debug for BleFormState {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BleFormState")
-            .field(
-                "discovery_section_expanded",
-                &self.discovery_section_expanded,
-            )
+        let mut debug = formatter.debug_struct("BleFormState");
+        debug.field(
+            "discovery_section_expanded",
+            &self.discovery_section_expanded,
+        );
+        // 适配器与设备缓存只在 `ble` 能力内存在，关闭时不输出对应字段。
+        #[cfg(feature = "ble")]
+        debug
             .field("adapters", &self.adapters)
-            .field("adapters_loading", &self.adapters_loading)
-            .field("selected_adapter_index", &self.selected_adapter_index)
             .field("devices", &self.devices)
-            .field("scanning", &self.scanning)
-            .field("scan_started", &self.scan_started)
             .field("adapter_guard", &self.adapter_guard.is_some())
-            .field("scan_generation", &self.scan_generation)
             .field("selected_device", &self.selected_device_id.is_some())
             .field(
                 "device_details_services",
@@ -1109,7 +1118,13 @@ impl fmt::Debug for BleFormState {
                     .device_details
                     .as_ref()
                     .map(|details| details.services.len()),
-            )
+            );
+        debug
+            .field("adapters_loading", &self.adapters_loading)
+            .field("selected_adapter_index", &self.selected_adapter_index)
+            .field("scanning", &self.scanning)
+            .field("scan_started", &self.scan_started)
+            .field("scan_generation", &self.scan_generation)
             .field("inspecting", &self.inspecting)
             .field("inspect_error", &self.inspect_error.is_some())
             .field(
@@ -1286,8 +1301,8 @@ impl fmt::Debug for ContainerFormState {
 
 impl fmt::Debug for NewConnectionForm {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("NewConnectionForm")
+        let mut debug_struct = formatter.debug_struct("NewConnectionForm");
+        let debug = debug_struct
             .field("transport", &self.transport)
             .field("local_shell_id", &self.local_shell_id)
             .field("name", &self.name)
@@ -1300,11 +1315,14 @@ impl fmt::Debug for NewConnectionForm {
                 "gssapi_credentials_available",
                 &self.gssapi_credentials_available,
             )
-            .field("password", &"[redacted secret]")
-            .field(
-                "remote_desktop_session_options",
-                &self.remote_desktop_session_options,
-            )
+            .field("password", &"[redacted secret]");
+        // 远程桌面选项只在 `remote-desktop` 能力内存在，链在此处断开以便按条件续接。
+        #[cfg(feature = "remote-desktop")]
+        let debug = debug.field(
+            "remote_desktop_session_options",
+            &self.remote_desktop_session_options,
+        );
+        debug
             .field("remote_desktop_profile_id", &self.remote_desktop_profile_id)
             .field(
                 "remote_desktop_ssh_gateway_connection_id",
@@ -1487,6 +1505,7 @@ impl Default for NewConnectionForm {
             gssapi_credentials_check_pending: false,
             password: FormSecret::default(),
             empty_password: false,
+            #[cfg(feature = "remote-desktop")]
             remote_desktop_session_options: RemoteDesktopSessionOptions::default(),
             remote_desktop_profile_id: None,
             remote_desktop_ssh_gateway_connection_id: None,
@@ -1585,6 +1604,7 @@ impl Default for NewConnectionForm {
             agent_available: None,
             save_connection: false,
             #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
             discovery_origin: None,
             #[cfg(not(target_family = "wasm"))]
             saved_identity: None,

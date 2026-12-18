@@ -1,6 +1,7 @@
 //! Submission snapshots contain profile data, never editor state or transport handles.
 use crate::form_model::*;
 use crate::form_state::*;
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::RemoteDesktopSessionOptions;
 use zeroize::Zeroizing;
 
@@ -51,6 +52,7 @@ pub enum PortableProtocolDraft {
         output: SerialLineEnding,
         proxy: PortableUpstreamProxy,
     },
+    #[cfg(feature = "remote-desktop")]
     RemoteDesktop {
         protocol: oxideterm_remote_desktop::RemoteDesktopProtocol,
         host: String,
@@ -471,6 +473,7 @@ impl PortableConnectionDraft {
                         proxy: upstream!(f),
                     },
                 ),
+                #[cfg(feature = "remote-desktop")]
                 Rdp | Vnc => {
                     if f.transport == Rdp
                         && (f.username.trim().is_empty()
@@ -503,6 +506,9 @@ impl PortableConnectionDraft {
                         },
                     )
                 }
+                // 关闭 `remote-desktop` 时不存在 RDP/VNC 表单，此分支不可达。
+                #[cfg(not(feature = "remote-desktop"))]
+                Rdp | Vnc => return Err("ssh.form.validation_required"),
                 Serial => (
                     f.serial_profile_id.clone(),
                     PortableProtocolDraft::Serial {

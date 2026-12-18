@@ -18,20 +18,18 @@ use crate::{
         CONNECTION_NOTES_VERTICAL_PADDING, ConnectionRouteTarget, ContainerFormLaunchMode,
         NewConnectionField, NewConnectionForm, NewConnectionFormMode, NewConnectionProxyHop,
         NewConnectionSelect, NewConnectionSubmitAction, NewConnectionTransport,
-        NewConnectionUpstreamProxyAuth, NewConnectionUpstreamProxyPolicy, RDP_DEFAULT_PORT_TEXT,
-        RemoteDesktopSessionFeature, RemoteDesktopVncPreference, SSH_DEFAULT_PORT_TEXT,
+        NewConnectionUpstreamProxyAuth, NewConnectionUpstreamProxyPolicy, SSH_DEFAULT_PORT_TEXT,
         SavedConnectionPromptAction, SshAuthFamily, SshAuthTab, SshKeyAuthSource,
-        TELNET_DEFAULT_PORT_TEXT, VNC_DEFAULT_PORT_TEXT, apply_remote_desktop_vnc_preference,
+        TELNET_DEFAULT_PORT_TEXT,
         apply_transport_default_port, apply_transport_default_username, auth_family_from_tab,
         auth_tab_from_key_source, backspace_current_connection_field, clear_connection_selection,
         clear_current_connection_field, connection_field_is_selected,
         connection_icon_field_visible, connection_secret_field_visible, current_connection_field,
         default_auth_tab_for_family, insert_text_into_current_connection_field,
         key_source_from_tab, new_connection_form_mode, next_connection_field,
-        next_jump_connection_field, next_standalone_sftp_field, remote_desktop_feature_selected,
-        remote_desktop_feature_supported, remote_desktop_vnc_preference_selected,
+        next_jump_connection_field, next_standalone_sftp_field,
         select_current_connection_field, text_from_keystroke,
-        toggle_connection_secret_field_visibility, toggle_remote_desktop_feature,
+        toggle_connection_secret_field_visibility,
     },
 };
 
@@ -70,6 +68,14 @@ use oxideterm_gpui_ui::{
         text_input_value_segments_with_marked_range, text_input_with_viewport_and_content_align,
     },
 };
+#[cfg(feature = "remote-desktop")]
+use crate::form_state::{
+    RDP_DEFAULT_PORT_TEXT, RemoteDesktopSessionFeature, RemoteDesktopVncPreference,
+    VNC_DEFAULT_PORT_TEXT, apply_remote_desktop_vnc_preference, remote_desktop_feature_selected,
+    remote_desktop_feature_supported, remote_desktop_vnc_preference_selected,
+    toggle_remote_desktop_feature,
+};
+#[cfg(feature = "remote-desktop")]
 use oxideterm_remote_desktop::{
     RemoteDesktopVncCompression, RemoteDesktopVncImageQuality, RemoteDesktopVncSecurityPolicy,
     RemoteDesktopVncSessionMode,
@@ -77,9 +83,9 @@ use oxideterm_remote_desktop::{
 use oxideterm_settings_model::{settings_multiline_line_ranges, settings_multiline_line_selection};
 // Keep the modal, proxy-chain, and field-control implementations in explicit
 // submodules so their dependencies and visibility remain locally auditable.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "ble"))]
 mod ble_fields;
-#[cfg(target_family = "wasm")]
+#[cfg(all(target_family = "wasm", feature = "ble"))]
 mod ble_portable;
 #[cfg(not(target_family = "wasm"))]
 mod desktop;

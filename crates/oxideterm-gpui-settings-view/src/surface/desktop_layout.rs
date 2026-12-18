@@ -16,9 +16,13 @@ pub struct SettingsSectionLayout<'a> {
     pub connections: &'a ConnectionStore,
     pub app_lock_configured: bool,
     pub shell_count: usize,
+    #[cfg(feature = "public-mcp")]
     pub mcp_clients: &'a [oxideterm_public_mcp::ClientProjection],
+    #[cfg(feature = "public-mcp")]
     pub mcp_approvals: &'a [oxideterm_public_mcp::ApprovalProjection],
+    #[cfg(feature = "public-mcp")]
     pub mcp_credential_ready: bool,
+    #[cfg(feature = "public-mcp")]
     pub mcp_startup_error: bool,
 }
 
@@ -79,22 +83,26 @@ impl SettingsSectionLayout<'_> {
                 settings.general.update_proxy.mode.hash(hasher);
                 settings.general.update_proxy.protocol.hash(hasher);
                 state.network_proxy_layout_flags().hash(hasher);
-                for client in self.mcp_clients.iter() {
-                    client.client_ref.as_str().hash(hasher);
-                    client.label.hash(hasher);
-                    client.enabled.hash(hasher);
-                    client.approval_mode.hash(hasher);
-                    client.tool_groups.hash(hasher);
+                #[cfg(feature = "public-mcp")]
+                {
+                    for client in self.mcp_clients.iter() {
+                        client.client_ref.as_str().hash(hasher);
+                        client.label.hash(hasher);
+                        client.enabled.hash(hasher);
+                        client.approval_mode.hash(hasher);
+                        client.tool_groups.hash(hasher);
+                    }
+                    for approval in self.mcp_approvals.iter().filter(|approval| {
+                        approval.status == oxideterm_public_mcp::ApprovalStatus::Pending
+                    }) {
+                        // A different frozen action can have a different wrapped command height.
+                        approval.approval_ref.as_str().hash(hasher);
+                    }
+                    self.mcp_credential_ready.hash(hasher);
+                    self.mcp_startup_error.hash(hasher);
                 }
-                for approval in self.mcp_approvals.iter().filter(|approval| {
-                    approval.status == oxideterm_public_mcp::ApprovalStatus::Pending
-                }) {
-                    // A different frozen action can have a different wrapped command height.
-                    approval.approval_ref.as_str().hash(hasher);
-                }
-                self.mcp_credential_ready.hash(hasher);
-                self.mcp_startup_error.hash(hasher);
             }
+            #[cfg(feature = "plugin-manifest")]
             SettingsTab::Discovery if section == Some(SettingsSectionId::DiscoverySources) => {
                 for source in &settings.discovery_sources {
                     source.id.hash(hasher);
@@ -270,15 +278,19 @@ fn hash_settings_section_layout(
             settings.general.update_channel.hash(hasher);
         }
         SettingsTab::Portable => {
-            let portable = state.portable_status_snapshot();
-            portable.refresh_pending.hash(hasher);
-            portable.error.is_some().hash(hasher);
-            portable.exportable_secret_count.hash(hasher);
-            if let Some(status) = portable.status.as_ref() {
-                status.is_portable.hash(hasher);
-                format!("{:?}", status.status).hash(hasher);
-                status.is_unlocked.hash(hasher);
-                status.auto_unlock_enabled.hash(hasher);
+            // 便携状态只在 `portable-runtime` 能力内采集；关闭时该页签没有状态可入签名。
+            #[cfg(feature = "portable-runtime")]
+            {
+                let portable = state.portable_status_snapshot();
+                portable.refresh_pending.hash(hasher);
+                portable.error.is_some().hash(hasher);
+                portable.exportable_secret_count.hash(hasher);
+                if let Some(status) = portable.status.as_ref() {
+                    status.is_portable.hash(hasher);
+                    format!("{:?}", status.status).hash(hasher);
+                    status.is_unlocked.hash(hasher);
+                    status.auto_unlock_enabled.hash(hasher);
+                }
             }
         }
         _ => {}

@@ -3,7 +3,7 @@
 
 //! Connection form and authentication state shared by the connection surfaces.
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "ble"))]
 pub mod ble;
 #[cfg(not(target_family = "wasm"))]
 pub mod configuration;
@@ -40,7 +40,7 @@ pub use views::{
 #[cfg(not(target_family = "wasm"))]
 pub mod workers;
 
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "ble"))]
 pub use ble::BleConnectionWorkerResult;
 pub use form_entity::ConnectionFormState;
 pub use form_state::{

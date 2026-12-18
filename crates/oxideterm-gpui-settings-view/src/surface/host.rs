@@ -15,9 +15,11 @@ use super::{
 use crate::{
     SettingsInput, SettingsTab, appearance_page::AppearancePageData, components::SettingsControls,
     entity::SettingsWorkspaceEntity, keybinding_page::KeybindingTextRole,
-    knowledge_page::KnowledgeSection, mcp_page::McpSettingsFrame,
+    knowledge_page::KnowledgeSection,
     remote_shell::RemoteShellIntegrationCardSnapshot, terminal_page::TerminalSettingsSection,
 };
+#[cfg(feature = "public-mcp")]
+use crate::mcp_page::McpSettingsFrame;
 
 pub fn settings_controls_source<H: SettingsSurfaceHost>(
     owner: WeakEntity<H>,
@@ -29,6 +31,7 @@ pub fn settings_controls_source<H: SettingsSurfaceHost>(
 }
 
 pub type SettingsDocumentText = Rc<dyn Fn(KeybindingTextRole, u64, String, u32) -> AnyElement>;
+#[cfg(feature = "public-mcp")]
 pub type McpTargetLabel = Rc<dyn Fn(&oxideterm_public_mcp::ClientRef, &str, &App) -> String>;
 
 /// Supplies live application data and accepts operations that belong to the window or runtime.
@@ -55,6 +58,7 @@ pub trait SettingsSurfaceHost: Sized + 'static {
     fn background_is_bundled(&self) -> Rc<dyn Fn(&Path) -> bool>;
     fn remote_shell(&self, cx: &App) -> (Option<String>, RemoteShellIntegrationCardSnapshot);
     fn triggers<'a>(&'a self, owner: WeakEntity<Self>) -> TriggerPageRuntime<'a>;
+    #[cfg(feature = "public-mcp")]
     fn public_mcp(&self, owner: WeakEntity<Self>) -> (McpSettingsFrame<'_>, McpTargetLabel);
     fn knowledge<'a>(&'a self, owner: WeakEntity<Self>, cx: &'a App) -> KnowledgePageData<'a>;
     fn knowledge_available(&self, cx: &App) -> bool;
@@ -278,6 +282,7 @@ impl<'a> SettingsPageFrame<'a> {
                     .map(|items| items.len())
                     .unwrap_or_default(),
             },
+            #[cfg(feature = "portable-runtime")]
             PortableRuntime => SettingsPageData::Portable(host.settings_path()),
             KeybindingsToolbar | KeybindingsScope(_) => {
                 SettingsPageData::Keybindings(host.keybindings(cx))
@@ -302,6 +307,7 @@ impl<'a> SettingsPageFrame<'a> {
                 SettingsPageData::RemoteShell(title, snapshot)
             }
             TerminalAwarenessTriggers => SettingsPageData::Triggers(host.triggers(weak.clone())),
+            #[cfg(feature = "public-mcp")]
             NetworkPublicMcp => {
                 let (frame, label) = host.public_mcp(weak.clone());
                 SettingsPageData::Mcp(frame, label)

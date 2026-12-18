@@ -19,7 +19,7 @@ use oxideterm_i18n::I18n;
 use oxideterm_theme::ThemeTokens;
 
 use crate::dialog::settings_dialog_transition;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(all(not(target_family = "wasm"), feature = "native-update"))]
 use crate::{entity::SettingsWorkspaceEntity, update_view::release_notes_dialog};
 
 const HELP_LEGAL_MARKDOWN: &str =
@@ -39,7 +39,7 @@ pub struct SettingsMarkdownDialog<'a> {
 }
 
 impl SettingsMarkdownDialog<'_> {
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "native-update"))]
     pub fn release_notes(
         mut self,
         settings: &SettingsWorkspaceEntity,

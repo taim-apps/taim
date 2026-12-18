@@ -1,12 +1,14 @@
 use super::*;
-use crate::{
-    components::SettingsCalloutTone,
-    entity::SettingsWorkspaceEntity,
-    native_update::{
-        NativeUpdateRenderState, native_update_progress_hint, native_update_progress_ratio,
-    },
+#[cfg(feature = "native-update")]
+use crate::components::SettingsCalloutTone;
+use crate::entity::SettingsWorkspaceEntity;
+#[cfg(feature = "native-update")]
+use crate::native_update::{
+    NativeUpdateRenderState, native_update_progress_hint, native_update_progress_ratio,
 };
-use gpui::{Entity, relative};
+use gpui::Entity;
+#[cfg(feature = "native-update")]
+use gpui::relative;
 
 pub struct HelpPage<'a> {
     pub controls: SettingsControls<'a>,
@@ -35,9 +37,13 @@ impl HelpPage<'_> {
                 let portable_install = self.resolved_help_portable_mode(cx);
                 // 发布通道就绪前不渲染更新区域：没有可用的清单端点，
                 // 「检查更新」只会请求失败，保留代码等待通道恢复。
+                // 更新区域整体属于 `native-update` 能力，关闭时不产出页脚。
+                #[cfg(feature = "native-update")]
                 let footer = UPDATE_UI_ENABLED.then(|| {
                     self.help_update_footer(&page, portable_install, cx)
                 });
+                #[cfg(not(feature = "native-update"))]
+                let footer = None;
                 page.help_version_card(portable_install, footer, cx)
             }
             SettingsSectionId::HelpDiagnostics => page.help_diagnostics_card(true, cx),
@@ -45,6 +51,7 @@ impl HelpPage<'_> {
         }
     }
 
+    #[cfg(feature = "native-update")]
     fn help_update_footer(
         &self,
         page: &HelpPresentation<'_>,
@@ -72,6 +79,7 @@ impl HelpPage<'_> {
             .into_any_element()
     }
 
+    #[cfg(feature = "native-update")]
     fn help_portable_update_notice(&self) -> AnyElement {
         self.settings_callout(
             SettingsCalloutTone::Warning,
@@ -97,6 +105,7 @@ impl HelpPage<'_> {
         )
     }
 
+    #[cfg(feature = "native-update")]
     fn help_update_status_area(&self, page: &HelpPresentation<'_>, cx: &App) -> AnyElement {
         let update_state = self.state.read(cx).native_update_render_state();
         let button_icon = if matches!(update_state, NativeUpdateRenderState::Checking) {
@@ -134,6 +143,7 @@ impl HelpPage<'_> {
         area.into_any_element()
     }
 
+    #[cfg(feature = "native-update")]
     fn help_update_status_inline(
         &self,
         update_state: &NativeUpdateRenderState,
@@ -215,6 +225,7 @@ impl HelpPage<'_> {
         Some(row.child(label).into_any_element())
     }
 
+    #[cfg(feature = "native-update")]
     fn help_update_detail(
         &self,
         page: &HelpPresentation<'_>,
@@ -292,6 +303,9 @@ impl HelpPage<'_> {
         }
     }
 
+    /// 便携状态来自 `portable-runtime` 能力；关闭时不存在便携数据目录，
+    /// 因此恒为非便携安装。
+    #[cfg(feature = "portable-runtime")]
     fn resolved_help_portable_mode(&self, cx: &App) -> bool {
         self.state
             .read(cx)
@@ -299,6 +313,12 @@ impl HelpPage<'_> {
             .unwrap_or_else(|| oxideterm_portable_runtime::is_portable_mode().unwrap_or(false))
     }
 
+    #[cfg(not(feature = "portable-runtime"))]
+    fn resolved_help_portable_mode(&self, _cx: &App) -> bool {
+        false
+    }
+
+    #[cfg(feature = "native-update")]
     fn help_transfer_progress(
         &self,
         page: &HelpPresentation<'_>,

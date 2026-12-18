@@ -370,7 +370,7 @@ pub struct SessionManagerState {
     pub status: Option<String>,
     #[cfg(not(target_family = "wasm"))]
     pub ssh_config_hosts: Vec<SshConfigHost>,
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
     pub discovery_entries: Vec<oxideterm_discovery::CatalogEntry>,
     pub discovery_groups: Vec<DiscoveryCatalogGroup>,
     pub expanded_discovery: HashSet<Vec<String>>,
@@ -479,6 +479,7 @@ impl Default for SessionManagerState {
             #[cfg(not(target_family = "wasm"))]
             ssh_config_hosts: Vec::new(),
             #[cfg(not(target_family = "wasm"))]
+            #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
             discovery_entries: Vec::new(),
             discovery_groups: Vec::new(),
             expanded_discovery: HashSet::new(),
@@ -782,7 +783,7 @@ impl SessionManagerState {
         true
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(not(target_family = "wasm"), feature = "discovery"))]
     pub fn update_discovery(
         &mut self,
         entries: Vec<oxideterm_discovery::CatalogEntry>,

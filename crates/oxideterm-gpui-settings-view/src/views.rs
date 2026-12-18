@@ -10,16 +10,19 @@ use crate::{
     connections_page::ConnectionDialog,
     entity::SettingsWorkspaceEntity,
     highlight_page::HighlightEditor,
-    mcp_page::McpClientDialog,
     navigation_editor::{SettingsNavigationEditor, SettingsNavigationEditorFrame},
-    portable_runtime::dialog::{PortablePasswordDialog, PortablePasswordFrame},
     surface::{SettingsSurfaceBindings, SettingsSurfaceView, pages::SettingsDialog},
     terminal_triggers::TerminalTriggerEditor,
     theme_editor::{ThemeEditorBindings, ThemeEditorDialog},
     theme_picker::{SettingsThemePicker, SettingsThemePickerFrame},
-    update_view::{NativeUpdateNoticeBindings, NativeUpdateNoticeView},
     window_chrome::SettingsWindowChromeEntity,
 };
+#[cfg(feature = "public-mcp")]
+use crate::mcp_page::McpClientDialog;
+#[cfg(feature = "portable-runtime")]
+use crate::portable_runtime::dialog::{PortablePasswordDialog, PortablePasswordFrame};
+#[cfg(feature = "native-update")]
+use crate::update_view::{NativeUpdateNoticeBindings, NativeUpdateNoticeView};
 
 type FinishDialog = Rc<dyn Fn(bool, &mut App)>;
 
@@ -28,13 +31,17 @@ pub struct SettingsViewBindings {
     pub ai_mcp: crate::ai::mcp::AiMcpBindings,
     pub ai_providers: crate::ai::providers::AiProviderBindings,
     pub surface: SettingsSurfaceBindings,
+    #[cfg(feature = "native-update")]
     pub native_update_notice: NativeUpdateNoticeBindings,
     pub theme_editor: ThemeEditorBindings,
     pub command_specs: CommandSpecsBindings,
     pub navigation_frame: Rc<dyn Fn(&App) -> Option<SettingsNavigationEditorFrame>>,
     pub finish_navigation: FinishDialog,
+    #[cfg(feature = "portable-runtime")]
     pub portable_frame: Rc<dyn Fn(&App) -> Option<PortablePasswordFrame>>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_controls: crate::components::SettingsControlsSource,
+    #[cfg(feature = "portable-runtime")]
     pub finish_portable: FinishDialog,
     pub theme_picker_frame: Rc<dyn Fn(&Window, &App) -> Option<SettingsThemePickerFrame>>,
     pub apply_theme: Rc<dyn Fn(SettingsSelect, String, &mut App)>,
@@ -53,15 +60,18 @@ pub struct SettingsViews {
     pub surface: Entity<SettingsSurfaceView>,
     pub legal_notice_scroll: MarkdownVirtualListScrollHandle,
     pub release_notes_scroll: MarkdownVirtualListScrollHandle,
+    #[cfg(feature = "native-update")]
     pub native_update_notice: Entity<NativeUpdateNoticeView>,
     pub terminal_trigger_editor: Entity<TerminalTriggerEditor>,
     pub highlight_editor: Entity<HighlightEditor>,
     pub theme_editor_dialog: Entity<ThemeEditorDialog>,
     pub ssh_import_dialog_view: Entity<ConnectionDialog>,
     pub managed_key_dialog_view: Entity<ConnectionDialog>,
+    #[cfg(feature = "public-mcp")]
     pub mcp_client_dialog: Entity<McpClientDialog>,
     pub command_specs_dialog: Entity<CommandSpecsDialog>,
     pub navigation_editor: Entity<SettingsNavigationEditor>,
+    #[cfg(feature = "portable-runtime")]
     pub portable_password_dialog: Entity<PortablePasswordDialog>,
     pub theme_picker: Entity<SettingsThemePicker>,
 }
@@ -123,12 +133,23 @@ impl SettingsViews {
             self.command_specs_dialog.update(cx, |_, cx| cx.notify());
         } else if crate::components::is_surface_input(input) {
             self.surface.update(cx, |_, cx| cx.notify());
-        } else if matches!(
-            input,
-            SettingsInput::PortableCurrentPassword
-                | SettingsInput::PortableNewPassword
-                | SettingsInput::PortableConfirmPassword
-        ) {
+        } else if {
+            // 便携密码输入只在 `portable-runtime` 能力内存在，关闭时没有对应对话框。
+            #[cfg(feature = "portable-runtime")]
+            {
+                matches!(
+                    input,
+                    SettingsInput::PortableCurrentPassword
+                        | SettingsInput::PortableNewPassword
+                        | SettingsInput::PortableConfirmPassword
+                )
+            }
+            #[cfg(not(feature = "portable-runtime"))]
+            {
+                false
+            }
+        } {
+            #[cfg(feature = "portable-runtime")]
             self.portable_password_dialog
                 .update(cx, |_, cx| cx.notify());
         } else {
@@ -209,6 +230,7 @@ impl SettingsViews {
             }),
             ai_mcp: cx.new(|_| crate::ai::mcp::AiMcpSettingsView::new(bindings.ai_mcp)),
             release_notes_scroll: MarkdownVirtualListScrollHandle::new(),
+            #[cfg(feature = "native-update")]
             native_update_notice: cx
                 .new(|cx| NativeUpdateNoticeView::new(settings, bindings.native_update_notice, cx)),
             window_chrome: cx.new(|cx| SettingsWindowChromeEntity::new(settings, cx)),
@@ -236,6 +258,7 @@ impl SettingsViews {
                     cx,
                 )
             }),
+            #[cfg(feature = "public-mcp")]
             mcp_client_dialog: cx
                 .new(|cx| McpClientDialog::new(settings, dialog(SettingsDialog::McpClient), cx)),
             command_specs_dialog: cx
@@ -247,6 +270,7 @@ impl SettingsViews {
                     bindings.finish_navigation,
                 )
             }),
+            #[cfg(feature = "portable-runtime")]
             portable_password_dialog: cx.new(|cx| {
                 PortablePasswordDialog::new(
                     settings.clone(),

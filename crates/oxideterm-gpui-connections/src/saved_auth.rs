@@ -153,6 +153,8 @@ impl SavedAuthSaveTarget {
 pub use crate::form_state::SavedPasswordLoadError;
 
 impl SavedPasswordLoadError {
+    /// 便携密钥库的错误类型只存在于 `portable-runtime` 能力内，因此映射分支也随能力收口。
+    #[cfg(feature = "portable-runtime")]
     pub fn from_store_error(error: &anyhow::Error) -> Self {
         use oxideterm_portable_runtime::keystore::PortableKeystoreError;
         match error.downcast_ref::<PortableKeystoreError>() {
@@ -162,6 +164,11 @@ impl SavedPasswordLoadError {
             }
             _ => Self::Unavailable,
         }
+    }
+
+    #[cfg(not(feature = "portable-runtime"))]
+    pub fn from_store_error(_error: &anyhow::Error) -> Self {
+        Self::Unavailable
     }
 }
 

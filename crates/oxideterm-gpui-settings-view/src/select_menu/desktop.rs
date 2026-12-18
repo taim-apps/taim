@@ -115,6 +115,7 @@ impl SettingsSelectMenu<'_> {
                 | SettingsSelect::KnowledgeCollectionScope
                 | SettingsSelect::KnowledgeDocumentFormat,
             ) => self.knowledge_popup(open_select, width),
+            #[cfg(feature = "plugin-manifest")]
             (SettingsTab::Discovery, SettingsSelect::DiscoveryProvider) => {
                 let mut popup = select_overlay_popup(self.tokens, width);
                 for provider in &self.settings_workspace.read(cx).discovery.providers {
@@ -135,6 +136,7 @@ impl SettingsSelectMenu<'_> {
                 }
                 Some(popup)
             }
+            #[cfg(feature = "plugin-manifest")]
             (SettingsTab::Discovery, SettingsSelect::DiscoveryChoice(field_index)) => {
                 let editor = self.settings_workspace.read(cx).discovery.editor.as_ref()?;
                 let field = editor.fields.get(field_index)?;
