@@ -790,6 +790,8 @@ Why these belong in the vendored crate rather than a product crate: the view con
 
 Deliberately not carried over yet: Parallax's `0036-ios-edit-actions`, `0037-ios-text-content-type`, and `0038-ios-text-interaction`, plus quiet-md's `0040 ios-key-events` and `0041 ios-scene-window`. Add them only with the corresponding product need.
 
+`ios/document_picker.rs` comes from `itsbalamurali/gpui-mobile`'s `src/ios/document_picker.rs` instead of the Parallax series: it adapts `UIDocumentPickerViewController` to `Platform::prompt_for_paths` and `Platform::prompt_for_new_path` with a strongly held delegate (UIKit's `delegate` property is weak), one-shot result delivery, and security-scoped access kept until the next prompt. The file keeps the original attribution and is used under the source's Apache-2.0 option.
+
 Validation gate: `cargo check -p gpui-pre-ios --target aarch64-apple-ios-sim --features runtime_shaders` with `SDKROOT` set to the iPhoneSimulator SDK. The `runtime_shaders` feature avoids requiring the Metal Toolchain component. The upstream examples and the `text_input` integration test target do not compile in this workspace because their dev-dependencies are not declared; that is upstream state, not a consequence of these patches.
 
 ## Product-Owned Remote Desktop Integration

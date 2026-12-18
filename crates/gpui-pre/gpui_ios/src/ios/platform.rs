@@ -166,6 +166,24 @@ impl IosPlatform {
         }
     }
 
+    /// 在主线程上弹出文件选择界面。
+    ///
+    /// 前台执行器要求 future 是 `Send`，而呈现用的视图控制器是 `MainThreadOnly`、不能跨线程搬运，
+    /// 所以只在 future 内部（主线程上）查找它，再把查找结果交给 `present`。
+    fn present_document_picker(
+        &self,
+        present: impl FnOnce(Option<Retained<UIViewController>>) + 'static,
+    ) {
+        self.0
+            .foreground_executor
+            .spawn(async move {
+                let presenter = super::application::current_platform()
+                    .and_then(|state| IosPlatform(state).presented_view_controller());
+                present(presenter);
+            })
+            .detach();
+    }
+
     fn open_url_with_system(url: &NSURL) {
         unsafe {
             let app = UIApplication::sharedApplication(
@@ -315,30 +333,26 @@ impl Platform for IosPlatform {
 
     fn prompt_for_paths(
         &self,
-        _options: PathPromptOptions,
+        options: PathPromptOptions,
     ) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
         let (tx, rx) = oneshot::channel();
-        if tx
-            .send(Err(anyhow!("File picker not yet implemented for iOS")))
-            .is_err()
-        {
-            log::debug!("GPUI iOS: File picker receiver was dropped");
-        }
+        self.present_document_picker(move |presenter| {
+            super::document_picker::prompt_for_paths(presenter, options, tx)
+        });
         rx
     }
 
     fn prompt_for_new_path(
         &self,
-        _directory: &Path,
-        _suggested_name: Option<&str>,
+        directory: &Path,
+        suggested_name: Option<&str>,
     ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
         let (tx, rx) = oneshot::channel();
-        if tx
-            .send(Err(anyhow!("Save dialog not yet implemented for iOS")))
-            .is_err()
-        {
-            log::debug!("GPUI iOS: Save dialog receiver was dropped");
-        }
+        let directory = directory.to_path_buf();
+        let suggested_name = suggested_name.map(str::to_string);
+        self.present_document_picker(move |presenter| {
+            super::document_picker::prompt_for_new_path(presenter, directory, suggested_name, tx)
+        });
         rx
     }
 
