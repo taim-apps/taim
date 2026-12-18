@@ -47,7 +47,7 @@ oxideterm-audit = { path = "../oxideterm-audit" }
 oxideterm-background-media = { path = "../oxideterm-background-media" }
 oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-gpui-background = { path = "../oxideterm-gpui-background" }
-oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal" }
+oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
 oxideterm-plugin-manifest = { path = "../oxideterm-plugin-manifest", optional = true }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true }
 oxideterm-public-mcp = { path = "../oxideterm-public-mcp", optional = true }

@@ -2,7 +2,8 @@ use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
     AnyElement, App, Bounds, CursorStyle, Div, Element, ElementId, GlobalElementId, HighlightStyle,
-    InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Point, Styled, StyledText,
+    InspectorElementId, IntoElement, LayoutId, ParentElement, Pixels, Point, ScrollHandle, Styled,
+    StyledText,
     TextLayout, UnderlineStyle, Window, div, fill, point, prelude::*, px, rgb, rgba, size,
 };
 use oxideterm_theme::ThemeTokens;
@@ -1059,6 +1060,33 @@ fn secret_mask_offset_for_utf16(raw_value: &str, offset: usize) -> usize {
         mask_offset += 1;
     }
     mask_offset
+}
+
+/// 设置页与连接页共用的多行输入视口；锚点保持滚动容器的身份稳定。
+pub fn multiline_input_viewport(
+    anchor_id: TextInputAnchorId,
+    content: AnyElement,
+    document: bool,
+    scroll: &ScrollHandle,
+) -> AnyElement {
+    div()
+        .relative()
+        .w_full()
+        .min_w_0()
+        .child(
+            div()
+                .id(("settings-multiline-viewport", anchor_id.0))
+                .w_full()
+                .min_w_0()
+                .when(!document, |area| area.max_h(px(240.0)))
+                .flex()
+                .items_start()
+                .overflow_scroll()
+                .track_scroll(scroll)
+                .child(content),
+        )
+        .child(crate::Scrollbar::new(scroll).axis(crate::ScrollbarAxis::Both))
+        .into_any_element()
 }
 
 #[cfg(test)]

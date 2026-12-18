@@ -8,7 +8,10 @@ use oxideterm_settings::{
     TerminalBackspaceSequence, TerminalDeleteSequence, TerminalEncoding, TerminalRightClickAction,
     TerminalSessionLogFileMode, UiDensity, UpdateChannel, UpdateProxyMode, UpdateProxyProtocol,
 };
-pub use oxideterm_settings_model::{background_tab_options, theme_display_name};
+pub use oxideterm_settings_model::{
+    background_tab_options, terminal_backspace_sequence_label, terminal_delete_sequence_label,
+    terminal_encoding_label, theme_display_name,
+};
 use oxideterm_theme::BUILT_IN_THEMES;
 
 use crate::SettingsSlider;
@@ -646,35 +649,6 @@ pub fn update_proxy_protocol_label(protocol: UpdateProxyProtocol, i18n: &I18n) -
         UpdateProxyProtocol::Http => i18n.t("settings_view.help.update_proxy_protocol_http"),
         UpdateProxyProtocol::Https => i18n.t("settings_view.help.update_proxy_protocol_https"),
         UpdateProxyProtocol::Socks5 => i18n.t("settings_view.help.update_proxy_protocol_socks5"),
-    }
-}
-
-pub fn terminal_encoding_label(encoding: TerminalEncoding) -> String {
-    match encoding {
-        TerminalEncoding::Utf8 => "UTF-8",
-        TerminalEncoding::Gbk => "GBK",
-        TerminalEncoding::Gb18030 => "GB18030",
-        TerminalEncoding::Big5 => "Big5",
-        TerminalEncoding::ShiftJis => "Shift_JIS",
-        TerminalEncoding::EucJp => "EUC-JP",
-        TerminalEncoding::EucKr => "EUC-KR",
-        TerminalEncoding::Windows1252 => "Windows-1252",
-    }
-    .to_string()
-}
-
-pub fn terminal_backspace_sequence_label(sequence: TerminalBackspaceSequence) -> &'static str {
-    match sequence {
-        TerminalBackspaceSequence::Delete => "DEL (0x7F)",
-        TerminalBackspaceSequence::ControlH => "Ctrl+H (0x08)",
-    }
-}
-
-pub fn terminal_delete_sequence_label(sequence: TerminalDeleteSequence) -> &'static str {
-    match sequence {
-        TerminalDeleteSequence::Csi3Tilde => "CSI 3~",
-        TerminalDeleteSequence::Delete => "DEL (0x7F)",
-        TerminalDeleteSequence::ControlH => "Ctrl+H (0x08)",
     }
 }
 

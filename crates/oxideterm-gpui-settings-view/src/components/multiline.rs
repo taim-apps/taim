@@ -3,7 +3,7 @@ use gpui::{
     rgba,
 };
 use oxideterm_gpui_ui::text_input::{
-    TextInputAnchorId, text_input_anchor_probe, text_input_value_segments,
+    multiline_input_viewport, text_input_anchor_probe, text_input_value_segments,
 };
 use oxideterm_settings_model::{settings_multiline_line_ranges, settings_multiline_line_selection};
 use oxideterm_theme::ThemeTokens;
@@ -161,32 +161,4 @@ fn render_multiline_field(
         (frame.update_anchor)(anchor)
     });
     multiline_input_viewport(anchor_id, unscrolled.into_any_element(), document, scroll)
-}
-
-pub fn multiline_input_viewport(
-    anchor_id: TextInputAnchorId,
-    content: AnyElement,
-    document: bool,
-    scroll: &ScrollHandle,
-) -> AnyElement {
-    div()
-        .relative()
-        .w_full()
-        .min_w_0()
-        .child(
-            div()
-                .id(("settings-multiline-viewport", anchor_id.0))
-                .w_full()
-                .min_w_0()
-                .when(!document, |area| area.max_h(px(240.0)))
-                .flex()
-                .items_start()
-                .overflow_scroll()
-                .track_scroll(scroll)
-                .child(content),
-        )
-        .child(
-            oxideterm_gpui_ui::Scrollbar::new(scroll).axis(oxideterm_gpui_ui::ScrollbarAxis::Both),
-        )
-        .into_any_element()
 }

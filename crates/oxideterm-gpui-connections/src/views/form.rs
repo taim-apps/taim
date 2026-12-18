@@ -44,7 +44,7 @@ use crate::form_model::{
     ConnectionTerminalEncoding, ConnectionX11ForwardingMode, MoshIpFamily, MoshPredictionMode,
     SavedUpstreamProxyProtocol, StandaloneSftpTransferMode,
 };
-use oxideterm_gpui_settings_view::{
+use oxideterm_settings_model::{
     terminal_backspace_sequence_label, terminal_delete_sequence_label, terminal_encoding_label,
 };
 use oxideterm_gpui_ui::icons::LucideIcon;
@@ -612,7 +612,7 @@ impl ConnectionFormView {
         };
         let scroll =
             self.selectable_text_scroll_handle(format!("multiline-input-{}", frame.anchor_id.0));
-        oxideterm_gpui_settings_view::components::multiline_input_viewport(
+        oxideterm_gpui_ui::text_input::multiline_input_viewport(
             frame.anchor_id,
             content,
             false,

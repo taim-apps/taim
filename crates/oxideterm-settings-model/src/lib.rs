@@ -19,6 +19,7 @@ pub mod plugin;
 pub mod provider_models;
 pub mod reconnect;
 pub mod semantic_scheme;
+pub mod terminal_labels;
 pub mod theme;
 pub mod types;
 
@@ -32,5 +33,6 @@ pub use plugin::*;
 pub use provider_models::*;
 pub use reconnect::*;
 pub use semantic_scheme::*;
+pub use terminal_labels::*;
 pub use theme::*;
 pub use types::*;

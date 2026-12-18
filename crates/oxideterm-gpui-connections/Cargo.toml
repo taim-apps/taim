@@ -25,7 +25,6 @@ gpui.workspace = true
 oxideterm-editor-core = { path = "../oxideterm-editor-core" }
 oxideterm-gpui-editor = { path = "../oxideterm-gpui-editor" }
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
-oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view" }
 oxideterm-plugin-protocol = { path = "../oxideterm-plugin-protocol" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
