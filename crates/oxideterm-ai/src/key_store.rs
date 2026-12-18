@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow};
+#[cfg(feature = "keystore")]
 use oxideterm_portable_runtime::keystore::{self as portable_keystore, PortableKeystoreError};
 use oxideterm_secret_store::NativeSecretStore;
 use parking_lot::RwLock;
@@ -182,8 +183,11 @@ impl AiProviderKeyStore {
         }
         match portable_keychain_enabled() {
             Ok(true) => {
+                #[cfg(feature = "keystore")]
                 return portable_keystore::secret_exists(&self.service, &self.account(provider_id))
                     .unwrap_or(false);
+                #[cfg(not(feature = "keystore"))]
+                return false;
             }
             Ok(false) => {}
             Err(_) => return false,
@@ -196,12 +200,15 @@ impl AiProviderKeyStore {
     pub fn delete_provider_key(&self, provider_id: &str) -> Result<()> {
         Self::validate_sync_account(provider_id)?;
         if portable_keychain_enabled()? {
+            #[cfg(feature = "keystore")]
             portable_keystore::delete_secret(&self.service, &self.account(provider_id))
                 .with_context(|| {
                     format!(
                         "failed to delete AI provider key from portable keystore for {provider_id}"
                     )
                 })?;
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
         } else {
             NativeSecretStore::new(&self.service)
                 .delete(&self.account(provider_id))
@@ -213,7 +220,10 @@ impl AiProviderKeyStore {
 
     fn load_provider_key_from_os(&self, provider_id: &str) -> Result<Option<Zeroizing<String>>> {
         if portable_keychain_enabled()? {
+            #[cfg(feature = "keystore")]
             return self.load_provider_key_from_portable(provider_id);
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
         }
 
         #[cfg(target_os = "macos")]
@@ -234,6 +244,7 @@ impl AiProviderKeyStore {
             .with_context(|| format!("failed to load AI provider key for {provider_id}"))
     }
 
+    #[cfg(feature = "keystore")]
     fn load_provider_key_from_portable(
         &self,
         provider_id: &str,
@@ -251,6 +262,7 @@ impl AiProviderKeyStore {
 
     fn store_provider_key_to_os(&self, provider_id: &str, api_key: &str) -> Result<()> {
         if portable_keychain_enabled()? {
+            #[cfg(feature = "keystore")]
             return portable_keystore::store_secret(
                 &self.service,
                 &self.account(provider_id),
@@ -259,6 +271,8 @@ impl AiProviderKeyStore {
             .with_context(|| {
                 format!("failed to save AI provider key to portable keystore for {provider_id}")
             });
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
         }
 
         NativeSecretStore::new(&self.service)
@@ -274,7 +288,10 @@ impl AiProviderKeyStore {
     /// Plugins have arbitrary key names, so their owners need this inventory for export.
     pub fn sync_accounts(&self) -> Result<std::collections::BTreeMap<String, bool>> {
         let raw = if portable_keychain_enabled()? {
-            self.load_provider_key_from_portable(SYNC_INVENTORY_ACCOUNT)?
+            #[cfg(feature = "keystore")]
+            { self.load_provider_key_from_portable(SYNC_INVENTORY_ACCOUNT)? }
+            #[cfg(not(feature = "keystore"))]
+            { anyhow::bail!("portable keystore is unavailable in this build"); }
         } else {
             self.load_provider_key_from_native(SYNC_INVENTORY_ACCOUNT)?
         };
@@ -405,7 +422,7 @@ fn clone_provider_key_read_result(result: &ProviderKeyReadResult) -> ProviderKey
 }
 
 fn portable_keychain_enabled() -> Result<bool> {
-    oxideterm_portable_runtime::is_portable_mode()
+    oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine Taim portable mode")
 }
 

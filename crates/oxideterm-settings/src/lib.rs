@@ -23,7 +23,7 @@ pub use oxide_snapshot::{
     migrate_legacy_theme_selection,
 };
 #[cfg(not(target_family = "wasm"))]
-pub use oxideterm_portable_runtime as portable_runtime;
+pub use oxideterm_portable_detection as portable_runtime;
 pub use session_log_template::*;
 #[cfg(not(target_family = "wasm"))]
 pub use store::{

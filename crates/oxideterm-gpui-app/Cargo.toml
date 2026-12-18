@@ -65,7 +65,7 @@ fs2.workspace = true
 gpui.workspace = true
 image.workspace = true
 rust_decimal.workspace = true
-oxideterm-ai = { path = "../oxideterm-ai" }
+oxideterm-ai = { path = "../oxideterm-ai", features = ["keystore"] }
 oxideterm-gpui-ai = { path = "../oxideterm-gpui-ai" }
 oxideterm-ai-tasks = { path = "../oxideterm-ai-tasks" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
@@ -73,7 +73,7 @@ oxideterm-ble = { path = "../oxideterm-ble" }
 oxideterm-app-lock = { path = "../oxideterm-app-lock" }
 oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", optional = true }
 oxideterm-connection-monitor = { path = "../oxideterm-connection-monitor" }
-oxideterm-connections = { path = "../oxideterm-connections" }
+oxideterm-connections = { path = "../oxideterm-connections", features = ["keystore"] }
 oxideterm-discovery = { path = "../oxideterm-discovery" }
 oxideterm-desktop-presence = { path = "../oxideterm-desktop-presence" }
 oxideterm-docker = { path = "../oxideterm-docker" }
@@ -112,13 +112,13 @@ oxideterm-ide-core = { path = "../oxideterm-ide-core" }
 oxideterm-ide-fs = { path = "../oxideterm-ide-fs" }
 oxideterm-local-files = { path = "../oxideterm-local-files" }
 oxideterm-mosh = { path = "../oxideterm-mosh" }
-oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-audit = { path = "../oxideterm-audit", features = ["keystore"] }
 oxideterm-notification-center = { path = "../oxideterm-notification-center" }
 oxideterm-network-proxy = { path = "../oxideterm-network-proxy" }
 oxideterm-plugin-host-api = { path = "../oxideterm-plugin-host-api" }
 oxideterm-plugin-protocol = { path = "../oxideterm-plugin-protocol" }
 oxideterm-plugin-registry = { path = "../oxideterm-plugin-registry" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", features = ["keystore"] }
 oxideterm-preview = { path = "../oxideterm-preview" }
 oxideterm-public-mcp = { path = "../oxideterm-public-mcp" }
 oxideterm-public-mcp-host = { path = "../oxideterm-public-mcp-host" }

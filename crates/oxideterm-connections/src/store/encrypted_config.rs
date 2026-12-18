@@ -388,7 +388,7 @@ fn load_config_encryption_key() -> Result<Option<ConfigEncryptionKey>> {
     };
     let key = decode_config_encryption_key(secret.as_str())?;
     #[cfg(target_os = "macos")]
-    if !oxideterm_portable_runtime::is_portable_mode()
+    if !oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine portable mode")?
     {
         // Validate the key shape before replacing Preview 16 ACLs. This keeps a
@@ -464,9 +464,10 @@ fn encode_config_encryption_key(
 }
 
 fn load_config_key_secret() -> Result<Option<zeroize::Zeroizing<String>>> {
-    if oxideterm_portable_runtime::is_portable_mode()
+    if oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine portable mode")?
     {
+        #[cfg(feature = "keystore")]
         return match oxideterm_portable_runtime::keystore::get_secret(
             CONFIG_KEYCHAIN_SERVICE,
             CONFIG_KEYCHAIN_ID,
@@ -477,6 +478,8 @@ fn load_config_key_secret() -> Result<Option<zeroize::Zeroizing<String>>> {
             }
             Err(error) => Err(error).context("failed to load local config key"),
         };
+        #[cfg(not(feature = "keystore"))]
+        anyhow::bail!("portable keystore is unavailable in this build");
     }
 
     load_system_config_key_secret()
@@ -485,15 +488,18 @@ fn load_config_key_secret() -> Result<Option<zeroize::Zeroizing<String>>> {
 fn store_config_key_secret(secret: &str) -> Result<()> {
     // The local config key is the compatibility boundary with Tauri: OS stores
     // use username@id accounts, while portable mode stores the raw key id.
-    if oxideterm_portable_runtime::is_portable_mode()
+    if oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine portable mode")?
     {
+        #[cfg(feature = "keystore")]
         return oxideterm_portable_runtime::keystore::store_secret(
             CONFIG_KEYCHAIN_SERVICE,
             CONFIG_KEYCHAIN_ID,
             secret,
         )
         .context("failed to store local config key");
+        #[cfg(not(feature = "keystore"))]
+        anyhow::bail!("portable keystore is unavailable in this build");
     }
 
     store_system_config_key_secret(secret)
@@ -504,14 +510,17 @@ fn rollback_created_config_key() {
 }
 
 fn delete_config_key_secret() -> Result<()> {
-    let result = if oxideterm_portable_runtime::is_portable_mode()
+    let result = if oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine portable mode")?
     {
-        oxideterm_portable_runtime::keystore::delete_secret(
+        #[cfg(feature = "keystore")]
+        { oxideterm_portable_runtime::keystore::delete_secret(
             CONFIG_KEYCHAIN_SERVICE,
             CONFIG_KEYCHAIN_ID,
         )
-        .context("failed to delete local config key")
+        .context("failed to delete local config key") }
+        #[cfg(not(feature = "keystore"))]
+        { Err(anyhow::anyhow!("portable keystore is unavailable in this build")) }
     } else {
         delete_system_config_key_secret()
     };

@@ -29,7 +29,7 @@ web-time.workspace = true
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 oxideterm-audit = { path = "../oxideterm-audit" }
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-detection = { path = "../oxideterm-portable-detection" }
 zeroize.workspace = true
 
 [target.'cfg(target_family = "wasm")'.dependencies]

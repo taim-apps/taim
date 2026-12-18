@@ -7,13 +7,17 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 
+[features]
+keystore = ["dep:oxideterm-portable-runtime", "oxideterm-portable-runtime/keystore"]
+
 [dependencies]
+oxideterm-portable-detection = { path = "../oxideterm-portable-detection" }
 async-channel.workspace = true
 base64.workspace = true
 fs2.workspace = true
 chacha20poly1305.workspace = true
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true, default-features = false }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 rand.workspace = true
 regex.workspace = true

@@ -1,6 +1,8 @@
 use crate::AuditError;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use oxideterm_portable_runtime::{is_portable_mode, keystore};
+use oxideterm_portable_detection::is_portable_mode;
+#[cfg(feature = "keystore")]
+use oxideterm_portable_runtime::keystore;
 use oxideterm_secret_store::NativeSecretStore;
 use rand::{RngCore, rngs::OsRng};
 use zeroize::Zeroizing;
@@ -18,7 +20,10 @@ pub struct PlatformAuditKeyProvider;
 impl AuditKeyProvider for PlatformAuditKeyProvider {
     fn load(&self, id: &str) -> Result<Zeroizing<Vec<u8>>, AuditError> {
         let encoded = if is_portable_mode().map_err(|_| AuditError::KeyUnavailable)? {
-            keystore::get_secret(SERVICE, id).map_err(|_| AuditError::KeyUnavailable)?
+            #[cfg(feature = "keystore")]
+            { keystore::get_secret(SERVICE, id).map_err(|_| AuditError::KeyUnavailable)? }
+            #[cfg(not(feature = "keystore"))]
+            { return Err(AuditError::KeyUnavailable); }
         } else {
             NativeSecretStore::new(SERVICE)
                 .get(id)
@@ -43,8 +48,11 @@ impl AuditKeyProvider for PlatformAuditKeyProvider {
             .map_err(|_| AuditError::KeyUnavailable)?;
         let encoded = Zeroizing::new(STANDARD.encode(&*key));
         if is_portable_mode().map_err(|_| AuditError::KeyUnavailable)? {
+            #[cfg(feature = "keystore")]
             keystore::store_secret(SERVICE, id, &encoded)
                 .map_err(|_| AuditError::KeyUnavailable)?;
+            #[cfg(not(feature = "keystore"))]
+            return Err(AuditError::KeyUnavailable);
         } else {
             NativeSecretStore::new(SERVICE)
                 .store(id, &encoded)

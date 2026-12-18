@@ -22,7 +22,7 @@ native-update = ["dep:oxideterm-update"]
 anyhow.workspace = true
 chrono.workspace = true
 gpui.workspace = true
-oxideterm-ai = { path = "../oxideterm-ai" }
+oxideterm-ai = { path = "../oxideterm-ai", default-features = false }
 oxideterm-gpui-shell = { path = "../oxideterm-gpui-shell" }
 oxideterm-editor-core = { path = "../oxideterm-editor-core" }
 oxideterm-gpui-editor = { path = "../oxideterm-gpui-editor" }
@@ -32,7 +32,7 @@ oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-gpui-terminal-view = { path = "../oxideterm-gpui-terminal-view" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-render-policy = { path = "../oxideterm-render-policy" }
-oxideterm-settings = { path = "../oxideterm-settings" }
+oxideterm-settings = { path = "../oxideterm-settings", default-features = false }
 oxideterm-settings-model = { path = "../oxideterm-settings-model" }
 oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 oxideterm-theme = { path = "../oxideterm-theme" }
@@ -43,16 +43,16 @@ sha2.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-audit = { path = "../oxideterm-audit", default-features = false }
 oxideterm-background-media = { path = "../oxideterm-background-media" }
-oxideterm-connections = { path = "../oxideterm-connections" }
+oxideterm-connections = { path = "../oxideterm-connections", default-features = false }
 oxideterm-gpui-background = { path = "../oxideterm-gpui-background" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
 oxideterm-plugin-manifest = { path = "../oxideterm-plugin-manifest", optional = true }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true }
 oxideterm-public-mcp = { path = "../oxideterm-public-mcp", optional = true }
 oxideterm-skills = { path = "../oxideterm-skills" }
-oxideterm-ssh = { path = "../oxideterm-ssh" }
+oxideterm-ssh = { path = "../oxideterm-ssh", default-features = false }
 oxideterm-terminal = { path = "../oxideterm-terminal" }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-update = { path = "../oxideterm-update", optional = true }

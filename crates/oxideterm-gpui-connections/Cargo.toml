@@ -29,7 +29,7 @@ oxideterm-plugin-protocol = { path = "../oxideterm-plugin-protocol" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
 oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop", optional = true }
-oxideterm-settings = { path = "../oxideterm-settings" }
+oxideterm-settings = { path = "../oxideterm-settings", default-features = false }
 oxideterm-settings-model = { path = "../oxideterm-settings-model" }
 oxideterm-theme = { path = "../oxideterm-theme" }
 serde.workspace = true
@@ -39,9 +39,9 @@ uuid.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-audit = { path = "../oxideterm-audit", default-features = false }
 oxideterm-ble = { path = "../oxideterm-ble", optional = true }
-oxideterm-connections = { path = "../oxideterm-connections" }
+oxideterm-connections = { path = "../oxideterm-connections", default-features = false }
 oxideterm-discovery = { path = "../oxideterm-discovery", optional = true }
 oxideterm-docker = { path = "../oxideterm-docker" }
 oxideterm-forwarding = { path = "../oxideterm-forwarding" }
@@ -51,7 +51,7 @@ oxideterm-mosh = { path = "../oxideterm-mosh" }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-session-adapter = { path = "../oxideterm-session-adapter" }
-oxideterm-ssh = { path = "../oxideterm-ssh" }
+oxideterm-ssh = { path = "../oxideterm-ssh", default-features = false }
 oxideterm-terminal = { path = "../oxideterm-terminal" }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-workspace = { path = "../oxideterm-workspace" }

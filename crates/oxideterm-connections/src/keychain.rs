@@ -1,5 +1,6 @@
 use crate::SecretString;
 use anyhow::{Context, Result};
+#[cfg(feature = "keystore")]
 use oxideterm_portable_runtime::keystore::{self as portable_keystore, PortableKeystoreError};
 use oxideterm_secret_store::NativeSecretStore;
 #[cfg(test)]
@@ -11,7 +12,9 @@ use std::{
     },
 };
 const SERVICE_NAME: &str = "com.taim.ssh";
+#[cfg(feature = "keystore")]
 const PORTABLE_ACCOUNT_PREFIX: &str = "portable:v1:";
+#[cfg(feature = "keystore")]
 const LEGACY_ACCOUNT_SEPARATOR: &str = "@";
 
 #[derive(Clone, Debug)]
@@ -125,8 +128,13 @@ impl ConnectionKeychain {
         }
 
         if portable_keychain_enabled()? {
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
+            #[cfg(feature = "keystore")]
             let account = portable_account(id);
+            #[cfg(feature = "keystore")]
             let legacy_suffix = legacy_portable_account_suffix(id);
+            #[cfg(feature = "keystore")]
             return portable_keystore::store_secret_replacing_legacy_accounts(
                 &self.service,
                 &account,
@@ -192,8 +200,13 @@ impl ConnectionKeychain {
         }
 
         if portable_keychain_enabled()? {
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
+            #[cfg(feature = "keystore")]
             let account = portable_account(id);
+            #[cfg(feature = "keystore")]
             let legacy_suffix = legacy_portable_account_suffix(id);
+            #[cfg(feature = "keystore")]
             return match portable_keystore::get_secret_migrating_legacy_account(
                 &self.service,
                 &account,
@@ -251,8 +264,13 @@ impl ConnectionKeychain {
         }
 
         if portable_keychain_enabled()? {
+            #[cfg(not(feature = "keystore"))]
+            anyhow::bail!("portable keystore is unavailable in this build");
+            #[cfg(feature = "keystore")]
             let account = portable_account(id);
+            #[cfg(feature = "keystore")]
             let legacy_suffix = legacy_portable_account_suffix(id);
+            #[cfg(feature = "keystore")]
             return portable_keystore::delete_secret_with_legacy_accounts(
                 &self.service,
                 &account,
@@ -282,18 +300,20 @@ impl ConnectionKeychainBatchAccess<'_> {
     }
 }
 
+#[cfg(feature = "keystore")]
 fn portable_account(id: &str) -> String {
     // Portable Vault authentication, rather than the host OS account, owns
     // access to this stable entry across machines and system users.
     format!("{PORTABLE_ACCOUNT_PREFIX}{id}")
 }
 
+#[cfg(feature = "keystore")]
 fn legacy_portable_account_suffix(id: &str) -> String {
     format!("{LEGACY_ACCOUNT_SEPARATOR}{id}")
 }
 
 fn portable_keychain_enabled() -> Result<bool> {
-    oxideterm_portable_runtime::is_portable_mode()
+    oxideterm_portable_detection::is_portable_mode()
         .context("failed to determine Taim portable mode")
 }
 

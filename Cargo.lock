@@ -7528,6 +7528,7 @@ dependencies = [
  "oxideterm-ide-fs",
  "oxideterm-local-command",
  "oxideterm-network-proxy",
+ "oxideterm-portable-detection",
  "oxideterm-portable-runtime",
  "oxideterm-secret-store",
  "oxideterm-settings",
@@ -7617,6 +7618,7 @@ dependencies = [
  "fs2",
  "futures",
  "oxideterm-atomic-file",
+ "oxideterm-portable-detection",
  "oxideterm-portable-runtime",
  "oxideterm-secret-store",
  "rand 0.8.6",
@@ -7771,6 +7773,7 @@ dependencies = [
  "oxideterm-atomic-file",
  "oxideterm-audit",
  "oxideterm-docker",
+ "oxideterm-portable-detection",
  "oxideterm-portable-runtime",
  "oxideterm-remote-desktop-model",
  "oxideterm-secret-store",
@@ -8897,6 +8900,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxideterm-portable-detection"
+version = "0.0.1"
+dependencies = [
+ "fs2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "oxideterm-portable-runtime"
 version = "0.0.1"
 dependencies = [
@@ -8905,6 +8920,7 @@ dependencies = [
  "chacha20poly1305",
  "fs2",
  "oxideterm-atomic-file",
+ "oxideterm-portable-detection",
  "oxideterm-secret-store",
  "parking_lot",
  "rand 0.8.6",
@@ -9101,7 +9117,7 @@ dependencies = [
  "oxideterm-atomic-file",
  "oxideterm-audit",
  "oxideterm-plugin-manifest",
- "oxideterm-portable-runtime",
+ "oxideterm-portable-detection",
  "oxideterm-render-policy",
  "oxideterm-terminal-semantic",
  "serde",
@@ -9197,7 +9213,7 @@ dependencies = [
  "oxideterm-discovery",
  "oxideterm-local-command",
  "oxideterm-network-proxy",
- "oxideterm-portable-runtime",
+ "oxideterm-portable-detection",
  "oxideterm-security-key",
  "oxideterm-sftp",
  "oxideterm-topology",

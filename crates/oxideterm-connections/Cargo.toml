@@ -8,6 +8,7 @@ license.workspace = true
 version.workspace = true
 
 [features]
+keystore = ["dep:oxideterm-portable-runtime", "oxideterm-portable-runtime/keystore"]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
 # the workspace is built with `--features app-store-distribution`. The Mac
 # App Store build runs under the App Sandbox, which rewrites `$HOME` to
@@ -18,6 +19,7 @@ version.workspace = true
 app-store-distribution = ["app-store-distribution/app-store-distribution"]
 
 [dependencies]
+oxideterm-portable-detection = { path = "../oxideterm-portable-detection" }
 aes.workspace = true
 parking_lot.workspace = true
 oxideterm-audit = { path = "../oxideterm-audit" }
@@ -39,7 +41,7 @@ serde.workspace = true
 serde_json.workspace = true
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
 oxideterm-docker = { path = "../oxideterm-docker" }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional = true, default-features = false }
 oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-ssh-launch = { path = "../oxideterm-ssh-launch" }

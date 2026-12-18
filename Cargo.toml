@@ -72,6 +72,7 @@ members = [
   "crates/oxideterm-forwarding",
   "crates/oxideterm-preview",
   "crates/oxideterm-portable-runtime",
+  "crates/oxideterm-portable-detection",
   "crates/oxideterm-secret-store",
   "crates/token-store",
   "crates/oxideterm-update",

@@ -18,16 +18,16 @@ default = ["cloud-sync"]
 cloud-sync = ["dep:oxideterm-cloud-sync"]
 
 [dependencies]
-oxideterm-audit = { path = "../oxideterm-audit" }
+oxideterm-audit = { path = "../oxideterm-audit", features = ["keystore"] }
 chrono.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 fs2.workspace = true
-oxideterm-ai = { path = "../oxideterm-ai" }
+oxideterm-ai = { path = "../oxideterm-ai", features = ["keystore"] }
 oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", default-features = false, optional = true }
-oxideterm-connections = { path = "../oxideterm-connections" }
+oxideterm-connections = { path = "../oxideterm-connections", features = ["keystore"] }
 oxideterm-forwarding = { path = "../oxideterm-forwarding", default-features = false }
-oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
+oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", features = ["keystore"] }
 oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }

@@ -53,9 +53,7 @@ fn detect_portable_bootstrap_status() -> Result<PortableBootstrapStatus, Portabl
         return Ok(PortableBootstrapStatus::Disabled);
     }
 
-    Ok(if crate::keystore::is_portable_keystore_unlocked() {
-        PortableBootstrapStatus::Unlocked
-    } else if info.keystore_path.exists() {
+    Ok(if info.keystore_path.exists() {
         PortableBootstrapStatus::Locked
     } else {
         PortableBootstrapStatus::NeedsSetup
@@ -94,12 +92,10 @@ pub fn portable_status_snapshot() -> Result<PortableStatusSnapshot, PortableErro
         status,
         can_launch_app: status.can_launch_full_app(),
         has_keystore: status.has_keystore(),
-        is_unlocked: crate::keystore::is_portable_keystore_unlocked(),
+        is_unlocked: false,
         // Status inspection remains usable when the desktop credential manager
         // is temporarily unavailable; the toggle action will surface failure.
-        auto_unlock_enabled: info.is_portable
-            && status.has_keystore()
-            && crate::keystore::portable_auto_unlock_enabled().unwrap_or(false),
+        auto_unlock_enabled: false,
         portable_root_dir: info.host_dir.display().to_string(),
         marker_path: info.marker_path.display().to_string(),
         config_path: info.config_path.display().to_string(),

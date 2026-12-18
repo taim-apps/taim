@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use app_store_distribution::dirs_compat as dirs;
 
 pub(crate) fn default_ssh_dir() -> Option<PathBuf> {
-    if let Ok(Some(ssh_dir)) = oxideterm_portable_runtime::portable_ssh_dir() {
+    if let Ok(Some(ssh_dir)) = oxideterm_portable_detection::portable_ssh_dir() {
         return Some(ssh_dir);
     }
 

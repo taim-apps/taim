@@ -13,9 +13,9 @@ version.workspace = true
 cloud-sync = ["dep:oxideterm-cloud-sync"]
 
 [dependencies]
-oxideterm-ai = { path = "../oxideterm-ai" }
+oxideterm-ai = { path = "../oxideterm-ai", default-features = false }
 oxideterm-cloud-sync = { path = "../oxideterm-cloud-sync", optional = true }
-oxideterm-settings = { path = "../oxideterm-settings" }
+oxideterm-settings = { path = "../oxideterm-settings", default-features = false }
 oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 oxideterm-theme = { path = "../oxideterm-theme" }
 serde_json.workspace = true
