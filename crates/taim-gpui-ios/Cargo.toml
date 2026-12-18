@@ -24,6 +24,6 @@ path = "src/main.rs"
 [dependencies]
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
-oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false, features = ["portable-runtime"] }
-oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false, features = ["portable-runtime"] }
+oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false }
+oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
