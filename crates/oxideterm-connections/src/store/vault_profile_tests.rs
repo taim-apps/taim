@@ -217,7 +217,7 @@ fn sample_ftp() -> FtpProfile {
 fn sample_remote_desktop() -> RemoteDesktopProfile {
     let mut profile = RemoteDesktopProfile::new(
         "Desktop",
-        oxideterm_remote_desktop::RemoteDesktopProtocol::Rdp,
+        oxideterm_remote_desktop_model::RemoteDesktopProtocol::Rdp,
         "10.0.0.20",
         3389,
     );

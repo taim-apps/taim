@@ -4432,31 +4432,31 @@ mod tests {
     #[test]
     fn remote_desktop_profile_update_preserves_options_and_controls_credential_lifecycle() {
         let mut store = load_empty_store("remote-desktop-update");
-        let initial_options = oxideterm_remote_desktop::RemoteDesktopSessionOptions {
-            clipboard: oxideterm_remote_desktop::RemoteDesktopClipboardOptions {
+        let initial_options = oxideterm_remote_desktop_model::RemoteDesktopSessionOptions {
+            clipboard: oxideterm_remote_desktop_model::RemoteDesktopClipboardOptions {
                 text: false,
                 images: true,
                 files: true,
             },
-            audio: oxideterm_remote_desktop::RemoteDesktopAudioOptions {
+            audio: oxideterm_remote_desktop_model::RemoteDesktopAudioOptions {
                 playback: false,
                 capture: true,
             },
-            display: oxideterm_remote_desktop::RemoteDesktopDisplayOptions {
+            display: oxideterm_remote_desktop_model::RemoteDesktopDisplayOptions {
                 use_all_monitors: true,
             },
-            rdp: oxideterm_remote_desktop::RemoteDesktopRdpOptions {
+            rdp: oxideterm_remote_desktop_model::RemoteDesktopRdpOptions {
                 network_profile:
-                    oxideterm_remote_desktop::RemoteDesktopRdpNetworkProfile::Broadband,
+                    oxideterm_remote_desktop_model::RemoteDesktopRdpNetworkProfile::Broadband,
                 disable_graphics_pipeline: true,
             },
-            vnc: oxideterm_remote_desktop::RemoteDesktopVncOptions {
+            vnc: oxideterm_remote_desktop_model::RemoteDesktopVncOptions {
                 security_policy:
-                    oxideterm_remote_desktop::RemoteDesktopVncSecurityPolicy::AllowLegacy,
-                session_mode: oxideterm_remote_desktop::RemoteDesktopVncSessionMode::Exclusive,
+                    oxideterm_remote_desktop_model::RemoteDesktopVncSecurityPolicy::AllowLegacy,
+                session_mode: oxideterm_remote_desktop_model::RemoteDesktopVncSessionMode::Exclusive,
                 image_quality:
-                    oxideterm_remote_desktop::RemoteDesktopVncImageQuality::BestQuality,
-                compression: oxideterm_remote_desktop::RemoteDesktopVncCompression::High,
+                    oxideterm_remote_desktop_model::RemoteDesktopVncImageQuality::BestQuality,
+                compression: oxideterm_remote_desktop_model::RemoteDesktopVncCompression::High,
             },
         };
         let created = store

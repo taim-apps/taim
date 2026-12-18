@@ -84,6 +84,7 @@ members = [
   "crates/oxideterm-gpui-audit",
   "crates/oxideterm-render-policy",
   "crates/oxideterm-remote-desktop",
+  "crates/oxideterm-remote-desktop-model",
   "crates/oxideterm-settings",
   "crates/oxideterm-settings-model",
   "crates/oxideterm-session-adapter",

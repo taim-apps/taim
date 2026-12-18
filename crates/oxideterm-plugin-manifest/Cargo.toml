@@ -9,7 +9,7 @@ version.workspace = true
 
 [dependencies]
 chrono.workspace = true
-oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop" }
+oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
 uuid.workspace = true
 serde.workspace = true
 serde_json.workspace = true

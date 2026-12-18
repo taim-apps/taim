@@ -1,0 +1,13 @@
+[lints]
+workspace = true
+
+[package]
+name = "oxideterm-remote-desktop-model"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

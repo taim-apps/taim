@@ -8,7 +8,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
-oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop" }
+oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
 oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }

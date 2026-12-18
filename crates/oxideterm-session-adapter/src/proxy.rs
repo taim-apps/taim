@@ -106,7 +106,7 @@ pub fn rdp_socks_proxy_from_saved_policy(
     settings: &PersistedSettings,
     policy: &SavedUpstreamProxyPolicy,
     through_ssh_gateway: bool,
-) -> Result<Option<std::sync::Arc<oxideterm_remote_desktop::RemoteDesktopSocksProxy>>, String> {
+) -> Result<Option<std::sync::Arc<oxideterm_remote_desktop_model::RemoteDesktopSocksProxy>>, String> {
     if through_ssh_gateway {
         return Ok(None);
     }
@@ -119,14 +119,14 @@ pub fn rdp_socks_proxy_from_saved_policy(
     let auth = match proxy.auth {
         UpstreamProxyAuth::None => None,
         UpstreamProxyAuth::Password { username, password } => {
-            Some(oxideterm_remote_desktop::RemoteDesktopProxyAuth {
+            Some(oxideterm_remote_desktop_model::RemoteDesktopProxyAuth {
                 username,
                 password: password.into(),
             })
         }
     };
     Ok(Some(std::sync::Arc::new(
-        oxideterm_remote_desktop::RemoteDesktopSocksProxy {
+        oxideterm_remote_desktop_model::RemoteDesktopSocksProxy {
             host: proxy.host,
             port: proxy.port,
             auth,

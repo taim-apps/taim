@@ -40,7 +40,7 @@ serde_json.workspace = true
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
 oxideterm-docker = { path = "../oxideterm-docker" }
 oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime" }
-oxideterm-remote-desktop = { path = "../oxideterm-remote-desktop" }
+oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-ssh-launch = { path = "../oxideterm-ssh-launch" }
 russh.workspace = true

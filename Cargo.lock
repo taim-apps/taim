@@ -7772,7 +7772,7 @@ dependencies = [
  "oxideterm-audit",
  "oxideterm-docker",
  "oxideterm-portable-runtime",
- "oxideterm-remote-desktop",
+ "oxideterm-remote-desktop-model",
  "oxideterm-secret-store",
  "oxideterm-ssh-launch",
  "parking_lot",
@@ -8845,7 +8845,7 @@ name = "oxideterm-plugin-manifest"
 version = "0.0.1"
 dependencies = [
  "chrono",
- "oxideterm-remote-desktop",
+ "oxideterm-remote-desktop-model",
  "serde",
  "serde_json",
  "uuid",
@@ -9025,10 +9025,20 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "oxideterm-atomic-file",
+ "oxideterm-remote-desktop-model",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.20",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "oxideterm-remote-desktop-model"
+version = "0.0.1"
+dependencies = [
+ "serde",
  "uuid",
  "zeroize",
 ]
@@ -9075,7 +9085,7 @@ dependencies = [
  "chrono",
  "keyring",
  "oxideterm-connections",
- "oxideterm-remote-desktop",
+ "oxideterm-remote-desktop-model",
  "oxideterm-settings",
  "oxideterm-sftp",
  "oxideterm-ssh",

@@ -25,28 +25,7 @@ pub struct RemoteDesktopProviderEntry {
     pub working_dir: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RemoteDesktopProviderCapabilities {
-    #[serde(default)]
-    pub clipboard_text: bool,
-    #[serde(default)]
-    pub clipboard_data: bool,
-    #[serde(default)]
-    pub clipboard_files: bool,
-    #[serde(default)]
-    pub audio_playback: bool,
-    #[serde(default)]
-    pub audio_capture: bool,
-    #[serde(default)]
-    pub multi_monitor: bool,
-    #[serde(default)]
-    pub resize: bool,
-    #[serde(default)]
-    pub cursor: bool,
-    #[serde(default)]
-    pub binary_frames: bool,
-}
+pub use oxideterm_remote_desktop_model::RemoteDesktopProviderCapabilities;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

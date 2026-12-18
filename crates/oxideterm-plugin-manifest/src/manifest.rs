@@ -144,10 +144,10 @@ pub struct NativePluginHelperDef {
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativePluginRemoteDesktopDef {
-    pub protocol: oxideterm_remote_desktop::RemoteDesktopProtocol,
+    pub protocol: oxideterm_remote_desktop_model::RemoteDesktopProtocol,
     pub protocol_version: u32,
     #[serde(default)]
-    pub capabilities: oxideterm_remote_desktop::RemoteDesktopProviderCapabilities,
+    pub capabilities: oxideterm_remote_desktop_model::RemoteDesktopProviderCapabilities,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

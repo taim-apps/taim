@@ -10,6 +10,7 @@ version.workspace = true
 [dependencies]
 base64.workspace = true
 oxideterm-atomic-file = { path = "../oxideterm-atomic-file" }
+oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
