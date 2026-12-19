@@ -1,15 +1,19 @@
 //! 加密列的密钥派生与加解密封装。
 //!
 //! 派生链:`encryption_password → pwd_key → private_key → encryption_key`。
-//! 每一层都用 `Zeroizing` 包裹,离开作用域时覆盖内存;`sodiumoxide` 自己的
-//! 密钥类型(`secretbox::Key` / `Nonce` / `kx::SecretKey`)在 `Drop` 时也会
-//! `memzero`,但 `derive_key` / HKDF 的输出是裸数组,不受那层保护。
+//! 每一层都用 `Zeroizing` 包裹,离开作用域时覆盖内存;内部临时密钥由所用
+//! 密码学 crate 在 `Drop` 时清零,但派生结果是裸数组,不受那层保护。
 //!
 //! **字节数是跨端硬约定**:改一处必须同时改服务端 DDL 与本文件的常量。
 
+use argon2::{Algorithm, Argon2, Params, Version};
 use hkdf::Hkdf;
 use sha2::Sha256;
-use sodiumoxide::crypto::{kx, pwhash, secretbox};
+use x25519_dalek::StaticSecret;
+use xsalsa20poly1305::{
+    aead::{Aead, KeyInit},
+    XSalsa20Poly1305,
+};
 use zeroize::Zeroizing;
 
 use crate::error::VaultError;
@@ -21,7 +25,7 @@ pub const USER_SALT_LEN: usize = 16;
 /// X25519 公钥长度。与 `public_key` 的 `varbinary(32)` 一致。
 pub const PUBLIC_KEY_LEN: usize = 32;
 
-/// libsodium secretbox 的 nonce 长度。
+/// XSalsa20-Poly1305 的 nonce 长度。
 pub const NONCE_LEN: usize = 24;
 
 /// Poly1305 认证标签长度。
@@ -32,7 +36,7 @@ pub const PRIVATE_KEY_LEN: usize = 32;
 
 /// `encrypted_private_key` 的总长度:`mac(16B) || ciphertext(32B)` = 48B。
 ///
-/// 这是 libsodium `crypto_secretbox_easy` 的**原始输出**,mac 在前。
+/// 这是 NaCl `crypto_secretbox_easy` 的**原始输出**,mac 在前。
 /// 改成 `ct || mac` 的布局长度虽同为 48B,切分方式相反,两端会互相解不开。
 pub const ENCRYPTED_PRIVATE_KEY_LEN: usize = POLY1305_TAG_LEN + PRIVATE_KEY_LEN;
 
@@ -45,55 +49,38 @@ pub const HKDF_SALT: &[u8] = b"Taim-v1-kdf";
 /// HKDF info 串,标记派生用途。命名空间不得与其它用途重叠。
 pub const HKDF_INFO_VAULT_ENCRYPTION: &[u8] = b"vault-encryption-key-v1";
 
-/// libsodium 的一次性初始化。
-///
-/// `init()` 是幂等的,但必须在任何 `crypto_*` 调用之前完成,否则 libsodium
-/// 的函数会直接 `abort()` 整个进程。这里用 `OnceLock` 保证进程内只初始化一次,
-/// 调用方不必记住这条约束。
-///
-/// 显式调用它是可选的:所有 `crypto_*` 函数内部都会先经过
-/// [`ensure_sodium_initialized`]。
-pub fn init_sodium() -> Result<(), VaultError> {
-    ensure_sodium_initialized()
-}
-
-/// 保证 libsodium 已初始化。
-///
-/// 放在每个对外的 `crypto_*` 函数入口,而不是依赖调用方记得调用
-/// [`init_sodium`]:漏掉初始化会让 libsodium `abort()` 整个进程,这种失败
-/// 模式必须在库内部堵死。
-fn ensure_sodium_initialized() -> Result<(), VaultError> {
-    static INIT: std::sync::OnceLock<Result<(), ()>> = std::sync::OnceLock::new();
-    match INIT.get_or_init(sodiumoxide::init) {
-        Ok(()) => Ok(()),
-        Err(()) => Err(VaultError::Transport(anyhow::anyhow!(
-            "libsodium 初始化失败,加密列不可用"
-        ))),
-    }
-}
+/// libsodium INTERACTIVE 档的 Argon2id 内存参数,单位为 KiB。
+/// 数值来自 `crypto_pwhash_argon2id_MEMLIMIT_INTERACTIVE`;写成常量是为了
+/// 在不引入 `libsodium-sys` 的前提下保持派生字节完全一致。
+const ARGON2ID_M_COST: u32 = 64 * 1024;
+/// libsodium INTERACTIVE 档的迭代次数 `OPSLIMIT_INTERACTIVE`。
+const ARGON2ID_T_COST: u32 = 2;
+/// libsodium `crypto_pwhash_argon2id` 固定使用单路并行。
+const ARGON2ID_P_COST: u32 = 1;
 
 /// 派生 `pwd_key` = Argon2id(`encryption_password`, `user_salt`),INTERACTIVE 档。
 ///
-/// 参数用 libsodium 的 `OPSLIMIT_INTERACTIVE` / `MEMLIMIT_INTERACTIVE`,
-/// 不写死数字——这两者就是"INTERACTIVE 档"的定义,写死会与 libsodium 的
-/// 定义漂移。
+/// 参数逐项对齐 libsodium 的 `OPSLIMIT_INTERACTIVE` /
+/// `MEMLIMIT_INTERACTIVE` 与 Argon2id v1.3;字节结果必须与原 libsodium
+/// 实现一致,否则既有 vault 无法解锁。
 pub fn derive_pwd_key(
     encryption_password: &str,
     user_salt: &[u8; USER_SALT_LEN],
 ) -> Result<Zeroizing<[u8; 32]>, VaultError> {
-    ensure_sodium_initialized()?;
-    let salt = pwhash::argon2id13::Salt(*user_salt);
-    let mut key = Zeroizing::new([0u8; 32]);
-    pwhash::argon2id13::derive_key(
-        key.as_mut(),
-        encryption_password.as_bytes(),
-        &salt,
-        pwhash::argon2id13::OPSLIMIT_INTERACTIVE,
-        pwhash::argon2id13::MEMLIMIT_INTERACTIVE,
+    let params = Params::new(
+        ARGON2ID_M_COST,
+        ARGON2ID_T_COST,
+        ARGON2ID_P_COST,
+        Some(32),
     )
-    .map_err(|()| {
-        VaultError::Transport(anyhow::anyhow!("Argon2id 派生 pwd_key 失败"))
-    })?;
+    .map_err(|_| VaultError::Transport(anyhow::anyhow!("Argon2id 参数非法")))?;
+    let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let mut key = Zeroizing::new([0u8; 32]);
+    argon2
+        .hash_password_into(encryption_password.as_bytes(), user_salt, key.as_mut())
+        .map_err(|_| {
+            VaultError::Transport(anyhow::anyhow!("Argon2id 派生 pwd_key 失败"))
+        })?;
     Ok(key)
 }
 
@@ -103,14 +90,14 @@ pub fn derive_pwd_key(
 /// 只入库不参与运算,为 team vault 预留;`private_key` 是 `encryption_key` 的
 /// 派生源。
 pub fn generate_x25519_keypair() -> Result<(Zeroizing<[u8; 32]>, [u8; PUBLIC_KEY_LEN]), VaultError> {
-    ensure_sodium_initialized()?;
-    let (public_key, secret_key) = kx::gen_keypair();
     let mut private_key = Zeroizing::new([0u8; PRIVATE_KEY_LEN]);
-    private_key.copy_from_slice(&secret_key.0);
-    let mut public = [0u8; PUBLIC_KEY_LEN];
-    public.copy_from_slice(&public_key.0);
-    // `secret_key` / `public_key` 是 sodiumoxide 的类型,`Drop` 时会 memzero,
-    // 但 `public_key` 不是秘密,单独复制出来是为了让它活过本函数。
+    getrandom::fill(private_key.as_mut()).map_err(|_| {
+        VaultError::Transport(anyhow::anyhow!("X25519 私钥随机数生成失败"))
+    })?;
+    // 私钥只在此处生成,不复用;`to_bytes()` 返回未 clamp 的原始随机字节,
+    // 与 libsodium `randombytes_buf` 的生成方式一致。
+    let secret = StaticSecret::from(*private_key);
+    let public = x25519_dalek::PublicKey::from(&secret).to_bytes();
     Ok((private_key, public))
 }
 
@@ -124,14 +111,11 @@ pub fn encrypt_private_key(
     private_key: &[u8; PRIVATE_KEY_LEN],
     pwd_key: &[u8; 32],
 ) -> Result<([u8; ENCRYPTED_PRIVATE_KEY_LEN], [u8; NONCE_LEN]), VaultError> {
-    let key = secretbox::Key::from_slice(pwd_key).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
-    })?;
+    let cipher = XSalsa20Poly1305::new(pwd_key.into());
     let nonce_bytes = random_nonce()?;
-    let nonce = secretbox::Nonce::from_slice(&nonce_bytes).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
-    })?;
-    let sealed = secretbox::seal(private_key.as_slice(), &nonce, &key);
+    let sealed = cipher
+        .encrypt((&nonce_bytes).into(), private_key.as_slice())
+        .map_err(|_| VaultError::Transport(anyhow::anyhow!("secretbox 加密失败")))?;
     if sealed.len() != ENCRYPTED_PRIVATE_KEY_LEN {
         // 布局变了就是跨端硬约定被破坏,必须在上传前失败而不是发出去让服务端解不开。
         return Err(VaultError::Transport(anyhow::anyhow!(
@@ -155,17 +139,14 @@ pub fn decrypt_private_key(
     nonce: &[u8; NONCE_LEN],
     pwd_key: &[u8; 32],
 ) -> Result<Zeroizing<[u8; PRIVATE_KEY_LEN]>, VaultError> {
-    let key = secretbox::Key::from_slice(pwd_key).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("pwd_key 长度非法,无法用于 secretbox"))
-    })?;
-    let nonce = secretbox::Nonce::from_slice(nonce).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
-    })?;
-    let opened = secretbox::open(encrypted_private_key.as_slice(), &nonce, &key).map_err(|()| {
-        VaultError::Transport(anyhow::anyhow!(
-            "解密 private_key 失败:加密密码不正确或密文已损坏"
-        ))
-    })?;
+    let cipher = XSalsa20Poly1305::new(pwd_key.into());
+    let opened = cipher
+        .decrypt(nonce.into(), encrypted_private_key.as_slice())
+        .map_err(|_| {
+            VaultError::Transport(anyhow::anyhow!(
+                "解密 private_key 失败:加密密码不正确或密文已损坏"
+            ))
+        })?;
     if opened.len() != PRIVATE_KEY_LEN {
         return Err(VaultError::Transport(anyhow::anyhow!(
             "解密出的 private_key 长度应为 {PRIVATE_KEY_LEN} 字节,实际 {} 字节",
@@ -205,14 +186,11 @@ pub fn encrypt_record(
             plaintext.len()
         )));
     }
-    let key = secretbox::Key::from_slice(encryption_key).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
-    })?;
+    let cipher = XSalsa20Poly1305::new(encryption_key.into());
     let nonce_bytes = random_nonce()?;
-    let nonce = secretbox::Nonce::from_slice(&nonce_bytes).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
-    })?;
-    let sealed = secretbox::seal(plaintext, &nonce, &key);
+    let sealed = cipher
+        .encrypt((&nonce_bytes).into(), plaintext)
+        .map_err(|_| VaultError::Transport(anyhow::anyhow!("secretbox 加密失败")))?;
     Ok((sealed, nonce_bytes))
 }
 
@@ -224,35 +202,32 @@ pub fn decrypt_record(
     nonce: &[u8; NONCE_LEN],
     encryption_key: &[u8; 32],
 ) -> Result<Zeroizing<Vec<u8>>, VaultError> {
-    let key = secretbox::Key::from_slice(encryption_key).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("encryption_key 长度非法,无法用于 secretbox"))
-    })?;
-    let nonce = secretbox::Nonce::from_slice(nonce).ok_or_else(|| {
-        VaultError::Transport(anyhow::anyhow!("nonce 长度非法,无法用于 secretbox"))
-    })?;
-    let opened = secretbox::open(ciphertext, &nonce, &key).map_err(|()| {
-        VaultError::Transport(anyhow::anyhow!("解密 record 失败:密钥不匹配或密文已损坏"))
-    })?;
+    let cipher = XSalsa20Poly1305::new(encryption_key.into());
+    let opened = cipher
+        .decrypt(nonce.into(), ciphertext)
+        .map_err(|_| {
+            VaultError::Transport(anyhow::anyhow!("解密 record 失败:密钥不匹配或密文已损坏"))
+        })?;
     Ok(Zeroizing::new(opened))
 }
 
-/// 生成 24B nonce。用 libsodium 的 CSPRNG,不用 `rand`——
-/// nonce 重复会直接摧毁 XSalsa20-Poly1305 的安全性。
+/// 生成 24B nonce。nonce 重复会直接摧毁 XSalsa20-Poly1305 的安全性。
 fn random_nonce() -> Result<[u8; NONCE_LEN], VaultError> {
-    ensure_sodium_initialized()?;
     let mut nonce = [0u8; NONCE_LEN];
-    sodiumoxide::randombytes::randombytes_into(&mut nonce);
+    getrandom::fill(&mut nonce).map_err(|_| {
+        VaultError::Transport(anyhow::anyhow!("nonce 随机数生成失败"))
+    })?;
     Ok(nonce)
 }
 
 /// 生成 16B 的 `user_salt`。
 ///
-/// 用 libsodium 的 CSPRNG 而不是 `rand`:盐的可预测性会直接削弱
-/// Argon2id 的抗离线爆破能力,而 `rand` 的用途声明并不覆盖这种场景。
+/// 盐必须来自 CSPRNG:可预测的盐会直接削弱 Argon2id 的抗离线爆破能力。
 pub fn random_user_salt() -> Result<[u8; USER_SALT_LEN], VaultError> {
-    ensure_sodium_initialized()?;
     let mut salt = [0u8; USER_SALT_LEN];
-    sodiumoxide::randombytes::randombytes_into(&mut salt);
+    getrandom::fill(&mut salt).map_err(|_| {
+        VaultError::Transport(anyhow::anyhow!("user_salt 随机数生成失败"))
+    })?;
     Ok(salt)
 }
 #[cfg(test)]
@@ -270,11 +245,10 @@ mod tests {
         assert_eq!(encrypted.len(), 48);
         assert_eq!(nonce.len(), NONCE_LEN);
 
-        // libsodium 的 `secretbox::open` 只认 mac 在前的布局。若本实现改成
-        // `ct || mac`,这个 open 会失败 —— 因此该断言同时锁住了布局。
-        let key = secretbox::Key::from_slice(pwd_key().as_slice()).unwrap();
-        let nonce_obj = secretbox::Nonce::from_slice(&nonce).unwrap();
-        let opened = secretbox::open(&encrypted, &nonce_obj, &key).unwrap();
+        // 把标签当成固定独立预期:libsodium/NaCl 的 `crypto_secretbox_easy`
+        // 输出就是 mac 在前,若实现改成 `ct || mac`,这里会直接失败。
+        let cipher = XSalsa20Poly1305::new(pwd_key().as_slice().into());
+        let opened = cipher.decrypt((&nonce).into(), encrypted.as_slice()).unwrap();
         assert_eq!(opened, vec![1u8; PRIVATE_KEY_LEN]);
     }
 

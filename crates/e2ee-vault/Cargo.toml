@@ -13,7 +13,13 @@ base64.workspace = true
 # `If-Match` 头用的是 `http::HeaderMap`;`handle-api-client` 也用同一套
 # `http` 版本,直接复用类型,避免两边各带一份不同版本的 `HeaderMap`。
 http.workspace = true
+# 纯 Rust 原语替代 sodiumoxide：其构建脚本不支持 aarch64-apple-ios-sim。
+# 参数和字节布局与既有 libsodium 密文保持一致，桌面端加密行为不变。
+argon2.workspace = true
+getrandom = "0.4"
 hkdf.workspace = true
+xsalsa20poly1305 = "0.9"
+x25519-dalek = { version = "=3.0.0-rc.1", features = ["static_secrets"] }
 handle-api-client = { path = "../handle-api-client" }
 base-config = { path = "../base-config" }
 # 把 vault 的 HTTP 入口固定在进程期 Tokio 上驱动：GUI 侧不能直接 await
@@ -25,7 +31,6 @@ percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sodiumoxide.workspace = true
 thiserror.workspace = true
 # `runtime` 模块的公开签名里出现 `tokio::task::JoinHandle`。
 tokio.workspace = true
