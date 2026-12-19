@@ -3241,12 +3241,12 @@ mod tests {
     async fn discovery_single_terminal_cannot_open_extra_channels_or_share_another_instances_transport()
      {
         let registry = SshConnectionRegistry::default();
-        let first_origin = oxideterm_discovery::DiscoveryOrigin::new(
+        let first_origin = oxideterm_discovery_model::DiscoveryOrigin::new(
             "source".into(),
             "asset".into(),
             Uuid::new_v4(),
         );
-        let second_origin = oxideterm_discovery::DiscoveryOrigin::new(
+        let second_origin = oxideterm_discovery_model::DiscoveryOrigin::new(
             "source".into(),
             "asset".into(),
             first_origin.epoch,
@@ -3324,7 +3324,7 @@ mod tests {
         let registry = SshConnectionRegistry::default();
         let first = ConnectionConsumer::Terminal("first".into());
         let asset = |id: &str, user: &str| {
-            let origin = oxideterm_discovery::DiscoveryOrigin::new(
+            let origin = oxideterm_discovery_model::DiscoveryOrigin::new(
                 "source".into(),
                 id.into(),
                 Uuid::new_v4(),

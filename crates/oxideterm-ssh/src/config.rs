@@ -114,7 +114,7 @@ fn algorithm_preferences_key_suffix(preferences: &SshAlgorithmPreferences) -> St
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshConfig {
     #[serde(skip)]
-    pub discovery_origin: Option<oxideterm_discovery::DiscoveryOrigin>,
+    pub discovery_origin: Option<oxideterm_discovery_model::DiscoveryOrigin>,
     /// Resolves the explicitly bound credential at authentication time.
     #[serde(skip)]
     pub totp: Option<oxideterm_connections::TotpBinding>,

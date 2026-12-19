@@ -7820,6 +7820,23 @@ dependencies = [
  "anyhow",
  "async-trait",
  "oxideterm-connections",
+ "oxideterm-discovery-model",
+ "oxideterm-plugin-protocol",
+ "oxideterm-settings",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
+name = "oxideterm-discovery-model"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "oxideterm-connections",
  "oxideterm-plugin-protocol",
  "oxideterm-settings",
  "serde_json",
@@ -9210,7 +9227,7 @@ dependencies = [
  "oxideterm-backend-classification",
  "oxideterm-connection-monitor",
  "oxideterm-connections",
- "oxideterm-discovery",
+ "oxideterm-discovery-model",
  "oxideterm-local-command",
  "oxideterm-network-proxy",
  "oxideterm-portable-detection",

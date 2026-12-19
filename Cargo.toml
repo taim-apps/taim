@@ -57,6 +57,7 @@ members = [
   "crates/oxideterm-gpui-ide",
   "crates/oxideterm-connections",
   "crates/oxideterm-discovery",
+  "crates/oxideterm-discovery-model",
   "crates/oxideterm-desktop-presence",
   "crates/oxideterm-quick-commands",
   "crates/oxideterm-connection-monitor",

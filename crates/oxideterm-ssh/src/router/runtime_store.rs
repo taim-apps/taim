@@ -547,7 +547,7 @@ impl NodeRuntimeStore {
     pub fn discovery_origin(
         &self,
         node_id: &NodeId,
-    ) -> Option<oxideterm_discovery::DiscoveryOrigin> {
+    ) -> Option<oxideterm_discovery_model::DiscoveryOrigin> {
         self.nodes.get(node_id)?.config.discovery_origin.clone()
     }
 
