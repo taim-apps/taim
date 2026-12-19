@@ -12,7 +12,7 @@ default = ["remote-desktop", "ble", "discovery", "portable-runtime"]
 # 远程桌面（RDP/VNC）：表单里的协议选项与桌面控件。
 remote-desktop = ["dep:oxideterm-remote-desktop"]
 # 蓝牙串口：BLE 适配器扫描、设备检查与终端控制台。
-ble = ["dep:oxideterm-ble"]
+ble = ["dep:oxideterm-ble", "oxideterm-terminal/ble"]
 # 局域网发现：发现源目录项与表单来源回填。
 discovery = ["dep:oxideterm-discovery"]
 # 便携运行时：便携密钥库读取与批量模板凭据。
@@ -52,7 +52,7 @@ oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional 
 oxideterm-secret-store = { path = "../oxideterm-secret-store" }
 oxideterm-session-adapter = { path = "../oxideterm-session-adapter" }
 oxideterm-ssh = { path = "../oxideterm-ssh", default-features = false }
-oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-workspace = { path = "../oxideterm-workspace" }
 tokio.workspace = true

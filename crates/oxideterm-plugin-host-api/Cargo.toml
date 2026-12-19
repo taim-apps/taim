@@ -29,7 +29,7 @@ oxideterm-plugin-wasm-runtime = { path = "../oxideterm-plugin-wasm-runtime", opt
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
-oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true

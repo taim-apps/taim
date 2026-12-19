@@ -362,6 +362,7 @@ impl TerminalSession {
         })
     }
 
+    #[cfg(feature = "ble")]
     pub fn ble_with_graphics_and_encoding(
         config: BleSessionConfig,
         adapter_guard: Option<oxideterm_ble::BleAdapterGuard>,
@@ -518,16 +519,19 @@ impl TerminalSession {
     }
 
     /// Live link state for BLE terminals; `None` for every other backend.
+    #[cfg(feature = "ble")]
     pub fn ble_connection_status(&self) -> Option<BleConnectionStatus> {
         self.backend.ble_connection_status()
     }
 
     /// ATT MTU currently negotiated with the BLE peripheral; `None` before negotiation or for non-BLE.
+    #[cfg(feature = "ble")]
     pub fn ble_negotiated_mtu(&self) -> Option<u16> {
         self.backend.ble_negotiated_mtu()
     }
 
     /// GATT data-plane command surface for plugin host calls; `None` for non-BLE.
+    #[cfg(feature = "ble")]
     pub fn ble_gatt_handle(&self) -> Option<BleGattHandle> {
         self.backend.ble_gatt_handle()
     }

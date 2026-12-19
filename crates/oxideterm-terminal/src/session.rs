@@ -246,6 +246,7 @@ include!("session/telnet.rs");
 include!("session/mosh.rs");
 include!("session/raw_stream.rs");
 include!("session/serial.rs");
+#[cfg(feature = "ble")]
 include!("session/ble.rs");
 include!("session/docker_exec.rs");
 

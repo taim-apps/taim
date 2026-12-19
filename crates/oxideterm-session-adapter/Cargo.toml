@@ -13,7 +13,7 @@ oxideterm-connections = { path = "../oxideterm-connections" }
 oxideterm-settings = { path = "../oxideterm-settings" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
-oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 
 [dev-dependencies]
 chrono.workspace = true

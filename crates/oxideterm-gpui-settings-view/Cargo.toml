@@ -53,7 +53,7 @@ oxideterm-portable-runtime = { path = "../oxideterm-portable-runtime", optional 
 oxideterm-public-mcp = { path = "../oxideterm-public-mcp", optional = true }
 oxideterm-skills = { path = "../oxideterm-skills" }
 oxideterm-ssh = { path = "../oxideterm-ssh", default-features = false }
-oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 oxideterm-terminal-triggers = { path = "../oxideterm-terminal-triggers" }
 oxideterm-update = { path = "../oxideterm-update", optional = true }
 oxideterm-workspace = { path = "../oxideterm-workspace" }

@@ -20,7 +20,7 @@ uuid.workspace = true
 oxideterm-audit = { path = "../oxideterm-audit" }
 oxideterm-backend-classification = { path = "../oxideterm-backend-classification" }
 oxideterm-sftp = { path = "../oxideterm-sftp" }
-oxideterm-terminal = { path = "../oxideterm-terminal" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
 base64.workspace = true
 regex.workspace = true

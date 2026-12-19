@@ -20,17 +20,21 @@ use oxideterm_gpui_ui::modal::{TAURI_POPOVER_LAYER_PRIORITY, overlay_content_bou
 use oxideterm_gpui_ui::progress::progress;
 use oxideterm_gpui_ui::scroll::ScrollableElement;
 use oxideterm_gpui_ui::separator::{SeparatorOrientation, separator};
+#[cfg(feature = "ble")]
+use oxideterm_terminal::BleConnectionStatus;
 use oxideterm_terminal::{
-    BleConnectionStatus, DetectedModemProtocol, KittyFileTransmissionControl,
+    DetectedModemProtocol, KittyFileTransmissionControl,
     KittyFileTransmissionPrompt, ModemTransferDirection, SerialControlLine, SerialDisplayMode,
     SerialFlowControl, SerialLineEnding, SerialParity, SerialRuntimeOptions, SerialSendMode,
     SerialSessionConfig, TermMode, TerminalCommandMark, TerminalCursorShape, TerminalLifecycle,
     TerminalSessionKind, TerminalSnapshot, TmuxAction, TmuxUiState,
 };
 
+#[cfg(feature = "ble")]
+use super::TerminalBleStatus;
 use super::{
     BACKGROUND_IMAGE_COMPLETION_POLL_INTERVAL, ImageRenderCache, ModemProgressState,
-    SmoothScrollSnapshotCache, TerminalBleStatus, TerminalCommandNavigationDirection,
+    SmoothScrollSnapshotCache, TerminalCommandNavigationDirection,
     TerminalContextAction, TerminalContextMenu, TerminalPane, TerminalPaneEvent, TmuxPromptKind,
     TmuxPromptState, command_mark_ui_available, reconcile_snapshot_line_ids_from_sources,
 };
@@ -373,7 +377,10 @@ impl Render for TerminalPane {
                 .flatten()
         });
         let terminal_top =
-            if tmux_state.is_some() || self.is_serial_transport() || self.is_ble_transport() {
+            if tmux_state.is_some()
+                || self.is_serial_transport()
+                || self.is_device_console_transport()
+            {
                 self.terminal_control_bar_height()
             } else {
                 0.0
@@ -892,9 +899,7 @@ impl Render for TerminalPane {
             .when(self.is_serial_transport(), |pane| {
                 pane.child(self.render_serial_control_bar(cx))
             })
-            .when(self.is_ble_transport(), |pane| {
-                pane.child(self.render_ble_control_bar(cx))
-            })
+            .children(self.device_console_control_bar(cx))
             .when(self.shell_ide_preparing, |pane| {
                 let label = self
                     .shell_ide_progress
@@ -1841,6 +1846,20 @@ impl TerminalPane {
             )
     }
 
+    fn device_console_control_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        #[cfg(feature = "ble")]
+        {
+            self.is_ble_transport()
+                .then(|| self.render_ble_control_bar(cx))
+        }
+        #[cfg(not(feature = "ble"))]
+        {
+            let _ = cx;
+            None
+        }
+    }
+
+    #[cfg(feature = "ble")]
     fn render_ble_control_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(status) = self.ble_status() else {
             return div().into_any_element();
@@ -1908,7 +1927,12 @@ impl TerminalPane {
                 ),
             )
             .child(self.render_terminal_toolbar_separator())
-            .children(self.render_toolbar_actions(cx));
+            .children({
+                #[cfg(feature = "ble")]
+                { self.render_toolbar_actions(cx) }
+                #[cfg(not(feature = "ble"))]
+                { Vec::new() }
+            });
         self.render_terminal_control_bar(information_row, control_row, cx)
     }
 
@@ -1918,6 +1942,7 @@ impl TerminalPane {
     /// their hint tooltip. The mouse handlers stop propagation so the click
     /// never reaches the pane-surface focus or container activation handlers —
     /// the embedder activates the pane itself.
+    #[cfg(feature = "ble")]
     fn render_toolbar_actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.toolbar_actions
             .iter()
@@ -2118,7 +2143,7 @@ impl TerminalPane {
 
     pub(super) fn terminal_chrome_height(&self) -> f32 {
         if self.is_serial_transport()
-            || self.is_ble_transport()
+            || self.is_device_console_transport()
             || self.terminal.lock().tmux_state().is_some()
         {
             self.terminal_control_bar_height()
@@ -2343,11 +2368,7 @@ fn ble_service_label(service_uuid: &uuid::Uuid) -> String {
     oxideterm_ble::service_display_name(service_uuid)
 }
 
-#[cfg(not(feature = "ble"))]
-fn ble_service_label(service_uuid: &uuid::Uuid) -> String {
-    service_uuid.to_string()
-}
-
+#[cfg(feature = "ble")]
 fn ble_connection_label(
     status: &TerminalBleStatus,
     labels: &TerminalSerialControlLabels,
@@ -3374,6 +3395,7 @@ impl TerminalPane {
             TerminalSessionKind::Telnet => "TN",
             TerminalSessionKind::Mosh => "M",
             TerminalSessionKind::Serial => "SER",
+            #[cfg(feature = "ble")]
             TerminalSessionKind::Ble => "BLE",
             TerminalSessionKind::ContainerExec => "CT",
         };

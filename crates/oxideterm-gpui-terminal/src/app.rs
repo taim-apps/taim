@@ -19,8 +19,10 @@ use gpui::{
     Point, SharedString, Subscription, Window, px,
 };
 use oxideterm_ssh::SshConnectionHandle;
+#[cfg(feature = "ble")]
+use oxideterm_terminal::{BleConnectionStatus, BleSessionConfig};
 use oxideterm_terminal::{
-    BleConnectionStatus, BleSessionConfig, GraphicsOptions, KittyFileTransmissionControl,
+    GraphicsOptions, KittyFileTransmissionControl,
     KittyFileTransmissionPrompt, LocalPtyConfig, SerialControlLine, SerialControlState,
     SerialDisplayMode, SerialLineEnding, SerialRuntimeOptions, SerialSendMode, SerialSessionConfig,
     ShellIntegrationLifecycleState, ShellIntegrationStatus, SshSessionConfig, TelnetSessionConfig,
@@ -314,6 +316,7 @@ pub struct TerminalSerialStatus {
     pub can_reconnect: bool,
 }
 
+#[cfg(feature = "ble")]
 #[derive(Clone, Debug)]
 pub struct TerminalBleStatus {
     pub config: BleSessionConfig,
@@ -430,6 +433,7 @@ fn populate_default_session_log_context(
         TerminalSessionKind::Telnet => "telnet",
         TerminalSessionKind::Mosh => "mosh",
         TerminalSessionKind::Serial => "serial",
+        #[cfg(feature = "ble")]
         TerminalSessionKind::Ble => "ble",
         TerminalSessionKind::ContainerExec => "container",
     };
@@ -483,6 +487,7 @@ pub struct TerminalPane {
     // The backend kind is immutable for the pane's full lifetime.
     session_kind: TerminalSessionKind,
     serial_session_config: Option<SerialSessionConfig>,
+    #[cfg(feature = "ble")]
     ble_session_config: Option<BleSessionConfig>,
     serial_port_available: Option<bool>,
     control_bar_expanded: bool,
@@ -1096,6 +1101,7 @@ impl TerminalPane {
         Ok(pane)
     }
 
+    #[cfg(feature = "ble")]
     pub fn new_ble_with_preferences(
         config: BleSessionConfig,
         adapter_guard: Option<oxideterm_terminal::BleAdapterGuard>,
@@ -1342,6 +1348,7 @@ impl TerminalPane {
             terminal,
             session_kind,
             serial_session_config: None,
+            #[cfg(feature = "ble")]
             ble_session_config: None,
             serial_port_available: None,
             control_bar_expanded: true,
@@ -1943,6 +1950,23 @@ impl TerminalPane {
         cx.notify();
     }
 
+    fn autosuggest_transport_available(&self) -> bool {
+        #[cfg(feature = "ble")]
+        {
+            matches!(
+                self.session_kind,
+                TerminalSessionKind::Telnet | TerminalSessionKind::Mosh | TerminalSessionKind::Ble
+            )
+        }
+        #[cfg(not(feature = "ble"))]
+        {
+            matches!(
+                self.session_kind,
+                TerminalSessionKind::Telnet | TerminalSessionKind::Mosh
+            )
+        }
+    }
+
     fn history_input_available(&self, mode: TermMode) -> bool {
         // Serial and BLE consoles share runtime options; an opaque send or
         // display mode cannot be reconstructed as history text input.
@@ -1951,9 +1975,16 @@ impl TerminalPane {
             .as_ref()
             .map(|config| config.runtime_options)
             .or_else(|| {
-                self.ble_session_config
-                    .as_ref()
-                    .map(|config| config.runtime_options)
+                #[cfg(feature = "ble")]
+                {
+                    self.ble_session_config
+                        .as_ref()
+                        .map(|config| config.runtime_options)
+                }
+                #[cfg(not(feature = "ble"))]
+                {
+                    None
+                }
             });
         let prompt_available = match transport_options {
             Some(options) => {
@@ -1990,12 +2021,7 @@ impl TerminalPane {
             || (self.input_tracker.recovered_from_screen && self.autosuggest_input_start.is_none())
             || (!self.autosuggest_prompt_active
                 && !self.is_serial_transport()
-                && !matches!(
-                    self.session_kind,
-                    TerminalSessionKind::Telnet
-                        | TerminalSessionKind::Mosh
-                        | TerminalSessionKind::Ble
-                ))
+                && !self.autosuggest_transport_available())
             || self.marked_text.is_some()
             || self.tmux_prompt.is_some()
             || self.paste_editor.is_some()
@@ -2634,10 +2660,22 @@ impl TerminalPane {
         self.serial_session_config.is_some()
     }
 
+    fn is_device_console_transport(&self) -> bool {
+        self.is_serial_transport()
+            || {
+                #[cfg(feature = "ble")]
+                { self.is_ble_transport() }
+                #[cfg(not(feature = "ble"))]
+                { false }
+            }
+    }
+
+    #[cfg(feature = "ble")]
     pub fn is_ble_transport(&self) -> bool {
         self.ble_session_config.is_some()
     }
 
+    #[cfg(feature = "ble")]
     pub fn ble_status(&self) -> Option<TerminalBleStatus> {
         let config = self.ble_session_config.clone()?;
         let terminal = self.terminal.lock();
@@ -2826,6 +2864,7 @@ impl TerminalPane {
         if let Some(config) = self.serial_session_config.as_mut() {
             config.runtime_options = options;
         }
+        #[cfg(feature = "ble")]
         if let Some(config) = self.ble_session_config.as_mut() {
             config.runtime_options = options;
         }
@@ -2843,7 +2882,7 @@ impl TerminalPane {
                 || previous.send_mode != options.send_mode
                 || previous.display_mode != options.display_mode
                 || previous.local_echo != options.local_echo)
-            && (self.is_serial_transport() || self.is_ble_transport())
+            && (self.is_serial_transport() || self.is_device_console_transport())
         {
             cx.emit(TerminalPaneEvent::SerialRuntimeOptionsChanged { options });
         }

@@ -5,6 +5,7 @@ pub enum TerminalSessionKind {
     Telnet,
     Mosh,
     Serial,
+    #[cfg(feature = "ble")]
     Ble,
     ContainerExec,
 }
@@ -21,6 +22,7 @@ pub enum MoshConnectionStatus {
 ///
 /// `Disconnected` is terminal: the worker released the notify subscription and
 /// the physical link, so the session cannot recover without a new open.
+#[cfg(feature = "ble")]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BleConnectionStatus {
     #[default]
@@ -241,15 +243,18 @@ pub trait TerminalSessionBackend: Send {
     fn mosh_connection_status(&self) -> Option<MoshConnectionStatus> {
         None
     }
+    #[cfg(feature = "ble")]
     fn ble_connection_status(&self) -> Option<BleConnectionStatus> {
         None
     }
     /// ATT MTU negotiated with the BLE peripheral; `None` for non-BLE sessions or before negotiation.
+    #[cfg(feature = "ble")]
     fn ble_negotiated_mtu(&self) -> Option<u16> {
         None
     }
     /// GATT data-plane command surface for plugin host calls; `None` for
     /// non-BLE sessions.
+    #[cfg(feature = "ble")]
     fn ble_gatt_handle(&self) -> Option<BleGattHandle> {
         None
     }

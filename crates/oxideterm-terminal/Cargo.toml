@@ -8,6 +8,9 @@ license.workspace = true
 version.workspace = true
 
 [features]
+# 蓝牙串口控制台属于桌面能力；移动端关闭后不再拉入蓝牙栈。
+default = ["ble"]
+ble = ["dep:oxideterm-ble"]
 # Mirror this name from `oxideterm-gpui-app` so the cfg is active whenever
 # the workspace is built with `--features app-store-distribution`. The Mac
 # App Store build runs under the App Sandbox, which rewrites `$HOME` to
@@ -32,7 +35,7 @@ libc.workspace = true
 memchr.workspace = true
 regex.workspace = true
 oxideterm-ssh = { path = "../oxideterm-ssh" }
-oxideterm-ble = { path = "../oxideterm-ble" }
+oxideterm-ble = { path = "../oxideterm-ble", optional = true }
 oxideterm-docker = { path = "../oxideterm-docker" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-local-command = { path = "../oxideterm-local-command" }

@@ -108,14 +108,20 @@ pub use search::{
 pub use selection::TerminalSelectionRange;
 // Re-exported so UI layers can hold the scan adapter without depending on
 // oxideterm-ble directly alongside oxideterm-terminal.
+#[cfg(feature = "ble")]
 pub use oxideterm_ble::BleAdapterGuard;
+#[cfg(feature = "ble")]
 pub use session::{
     BLE_GATT_PROPERTY_INDICATE, BLE_GATT_PROPERTY_NOTIFY, BLE_GATT_PROPERTY_READ,
     BLE_GATT_PROPERTY_WRITE, BLE_GATT_PROPERTY_WRITE_WITHOUT_RESPONSE,
 };
+#[cfg(feature = "ble")]
 pub use session::{
     BleConnectionStatus, BleGattCharacteristicInfo, BleGattError, BleGattHandle,
     BleGattServiceInfo, BleResolveError, BleResolveStage, BleResolvedLink, BleSessionConfig,
+    ble_device_reservation_label, ble_resolve_profile_to_session,
+};
+pub use session::{
     DockerExecSessionConfig, MoshConnectionStatus, MoshPredictionDisplay, MoshTerminalConfig,
     SerialControlLine, SerialControlState, SerialDisplayMode, SerialError, SerialErrorCode,
     SerialFlowControl, SerialLineEnding, SerialParity, SerialPortInfo, SerialRuntimeOptions,
@@ -123,7 +129,7 @@ pub use session::{
     TelnetLineEndings, TelnetLoginCredentials, TelnetSessionConfig, TerminalDrainBudget,
     TerminalDrainReport, TerminalMagicKind, TerminalOutputProcessor, TerminalResize,
     TerminalSession, TerminalSessionBackend, TerminalSessionKind, TerminalSessionStatus,
-    ble_device_reservation_label, ble_resolve_profile_to_session, serial_list_ports,
+    serial_list_ports,
 };
 pub use shell_completion::{
     LocalShellHistoryFile, TerminalShellParseResult, TerminalShellToken,
