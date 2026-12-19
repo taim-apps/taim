@@ -152,6 +152,7 @@ features = [
     "UIEvent",
     "UIGeometry",
     "UIGestureRecognizer",
+    "UIDocumentInteractionController",
     "UIPanGestureRecognizer",
     "UIPinchGestureRecognizer",
     "UIScreenEdgePanGestureRecognizer",

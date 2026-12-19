@@ -19,8 +19,12 @@ reqwest.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 zeroize.workspace = true
-# GPUI-CE otherwise installs a no-op text system on macOS.
-gpui_platform = { workspace = true, features = ["font-kit"] }
+# 桌面平台实现只在桌面目标启用窗口后端；iOS 只需通用桥接，不并入选型 feature。
+gpui_platform = { workspace = true, default-features = false, features = ["font-kit"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "freebsd"))'.dependencies]
+# 桌面专属窗口后端由这里的显式 feature 开启，不通过 workspace 条目传播到移动端。
+gpui_platform = { workspace = true, default-features = false, features = ["font-kit", "wayland", "x11"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 gpui_web = { package = "gpui-pre-web", version = "=0.3.12", default-features = false }

@@ -1,7 +1,7 @@
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
 use anyhow::Context;
 use anyhow::Result;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
 use keyring::Entry;
 #[cfg(target_os = "windows")]
 use uuid::Uuid;
@@ -20,6 +20,8 @@ const WINDOWS_CHUNK_MANIFEST_VERSION: &str = "v1";
 mod macos;
 #[cfg(target_os = "macos")]
 mod macos_auth;
+#[cfg(target_os = "ios")]
+mod ios;
 
 #[cfg(target_os = "macos")]
 pub use macos::stored_account_name;
@@ -50,7 +52,12 @@ impl NativeSecretStore {
             self.store_windows(account, secret)
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "ios")]
+        {
+            ios::store(&self.service, account, secret)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
         self.entry(account)?
             .set_password(secret)
             .context("failed to store secret in the OS credential manager")
@@ -67,7 +74,12 @@ impl NativeSecretStore {
             self.get_windows(account)
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "ios")]
+        {
+            ios::get(&self.service, account)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
         match self.entry(account)?.get_password() {
             Ok(secret) => Ok(Some(Zeroizing::new(secret))),
             Err(keyring::Error::NoEntry) => Ok(None),
@@ -117,7 +129,12 @@ impl NativeSecretStore {
             self.delete_windows(account)
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "ios")]
+        {
+            ios::delete(&self.service, account)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
         match self.entry(account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(error) => {
@@ -147,7 +164,12 @@ impl NativeSecretStore {
             }
         }
 
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        #[cfg(target_os = "ios")]
+        {
+            ios::exists(&self.service, account)
+        }
+
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
         Ok(self.get(account)?.is_some())
     }
 
@@ -179,7 +201,7 @@ impl NativeSecretStore {
         }
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "ios")))]
     fn entry(&self, account: &str) -> Result<Entry> {
         Entry::new(&self.service, account).context("failed to open an OS credential manager entry")
     }

@@ -207,7 +207,7 @@ fs2 = "0.4"
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
 foldhash = "0.2"
 gpui = { package = "gpui-pre", version = "=0.3.12" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", default-features = false, features = ["font-kit"] }
 hdrhistogram = "7"
 heapless = "0.9.2"
 heck = "0.5"

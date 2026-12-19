@@ -36,7 +36,7 @@ use objc2_foundation::{
 use objc2_ui_kit::{
     UIApplication, UIPasteboard, UIScreenModeDidChangeNotification,
     UITextInputCurrentInputModeDidChangeNotification, UITraitEnvironment, UIUserInterfaceStyle,
-    UIViewController,
+    UIViewController, UIDocumentInteractionController,
 };
 #[allow(deprecated)]
 // Match UIScreen enumeration, including displays without a connected scene.
@@ -47,6 +47,15 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+
+thread_local! {
+    // 菜单关闭前必须有人强持有控制器，否则 UIKit 回调会落到已释放对象。
+    static COMPANION: RefCell<Option<OpenController>> = const { RefCell::new(None) };
+}
+
+struct OpenController {
+    _controller: Retained<UIDocumentInteractionController>,
+}
 
 pub struct IosPlatform(Rc<IosPlatformState>);
 
@@ -364,8 +373,37 @@ impl Platform for IosPlatform {
         // iOS doesn't have a file manager like Finder
     }
 
-    fn open_with_system(&self, _path: &Path) {
-        // Would use UIDocumentInteractionController or UIActivityViewController
+    fn open_with_system(&self, path: &Path) {
+        // 与文件选择器相同：视图控制器只能在主线程取得，控制器必须在菜单关闭前保活。
+        self.present_document_picker(move |presenter| {
+            let Some(presenter) = presenter else {
+                log::error!("GPUI iOS: no view controller to open path {path:?}");
+                return;
+            };
+            let Some(path) = path.to_str() else {
+                log::error!("GPUI iOS: cannot open a non-UTF-8 path");
+                return;
+            };
+            let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+            let controller = UIDocumentInteractionController::interactionControllerWithURL(
+                &url,
+                presenter.mtm(),
+            );
+            let view = presenter.view();
+            let Some(view) = view else {
+                log::error!("GPUI iOS: cannot present an open-in menu without a root view");
+                return;
+            };
+            COMPANION.with_borrow_mut(|companion| {
+                *companion = Some(OpenController {
+                    _controller: controller.clone(),
+                });
+            });
+            let rect = view.bounds();
+            if !controller.presentOpenInMenuFromRect_inView_animated(rect, &view, true) {
+                log::error!("GPUI iOS: cannot present an open-in menu for {path}");
+            }
+        });
     }
 
     fn on_quit(&self, mut callback: Box<dyn FnMut() -> bool>) {

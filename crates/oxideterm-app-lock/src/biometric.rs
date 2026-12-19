@@ -138,6 +138,11 @@ mod platform {
     }
 }
 
+#[cfg(target_os = "ios")]
+mod platform {
+    include!("biometric_ios.rs");
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
     use super::{BiometricAvailability, BiometricOutcome};
@@ -234,7 +239,7 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "windows")))]
 mod platform {
     use super::{BiometricAvailability, BiometricOutcome};
     use anyhow::Result;
