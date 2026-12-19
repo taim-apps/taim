@@ -2281,7 +2281,7 @@ mod tests {
         let language = LanguageId::from_plugin_key("custom-elixir").unwrap();
         let definition = crate::EditorLanguageDefinition {
             plugin_id: "com.example.custom-language".into(),
-            definition: oxideterm_plugin_manifest::NativePluginLanguageDefinition {
+            definition: oxideterm_editor_core::NativePluginLanguageDefinition {
                 id: "custom-elixir".into(),
                 display_name: Some("Custom Elixir".into()),
                 grammar_name: Some("elixir".into()),

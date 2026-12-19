@@ -42,6 +42,7 @@ members = [
   "crates/oxideterm-local-command",
   "crates/oxideterm-plugin-host-api",
   "crates/oxideterm-plugin-manifest",
+  "crates/oxideterm-plugin-manifest-model",
   "crates/oxideterm-plugin-protocol",
   "crates/oxideterm-plugin-registry",
   "crates/oxideterm-plugin-wasm-runtime",

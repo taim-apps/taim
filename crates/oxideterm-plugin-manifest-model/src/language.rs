@@ -1,0 +1,1 @@
+pub use oxideterm_editor_core::NativePluginLanguageDefinition;

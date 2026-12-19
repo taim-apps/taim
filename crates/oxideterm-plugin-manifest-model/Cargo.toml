@@ -1,0 +1,16 @@
+[lints]
+workspace = true
+
+[package]
+name = "oxideterm-plugin-manifest-model"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono.workspace = true
+oxideterm-editor-core = { path = "../oxideterm-editor-core" }
+oxideterm-remote-desktop-model = { path = "../oxideterm-remote-desktop-model" }
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

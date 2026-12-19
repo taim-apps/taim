@@ -4,10 +4,11 @@
 use serde_json::Value;
 
 use crate::manifest::{
-    NativePluginActivityBarItemDef, NativePluginAiToolDef, NativePluginDeclarativeUiSchema,
+    NativePluginActivityBarItemDef, NativePluginAiToolDef,
     NativePluginHostMonitorDef, NativePluginSettingDef, NativePluginShortcutDef,
     NativePluginSidebarDef, NativePluginTabDef, NativePluginTerminalToolbarActionDef,
 };
+use crate::NativePluginDeclarativeUiSchema;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NativePluginTabContribution {

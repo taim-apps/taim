@@ -3,7 +3,7 @@
 
 use super::{DiscoverySource, SettingsStore};
 use anyhow::{Result, ensure};
-use oxideterm_plugin_manifest::discovery::secret_revision_key;
+use oxideterm_plugin_manifest_model::discovery::secret_revision_key;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 use zeroize::Zeroizing;

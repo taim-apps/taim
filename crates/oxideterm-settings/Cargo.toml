@@ -17,7 +17,7 @@ app-store-distribution = ["app-store-distribution/app-store-distribution"]
 [dependencies]
 anyhow.workspace = true
 app-store-distribution = { path = "../app-store-distribution" }
-oxideterm-plugin-manifest = { path = "../oxideterm-plugin-manifest" }
+oxideterm-plugin-manifest-model = { path = "../oxideterm-plugin-manifest-model" }
 oxideterm-render-policy = { path = "../oxideterm-render-policy" }
 oxideterm-terminal-semantic = { path = "../oxideterm-terminal-semantic", default-features = false }
 serde.workspace = true

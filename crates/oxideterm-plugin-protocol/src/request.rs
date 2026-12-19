@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use oxideterm_plugin_manifest::NativePluginManifest;
+use oxideterm_plugin_manifest_model::NativePluginManifest;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::PluginError;
-use oxideterm_plugin_manifest::discovery::{
+use oxideterm_plugin_manifest_model::discovery::{
     DiscoveryConfigUse, DiscoveryLaunchKind, NativePluginDiscoveryProviderDef,
 };
 use serde::{Deserialize, Serialize};

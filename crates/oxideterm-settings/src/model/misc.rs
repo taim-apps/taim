@@ -548,9 +548,9 @@ pub struct DiscoverySource {
 impl DiscoverySource {
     pub fn apply_ssh_policy(
         &mut self,
-        provider: &oxideterm_plugin_manifest::discovery::NativePluginDiscoveryProviderDef,
+        provider: &oxideterm_plugin_manifest_model::discovery::NativePluginDiscoveryProviderDef,
     ) {
-        use oxideterm_plugin_manifest::discovery::DiscoveryLaunchKind;
+        use oxideterm_plugin_manifest_model::discovery::DiscoveryLaunchKind;
         if !provider.launch_kinds.contains(&DiscoveryLaunchKind::Ssh) {
             self.ssh_preferences = Default::default();
         }

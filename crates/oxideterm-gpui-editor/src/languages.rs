@@ -6,7 +6,7 @@ use gpui::{
     ParentElement, Styled, div, px, rgb,
 };
 use oxideterm_editor_syntax::{LanguageId, PluginGrammar, PluginGrammarSource};
-use oxideterm_plugin_manifest::NativePluginLanguageDefinition;
+use oxideterm_editor_core::NativePluginLanguageDefinition;
 use oxideterm_theme::ThemeTokens;
 use std::path::Path;
 use std::{

@@ -8,7 +8,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
-oxideterm-plugin-manifest = { path = "../oxideterm-plugin-manifest" }
+oxideterm-plugin-manifest-model = { path = "../oxideterm-plugin-manifest-model" }
 serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true
