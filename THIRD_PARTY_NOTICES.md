@@ -876,7 +876,6 @@ This section is a review prompt for binary distribution; it does not replace leg
 | smol_str | 0.3.6 | MIT, Apache-2.0 | https://crates.io/crates/smol_str |
 | sntrup | 0.3.0 | MIT, Apache-2.0 | https://crates.io/crates/sntrup |
 | socket2 | 0.6.3 | MIT, Apache-2.0 | https://crates.io/crates/socket2 |
-| sodiumoxide | 0.2.7 | MIT, Apache-2.0 | https://crates.io/crates/sodiumoxide |
 | spin | 0.10.1 | MIT | https://crates.io/crates/spin |
 | spin | 0.9.8 | MIT | https://crates.io/crates/spin |
 | spirv | 0.4.0+sdk-1.4.341.0 | Apache-2.0 | https://crates.io/crates/spirv |

@@ -296,7 +296,6 @@ serialport = "4"
 slotmap = "1.0.6"
 smallvec = { version = "1.6", features = ["union", "const_new"] }
 smol = "2.0"
-sodiumoxide = "0.2"
 swash = "0.2.6"
 ssh-encoding = "0.3"
 stacksafe = "1.0"
