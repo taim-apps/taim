@@ -5,6 +5,7 @@
 
 mod app;
 mod layout;
+mod navigation;
 mod root;
 
 fn main() {

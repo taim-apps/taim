@@ -13125,7 +13125,15 @@ dependencies = [
  "gpui-pre-platform",
  "oxideterm-gpui-connections",
  "oxideterm-gpui-settings-view",
+ "oxideterm-gpui-shell",
  "oxideterm-gpui-terminal",
+ "oxideterm-gpui-ui",
+ "oxideterm-i18n",
+ "oxideterm-settings",
+ "oxideterm-settings-model",
+ "oxideterm-theme",
+ "oxideterm-workspace",
+ "web-time",
 ]
 
 [[package]]
