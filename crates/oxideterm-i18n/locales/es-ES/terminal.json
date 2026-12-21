@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "Terminal de demostración en el navegador. Escribe help para ver los comandos.",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "Arriba",
+      "down": "Abajo",
+      "left": "Izquierda",
+      "right": "Derecha"
+    },
     "ssh_latency": {
       "measured": "Tiempo de ida y vuelta SSH: {{millis}} ms, incluida la red y la respuesta del servidor. Actualizado hace {{seconds}} s.",
       "pending": "Midiendo latencia SSH…",

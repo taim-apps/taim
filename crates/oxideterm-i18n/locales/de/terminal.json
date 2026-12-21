@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "Demo-Shell im Browser. Mit help werden die Befehle angezeigt.",
+    "touch_toolbar": {
+      "ctrl": "Strg",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "Hoch",
+      "down": "Runter",
+      "left": "Links",
+      "right": "Rechts"
+    },
     "ssh_latency": {
       "measured": "SSH-Rundlaufzeit: {{millis}} ms, einschließlich Netzwerk und Serverantwort. Vor {{seconds}} s aktualisiert.",
       "pending": "SSH-Latenz wird gemessen…",

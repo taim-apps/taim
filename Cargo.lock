@@ -13123,16 +13123,21 @@ version = "0.0.1"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "oxideterm-connections",
  "oxideterm-gpui-connections",
  "oxideterm-gpui-settings-view",
  "oxideterm-gpui-shell",
  "oxideterm-gpui-terminal",
  "oxideterm-gpui-ui",
  "oxideterm-i18n",
+ "oxideterm-session-adapter",
  "oxideterm-settings",
  "oxideterm-settings-model",
+ "oxideterm-ssh",
+ "oxideterm-terminal",
  "oxideterm-theme",
  "oxideterm-workspace",
+ "tokio",
  "web-time",
 ]
 

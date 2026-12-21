@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "Browser demo shell. Type help to list commands.",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "Up",
+      "down": "Down",
+      "left": "Left",
+      "right": "Right"
+    },
     "ssh_latency": {
       "measured": "SSH round-trip time: {{millis}} ms, including network and server response. Updated {{seconds}} s ago.",
       "pending": "Measuring SSH latency…",

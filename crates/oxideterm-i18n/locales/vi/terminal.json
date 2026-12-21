@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "Đây là terminal mô phỏng trong trình duyệt. Nhập help để xem các lệnh.",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "Lên",
+      "down": "Xuống",
+      "left": "Trái",
+      "right": "Phải"
+    },
     "ssh_latency": {
       "measured": "Thời gian khứ hồi SSH: {{millis}} ms, gồm thời gian mạng và phản hồi máy chủ. Cập nhật {{seconds}} giây trước.",
       "pending": "Đang đo độ trễ SSH…",

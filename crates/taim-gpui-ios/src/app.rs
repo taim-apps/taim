@@ -13,8 +13,8 @@ pub fn run() {
     gpui_platform::application()
         .with_assets(PortableAssets)
         .run(|cx: &mut App| {
-            cx.open_window(WindowOptions::default(), |_, cx| {
-                cx.new(|cx| RootView::new(cx))
+            cx.open_window(WindowOptions::default(), |window, cx| {
+                cx.new(|cx| RootView::new(window, cx))
             })
             .expect("failed to open the Taim iOS window");
             cx.activate(true);

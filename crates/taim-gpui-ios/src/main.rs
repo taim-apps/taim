@@ -7,6 +7,7 @@ mod app;
 mod layout;
 mod navigation;
 mod root;
+mod session;
 
 fn main() {
     app::run();

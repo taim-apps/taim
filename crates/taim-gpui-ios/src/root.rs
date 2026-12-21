@@ -3,15 +3,19 @@
 //! 布局每帧按窗口尺寸重算，但导航状态与布局无关，因此旋转、分屏或 Slide Over
 //! 造成 Compact / Regular 互切时，当前 Tab 与各栈内容都原样保留。
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
     AnyElement, BackGestureEvent, BackGesturePhase, ClickEvent, Context, Entity, FocusHandle,
     IntoElement, Render, SharedString, Window, WindowAppearance, div, prelude::*, px, rgb, svg,
 };
+use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_connections::{
-    PortableCatalogData, PortableCatalogView, views::ConnectionsEnvironment,
+    PortableCatalogData, PortableCatalogEvent, PortableCatalogView,
+    session_manager::{SessionManagerOpenTarget, saved_session_manager_items},
+    views::ConnectionsEnvironment,
 };
+use oxideterm_gpui_terminal::TerminalPaneEvent;
 use oxideterm_gpui_settings_view::surface::{
     PortableSettingsChanged, PortableSettingsSurface,
 };
@@ -27,7 +31,8 @@ use oxideterm_gpui_shell::{
 };
 use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
-use oxideterm_settings::PersistedSettings;
+use oxideterm_settings::SettingsStore;
+use oxideterm_ssh::{ConnectionPoolConfig, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
 use oxideterm_workspace::{Tab, TabKind, TabTitleSource};
 
@@ -37,10 +42,20 @@ use crate::{
         MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, compact_bottom_bar,
         compact_top_bar,
     },
+    session::{MobileSession, touch_toolbar},
 };
 
 /// 常规布局的左栏宽度：移动端没有持久化的侧栏宽度，取足以放下连接树与设置列表的中间值。
 const REGULAR_SIDEBAR_WIDTH: f32 = 300.0;
+
+/// 连接列表与 SSH 会话共用同一份默认数据目录；路径规则沿用桌面端。
+fn connections_path() -> PathBuf {
+    oxideterm_settings::default_settings_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("connections.json")
+}
 
 /// 返回手势：只有平台判定为 `Committed` 才出栈；`Started` / `Progressed` 由
 /// `on_back_gesture` 自身认领（prevent_default + stop_propagation），这里不改状态。
@@ -110,8 +125,16 @@ pub struct RootView {
     /// 当前配色对应的系统外观；外观切换不会经过设置页事件，渲染时据此比对。
     dark: bool,
     focus: FocusHandle,
-    /// 连接列表页面：阶段 6 接入详情与新建流程前，以空目录与默认环境装配。
+    /// 连接列表页面：从默认位置的连接存储读取真实数据，不另建存取路径。
     catalog: Entity<PortableCatalogView>,
+    /// SSH 会话持有的已保存连接；连接页面与会话构造共用这一份。
+    connection_store: ConnectionStore,
+    /// 连接的物理生命周期由注册表持有，页面只登记终端消费者。
+    ssh_registry: SshConnectionRegistry,
+    /// SSH 后台任务的所有者；随应用存活，不在会话关闭时销毁。
+    runtime: Arc<tokio::runtime::Runtime>,
+    /// 当前打开的单窗格会话；阶段 8 之前 iPad 也只保留一个。
+    active_session: Option<MobileSession>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -126,19 +149,40 @@ pub struct RootView {
 }
 
 impl RootView {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // 存储损坏时退回默认配置，避免首启动坏文件阻断整个界面。
+        let persisted = SettingsStore::load_default()
+            .map(|store| store.settings().clone())
+            .unwrap_or_default();
+        let connection_store =
+            ConnectionStore::load_read_only(connections_path()).unwrap_or_else(|_| {
+                ConnectionStore::load_read_only(connections_path().with_extension("missing"))
+                    .expect("empty connection store")
+            });
+        let runtime = Arc::new(
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("failed to build the mobile SSH runtime"),
+        );
+        let ssh_registry = SshConnectionRegistry::new(ConnectionPoolConfig::default());
+        ssh_registry.set_task_runtime(runtime.handle().clone());
         let settings = cx.new(|cx| {
-            PortableSettingsSurface::new(
-                PersistedSettings::default(),
-                workspace_definitions(),
-                cx,
-            )
+            PortableSettingsSurface::new(persisted, workspace_definitions(), cx)
         });
         let dark = is_dark(cx.window_appearance());
         let (tokens, i18n) = settings.read(cx).environment(dark, cx);
+        let catalog_data = PortableCatalogData {
+            items: saved_session_manager_items(&connection_store, Vec::new())
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            groups: Vec::new(),
+            tunnel_status: Default::default(),
+        };
         let catalog = cx.new(|cx| {
             PortableCatalogView::new(
-                PortableCatalogData::default(),
+                catalog_data,
                 ConnectionsEnvironment {
                     tokens,
                     i18n: i18n.clone(),
@@ -151,6 +195,48 @@ impl RootView {
             let dark = is_dark(cx.window_appearance());
             root.sync_environment(dark, cx);
             cx.notify();
+        })
+        .detach();
+        // 连接行的 Connect 事件直接打开真实 SSH 会话，不另建连接存取路径。
+        cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
+            if let PortableCatalogEvent::Connect { target, open_sftp } = event {
+                if *open_sftp {
+                    return;
+                }
+                let SessionManagerOpenTarget::Connection(id) = target else {
+                    return;
+                };
+                let settings = root.settings.read(cx).settings(cx).clone();
+                let session = MobileSession::try_open(
+                    id,
+                    &root.connection_store,
+                    &settings,
+                    &root.ssh_registry,
+                    root.runtime.clone(),
+                    root.tokens,
+                    window,
+                    cx,
+                );
+                if let Some(session) = session {
+                    let title = session.title.clone();
+                    let pane = session.pane.clone();
+                    cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
+                        if matches!(event, TerminalPaneEvent::Exited { .. }) {
+                            if root.shell.navigation_mut().go_back() {
+                                root.active_session = None;
+                                cx.notify();
+                            }
+                        }
+                    })
+                    .detach();
+                    root.active_session = Some(session);
+                    root.shell.navigation_mut().push(MobileRoute::Session {
+                        connection_id: id.clone(),
+                        title,
+                    });
+                    cx.notify();
+                }
+            }
         })
         .detach();
 
@@ -217,6 +303,10 @@ impl RootView {
             dark,
             focus,
             catalog,
+            connection_store,
+            ssh_registry,
+            runtime,
+            active_session: None,
             settings,
             tabs,
             rails,
@@ -273,12 +363,36 @@ impl RootView {
         .into_any_element()
     }
 
-    /// 一个路由对应的真实页面；阶段 6 / 7 再补详情、终端与应用锁。
+    /// 会话页：终端占据安全区上方剩余高度，软键盘与工具栏从底部扣减。
+    fn session_page(&self, session: &MobileSession) -> AnyElement {
+        use gpui::{ElementId, IntoElement, div, prelude::*, px};
+        div()
+            .id(ElementId::Name(format!("mobile-terminal-{}", session.connection_id).into()))
+            .w_full()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(session.pane.clone())
+            .into_any_element()
+    }
+
+    pub(crate) fn active_session(&self) -> Option<&MobileSession> {
+        self.active_session.as_ref()
+    }
+
+    /// 一个路由对应的真实页面；阶段 6 / 7 再补详情与应用锁。
     fn page(&self, route: &MobileRoute) -> AnyElement {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
             MobileRoute::SettingsSurface => self.settings.clone().into_any_element(),
+            MobileRoute::Session { connection_id, .. } => self
+                .active_session
+                .as_ref()
+                .filter(|session| session.connection_id == *connection_id)
+                .map(|session| self.session_page(session))
+                .unwrap_or_else(|| self.sessions_empty()),
             // 暂无入口压入详情路由；阶段 6 接入详情视图前回到它来源的列表。
             MobileRoute::ConnectionDetail(_) => self.catalog.clone().into_any_element(),
         }
@@ -288,6 +402,7 @@ impl RootView {
         match kind {
             TabKind::SessionManager => self.catalog.clone().into_any_element(),
             TabKind::Settings => self.settings.clone().into_any_element(),
+            TabKind::Workspace => self.page(self.shell.navigation().top()),
             _ => self.sessions_empty(),
         }
     }
@@ -297,6 +412,7 @@ impl RootView {
         let route = self.shell.navigation().top();
         match route {
             MobileRoute::ConnectionDetail(id) => SharedString::from(id.clone()),
+            MobileRoute::Session { title, .. } => SharedString::from(title.clone()),
             _ => SharedString::from(self.i18n.t(route.title_key())),
         }
     }
@@ -317,6 +433,8 @@ impl RootView {
         let insets = window.insets();
         let safe_top = f32::from(insets.safe_area.top);
         let safe_bottom = f32::from(insets.safe_area.bottom);
+        // 键盘高度由底部 Tab 栏让出，底部栏本身连同工具栏高于键盘。
+        let ime_bottom = f32::from(insets.ime.bottom);
         let depth = self.shell.navigation().depth();
         let back_label = (depth > 1).then(|| {
             let key = self
@@ -352,13 +470,22 @@ impl RootView {
                 body.on_back_gesture(cx.listener(handle_back_gesture))
             })
             .child(self.page(self.shell.navigation().top()));
+        let in_session = matches!(
+            self.shell.navigation().top(),
+            MobileRoute::Session { .. }
+        );
+        let page = if in_session {
+            page.child(touch_toolbar(&self.i18n, self.tokens, cx))
+        } else {
+            page
+        };
         let active = self.shell.navigation().active_tab();
         let owner = cx.weak_entity();
         let bottom = compact_bottom_bar(
             &self.tokens,
             &self.i18n,
             active,
-            safe_bottom,
+            safe_bottom + ime_bottom,
             move |tab, _event, _, cx| {
                 let _ = owner.update(cx, |root, cx| root.activate_tab(tab, cx));
             },
@@ -404,7 +531,7 @@ impl RootView {
                 .text_color(rgb(self.tokens.ui.text))
                 .bg(rgb(self.tokens.ui.bg))
                 .pt(insets.safe_area.top)
-                .pb(insets.safe_area.bottom),
+                .pb(px(f32::from(insets.safe_area.bottom).max(f32::from(insets.ime.bottom)))),
             background: None,
             title_row: None,
             left_rail: Some(left_rail),
@@ -412,7 +539,16 @@ impl RootView {
             tab_bar: Some(self.strip.clone().into_any_element()),
             center: div()
                 .size_full()
+                .flex()
+                .flex_col()
                 .child(self.page_for_kind(&self.active_kind()))
+                .when(
+                    matches!(
+                        self.shell.navigation().top(),
+                        MobileRoute::Session { .. }
+                    ),
+                    |center| center.child(touch_toolbar(&self.i18n, self.tokens, cx)),
+                )
                 .into_any_element(),
             right_panel: RailElements::default(),
             right_rail: None,

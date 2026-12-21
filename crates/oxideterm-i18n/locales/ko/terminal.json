@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "브라우저 데모 터미널입니다. help를 입력하면 명령 목록을 볼 수 있습니다.",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "위",
+      "down": "아래",
+      "left": "왼쪽",
+      "right": "오른쪽"
+    },
     "ssh_latency": {
       "measured": "SSH 왕복 지연: {{millis}} ms. 네트워크 및 서버 응답 시간을 포함합니다. {{seconds}}초 전에 갱신되었습니다.",
       "pending": "SSH 지연 시간 측정 중…",

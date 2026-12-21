@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "浏览器模拟终端。输入 help 查看可用命令。",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "上",
+      "down": "下",
+      "left": "左",
+      "right": "右"
+    },
     "ssh_latency": {
       "measured": "SSH 往返延迟：{{millis}} ms，包含网络和服务器响应时间。{{seconds}} 秒前更新。",
       "pending": "正在测量 SSH 延迟…",

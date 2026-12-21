@@ -30,8 +30,13 @@ oxideterm-gpui-shell = { path = "../oxideterm-gpui-shell" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
+oxideterm-connections = { path = "../oxideterm-connections", default-features = false }
+oxideterm-session-adapter = { path = "../oxideterm-session-adapter" }
+oxideterm-ssh = { path = "../oxideterm-ssh" }
+oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 oxideterm-settings = { path = "../oxideterm-settings", default-features = false }
 oxideterm-settings-model = { path = "../oxideterm-settings-model" }
 oxideterm-theme = { path = "../oxideterm-theme" }
 oxideterm-workspace = { path = "../oxideterm-workspace", default-features = false }
+tokio.workspace = true
 web-time = { workspace = true }

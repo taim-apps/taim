@@ -12,7 +12,12 @@ pub enum MobileRoute {
     /// 详情页在阶段 6 接入；现在只在渲染与标题分支中消费，暂无入口构造它。
     #[allow(dead_code)]
     ConnectionDetail(String),
-    /// 会话列表（会话 Tab 的根页面）。运行时会话在阶段 5 接入。
+    /// 已保存连接的终端会话，携带存储 id 与连接名。
+    Session {
+        connection_id: String,
+        title: String,
+    },
+    /// 会话列表（会话 Tab 的根页面）。
     SessionsList,
     /// 设置主页（我的 Tab 的根页面）。
     SettingsSurface,
@@ -34,6 +39,7 @@ impl MobileRoute {
             Self::ConnectionsCatalog => "sidebar.tab_scope.connections",
             Self::ConnectionDetail(_) => "sidebar.panels.connections_header",
             Self::SessionsList => "sidebar.panels.sessions",
+            Self::Session { .. } => "sidebar.panels.sessions",
             Self::SettingsSurface => "sidebar.panels.settings",
         }
     }

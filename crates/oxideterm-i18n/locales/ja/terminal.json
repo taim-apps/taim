@@ -1,6 +1,15 @@
 {
   "terminal": {
     "demo_shell_welcome": "ブラウザーのデモ端末です。help で使えるコマンドを表示します。",
+    "touch_toolbar": {
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "tab": "Tab",
+      "up": "上",
+      "down": "下",
+      "left": "左",
+      "right": "右"
+    },
     "ssh_latency": {
       "measured": "SSH 往復遅延：{{millis}} ms。ネットワークとサーバーの応答時間を含みます。{{seconds}} 秒前に更新。",
       "pending": "SSH の遅延を測定中…",
