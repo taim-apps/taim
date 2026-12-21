@@ -7,13 +7,22 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
     AnyElement, BackGestureEvent, BackGesturePhase, ClickEvent, Context, Entity, FocusHandle,
-    IntoElement, Render, SharedString, Window, WindowAppearance, div, prelude::*, px, rgb, svg,
+    IntoElement, PathPromptOptions, Render, SharedString, Subscription, Window, WindowAppearance,
+    div, prelude::*, px, rgb, svg,
 };
 use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_connections::{
-    PortableCatalogData, PortableCatalogEvent, PortableCatalogView,
+    NewConnectionField, NewConnectionForm, PortableCatalogData, PortableCatalogEvent,
+    PortableCatalogView,
+    SshConnectionIntent, configuration,
+    entity::ConnectionFlowEntity,
+    form_state::{NewConnectionSubmitAction, NewConnectionTransport},
     session_manager::{SessionManagerOpenTarget, saved_session_manager_items},
-    views::ConnectionsEnvironment,
+    submission::ConnectionSubmissionEffect,
+    views::{
+        ConnectionFormEnvironment, ConnectionsEnvironment, PortableConnectionFormEnvironment,
+        PortableConnectionFormEvent, PortableConnectionFormView,
+    },
 };
 use oxideterm_gpui_terminal::TerminalPaneEvent;
 use oxideterm_gpui_settings_view::surface::{
@@ -46,6 +55,14 @@ use crate::{
 };
 
 /// 常规布局的左栏宽度：移动端没有持久化的侧栏宽度，取足以放下连接树与设置列表的中间值。
+/// 详情页表单与事件订阅必须同生共死；释放表单时一并取消订阅。
+struct DetailForm {
+    view: Entity<PortableConnectionFormView>,
+    /// 路由 id 与表单一一对应；空 id 表示新建，避免切 Tab 后误渲染旧草稿。
+    route_id: String,
+    _events: Subscription,
+}
+
 const REGULAR_SIDEBAR_WIDTH: f32 = 300.0;
 
 /// 连接列表与 SSH 会话共用同一份默认数据目录；路径规则沿用桌面端。
@@ -127,6 +144,10 @@ pub struct RootView {
     focus: FocusHandle,
     /// 连接列表页面：从默认位置的连接存储读取真实数据，不另建存取路径。
     catalog: Entity<PortableCatalogView>,
+    /// 当前详情表单：由路由 id 构造，保存或退出时由宿主释放，不跨页面复用敏感草稿。
+    detail_form: Option<DetailForm>,
+    /// SSH 表单提交共用提交实体，只承载一次提交的状态机，不持有长期草稿。
+    submit_flow: Entity<ConnectionFlowEntity>,
     /// SSH 会话持有的已保存连接；连接页面与会话构造共用这一份。
     connection_store: ConnectionStore,
     /// 连接的物理生命周期由注册表持有，页面只登记终端消费者。
@@ -155,8 +176,8 @@ impl RootView {
             .map(|store| store.settings().clone())
             .unwrap_or_default();
         let connection_store =
-            ConnectionStore::load_read_only(connections_path()).unwrap_or_else(|_| {
-                ConnectionStore::load_read_only(connections_path().with_extension("missing"))
+            ConnectionStore::load(connections_path()).unwrap_or_else(|_| {
+                ConnectionStore::load(connections_path().with_extension("missing"))
                     .expect("empty connection store")
             });
         let runtime = Arc::new(
@@ -190,6 +211,7 @@ impl RootView {
                 cx,
             )
         });
+        let submit_flow = cx.new(|cx| ConnectionFlowEntity::new(cx));
         // 设置被修改时同步主题与语言，并刷新连接页的环境，避免两页显示不同主题。
         cx.subscribe(&settings, |root, _, _: &PortableSettingsChanged, cx| {
             let dark = is_dark(cx.window_appearance());
@@ -236,6 +258,19 @@ impl RootView {
                     });
                     cx.notify();
                 }
+            }
+        })
+        .detach();
+        // 编辑与新建都压入同一详情路由；SFTP 入口属于后续任务，不在本任务接线。
+        cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
+            match event {
+                PortableCatalogEvent::Edit(SessionManagerOpenTarget::Connection(id)) => {
+                    root.open_detail(id.clone(), window, cx);
+                }
+                PortableCatalogEvent::CreateConnection { group } => {
+                    root.open_new_detail(group.clone(), window, cx);
+                }
+                _ => {}
             }
         })
         .detach();
@@ -303,6 +338,8 @@ impl RootView {
             dark,
             focus,
             catalog,
+            detail_form: None,
+            submit_flow,
             connection_store,
             ssh_registry,
             runtime,
@@ -322,9 +359,288 @@ impl RootView {
         self.dark = dark;
         self.tokens = tokens;
         self.i18n = i18n.clone();
+        let catalog_env = ConnectionsEnvironment {
+            tokens,
+            i18n: i18n.clone(),
+        };
         self.catalog.update(cx, |catalog, cx| {
-            catalog.set_environment(ConnectionsEnvironment { tokens, i18n }, cx);
+            catalog.set_environment(catalog_env.clone(), cx);
         });
+        if let Some(detail) = &self.detail_form {
+            detail.view.update(cx, |view, cx| view.set_environment(catalog_env, cx));
+        }
+    }
+
+    /// 构造详情表单并压栈；id 为空表示新建，编辑时由存储恢复真实草稿与身份。
+    fn open_detail(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if id.is_empty() {
+            self.open_new_detail(None, window, cx);
+            return;
+        }
+        let Some(connection) = self.connection_store.get(&id).cloned() else {
+            return;
+        };
+        let settings = self.settings.read(cx).settings(cx).clone();
+        let mut env = PortableConnectionFormEnvironment::new(ConnectionsEnvironment {
+            tokens: self.tokens,
+            i18n: self.i18n.clone(),
+        });
+        env.form = ConnectionFormEnvironment::from_store(&self.connection_store, &settings);
+        let (groups, _) = oxideterm_gpui_connections::session_manager::session_group_tree(
+            &self.connection_store,
+            &[],
+        );
+        env.form.groups = groups;
+        let mut form = configuration::form_from_saved_connection(&connection, None);
+        form.saved_identity = self.connection_store.saved_ssh_identity(&id);
+        configuration::restore_legacy_jump_host_in_form(&mut form, &connection, &self.connection_store);
+        let view = cx.new(|cx| {
+            PortableConnectionFormView::edit_saved_ssh(id.clone(), form, env, cx)
+        });
+        let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
+            root.handle_detail_event(view.clone(), event, window, cx);
+        });
+        self.detail_form = Some(DetailForm {
+            view,
+            route_id: id.clone(),
+            _events: events,
+        });
+            self.shell
+                .navigation_mut()
+                .push(MobileRoute::ConnectionDetail(id));
+        cx.notify();
+    }
+
+    /// 新建表单也使用同一详情路由；空 id 作为路由标识，不对应任何存储记录。
+    fn open_new_detail(
+        &mut self,
+        group: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = self.settings.read(cx).settings(cx).clone();
+        let mut env = PortableConnectionFormEnvironment::new(ConnectionsEnvironment {
+            tokens: self.tokens,
+            i18n: self.i18n.clone(),
+        });
+        env.form = ConnectionFormEnvironment::from_store(&self.connection_store, &settings);
+        let (groups, _) = oxideterm_gpui_connections::session_manager::session_group_tree(
+            &self.connection_store,
+            &[],
+        );
+        env.form.groups = groups;
+        let view = cx.new(|cx| {
+            let mut form = NewConnectionForm::for_transport(NewConnectionTransport::Ssh);
+            if let Some(group) = group {
+                form.group = group;
+            }
+            PortableConnectionFormView::from_form(form, env, cx)
+        });
+        let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
+            root.handle_detail_event(view.clone(), event, window, cx);
+        });
+        self.detail_form = Some(DetailForm {
+            view,
+            route_id: String::new(),
+            _events: events,
+        });
+        self.shell
+            .navigation_mut()
+            .push(MobileRoute::ConnectionDetail(String::new()));
+        cx.notify();
+    }
+
+    /// 详情表单不持有存储与注册表；提交与会话启动都由本视图统一装配。
+    fn handle_detail_event(
+        &mut self,
+        view: Entity<PortableConnectionFormView>,
+        event: &PortableConnectionFormEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            PortableConnectionFormEvent::Cancel => self.close_detail(cx),
+            PortableConnectionFormEvent::RequestPathPicker(field) => {
+                if !matches!(
+                    field,
+                    NewConnectionField::KeyPath
+                        | NewConnectionField::CertPath
+                        | NewConnectionField::JumpKeyPath
+                        | NewConnectionField::JumpCertPath
+                ) {
+                    return;
+                }
+                let field = *field;
+                let receiver = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some(SharedString::from(
+                        self.i18n.t("sessionManager.edit_properties.browse"),
+                    )),
+                });
+                let view = view.clone();
+                cx.spawn(async move |root, cx| {
+                    let path = match receiver.await {
+                        Ok(Ok(Some(paths))) => paths.first().map(|path| path.to_string_lossy().into_owned()),
+                        _ => None,
+                    };
+                    if let Some(path) = path {
+                        let _ = view.update(cx, |view, cx| view.apply_path(field, path, cx));
+                    }
+                    let _ = root.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            }
+            PortableConnectionFormEvent::RevealSavedPassword(_id) => {
+                let store = self.connection_store.clone();
+                self.submit_flow.update(cx, |flow, cx| flow.reveal_saved_password(&store, cx));
+            }
+            PortableConnectionFormEvent::Save(_)
+            | PortableConnectionFormEvent::SaveAndConnect(_)
+            | PortableConnectionFormEvent::Connect(_) => {
+                let action = match event {
+                    PortableConnectionFormEvent::Save(_) => NewConnectionSubmitAction::Save,
+                    PortableConnectionFormEvent::SaveAndConnect(_) => {
+                        NewConnectionSubmitAction::SaveAndConnect
+                    }
+                    _ => NewConnectionSubmitAction::Connect,
+                };
+                self.submit_detail(view, action, window, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// 提交前把草稿临时交给提交实体；失败时原样归还，成功或已保存时释放页面草稿。
+    fn submit_detail(
+        &mut self,
+        view: Entity<PortableConnectionFormView>,
+        action: NewConnectionSubmitAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(form) = view.update(cx, |view, cx| view.take_form(cx)) else {
+            return;
+        };
+        let settings = self.settings.read(cx).settings(cx).clone();
+        let i18n = self.i18n.clone();
+        let result = self.submit_flow.update(cx, |flow, cx| {
+            flow.replace_form(form, cx);
+            flow.submit_form(
+                action,
+                &mut self.connection_store,
+                &settings,
+                &i18n,
+                |_| Err(gpui::private::anyhow::anyhow!("移动端没有可用于下一跳的在线父节点")),
+                |_| None,
+                cx,
+            )
+        });
+        let Some(result) = result else {
+            // 校验失败时 form 已被提交实体改写（错误信息留在其中），从提交实体取回归档。
+            let (restored, feedback) = self.submit_flow.update(cx, |flow, _cx| {
+                let feedback = flow.form.form.as_ref().and_then(|form| {
+                    form.error
+                        .clone()
+                        .filter(|_| !form.feedback_is_success())
+                });
+                (flow.form.form.take(), feedback)
+            });
+            if let Some(restored) = restored {
+                view.update(cx, |view, cx| {
+                    view.restore_form(restored, cx);
+                    view.set_feedback(feedback, cx);
+                });
+            }
+            return;
+        };
+        let (title, saved_id) = match &result.effect {
+            Some(ConnectionSubmissionEffect::Preflight((_, title, intent))) => {
+                let id = match intent {
+                    SshConnectionIntent::ConnectSaved { id, .. } => Some(id.clone()),
+                    SshConnectionIntent::DrillDown {
+                        saved_connection_id: Some(id),
+                        ..
+                    } => Some(id.clone()),
+                    _ => None,
+                };
+                (Some(title.clone()), id)
+            }
+            Some(ConnectionSubmissionEffect::SavedEdit { id, .. }) => (None, Some(id.clone())),
+            _ => (None, None),
+        };
+        let persisted = result.persisted || saved_id.is_some();
+        if persisted {
+            self.refresh_catalog(cx);
+        }
+        if let (Some(title), Some(id)) = (title, saved_id) {
+            self.close_detail(cx);
+            if let Some(session) = MobileSession::try_open(
+                &id,
+                &self.connection_store,
+                &settings,
+                &self.ssh_registry,
+                self.runtime.clone(),
+                self.tokens,
+                window,
+                cx,
+            ) {
+                let pane = session.pane.clone();
+                cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
+                    if matches!(event, TerminalPaneEvent::Exited { .. })
+                        && root.shell.navigation_mut().go_back()
+                    {
+                        root.active_session = None;
+                        cx.notify();
+                    }
+                })
+                .detach();
+                self.active_session = Some(session);
+                self.shell.navigation_mut().push(MobileRoute::Session {
+                    connection_id: id,
+                    title,
+                });
+            }
+            cx.notify();
+            return;
+        }
+        if matches!(
+            result.effect,
+            Some(ConnectionSubmissionEffect::CloseForm)
+                | Some(ConnectionSubmissionEffect::Duplicate { .. })
+        ) {
+            self.refresh_catalog(cx);
+            self.close_detail(cx);
+        } else {
+            let error = match &result.effect {
+                Some(ConnectionSubmissionEffect::ReportSaveError(error)) => Some(error.clone()),
+                _ => None,
+            };
+            view.update(cx, |view, cx| view.set_feedback(error, cx));
+        }
+    }
+
+    /// 保存成功后由同一份存储重建目录快照，避免详情页与列表页显示不同数据。
+    fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        let data = PortableCatalogData {
+            items: saved_session_manager_items(&self.connection_store, Vec::new())
+                .into_iter()
+                .map(Into::into)
+                .collect(),
+            groups: Vec::new(),
+            tunnel_status: Default::default(),
+        };
+        self.catalog.update(cx, |catalog, cx| catalog.set_catalog_data(data, cx));
+    }
+
+    /// 详情页只有退出和保存成功两种释放路径；此时表单中的草稿已由提交实体消费或零化。
+    fn close_detail(&mut self, cx: &mut Context<Self>) {
+        self.detail_form = None;
+        if matches!(self.shell.navigation().top(), MobileRoute::ConnectionDetail(_)) {
+            self.shell.navigation_mut().go_back();
+        }
+        cx.notify();
     }
 
     /// 切换主导航；紧凑与常规布局共用同一份选择，旋转时不会回到默认 Tab。
@@ -393,9 +709,12 @@ impl RootView {
                 .filter(|session| session.connection_id == *connection_id)
                 .map(|session| self.session_page(session))
                 .unwrap_or_else(|| self.sessions_empty()),
-            // 以下二级路由的视图在后续小任务接入；当前回落到各自来源页面，
-            // 不绘制临时占位内容，也不把桌面模态带进单列导航栈。
-            MobileRoute::ConnectionDetail(_) => self.catalog.clone().into_any_element(),
+            MobileRoute::ConnectionDetail(id) => self
+                .detail_form
+                .as_ref()
+                .filter(|detail| detail.route_id == *id)
+                .map(|detail| detail.view.clone().into_any_element())
+                .unwrap_or_else(|| self.catalog.clone().into_any_element()),
             MobileRoute::SftpFiles(_) | MobileRoute::Forwards(_) => self
                 .active_session
                 .as_ref()
@@ -423,7 +742,14 @@ impl RootView {
     fn route_title(&self) -> SharedString {
         let route = self.shell.navigation().top();
         match route {
-            MobileRoute::ConnectionDetail(id) => SharedString::from(id.clone()),
+            MobileRoute::ConnectionDetail(id) if id.is_empty() => {
+                SharedString::from(self.i18n.t("sessionManager.toolbar.new_connection"))
+            }
+            MobileRoute::ConnectionDetail(id) => self
+                .connection_store
+                .get(id)
+                .map(|connection| SharedString::from(connection.name.clone()))
+                .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
             MobileRoute::Session { title, .. } => SharedString::from(title.clone()),
             _ => SharedString::from(self.i18n.t(route.title_key())),
         }

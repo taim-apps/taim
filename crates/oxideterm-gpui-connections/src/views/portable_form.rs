@@ -319,6 +319,33 @@ impl PortableConnectionFormView {
         });
     }
 
+    /// 把待提交的表单临时交给宿主；失败时宿主必须原样归还，避免半路径丢弃凭据。
+    pub fn take_form(&mut self, cx: &mut Context<Self>) -> Option<NewConnectionForm> {
+        self.state.update(cx, |state, cx| {
+            let form = state.form.take();
+            cx.notify();
+            form
+        })
+    }
+
+    /// 归还宿主校验失败的表单；编辑身份与弹层状态仍由本视图持有。
+    pub fn restore_form(&mut self, form: NewConnectionForm, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            state.form = Some(form);
+            cx.notify();
+        });
+    }
+
+    /// 只承载宿主的保存反馈，不把桌面窗口的弹层机制带进全屏页。
+    pub fn set_feedback(&mut self, error: Option<String>, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            if let Some(form) = state.form.as_mut() {
+                form.error = error;
+            }
+            cx.notify();
+        });
+    }
+
     fn submit(
         &mut self,
         event: fn(PortableConnectionDraft) -> PortableConnectionFormEvent,
