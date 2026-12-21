@@ -24,7 +24,7 @@ async fn discovery_prepared_session_admits_one_shell_and_releases_its_provider_o
     let (mut config, _, server, _) = start_peer(false).await;
     let resource = Arc::new(());
     let retained = Arc::downgrade(&resource);
-    let origin = oxideterm_discovery::DiscoveryOrigin::new(
+    let origin = oxideterm_discovery_model::DiscoveryOrigin::new(
         "source".into(),
         "asset".into(),
         uuid::Uuid::new_v4(),
