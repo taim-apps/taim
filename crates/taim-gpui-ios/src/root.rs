@@ -393,8 +393,20 @@ impl RootView {
                 .filter(|session| session.connection_id == *connection_id)
                 .map(|session| self.session_page(session))
                 .unwrap_or_else(|| self.sessions_empty()),
-            // 暂无入口压入详情路由；阶段 6 接入详情视图前回到它来源的列表。
+            // 以下二级路由的视图在后续小任务接入；当前回落到各自来源页面，
+            // 不绘制临时占位内容，也不把桌面模态带进单列导航栈。
             MobileRoute::ConnectionDetail(_) => self.catalog.clone().into_any_element(),
+            MobileRoute::SftpFiles(_) | MobileRoute::Forwards(_) => self
+                .active_session
+                .as_ref()
+                .map(|session| self.session_page(session))
+                .unwrap_or_else(|| self.sessions_empty()),
+            MobileRoute::QuickCommands => self
+                .active_session
+                .as_ref()
+                .map(|session| self.session_page(session))
+                .unwrap_or_else(|| self.sessions_empty()),
+            MobileRoute::Audit => self.settings.clone().into_any_element(),
         }
     }
 

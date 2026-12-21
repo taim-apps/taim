@@ -17,6 +17,26 @@ pub enum MobileRoute {
         connection_id: String,
         title: String,
     },
+    /// SFTP 文件页：从已建立的会话进入，携带同一连接 id。
+    ///
+    /// 入口尚未接入，没有构造点；保留变体供标题映射与后续压栈使用。
+    #[allow(dead_code)]
+    SftpFiles(String),
+    /// 端口转发页：以连接 id 为键展示规则与状态。
+    ///
+    /// 入口尚未接入，没有构造点；保留变体供标题映射与后续压栈使用。
+    #[allow(dead_code)]
+    Forwards(String),
+    /// 快捷命令入口：从会话终端工具栏进入，视图仍复用现有弹层。
+    ///
+    /// 工具栏入口尚未接入，没有构造点；保留变体供标题映射使用。
+    #[allow(dead_code)]
+    QuickCommands,
+    /// 只读审计入口：位于「我的」Tab 下。
+    ///
+    /// 入口尚未接入，没有构造点；保留变体供标题映射与后续压栈使用。
+    #[allow(dead_code)]
+    Audit,
     /// 会话列表（会话 Tab 的根页面）。
     SessionsList,
     /// 设置主页（我的 Tab 的根页面）。
@@ -40,6 +60,10 @@ impl MobileRoute {
             Self::ConnectionDetail(_) => "sidebar.panels.connections_header",
             Self::SessionsList => "sidebar.panels.sessions",
             Self::Session { .. } => "sidebar.panels.sessions",
+            Self::SftpFiles(_) => "sidebar.panels.sftp",
+            Self::Forwards(_) => "sidebar.panels.forwards",
+            Self::QuickCommands => "terminal.quick_commands.title",
+            Self::Audit => "event_log.audit.title",
             Self::SettingsSurface => "sidebar.panels.settings",
         }
     }
