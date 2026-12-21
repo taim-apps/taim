@@ -374,6 +374,8 @@ impl Platform for IosPlatform {
     }
 
     fn open_with_system(&self, path: &Path) {
+        // 回调必须活到菜单关闭之后，因此只能捕获拥有所有权的路径，不能借用调用方的 `&Path`。
+        let path = path.to_path_buf();
         // 与文件选择器相同：视图控制器只能在主线程取得，控制器必须在菜单关闭前保活。
         self.present_document_picker(move |presenter| {
             let Some(presenter) = presenter else {

@@ -1,6 +1,8 @@
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
 
+// 只有 macOS 的已知 agent 套接字探测需要家目录；其它平台不要引入这个依赖。
+#[cfg(target_os = "macos")]
 use app_store_distribution::dirs_compat as dirs;
 
 const SSH_AUTH_SOCK_ENV: &str = "SSH_AUTH_SOCK";

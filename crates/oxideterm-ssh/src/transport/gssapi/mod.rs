@@ -11,11 +11,16 @@ use zeroize::Zeroizing;
 mod unix;
 #[cfg(windows)]
 mod windows;
+// 其余平台（如 iOS）没有 GSSAPI 运行库，用占位实现保证可编译并回退到其它认证方式。
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+mod unsupported;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use unix as platform;
 #[cfg(windows)]
 use windows as platform;
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+use unsupported as platform;
 
 /// RFC 4462 transports the complete DER encoding, including the OID tag and length.
 pub(crate) const KERBEROS_V5_OID_DER: &[u8] = b"\x06\x09\x2a\x86\x48\x86\xf7\x12\x01\x02\x02";
@@ -134,7 +139,7 @@ impl GssapiAuthenticator for KerberosAuthenticator {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
 

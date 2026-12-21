@@ -1,8 +1,10 @@
-#[cfg(target_os = "macos")]
+// iOS 与 macOS 同属 Darwin，视频解码用的是同一套 AVFoundation / CoreVideo 接口，
+// 因此复用 macos 实现而不是另写一份。
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod macos;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use macos::NativeVideoFrame;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) use macos::VideoDecoder;
 #[cfg(target_os = "windows")]
 mod windows;

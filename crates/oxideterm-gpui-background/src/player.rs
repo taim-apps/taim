@@ -368,9 +368,10 @@ impl Player {
             } else if self.source.gpu_processing {
                 MediaStream::spawn(self.source.path.clone(), 1)
             } else {
-                #[cfg(target_os = "macos")]
+                // iOS 没有原生视频导入路径，与 macOS 一样直接走 CPU 帧。
+                #[cfg(any(target_os = "macos", target_os = "ios"))]
                 let stream = MediaStream::spawn(self.source.path.clone(), 1);
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", target_os = "ios")))]
                 let stream = MediaStream::spawn_software(self.source.path.clone(), 1);
                 stream
             };
@@ -1018,6 +1019,12 @@ impl Player {
             self.importer
                 .as_ref()
                 .map(|_| oxideterm_background_media::NativeVideoDevice::DmaBuf)
+        }
+        // iOS 还没有原生视频帧的导入与绘制路径，统一走 CPU 帧，避免解出的帧无人消费。
+        #[cfg(target_os = "ios")]
+        {
+            let _ = window;
+            None
         }
     }
 }

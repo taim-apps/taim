@@ -93,6 +93,14 @@ const DEFAULT_SHELL_ID: &str = "zsh";
 #[cfg(target_os = "macos")]
 const DEFAULT_SHELL_LABEL: &str = "Zsh";
 
+// iOS 沙盒里没有 zsh，系统只固定提供 /bin/sh；本地终端在阶段 5 才接入。
+#[cfg(target_os = "ios")]
+const DEFAULT_SHELL_PATH: &str = "/bin/sh";
+#[cfg(target_os = "ios")]
+const DEFAULT_SHELL_ID: &str = "sh";
+#[cfg(target_os = "ios")]
+const DEFAULT_SHELL_LABEL: &str = "Sh";
+
 #[cfg(target_os = "linux")]
 const DEFAULT_SHELL_PATH: &str = "/bin/bash";
 #[cfg(target_os = "linux")]
