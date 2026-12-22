@@ -15,6 +15,9 @@ pub struct AuditBindings {
     pub dispatch: Rc<dyn Fn(AuditWindowRequest, &mut App)>,
     pub save_export: Rc<dyn Fn(&str, &mut App) -> Task<Option<PathBuf>>>,
     pub playback: Rc<dyn Fn(&mut Window, &mut App) -> Option<Entity<TerminalPane>>>,
+    /// 只读宿主（移动端审计入口）隐藏导出、启停与清理等写操作；
+    /// 状态仍是同一份 `AuditState`，只裁剪控件与写入口，不另建审计模型。
+    pub read_only: bool,
 }
 
 pub enum AuditWindowRequest {

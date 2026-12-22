@@ -162,6 +162,10 @@ pub struct RootView {
     forward_rules: Entity<std::collections::HashMap<String, Vec<oxideterm_gpui_forwards::data::ForwardRule>>>,
     /// 当前打开的转发页；离开该路由时释放页面与其生命周期订阅。
     forwards_page: Option<Entity<crate::forwards::MobileForwardsPage>>,
+    /// 当前打开的快捷命令页；随会话存在，离开会话路由时释放。
+    quick_commands_page: Option<Entity<crate::quick_commands::MobileQuickCommandsPage>>,
+    /// 只读审计页：入口在「我的」Tab 的设置页下方，页面本身不提供写操作。
+    audit_page: Option<Entity<oxideterm_gpui_audit::AuditView>>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -354,6 +358,8 @@ impl RootView {
             sftp_page: None,
             forward_rules,
             forwards_page: None,
+            quick_commands_page: None,
+            audit_page: None,
             settings,
             tabs,
             rails,
@@ -384,6 +390,9 @@ impl RootView {
         }
         if let Some(page) = &self.forwards_page {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
+        }
+        if let Some(page) = &self.quick_commands_page {
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n, cx));
         }
     }
 
@@ -696,8 +705,14 @@ impl RootView {
     }
 
     /// 会话页：终端占据安全区上方剩余高度，软键盘与工具栏从底部扣减。
-    fn session_page(&self, session: &MobileSession) -> AnyElement {
+    /// 快捷命令面板作为终端下方的停靠区，与桌面端同一视图；面板打开时终端让出空间，
+    /// 避免面板被裁到不可见。
+    fn session_page(&self, session: &MobileSession, cx: &Context<Self>) -> AnyElement {
         use gpui::{ElementId, IntoElement, div, prelude::*, px};
+        let quick_commands_open = self
+            .quick_commands_page
+            .as_ref()
+            .is_some_and(|page| page.read(cx).is_open(cx));
         div()
             .id(ElementId::Name(format!("mobile-terminal-{}", session.connection_id).into()))
             .w_full()
@@ -705,7 +720,18 @@ impl RootView {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .child(session.pane.clone())
+            .when(quick_commands_open, |body| body.min_h(px(180.0)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(session.pane.clone()),
+            )
+            .children(
+                self.quick_commands_page
+                    .as_ref()
+                    .map(|page| page.clone().into_any_element()),
+            )
             .into_any_element()
     }
 
@@ -717,6 +743,7 @@ impl RootView {
     fn go_back(&mut self, _cx: &mut Context<Self>) -> bool {
         let leaving_sftp = matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_));
         let leaving_forwards = matches!(self.shell.navigation().top(), MobileRoute::Forwards(_));
+        let leaving_session = matches!(self.shell.navigation().top(), MobileRoute::Session { .. });
         let popped = self.shell.navigation_mut().go_back();
         if leaving_sftp
             && !matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_))
@@ -727,6 +754,12 @@ impl RootView {
             && !matches!(self.shell.navigation().top(), MobileRoute::Forwards(_))
         {
             self.forwards_page = None;
+        }
+        // 快捷命令面板持有终端面板引用；离开会话必须一并释放，否则会留下消费者。
+        if leaving_session
+            && !matches!(self.shell.navigation().top(), MobileRoute::Session { .. })
+        {
+            self.quick_commands_page = None;
         }
         popped
     }
@@ -788,17 +821,57 @@ impl RootView {
         cx.notify();
     }
 
+    /// 从终端工具栏进入快捷命令页；命令只发给当前会话的终端。
+    pub(crate) fn open_quick_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.active_session.as_ref() else {
+            return;
+        };
+        let connection_id = session.connection_id.clone();
+        let pane = session.pane.clone();
+        if let Some(page) = self.quick_commands_page.as_ref() {
+            page.update(cx, |page, cx| page.open(window, cx));
+            return;
+        }
+        let Some(target) =
+            crate::quick_commands::target_context(&self.connection_store, &connection_id)
+        else {
+            return;
+        };
+        let settings = self.settings.read(cx).settings(cx).clone();
+        let tokens = self.tokens;
+        let i18n = self.i18n.clone();
+        let page = cx.new(|cx| {
+            crate::quick_commands::MobileQuickCommandsPage::new(
+                &settings, target, pane, tokens, i18n, cx,
+            )
+        });
+        self.quick_commands_page = Some(page.clone());
+        page.update(cx, |page, cx| page.open(window, cx));
+        cx.notify();
+    }
+
     /// 一个路由对应的真实页面；阶段 6 / 7 再补详情与应用锁。
     fn page(&self, route: &MobileRoute, cx: &mut Context<Self>) -> AnyElement {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
-            MobileRoute::SettingsSurface => self.settings.clone().into_any_element(),
+            MobileRoute::SettingsSurface => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(self.settings.clone()),
+                )
+                .child(self.audit_entry(cx))
+                .into_any_element(),
             MobileRoute::Session { connection_id, .. } => self
                 .active_session
                 .as_ref()
                 .filter(|session| session.connection_id == *connection_id)
-                .map(|session| self.session_page(session))
+                .map(|session| self.session_page(session, cx))
                 .unwrap_or_else(|| self.sessions_empty()),
             MobileRoute::ConnectionDetail(id) => self
                 .detail_form
@@ -818,19 +891,109 @@ impl RootView {
                 .filter(|page| page.read(cx).connection_id() == connection_id)
                 .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.sessions_empty()),
-            MobileRoute::QuickCommands => self
-                .active_session
+            MobileRoute::Audit => self
+                .audit_page
                 .as_ref()
-                .map(|session| self.session_page(session))
-                .unwrap_or_else(|| self.sessions_empty()),
-            MobileRoute::Audit => self.settings.clone().into_any_element(),
+                .map(|page| page.clone().into_any_element())
+                .unwrap_or_else(|| self.audit_entry(cx)),
         }
+    }
+
+    /// 审计入口：「我的」Tab 的设置页下方一行 44pt 触屏目标，压入只读审计路由。
+    fn audit_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("mobile-audit-entry")
+            .w_full()
+            .min_h(px(MIN_TOUCH_TARGET))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .border_t_1()
+            .border_color(rgb(self.tokens.ui.divider))
+            .text_color(rgb(self.tokens.ui.text))
+            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_audit(cx)))
+            .child(
+                svg()
+                    .path(LucideIcon::History.path())
+                    .size(px(20.0))
+                    .text_color(rgb(self.tokens.ui.accent)),
+            )
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .child(self.i18n.t("event_log.audit.title")),
+            )
+            .into_any_element()
+    }
+
+    /// 只读审计页复用桌面 `AuditView`：只读能力由 `AuditBindings::read_only` 声明，
+    /// 不另建移动端审计模型，也不新增上报路径。
+    pub(crate) fn open_audit(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.shell.navigation().top(), MobileRoute::Audit) {
+            return;
+        }
+        if self.audit_page.is_none() {
+            let service = oxideterm_audit::AuditService::start(
+                oxideterm_settings::default_settings_path().with_file_name("audit.sqlite3"),
+            );
+            let state = oxideterm_gpui_audit::AuditState::new(service);
+            let tokens = self.tokens;
+            let i18n = self.i18n.clone();
+            let page = cx.new(|cx| {
+                let frame_i18n = i18n.clone();
+                let bindings = oxideterm_gpui_audit::AuditBindings {
+                    frame: Rc::new(move |_| {
+                        Some(oxideterm_gpui_audit::AuditFrame {
+                            tokens,
+                            i18n: frame_i18n.clone(),
+                            has_background: false,
+                        })
+                    }),
+                    is_showing: Rc::new(|_| true),
+                    dispatch: Rc::new(|_, _| {}),
+                    // 只读宿主既不提供导出落盘，也不提供回放终端。
+                    save_export: Rc::new(|_, cx| cx.background_executor().spawn(async { None })),
+                    playback: Rc::new(|_, _| None),
+                    read_only: true,
+                };
+                oxideterm_gpui_audit::AuditView::new(
+                    state,
+                    bindings,
+                    oxideterm_gpui_audit::AuditFrame {
+                        tokens,
+                        i18n,
+                        has_background: false,
+                    },
+                    cx,
+                )
+            });
+            self.audit_page = Some(page);
+        }
+        // 每次进入都重新查询本地数据库，保证看到的是最新记录。
+        if let Some(page) = self.audit_page.clone() {
+            page.update(cx, |page, cx| page.show_page(cx));
+        }
+        self.shell.navigation_mut().push(MobileRoute::Audit);
+        cx.notify();
     }
 
     fn page_for_kind(&self, kind: &TabKind, cx: &mut Context<Self>) -> AnyElement {
         match kind {
             TabKind::SessionManager => self.catalog.clone().into_any_element(),
-            TabKind::Settings => self.settings.clone().into_any_element(),
+            // 审计入口在设置页下方，紧凑与常规布局共用同一个只读页面。
+            TabKind::Settings => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .child(self.settings.clone()),
+                )
+                .child(self.audit_entry(cx))
+                .into_any_element(),
             TabKind::Workspace => self.page(self.shell.navigation().top(), cx),
             _ => self.sessions_empty(),
         }
@@ -916,7 +1079,8 @@ impl RootView {
             MobileRoute::Session { .. }
         );
         let page = if in_session {
-            page.child(touch_toolbar(&self.i18n, self.tokens, cx))
+            let settings = self.settings.read(cx).settings(cx).clone();
+            page.child(touch_toolbar(&self.i18n, self.tokens, &settings, cx))
         } else {
             page
         };
@@ -988,7 +1152,10 @@ impl RootView {
                         self.shell.navigation().top(),
                         MobileRoute::Session { .. }
                     ),
-                    |center| center.child(touch_toolbar(&self.i18n, self.tokens, cx)),
+                    |center| {
+                        let settings = self.settings.read(cx).settings(cx).clone();
+                        center.child(touch_toolbar(&self.i18n, self.tokens, &settings, cx))
+                    },
                 )
                 .into_any_element(),
             right_panel: RailElements::default(),

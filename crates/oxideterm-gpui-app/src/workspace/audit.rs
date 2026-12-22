@@ -56,6 +56,7 @@ impl WorkspaceApp {
                         .expect("audit playback does not create a PTY")
                 }))
             }),
+            read_only: false,
         };
         cx.new(|cx| {
             AuditView::new(

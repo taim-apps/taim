@@ -141,7 +141,9 @@ impl AuditView {
                     .child(self.audit_view_button(AuditPage::Recordings, cx))
                     .child(self.render_audit_filter(AuditFilter::Time, cx))
                     .child(div().flex_1())
-                    .child(self.render_audit_toggle(cx))
+                    .when(!self.read_only, |actions| {
+                        actions.child(self.render_audit_toggle(cx))
+                    })
                     .child(self.audit_icon_button(
                         LucideIcon::RefreshCw,
                         "event_log.audit.refresh",

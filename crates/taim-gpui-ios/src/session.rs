@@ -77,7 +77,12 @@ impl MobileSession {
 }
 
 /// 触屏控制栏：按钮的文案与动作规格都来自通用终端组件，命中区不小于 44pt。
-pub fn touch_toolbar(i18n: &I18n, tokens: ThemeTokens, cx: &mut Context<crate::root::RootView>) -> AnyElement {
+pub fn touch_toolbar(
+    i18n: &I18n,
+    tokens: ThemeTokens,
+    settings: &PersistedSettings,
+    cx: &mut Context<crate::root::RootView>,
+) -> AnyElement {
     use gpui::{ElementId, IntoElement, div, prelude::*};
     use oxideterm_gpui_ui::button::{ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, ToolbarButtonOptions, toolbar_button};
 
@@ -178,5 +183,10 @@ pub fn touch_toolbar(i18n: &I18n, tokens: ThemeTokens, cx: &mut Context<crate::r
             root.open_forwards(cx);
         })),
     );
+    if settings.terminal.command_bar.quick_commands_enabled {
+        row = row.child(crate::quick_commands::quick_commands_entry(
+            i18n, tokens, cx,
+        ));
+    }
     row.into_any_element()
 }

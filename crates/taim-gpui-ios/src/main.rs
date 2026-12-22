@@ -7,6 +7,7 @@ mod app;
 mod forwards;
 mod layout;
 mod navigation;
+mod quick_commands;
 mod root;
 mod session;
 mod sftp;

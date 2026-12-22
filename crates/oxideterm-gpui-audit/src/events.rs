@@ -81,58 +81,61 @@ impl AuditView {
                             .child(self.render_audit_filter(AuditFilter::Severity, cx)),
                     )
                     .child(div().flex_1())
-                    .child(self.render_audit_toggle(cx))
-                    .child(self.audit_icon_button(
-                        LucideIcon::Settings,
-                        "event_log.audit.settings",
-                        false,
-                        |this, _, _, cx| {
-                            this.toggle_settings(cx);
-                        },
-                        cx,
-                    ))
-                    .child(self.audit_icon_button(
-                        LucideIcon::Download,
-                        "event_log.audit.export_json",
-                        self.audit.loading,
-                        |this, _, window, cx| {
-                            this.export_audit(
-                                oxideterm_audit::AuditExportFormat::Json,
+                    .when(!self.read_only, |actions| {
+                        actions
+                            .child(self.render_audit_toggle(cx))
+                            .child(self.audit_icon_button(
+                                LucideIcon::Settings,
+                                "event_log.audit.settings",
                                 false,
-                                window,
+                                |this, _, _, cx| {
+                                    this.toggle_settings(cx);
+                                },
                                 cx,
-                            )
-                        },
-                        cx,
-                    ))
-                    .child(self.audit_icon_button(
-                        LucideIcon::FileSpreadsheet,
-                        "event_log.audit.export_csv",
-                        self.audit.loading,
-                        |this, _, window, cx| {
-                            this.export_audit(
-                                oxideterm_audit::AuditExportFormat::Csv,
-                                false,
-                                window,
+                            ))
+                            .child(self.audit_icon_button(
+                                LucideIcon::Download,
+                                "event_log.audit.export_json",
+                                self.audit.loading,
+                                |this, _, window, cx| {
+                                    this.export_audit(
+                                        oxideterm_audit::AuditExportFormat::Json,
+                                        false,
+                                        window,
+                                        cx,
+                                    )
+                                },
                                 cx,
-                            )
-                        },
-                        cx,
-                    ))
-                    .child(self.audit_icon_button(
-                        LucideIcon::Shield,
-                        "event_log.audit.export_details",
-                        self.audit.loading,
-                        |this, _, window, cx| {
-                            this.export_audit(
-                                oxideterm_audit::AuditExportFormat::Json,
-                                true,
-                                window,
+                            ))
+                            .child(self.audit_icon_button(
+                                LucideIcon::FileSpreadsheet,
+                                "event_log.audit.export_csv",
+                                self.audit.loading,
+                                |this, _, window, cx| {
+                                    this.export_audit(
+                                        oxideterm_audit::AuditExportFormat::Csv,
+                                        false,
+                                        window,
+                                        cx,
+                                    )
+                                },
                                 cx,
-                            )
-                        },
-                        cx,
-                    ))
+                            ))
+                            .child(self.audit_icon_button(
+                                LucideIcon::Shield,
+                                "event_log.audit.export_details",
+                                self.audit.loading,
+                                |this, _, window, cx| {
+                                    this.export_audit(
+                                        oxideterm_audit::AuditExportFormat::Json,
+                                        true,
+                                        window,
+                                        cx,
+                                    )
+                                },
+                                cx,
+                            ))
+                    })
                     .child(self.audit_icon_button(
                         LucideIcon::RefreshCw,
                         "event_log.audit.refresh",
@@ -189,7 +192,7 @@ impl AuditView {
                     ),
             )
             .children(self.render_audit_disabled_hint())
-            .when(self.audit.settings_open, |view| {
+            .when(self.audit.settings_open && !self.read_only, |view| {
                 view.child(
                     div()
                         .flex_none()

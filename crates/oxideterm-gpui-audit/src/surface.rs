@@ -197,6 +197,8 @@ pub struct AuditView {
     pub(crate) bindings: AuditBindings,
     frame: AuditFrame,
     select_anchors: Rc<RefCell<HashMap<SelectAnchorId, OverlayAnchor>>>,
+    /// 宿主是否只读；渲染时据此隐藏写操作，键盘与策略入口也按它拦截。
+    read_only: bool,
 }
 
 impl std::ops::Deref for AuditView {
@@ -257,6 +259,7 @@ impl AuditView {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut view = Self {
+            read_only: bindings.read_only,
             audit,
             inputs: AuditInputs::new(cx.focus_handle()),
             bindings,
@@ -287,6 +290,10 @@ impl AuditView {
     }
 
     fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        // 只读宿主没有任何可见的设置按钮，键盘路径也必须同样关闭。
+        if self.read_only {
+            return;
+        }
         self.audit.settings_open = !self.audit.settings_open;
         if !self.audit.settings_open {
             self.blur_input(cx);
@@ -423,7 +430,7 @@ impl AuditView {
     }
 
     fn save_audit_policy(&mut self, policy: oxideterm_audit::AuditPolicy, cx: &mut Context<Self>) {
-        if self.audit.settings_task.is_some() {
+        if self.read_only || self.audit.settings_task.is_some() {
             return;
         }
         let Some(client) = self.audit.client.clone() else {
@@ -458,6 +465,9 @@ impl AuditView {
     }
 
     fn clear_audit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.read_only {
+            return;
+        }
         let Some(client) = self.audit.client.clone() else {
             return;
         };
@@ -539,6 +549,9 @@ impl AuditView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.read_only {
+            return;
+        }
         let Some(client) = self.audit.client.clone() else {
             return;
         };

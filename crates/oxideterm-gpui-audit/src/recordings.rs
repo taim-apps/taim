@@ -663,16 +663,9 @@ impl AuditView {
                     .child(self.audit_view_button(AuditPage::Sessions, cx))
                     .child(self.audit_view_button(AuditPage::Recordings, cx))
                     .child(div().flex_1())
-                    .child(self.render_audit_toggle(cx))
-                    .child(self.audit_icon_button(
-                        LucideIcon::Settings,
-                        "event_log.audit.settings",
-                        false,
-                        |this, _, _, cx| {
-                            this.toggle_settings(cx);
-                        },
-                        cx,
-                    ))
+                    .when(!self.read_only, |actions| {
+                        actions.child(self.render_audit_toggle(cx))
+                    })
                     .child(self.audit_icon_button(
                         LucideIcon::RefreshCw,
                         "event_log.audit.refresh",
@@ -681,7 +674,7 @@ impl AuditView {
                         cx,
                     )),
             )
-            .when(self.audit.settings_open, |v| {
+            .when(self.audit.settings_open && !self.read_only, |v| {
                 v.child(
                     div()
                         .flex_none()

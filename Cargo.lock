@@ -13123,15 +13123,19 @@ version = "0.0.1"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "oxideterm-audit",
  "oxideterm-connections",
+ "oxideterm-gpui-audit",
  "oxideterm-gpui-connections",
  "oxideterm-gpui-forwards",
+ "oxideterm-gpui-quick-commands",
  "oxideterm-gpui-settings-view",
  "oxideterm-gpui-sftp",
  "oxideterm-gpui-shell",
  "oxideterm-gpui-terminal",
  "oxideterm-gpui-ui",
  "oxideterm-i18n",
+ "oxideterm-quick-commands",
  "oxideterm-session-adapter",
  "oxideterm-settings",
  "oxideterm-settings-model",
@@ -13142,6 +13146,7 @@ dependencies = [
  "oxideterm-workspace",
  "tokio",
  "web-time",
+ "zeroize",
 ]
 
 [[package]]
