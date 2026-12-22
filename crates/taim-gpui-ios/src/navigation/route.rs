@@ -19,8 +19,7 @@ pub enum MobileRoute {
     },
     /// SFTP 文件页：从已建立的会话进入，携带同一连接 id。
     ///
-    /// 入口尚未接入，没有构造点；保留变体供标题映射与后续压栈使用。
-    #[allow(dead_code)]
+    /// 同一连接复用 `SshConnectionRegistry` 中的物理连接，页面只持有 SFTP 消费者租约。
     SftpFiles(String),
     /// 端口转发页：以连接 id 为键展示规则与状态。
     ///

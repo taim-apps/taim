@@ -25,6 +25,7 @@ path = "src/main.rs"
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
 oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false }
+oxideterm-gpui-sftp = { path = "../oxideterm-gpui-sftp", default-features = false }
 oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false }
 oxideterm-gpui-shell = { path = "../oxideterm-gpui-shell" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
@@ -32,6 +33,7 @@ oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }
 oxideterm-connections = { path = "../oxideterm-connections", default-features = false }
 oxideterm-session-adapter = { path = "../oxideterm-session-adapter" }
+oxideterm-sftp = { path = "../oxideterm-sftp", default-features = false }
 oxideterm-ssh = { path = "../oxideterm-ssh" }
 oxideterm-terminal = { path = "../oxideterm-terminal", default-features = false }
 oxideterm-settings = { path = "../oxideterm-settings", default-features = false }

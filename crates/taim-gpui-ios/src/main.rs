@@ -8,6 +8,7 @@ mod layout;
 mod navigation;
 mod root;
 mod session;
+mod sftp;
 
 fn main() {
     app::run();

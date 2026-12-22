@@ -82,7 +82,7 @@ fn handle_back_gesture(
     _window: &mut Window,
     cx: &mut Context<RootView>,
 ) {
-    if event.phase == BackGesturePhase::Committed && root.shell.navigation_mut().go_back() {
+    if event.phase == BackGesturePhase::Committed && root.go_back(cx) {
         cx.notify();
     }
 }
@@ -156,6 +156,8 @@ pub struct RootView {
     runtime: Arc<tokio::runtime::Runtime>,
     /// 当前打开的单窗格会话；阶段 8 之前 iPad 也只保留一个。
     active_session: Option<MobileSession>,
+    /// 当前打开的 SFTP 文件页；离开该路由时释放其中的 SFTP 消费者租约。
+    sftp_page: Option<Entity<crate::sftp::MobileSftpPage>>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -244,7 +246,7 @@ impl RootView {
                     let pane = session.pane.clone();
                     cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
                         if matches!(event, TerminalPaneEvent::Exited { .. }) {
-                            if root.shell.navigation_mut().go_back() {
+                            if root.go_back(cx) {
                                 root.active_session = None;
                                 cx.notify();
                             }
@@ -344,6 +346,7 @@ impl RootView {
             ssh_registry,
             runtime,
             active_session: None,
+            sftp_page: None,
             settings,
             tabs,
             rails,
@@ -368,6 +371,9 @@ impl RootView {
         });
         if let Some(detail) = &self.detail_form {
             detail.view.update(cx, |view, cx| view.set_environment(catalog_env, cx));
+        }
+        if let Some(page) = &self.sftp_page {
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
     }
 
@@ -589,7 +595,7 @@ impl RootView {
                 let pane = session.pane.clone();
                 cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
                     if matches!(event, TerminalPaneEvent::Exited { .. })
-                        && root.shell.navigation_mut().go_back()
+                        && root.go_back(cx)
                     {
                         root.active_session = None;
                         cx.notify();
@@ -697,8 +703,49 @@ impl RootView {
         self.active_session.as_ref()
     }
 
+    /// 出栈时只释放当前页持有的消费者；物理连接仍由注册表按其它消费者决定存活。
+    fn go_back(&mut self, _cx: &mut Context<Self>) -> bool {
+        let leaving = matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_));
+        let popped = self.shell.navigation_mut().go_back();
+        if leaving
+            && !matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_))
+        {
+            self.sftp_page = None;
+        }
+        popped
+    }
+
+    /// 从终端工具栏进入远端文件页：页面自己登记 SFTP 消费者，不另建 SSH 连接。
+    pub(crate) fn open_sftp(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.active_session.as_ref() else {
+            return;
+        };
+        let connection_id = session.connection_id.clone();
+        if matches!(
+            self.shell.navigation().top(),
+            MobileRoute::SftpFiles(id) if *id == connection_id
+        ) {
+            return;
+        }
+        let page = cx.new(|cx| {
+            crate::sftp::MobileSftpPage::new(
+                connection_id.clone(),
+                &self.ssh_registry,
+                self.runtime.clone(),
+                self.tokens,
+                self.i18n.clone(),
+                cx,
+            )
+        });
+        self.sftp_page = Some(page);
+        self.shell
+            .navigation_mut()
+            .push(MobileRoute::SftpFiles(connection_id));
+        cx.notify();
+    }
+
     /// 一个路由对应的真实页面；阶段 6 / 7 再补详情与应用锁。
-    fn page(&self, route: &MobileRoute) -> AnyElement {
+    fn page(&self, route: &MobileRoute, cx: &mut Context<Self>) -> AnyElement {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
@@ -715,7 +762,13 @@ impl RootView {
                 .filter(|detail| detail.route_id == *id)
                 .map(|detail| detail.view.clone().into_any_element())
                 .unwrap_or_else(|| self.catalog.clone().into_any_element()),
-            MobileRoute::SftpFiles(_) | MobileRoute::Forwards(_) => self
+            MobileRoute::SftpFiles(connection_id) => self
+                .sftp_page
+                .as_ref()
+                .filter(|page| page.read(cx).connection_id() == connection_id)
+                .map(|page| page.clone().into_any_element())
+                .unwrap_or_else(|| self.sessions_empty()),
+            MobileRoute::Forwards(_) => self
                 .active_session
                 .as_ref()
                 .map(|session| self.session_page(session))
@@ -729,11 +782,11 @@ impl RootView {
         }
     }
 
-    fn page_for_kind(&self, kind: &TabKind) -> AnyElement {
+    fn page_for_kind(&self, kind: &TabKind, cx: &mut Context<Self>) -> AnyElement {
         match kind {
             TabKind::SessionManager => self.catalog.clone().into_any_element(),
             TabKind::Settings => self.settings.clone().into_any_element(),
-            TabKind::Workspace => self.page(self.shell.navigation().top()),
+            TabKind::Workspace => self.page(self.shell.navigation().top(), cx),
             _ => self.sessions_empty(),
         }
     }
@@ -748,6 +801,11 @@ impl RootView {
             MobileRoute::ConnectionDetail(id) => self
                 .connection_store
                 .get(id)
+                .map(|connection| SharedString::from(connection.name.clone()))
+                .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
+            MobileRoute::SftpFiles(connection_id) => self
+                .connection_store
+                .get(connection_id)
                 .map(|connection| SharedString::from(connection.name.clone()))
                 .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
             MobileRoute::Session { title, .. } => SharedString::from(title.clone()),
@@ -790,7 +848,7 @@ impl RootView {
             back_label,
             safe_top,
             cx.listener(|root, _: &ClickEvent, _, cx| {
-                if root.shell.navigation_mut().go_back() {
+                if root.go_back(cx) {
                     cx.notify();
                 }
             }),
@@ -807,7 +865,7 @@ impl RootView {
             .when(depth > 1, |body| {
                 body.on_back_gesture(cx.listener(handle_back_gesture))
             })
-            .child(self.page(self.shell.navigation().top()));
+            .child(self.page(self.shell.navigation().top(), cx));
         let in_session = matches!(
             self.shell.navigation().top(),
             MobileRoute::Session { .. }
@@ -879,7 +937,7 @@ impl RootView {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(self.page_for_kind(&self.active_kind()))
+                .child(self.page_for_kind(&self.active_kind(), cx))
                 .when(
                     matches!(
                         self.shell.navigation().top(),

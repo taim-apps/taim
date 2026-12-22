@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, Context, Entity, px, rgb};
+use gpui::{AnyElement, AppContext, ClickEvent, Context, Entity, SharedString, px, rgb};
 use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_terminal::{
     TerminalPane, TerminalToolbarActionSpec, TerminalUiPreferences, TerminalUiTheme,
@@ -128,5 +128,30 @@ pub fn touch_toolbar(i18n: &I18n, tokens: ThemeTokens, cx: &mut Context<crate::r
                 })),
         );
     }
+    let files_label = i18n.t("sidebar.panels.sftp");
+    row = row.child(
+        toolbar_button(
+            &tokens,
+            files_label.clone(),
+            None,
+            ToolbarButtonOptions {
+                button: ButtonOptions {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Default,
+                    radius: ButtonRadius::Md,
+                    disabled: false,
+                },
+                has_background: true,
+                height: Some(MIN_TOUCH_TARGET),
+                min_width: Some(MIN_TOUCH_TARGET),
+                ..Default::default()
+            },
+        )
+        .id("mobile-terminal-sftp-entry")
+        .aria_label(SharedString::from(files_label))
+        .on_click(cx.listener(|root, _: &ClickEvent, _, cx| {
+            root.open_sftp(cx);
+        })),
+    );
     row.into_any_element()
 }
