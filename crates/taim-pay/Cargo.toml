@@ -28,5 +28,5 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 # StoreKit 2 绑定放在 target 段下：Linux 构建根本不解析该依赖，
 # `storekit-rs` 的 build.rs（会在 OUT_DIR 里调 swift build）不会执行。
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 storekit-rs = { version = "0.5", optional = true, features = ["async"] }

@@ -1,8 +1,8 @@
 //! Apple 内购（A 类渠道）的实现。
 //!
 //! StoreKit 2 的调用全部带 `#[cfg(all(feature = "app-store-distribution",
-//! target_os = "macos"))]`：既没有该 feature 的构建（开发者构建、其它分发渠道）
-//! 解析不到 `storekit-rs` 依赖，也没有 macOS 的构建不会去解析它。
+//! any(target_os = "macos", target_os = "ios")))]`：既没有该 feature 的构建（开发者构建、
+//! 其它分发渠道）解析不到 `storekit-rs` 依赖，也不是 Apple 平台的构建不会去解析它。
 //! 非可用形态下的行为是「StoreKit 不可用」，而不是编译不过。
 //!
 //! ## 购买流程
@@ -26,7 +26,7 @@ use crate::report::{
     AppleSyncResult, PendingTransaction, report_apple_transaction, report_then_finish,
 };
 
-#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+#[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
 pub mod storekit;
 
 /// Apple 渠道编码，与后端 `ai_product_offering.channel_code` 对齐。
@@ -87,7 +87,7 @@ impl AppleProvider {
         config: &PayConfig,
     ) -> Result<Vec<CatalogEntry>, PayError> {
         let mut entries = fetch_catalog(client, config, APPLE_CHANNEL_CODE).await?;
-        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        #[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
         {
             use crate::catalog::{apply_billing_periods, apply_localized_prices};
 
@@ -150,7 +150,7 @@ impl AppleProvider {
                 }
             }
         }
-        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        #[cfg(not(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios"))))]
         {
             // 没有 StoreKit 就没有本地化价格：目录仍然可用（商品名与商品 ID 是对的），
             // 但展示价缺失。调用方据此隐藏购买入口，而不是展示一个错误的参考价。
@@ -181,7 +181,7 @@ impl AppleProvider {
     /// 确认按钮被裁掉，用户看不到「购买」入口。
     ///
     /// 锚定能力要求 macOS 15.2+；低版本由 `storekit` 内部回退到不锚定路径。
-    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    #[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
     pub async fn purchase_in_window(
         &self,
         offering: &Offering,
@@ -195,7 +195,7 @@ impl AppleProvider {
     }
 
     /// 非 StoreKit 分发形态没有原生购买面板可锚定。
-    #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+    #[cfg(not(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios"))))]
     pub async fn purchase_in_window(
         &self,
         _offering: &Offering,
@@ -209,7 +209,7 @@ impl AppleProvider {
     /// 把一次购买的结果上报到后端并给出最终结论。
     ///
     /// 取消与待批准是正常分支，不是错误。
-    #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+    #[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
     async fn settle_purchase(
         &self,
         purchase: storekit::StoreKitPurchase,
@@ -245,7 +245,7 @@ impl AppleProvider {
     /// 逐笔上报、不合并：后端按交易 ID 幂等，重复上报安全。
     /// 单笔失败不中断整轮，其余交易继续上报。
     pub async fn restore_summary(&self) -> Result<RestoreSummary, PayError> {
-        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        #[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
         {
             let transactions = storekit::collect_current_entitlements().await?;
             let mut summary = RestoreSummary::default();
@@ -283,7 +283,7 @@ impl AppleProvider {
             );
             Ok(summary)
         }
-        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        #[cfg(not(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios"))))]
         {
             Err(PayError::StoreUnavailable(
                 "StoreKit is unavailable in this build".to_owned(),
@@ -293,7 +293,7 @@ impl AppleProvider {
 }
 
 /// 取上报结果里的交易 ID；后端没给就退回 StoreKit 的交易 ID。
-#[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+#[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
 fn transaction_id_of(
     result: &AppleSyncResult,
     transaction: &storekit::StoreKitTransaction,
@@ -316,14 +316,14 @@ impl PaymentProvider for AppleProvider {
     }
 
     async fn purchase(&self, offering: &Offering) -> Result<PurchaseOutcome, PayError> {
-        #[cfg(all(feature = "app-store-distribution", target_os = "macos"))]
+        #[cfg(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios")))]
         {
             // 没有身份标识就没有归属：后端只能等用户主动上报时才补发余额。
             let token = crate::report::fetch_app_account_token(self.client, &self.config).await?;
             let purchase = storekit::buy(&offering.channel_product_id, &token).await?;
             self.settle_purchase(purchase).await
         }
-        #[cfg(not(all(feature = "app-store-distribution", target_os = "macos")))]
+        #[cfg(not(all(feature = "app-store-distribution", any(target_os = "macos", target_os = "ios"))))]
         {
             let _ = offering;
             Err(PayError::StoreUnavailable(
