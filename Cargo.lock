@@ -13125,6 +13125,7 @@ dependencies = [
  "gpui-pre-platform",
  "oxideterm-connections",
  "oxideterm-gpui-connections",
+ "oxideterm-gpui-forwards",
  "oxideterm-gpui-settings-view",
  "oxideterm-gpui-sftp",
  "oxideterm-gpui-shell",

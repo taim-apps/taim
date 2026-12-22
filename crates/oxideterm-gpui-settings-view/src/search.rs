@@ -94,6 +94,7 @@ pub(crate) enum SettingsHost {
     Desktop,
     Managed,
     Browser,
+    Mobile,
 }
 
 fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
@@ -486,7 +487,7 @@ fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
             SettingsTab::Appearance,
             SettingsSectionId::AppearanceBackground,
             "settings_view.terminal.bg_title",
-            if host == SettingsHost::Browser {
+            if matches!(host, SettingsHost::Browser | SettingsHost::Mobile) {
                 &[
                     "settings_view.terminal.bg_gallery",
                     "settings_view.terminal.bg_enabled",
@@ -867,7 +868,7 @@ fn settings_search_specs(host: SettingsHost) -> Vec<SettingsSearchEntrySpec> {
                     "settings_view.terminal.show_performance_overlay_hint",
                     "settings_view.help.open_logs",
                 ]
-            } else if host == SettingsHost::Browser {
+            } else if matches!(host, SettingsHost::Browser | SettingsHost::Mobile) {
                 &[
                     "settings_view.help.browser_report",
                     "settings_view.help.memory_export",

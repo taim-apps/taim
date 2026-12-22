@@ -26,6 +26,7 @@ gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
 oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false }
 oxideterm-gpui-sftp = { path = "../oxideterm-gpui-sftp", default-features = false }
+oxideterm-gpui-forwards = { path = "../oxideterm-gpui-forwards", default-features = false }
 oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false }
 oxideterm-gpui-shell = { path = "../oxideterm-gpui-shell" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }

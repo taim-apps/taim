@@ -216,6 +216,27 @@ fn browser_section(tab: SettingsTab, section: SettingsSectionId) -> bool {
         )
 }
 
+/// 移动端只保留远程终端客户端相关分组；以浏览器裁剪结果为基线，再去掉
+/// 键盘绑定、IDE 与 AI 页面配置等桌面专属分组。
+fn mobile_section(tab: SettingsTab, section: SettingsSectionId) -> bool {
+    browser_section(tab, section)
+        && !matches!(
+            section,
+            SettingsSectionId::KeybindingsToolbar
+                | SettingsSectionId::KeybindingsScope(_)
+                | SettingsSectionId::IdeEditing
+                | SettingsSectionId::IdeTypography
+                | SettingsSectionId::AiPageSwitcher
+                | SettingsSectionId::AiGeneralSettings
+                | SettingsSectionId::AiGeneralPrivacy
+                | SettingsSectionId::AiProvidersSettings
+                | SettingsSectionId::AiContextControls
+                | SettingsSectionId::AiContextSystemPrompt
+                | SettingsSectionId::AiContextMemory
+                | SettingsSectionId::AiContextModelWindows
+        )
+}
+
 #[derive(Default, PartialEq, Eq, Hash)]
 pub enum PortableKnowledgeLibrary {
     #[default]
@@ -320,6 +341,15 @@ impl PortableSettingsSurface {
         Self::with_sections(settings, actions, SettingsHost::Browser, None, cx)
     }
 
+    /// 移动端的设置分组裁剪由能力开关完成，设置值仍走同一份持久化模型。
+    pub fn mobile(
+        settings: PersistedSettings,
+        actions: Vec<ActionDefinition>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_sections(settings, actions, SettingsHost::Mobile, None, cx)
+    }
+
     pub fn browser_workspace_with_wallpapers(
         settings: PersistedSettings,
         actions: Vec<ActionDefinition>,
@@ -343,6 +373,7 @@ impl PortableSettingsSurface {
                         && section == SettingsSectionId::AppearanceBackground)
             },
             SettingsHost::Browser => browser_section,
+            SettingsHost::Mobile => mobile_section,
             _ => supported,
         };
         let initial_tokens = pages::tokens(&settings, true);

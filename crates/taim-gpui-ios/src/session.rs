@@ -153,5 +153,30 @@ pub fn touch_toolbar(i18n: &I18n, tokens: ThemeTokens, cx: &mut Context<crate::r
             root.open_sftp(cx);
         })),
     );
+    let forwards_label = i18n.t("sidebar.panels.forwards");
+    row = row.child(
+        toolbar_button(
+            &tokens,
+            forwards_label.clone(),
+            None,
+            ToolbarButtonOptions {
+                button: ButtonOptions {
+                    variant: ButtonVariant::Secondary,
+                    size: ButtonSize::Default,
+                    radius: ButtonRadius::Md,
+                    disabled: false,
+                },
+                has_background: true,
+                height: Some(MIN_TOUCH_TARGET),
+                min_width: Some(MIN_TOUCH_TARGET),
+                ..Default::default()
+            },
+        )
+        .id("mobile-terminal-forwards-entry")
+        .aria_label(SharedString::from(forwards_label))
+        .on_click(cx.listener(|root, _: &ClickEvent, _, cx| {
+            root.open_forwards(cx);
+        })),
+    );
     row.into_any_element()
 }

@@ -158,6 +158,10 @@ pub struct RootView {
     active_session: Option<MobileSession>,
     /// 当前打开的 SFTP 文件页；离开该路由时释放其中的 SFTP 消费者租约。
     sftp_page: Option<Entity<crate::sftp::MobileSftpPage>>,
+    /// 端口转发规则按连接隔离；页面退出只释放页面状态，规则保留在按连接索引的实体中。
+    forward_rules: Entity<std::collections::HashMap<String, Vec<oxideterm_gpui_forwards::data::ForwardRule>>>,
+    /// 当前打开的转发页；离开该路由时释放页面与其生命周期订阅。
+    forwards_page: Option<Entity<crate::forwards::MobileForwardsPage>>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -191,7 +195,7 @@ impl RootView {
         let ssh_registry = SshConnectionRegistry::new(ConnectionPoolConfig::default());
         ssh_registry.set_task_runtime(runtime.handle().clone());
         let settings = cx.new(|cx| {
-            PortableSettingsSurface::new(persisted, workspace_definitions(), cx)
+            PortableSettingsSurface::mobile(persisted, workspace_definitions(), cx)
         });
         let dark = is_dark(cx.window_appearance());
         let (tokens, i18n) = settings.read(cx).environment(dark, cx);
@@ -214,6 +218,7 @@ impl RootView {
             )
         });
         let submit_flow = cx.new(|cx| ConnectionFlowEntity::new(cx));
+        let forward_rules = cx.new(|_| std::collections::HashMap::new());
         // 设置被修改时同步主题与语言，并刷新连接页的环境，避免两页显示不同主题。
         cx.subscribe(&settings, |root, _, _: &PortableSettingsChanged, cx| {
             let dark = is_dark(cx.window_appearance());
@@ -347,6 +352,8 @@ impl RootView {
             runtime,
             active_session: None,
             sftp_page: None,
+            forward_rules,
+            forwards_page: None,
             settings,
             tabs,
             rails,
@@ -373,6 +380,9 @@ impl RootView {
             detail.view.update(cx, |view, cx| view.set_environment(catalog_env, cx));
         }
         if let Some(page) = &self.sftp_page {
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
+        }
+        if let Some(page) = &self.forwards_page {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
     }
@@ -705,12 +715,18 @@ impl RootView {
 
     /// 出栈时只释放当前页持有的消费者；物理连接仍由注册表按其它消费者决定存活。
     fn go_back(&mut self, _cx: &mut Context<Self>) -> bool {
-        let leaving = matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_));
+        let leaving_sftp = matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_));
+        let leaving_forwards = matches!(self.shell.navigation().top(), MobileRoute::Forwards(_));
         let popped = self.shell.navigation_mut().go_back();
-        if leaving
+        if leaving_sftp
             && !matches!(self.shell.navigation().top(), MobileRoute::SftpFiles(_))
         {
             self.sftp_page = None;
+        }
+        if leaving_forwards
+            && !matches!(self.shell.navigation().top(), MobileRoute::Forwards(_))
+        {
+            self.forwards_page = None;
         }
         popped
     }
@@ -744,6 +760,34 @@ impl RootView {
         cx.notify();
     }
 
+    /// 从终端工具栏进入转发规则页；不另建 SSH 连接，也不恢复桌面监听器。
+    pub(crate) fn open_forwards(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = self.active_session.as_ref() else {
+            return;
+        };
+        let connection_id = session.connection_id.clone();
+        if matches!(
+            self.shell.navigation().top(),
+            MobileRoute::Forwards(id) if *id == connection_id
+        ) {
+            return;
+        }
+        let page = cx.new(|cx| {
+            crate::forwards::MobileForwardsPage::new(
+                connection_id.clone(),
+                self.forward_rules.clone(),
+                self.tokens,
+                self.i18n.clone(),
+                cx,
+            )
+        });
+        self.forwards_page = Some(page);
+        self.shell
+            .navigation_mut()
+            .push(MobileRoute::Forwards(connection_id));
+        cx.notify();
+    }
+
     /// 一个路由对应的真实页面；阶段 6 / 7 再补详情与应用锁。
     fn page(&self, route: &MobileRoute, cx: &mut Context<Self>) -> AnyElement {
         match route {
@@ -768,10 +812,11 @@ impl RootView {
                 .filter(|page| page.read(cx).connection_id() == connection_id)
                 .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.sessions_empty()),
-            MobileRoute::Forwards(_) => self
-                .active_session
+            MobileRoute::Forwards(connection_id) => self
+                .forwards_page
                 .as_ref()
-                .map(|session| self.session_page(session))
+                .filter(|page| page.read(cx).connection_id() == connection_id)
+                .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.sessions_empty()),
             MobileRoute::QuickCommands => self
                 .active_session
@@ -803,7 +848,7 @@ impl RootView {
                 .get(id)
                 .map(|connection| SharedString::from(connection.name.clone()))
                 .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
-            MobileRoute::SftpFiles(connection_id) => self
+            MobileRoute::SftpFiles(connection_id) | MobileRoute::Forwards(connection_id) => self
                 .connection_store
                 .get(connection_id)
                 .map(|connection| SharedString::from(connection.name.clone()))
