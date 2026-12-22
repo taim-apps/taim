@@ -24,6 +24,10 @@ pub enum MobileRoute {
     Forwards(String),
     /// 只读审计入口：位于「我的」Tab 下，由设置页下方的入口压栈。
     Audit,
+    /// 应用锁凭证管理：位于「我的」Tab 下，与审计入口并列。
+    ///
+    /// 锁定时的拦截页不是路由：它在壳窗口之前拦截，不进入任何 Tab 的栈。
+    AppLockSettings,
     /// 会话列表（会话 Tab 的根页面）。
     SessionsList,
     /// 设置主页（我的 Tab 的根页面）。
@@ -50,6 +54,7 @@ impl MobileRoute {
             Self::SftpFiles(_) => "sidebar.panels.sftp",
             Self::Forwards(_) => "sidebar.panels.forwards",
             Self::Audit => "event_log.audit.title",
+            Self::AppLockSettings => "settings_view.general.app_lock_title",
             Self::SettingsSurface => "sidebar.panels.settings",
         }
     }

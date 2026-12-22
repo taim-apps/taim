@@ -31,7 +31,7 @@ use oxideterm_gpui_settings_view::surface::{
 use oxideterm_gpui_shell::{
     ContextSidebarPanel, RailElements, RailSide, RailState, ShellContent, ShellEnvironment,
     ShellFrameSlots, ShellHost, ShellRequest, SidebarSection, WorkspaceRails, WorkspaceShell,
-    activity_rail, overlays::OverlayStack, shortcuts::workspace_definitions,
+    activity_rail, overlays::OverlayStack,
     tabs::{
         TabLayout,
         geometry::{TabStripItemKind, TabStripState},
@@ -40,7 +40,6 @@ use oxideterm_gpui_shell::{
 };
 use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
-use oxideterm_settings::SettingsStore;
 use oxideterm_ssh::{ConnectionPoolConfig, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
 use oxideterm_workspace::{Tab, TabKind, TabTitleSource};
@@ -87,7 +86,7 @@ fn handle_back_gesture(
     }
 }
 
-fn is_dark(appearance: WindowAppearance) -> bool {
+pub(crate) fn is_dark(appearance: WindowAppearance) -> bool {
     matches!(
         appearance,
         WindowAppearance::Dark | WindowAppearance::VibrantDark
@@ -166,6 +165,9 @@ pub struct RootView {
     quick_commands_page: Option<Entity<crate::quick_commands::MobileQuickCommandsPage>>,
     /// 只读审计页：入口在「我的」Tab 的设置页下方，页面本身不提供写操作。
     audit_page: Option<Entity<oxideterm_gpui_audit::AuditView>>,
+    /// 应用锁设置页：与审计入口并列在「我的」Tab 下，锁状态由壳共享的实体持有。
+    app_lock: Entity<crate::app_lock::AppLockEntity>,
+    app_lock_page: Option<Entity<crate::app_lock::AppLockSettingsPage>>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -180,11 +182,16 @@ pub struct RootView {
 }
 
 impl RootView {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        // 存储损坏时退回默认配置，避免首启动坏文件阻断整个界面。
-        let persisted = SettingsStore::load_default()
-            .map(|store| store.settings().clone())
-            .unwrap_or_default();
+    /// 用调用方已构造的设置页面与应用锁实体装配壳。
+    ///
+    /// 应用锁拦截页在壳之前就要取主题、语言与锁状态，由拦截层持有这些实体并交给这里，
+    /// 保证锁定页、设置页与壳使用同一份状态，而不是各自解析一次。
+    pub fn new_with_settings(
+        settings: Entity<PortableSettingsSurface>,
+        app_lock: Entity<crate::app_lock::AppLockEntity>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let connection_store =
             ConnectionStore::load(connections_path()).unwrap_or_else(|_| {
                 ConnectionStore::load(connections_path().with_extension("missing"))
@@ -198,9 +205,6 @@ impl RootView {
         );
         let ssh_registry = SshConnectionRegistry::new(ConnectionPoolConfig::default());
         ssh_registry.set_task_runtime(runtime.handle().clone());
-        let settings = cx.new(|cx| {
-            PortableSettingsSurface::mobile(persisted, workspace_definitions(), cx)
-        });
         let dark = is_dark(cx.window_appearance());
         let (tokens, i18n) = settings.read(cx).environment(dark, cx);
         let catalog_data = PortableCatalogData {
@@ -360,6 +364,8 @@ impl RootView {
             forwards_page: None,
             quick_commands_page: None,
             audit_page: None,
+            app_lock,
+            app_lock_page: None,
             settings,
             tabs,
             rails,
@@ -392,6 +398,9 @@ impl RootView {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
         if let Some(page) = &self.quick_commands_page {
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
+        }
+        if let Some(page) = &self.app_lock_page {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n, cx));
         }
     }
@@ -761,6 +770,13 @@ impl RootView {
         {
             self.quick_commands_page = None;
         }
+        // 凭证页的口令流程随页面释放而零化，返回后不得残留。
+        if !matches!(
+            self.shell.navigation().top(),
+            MobileRoute::AppLockSettings
+        ) {
+            self.app_lock_page = None;
+        }
         popped
     }
 
@@ -865,6 +881,7 @@ impl RootView {
                         .min_h(px(0.0))
                         .child(self.settings.clone()),
                 )
+                .child(self.app_lock_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
             MobileRoute::Session { connection_id, .. } => self
@@ -896,7 +913,63 @@ impl RootView {
                 .as_ref()
                 .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.audit_entry(cx)),
+            MobileRoute::AppLockSettings => self
+                .app_lock_page
+                .as_ref()
+                .map(|page| page.clone().into_any_element())
+                .unwrap_or_else(|| self.app_lock_entry(cx)),
         }
+    }
+
+    /// 应用锁入口：与审计入口同规格的 44pt 触屏行，压入凭证管理路由。
+    fn app_lock_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("mobile-app-lock-entry")
+            .w_full()
+            .min_h(px(MIN_TOUCH_TARGET))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .border_t_1()
+            .border_color(rgb(self.tokens.ui.divider))
+            .text_color(rgb(self.tokens.ui.text))
+            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_app_lock_settings(cx)))
+            .child(
+                svg()
+                    .path(LucideIcon::Lock.path())
+                    .size(px(20.0))
+                    .text_color(rgb(self.tokens.ui.accent)),
+            )
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .child(self.i18n.t("settings_view.general.app_lock_title")),
+            )
+            .into_any_element()
+    }
+
+    /// 应用锁设置页复用壳自持的锁实体：设置页改动后启动拦截立即读到新状态。
+    pub(crate) fn open_app_lock_settings(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.shell.navigation().top(),
+            MobileRoute::AppLockSettings
+        ) {
+            return;
+        }
+        if self.app_lock_page.is_none() {
+            let lock = self.app_lock.clone();
+            let tokens = self.tokens;
+            let i18n = self.i18n.clone();
+            let page = cx.new(|cx| {
+                crate::app_lock::AppLockSettingsPage::new(lock, tokens, i18n, cx)
+            });
+            self.app_lock_page = Some(page);
+        }
+        self.shell
+            .navigation_mut()
+            .push(MobileRoute::AppLockSettings);
+        cx.notify()
     }
 
     /// 审计入口：「我的」Tab 的设置页下方一行 44pt 触屏目标，压入只读审计路由。
@@ -992,6 +1065,7 @@ impl RootView {
                         .min_h(px(0.0))
                         .child(self.settings.clone()),
                 )
+                .child(self.app_lock_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
             TabKind::Workspace => self.page(self.shell.navigation().top(), cx),

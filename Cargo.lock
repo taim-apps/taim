@@ -13121,12 +13121,15 @@ dependencies = [
 name = "taim-gpui-ios"
 version = "0.0.1"
 dependencies = [
+ "anyhow",
  "gpui-pre",
  "gpui-pre-platform",
+ "oxideterm-app-lock",
  "oxideterm-audit",
  "oxideterm-connections",
  "oxideterm-gpui-audit",
  "oxideterm-gpui-connections",
+ "oxideterm-gpui-editor",
  "oxideterm-gpui-forwards",
  "oxideterm-gpui-quick-commands",
  "oxideterm-gpui-settings-view",

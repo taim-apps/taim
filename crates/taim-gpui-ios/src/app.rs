@@ -3,7 +3,7 @@
 use gpui::{App, AppContext, WindowOptions};
 use oxideterm_gpui_shell::PortableAssets;
 
-use crate::root::RootView;
+use crate::app_lock_gate::AppLockGate;
 
 /// 启动 iOS / iPadOS 应用。
 ///
@@ -13,8 +13,9 @@ pub fn run() {
     gpui_platform::application()
         .with_assets(PortableAssets)
         .run(|cx: &mut App| {
+            // 根视图是应用锁拦截层：已配置锁时先展示拦截页，解锁后才构造壳视图。
             cx.open_window(WindowOptions::default(), |window, cx| {
-                cx.new(|cx| RootView::new(window, cx))
+                cx.new(|cx| AppLockGate::new(window, cx))
             })
             .expect("failed to open the Taim iOS window");
             cx.activate(true);
