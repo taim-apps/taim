@@ -6,11 +6,13 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, BackGestureEvent, BackGesturePhase, ClickEvent, Context, Entity, FocusHandle,
-    IntoElement, PathPromptOptions, Render, SharedString, Subscription, Window, WindowAppearance,
-    div, prelude::*, px, rgb, svg,
+    AnyElement, App, AppContext, BackGestureEvent, BackGesturePhase, ClickEvent, Context, Entity,
+    FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render,
+    SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
+    svg,
 };
 use oxideterm_connections::ConnectionStore;
+use oxideterm_gpui_ai::conversation::context::build_single_terminal_context;
 use oxideterm_gpui_connections::{
     NewConnectionField, NewConnectionForm, PortableCatalogData, PortableCatalogEvent,
     PortableCatalogView,
@@ -168,6 +170,12 @@ pub struct RootView {
     /// 应用锁设置页：与审计入口并列在「我的」Tab 下，锁状态由壳共享的实体持有。
     app_lock: Entity<crate::app_lock::AppLockEntity>,
     app_lock_page: Option<Entity<crate::app_lock::AppLockSettingsPage>>,
+    /// 会员与支付页：与审计、应用锁入口并列在「我的」Tab 下，权益只展示服务端结果。
+    membership_page: Option<Entity<crate::membership::MembershipPage>>,
+    /// 命令面板：iPad 由快捷键与覆盖层承载，iPhone 从顶部工具栏进入。
+    palette: Entity<crate::command_palette::MobilePalette>,
+    /// AI 抽屉：首次打开时才构造，其后保留会话与草稿；关闭只隐藏，不销毁。
+    ai_drawer: Option<Entity<crate::ai_drawer::MobileAiDrawer>>,
     /// 设置页面：同时提供主题令牌与语言，是本视图的配色来源。
     settings: Entity<PortableSettingsSurface>,
     /// 常规布局的标签页集合，每个移动端 Tab 对应一个页面。
@@ -346,6 +354,21 @@ impl RootView {
             })
         });
 
+        // 面板命令只转成壳内的既有入口，不另建页面。
+        let palette_owner = cx.weak_entity();
+        let palette = cx.new(|cx| {
+            crate::command_palette::MobilePalette::new(
+                tokens,
+                i18n.clone(),
+                Rc::new(move |action, window, cx| {
+                    let _ = palette_owner.update(cx, |root, cx| {
+                        root.run_palette_action(action, window, cx);
+                    });
+                }),
+                cx,
+            )
+        });
+
         Self {
             shell: MobileShellState::new(),
             tokens,
@@ -366,6 +389,9 @@ impl RootView {
             audit_page: None,
             app_lock,
             app_lock_page: None,
+            membership_page: None,
+            palette,
+            ai_drawer: None,
             settings,
             tabs,
             rails,
@@ -401,7 +427,13 @@ impl RootView {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
         if let Some(page) = &self.app_lock_page {
-            page.update(cx, |page, cx| page.set_environment(tokens, i18n, cx));
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
+        }
+        if let Some(page) = &self.membership_page {
+            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
+        }
+        if let Some(drawer) = &self.ai_drawer {
+            drawer.update(cx, |drawer, cx| drawer.set_environment(tokens, i18n, cx));
         }
     }
 
@@ -866,7 +898,104 @@ impl RootView {
         cx.notify();
     }
 
-    /// 一个路由对应的真实页面；阶段 6 / 7 再补详情与应用锁。
+    /// 执行命令面板选中的命令：全部转成壳里既有的入口。
+    fn run_palette_action(
+        &mut self,
+        action: crate::command_palette::MobilePaletteAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::command_palette::MobilePaletteAction;
+        match action {
+            MobilePaletteAction::GoBack => {
+                if self.go_back(cx) {
+                    cx.notify();
+                }
+            }
+            MobilePaletteAction::OpenTab(tab) => {
+                self.activate_tab(tab, cx);
+                cx.notify();
+            }
+            MobilePaletteAction::OpenAppLock => self.open_app_lock_settings(cx),
+            MobilePaletteAction::OpenAudit => self.open_audit(cx),
+            MobilePaletteAction::ToggleAi => self.toggle_ai_drawer(window, cx),
+            MobilePaletteAction::OpenSftp => self.open_sftp(cx),
+            MobilePaletteAction::OpenForwards => self.open_forwards(cx),
+            MobilePaletteAction::OpenQuickCommands => self.open_quick_commands(window, cx),
+        }
+    }
+
+    /// 打开命令面板；会话页与否决定命令表里是否出现会话内入口。
+    pub(crate) fn toggle_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let in_session = matches!(self.shell.navigation().top(), MobileRoute::Session { .. });
+        self.palette
+            .update(cx, |palette, cx| palette.set_in_session(in_session, cx));
+        self.palette
+            .update(cx, |palette, cx| palette.toggle(window, cx));
+    }
+
+    /// 打开或关闭 AI 抽屉；首次打开时构造实体，之后保留其会话与草稿。
+    ///
+    /// 打开前记录当前焦点，关闭后由抽屉还回原页；抽屉只采样当前终端上下文，
+    /// 不持有会话，也不推断连接存活状态。
+    pub(crate) fn toggle_ai_drawer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(drawer) = self.ai_drawer.clone() {
+            let open = drawer.read(cx).is_open();
+            if open {
+                drawer.update(cx, |drawer, cx| drawer.close(window, cx));
+            } else {
+                let previous = window.focused(cx);
+                drawer.update(cx, |drawer, cx| drawer.open(previous, window, cx));
+            }
+            cx.notify();
+            return;
+        }
+        let settings = self.settings.clone();
+        let runtime = self.runtime.clone();
+        let tokens = self.tokens;
+        let i18n = self.i18n.clone();
+        let context_owner = cx.weak_entity();
+        let terminal_context = Rc::new(move |cx: &App| {
+            let root = context_owner.upgrade()?;
+            let root = root.read(cx);
+            let session = root.active_session.as_ref()?;
+            let pane = session.pane.read(cx);
+            build_single_terminal_context(
+                pane.selected_text_snapshot(),
+                Some(pane.visible_text_snapshot().as_str()),
+                crate::ai_drawer::TERMINAL_CONTEXT_BUDGET,
+            )
+        });        let drawer = cx.new(|cx| {
+            crate::ai_drawer::MobileAiDrawer::new(
+                settings,
+                runtime,
+                tokens,
+                i18n,
+                terminal_context,
+                cx,
+            )
+        });
+        let previous = window.focused(cx);
+        drawer.update(cx, |drawer, cx| drawer.open(previous, window, cx));
+        self.ai_drawer = Some(drawer);
+        cx.notify();
+    }
+
+
+    fn handle_palette_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.palette.read(cx).is_open(cx) {
+            return false;
+        }
+        self.palette
+            .update(cx, |palette, cx| palette.handle_key(event, window, cx))
+    }
+
+    /// 一个路由对应的真实页面。
     fn page(&self, route: &MobileRoute, cx: &mut Context<Self>) -> AnyElement {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
@@ -882,6 +1011,7 @@ impl RootView {
                         .child(self.settings.clone()),
                 )
                 .child(self.app_lock_entry(cx))
+                .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
             MobileRoute::Session { connection_id, .. } => self
@@ -918,7 +1048,56 @@ impl RootView {
                 .as_ref()
                 .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.app_lock_entry(cx)),
+            MobileRoute::Membership => self
+                .membership_page
+                .as_ref()
+                .map(|page| page.clone().into_any_element())
+                .unwrap_or_else(|| self.membership_entry(cx)),
         }
+    }
+
+    /// 会员入口：「我的」Tab 设置页下方一行触屏目标，压入会员与支付路由。
+    fn membership_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("mobile-membership-entry")
+            .w_full()
+            .min_h(px(MIN_TOUCH_TARGET))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .border_t_1()
+            .border_color(rgb(self.tokens.ui.divider))
+            .text_color(rgb(self.tokens.ui.text))
+            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_membership(cx)))
+            .child(
+                svg()
+                    .path(LucideIcon::Sparkles.path())
+                    .size(px(20.0))
+                    .text_color(rgb(self.tokens.ui.accent)),
+            )
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .child(self.i18n.t("settings_view.account.subscription_title")),
+            )
+            .into_any_element()
+    }
+
+    /// 会员页首次进入时构造：部署配置与登录态都在页面内部解析，
+    /// 本视图只持有实体，离开路由后仍保留最近一次的服务端权益结果。
+    pub(crate) fn open_membership(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.shell.navigation().top(), MobileRoute::Membership) {
+            return;
+        }
+        if self.membership_page.is_none() {
+            let tokens = self.tokens;
+            let i18n = self.i18n.clone();
+            let page = cx.new(|cx| crate::membership::MembershipPage::new(tokens, i18n, cx));
+            self.membership_page = Some(page);
+        }
+        self.shell.navigation_mut().push(MobileRoute::Membership);
+        cx.notify();
     }
 
     /// 应用锁入口：与审计入口同规格的 44pt 触屏行，压入凭证管理路由。
@@ -1066,6 +1245,7 @@ impl RootView {
                         .child(self.settings.clone()),
                 )
                 .child(self.app_lock_entry(cx))
+                .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
             TabKind::Workspace => self.page(self.shell.navigation().top(), cx),
@@ -1129,6 +1309,13 @@ impl RootView {
             title,
             back_label,
             safe_top,
+            Some(crate::command_palette::palette_entry(
+                &self.tokens,
+                &self.i18n,
+                cx.listener(|root, _: &ClickEvent, window, cx| {
+                    root.toggle_command_palette(window, cx);
+                }),
+            )),
             cx.listener(|root, _: &ClickEvent, _, cx| {
                 if root.go_back(cx) {
                     cx.notify();
@@ -1144,6 +1331,12 @@ impl RootView {
             .w_full()
             .flex()
             .flex_col()
+            .on_key_down(cx.listener(|root, event: &KeyDownEvent, window, cx| {
+                // 外接键盘在 iPhone 上同样可用：面板按键统一在这里先认领。
+                if root.handle_palette_key(event, window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .when(depth > 1, |body| {
                 body.on_back_gesture(cx.listener(handle_back_gesture))
             })
@@ -1171,6 +1364,7 @@ impl RootView {
         );
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(rgb(self.tokens.ui.bg))
@@ -1178,6 +1372,15 @@ impl RootView {
             .child(top)
             .child(page)
             .child(bottom)
+            .when(self.palette.read(cx).is_open(cx), |body| {
+                body.child(self.palette.clone())
+            })
+            .children(
+                self.ai_drawer
+                    .as_ref()
+                    .filter(|drawer| drawer.read(cx).is_open())
+                    .map(|drawer| drawer.clone()),
+            )
             .into_any_element()
     }
 
@@ -1200,12 +1403,30 @@ impl RootView {
             &environment,
             cx,
         );
+        let mut overlays = OverlayStack::default();
+        overlays.at(1);
+        if self.palette.read(cx).is_open(cx) {
+            overlays.extend([self.palette.clone().into_any_element()]);
+        }
+        if let Some(drawer) = self
+            .ai_drawer
+            .as_ref()
+            .filter(|drawer| drawer.read(cx).is_open())
+        {
+            overlays.extend([drawer.clone().into_any_element()]);
+        }
         let content = ShellFrameSlots {
             environment,
             // 触摸目标不依赖键盘导航，但仍跟踪焦点句柄，便于后续阶段接入输入。
             root: div()
                 .id("mobile-regular-root")
                 .track_focus(&self.focus)
+                .on_key_down(cx.listener(|root, event: &KeyDownEvent, window, cx| {
+                    // 外接键盘在 iPad 上是主要输入：命令面板的快捷键在根视图统一认领。
+                    if root.handle_palette_key(event, window, cx) {
+                        cx.stop_propagation();
+                    }
+                }))
                 .font_family(self.tokens.metrics.font_family)
                 .text_color(rgb(self.tokens.ui.text))
                 .bg(rgb(self.tokens.ui.bg))
@@ -1234,7 +1455,7 @@ impl RootView {
                 .into_any_element(),
             right_panel: RailElements::default(),
             right_rail: None,
-            overlays: OverlayStack::default(),
+            overlays,
         };
         *self.frame_content.borrow_mut() = Some(ShellContent::Frame(content));
         self.frame.clone().into_any_element()

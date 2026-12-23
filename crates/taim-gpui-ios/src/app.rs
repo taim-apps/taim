@@ -10,6 +10,10 @@ use crate::app_lock_gate::AppLockGate;
 /// `gpui_ios` 在 iOS 上通过 `UIApplication::main` 接管主线程并进入 UIKit 主循环，
 /// 因此这里不返回。
 pub fn run() {
+    // 会员与支付走进程级后端客户端；部署档位与桌面端一致，由 `TAIM_ENV` 决定。
+    let taim_env = base_config::TaimEnv::from_env().unwrap_or(base_config::TaimEnv::Prod);
+    process_runtime::install_api_client(&base_config::ApiProfile::for_env(taim_env))
+        .expect("failed to build the process-wide API client");
     gpui_platform::application()
         .with_assets(PortableAssets)
         .run(|cx: &mut App| {

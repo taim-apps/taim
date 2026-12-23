@@ -25,6 +25,8 @@ path = "src/main.rs"
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }
 oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false }
+oxideterm-gpui-ai = { path = "../oxideterm-gpui-ai" }
+oxideterm-ai = { path = "../oxideterm-ai" }
 oxideterm-gpui-sftp = { path = "../oxideterm-gpui-sftp", default-features = false }
 oxideterm-gpui-forwards = { path = "../oxideterm-gpui-forwards", default-features = false }
 oxideterm-gpui-quick-commands = { path = "../oxideterm-gpui-quick-commands" }
@@ -47,6 +49,11 @@ oxideterm-theme = { path = "../oxideterm-theme" }
 oxideterm-workspace = { path = "../oxideterm-workspace", default-features = false }
 oxideterm-app-lock = { path = "../oxideterm-app-lock" }
 oxideterm-gpui-editor = { path = "../oxideterm-gpui-editor" }
+base-config = { path = "../base-config" }
+taim-member = { path = "../taim-member" }
+taim-pay = { path = "../taim-pay" }
+token-store = { path = "../token-store" }
+process-runtime = { path = "../process-runtime" }
 anyhow.workspace = true
 tokio.workspace = true
 web-time = { workspace = true }

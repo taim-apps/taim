@@ -65,6 +65,7 @@ pub fn compact_top_bar(
     title: SharedString,
     back_label: Option<SharedString>,
     safe_top: f32,
+    trailing: Option<AnyElement>,
     on_back: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let theme = tokens.ui;
@@ -126,6 +127,7 @@ pub fn compact_top_bar(
                     .child(i18n.t("layout.empty.title")),
             )
         })
+        .children(trailing)
         .into_any_element()
 }
 

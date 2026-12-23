@@ -4,10 +4,13 @@
 //! 入口写法参照 `crates/gpui-pre/gpui_ios/examples/ios.rs`。
 
 mod app;
+mod ai_drawer;
 mod app_lock;
 mod app_lock_gate;
+mod command_palette;
 mod forwards;
 mod layout;
+mod membership;
 mod navigation;
 mod quick_commands;
 mod root;

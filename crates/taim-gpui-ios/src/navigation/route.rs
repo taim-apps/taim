@@ -28,6 +28,8 @@ pub enum MobileRoute {
     ///
     /// 锁定时的拦截页不是路由：它在壳窗口之前拦截，不进入任何 Tab 的栈。
     AppLockSettings,
+    /// 会员与支付：订阅权益、恢复购买与登录态，位于「我的」Tab 下。
+    Membership,
     /// 会话列表（会话 Tab 的根页面）。
     SessionsList,
     /// 设置主页（我的 Tab 的根页面）。
@@ -55,6 +57,7 @@ impl MobileRoute {
             Self::Forwards(_) => "sidebar.panels.forwards",
             Self::Audit => "event_log.audit.title",
             Self::AppLockSettings => "settings_view.general.app_lock_title",
+            Self::Membership => "settings_view.account.subscription_title",
             Self::SettingsSurface => "sidebar.panels.settings",
         }
     }
