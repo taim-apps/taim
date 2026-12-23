@@ -2493,6 +2493,7 @@
       "subscription_period_row": "Kỳ hiện tại",
       "balance_title": "Mức sử dụng AI",
       "purchase_cancelled": "Đã hủy giao dịch",
+      "purchase_pending": "Đang chờ phê duyệt",
       "subscription_status_checking": "Đang kiểm tra gói đăng ký…",
       "vault_sync_failed": "Đồng bộ dữ liệu lên đám mây thất bại. Sẽ tự động thử lại.",
       "vault_notify_label": "Thông báo thay đổi trên đám mây",

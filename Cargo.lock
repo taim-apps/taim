@@ -12569,9 +12569,9 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storekit-rs"
-version = "0.5.2"
+version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87f5a6eb3390ff9579e5b40869438bd0a0feddbd0b2682d80769775e8f72b8b7"
+checksum = "08b29eeef6c10910b247a11dfca58b0b582c44763fb95aa8d64b9b99cfec5554"
 dependencies = [
  "base64 0.22.1",
  "doom-fish-utils",

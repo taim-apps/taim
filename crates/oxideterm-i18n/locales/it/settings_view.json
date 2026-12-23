@@ -2493,6 +2493,7 @@
       "subscription_period_row": "Periodo corrente",
       "balance_title": "Utilizzo IA",
       "purchase_cancelled": "Acquisto annullato",
+      "purchase_pending": "In attesa di approvazione",
       "subscription_status_checking": "Verifica dell'abbonamento…",
       "vault_sync_failed": "Sincronizzazione dei dati con il cloud non riuscita. Verrà ritentata automaticamente.",
       "vault_notify_label": "Notifiche di modifica cloud",

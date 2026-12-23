@@ -2493,6 +2493,7 @@
       "subscription_period_row": "現在の期間",
       "balance_title": "AI 利用状況",
       "purchase_cancelled": "購入をキャンセルしました",
+      "purchase_pending": "承認を待っています",
       "subscription_status_checking": "購読状態を確認しています…",
       "vault_sync_failed": "クラウドへのデータ同期に失敗しました。自動的に再試行します。",
       "vault_notify_label": "クラウド変更通知",

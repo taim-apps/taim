@@ -2493,6 +2493,7 @@
       "subscription_period_row": "Aktueller Zeitraum",
       "balance_title": "KI-Nutzung",
       "purchase_cancelled": "Kauf abgebrochen",
+      "purchase_pending": "Warten auf Freigabe",
       "subscription_status_checking": "Abo-Status wird geprüft…",
       "vault_sync_failed": "Die Synchronisierung mit der Cloud ist fehlgeschlagen. Sie wird automatisch erneut versucht.",
       "vault_notify_label": "Cloud-Änderungsbenachrichtigungen",

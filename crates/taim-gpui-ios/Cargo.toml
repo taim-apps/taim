@@ -16,6 +16,9 @@ version.workspace = true
 # 移动端界面真正使用的通用能力。
 [features]
 default = []
+# 与 taim-pay 的同名 feature 保持同名：只有随 App Store 壳分发的构建才具备
+# StoreKit 内购前提（上架商品与沙盒购买面板），开发构建不打开它。
+app-store-distribution = ["taim-pay/app-store-distribution"]
 
 [[bin]]
 name = "taim"

@@ -5,8 +5,11 @@
 use base64::Engine;
 use chrono::{DateTime, Utc};
 use handle_api_client::{ApiClient, ApiError};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+#[cfg(target_os = "macos")]
+use serde::Serialize;
 
+#[cfg(target_os = "macos")]
 use crate::apple::AppleIdCredential;
 use crate::config::TaimMemberConfig;
 use crate::error::TaimMemberError;
@@ -14,6 +17,10 @@ use crate::error::TaimMemberError;
 /// Mirrors [`AppAuthAppleOAuthCallbackReqVO`](java) field-for-field. `tenant_id`
 /// is in the body because the native client cannot rely on the `tenant-id`
 /// header alone, same as the `form_post` endpoints on the Java side.
+///
+/// 只在 macOS 存在原生凭据：非 macOS 平台走 Web 桥接，没有可上报的凭据，
+/// 因此请求体与上报函数一起按平台条件编译。
+#[cfg(target_os = "macos")]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OAuthCallbackRequest<'a> {
@@ -23,6 +30,7 @@ pub struct OAuthCallbackRequest<'a> {
     pub tenant_id: u64,
 }
 
+#[cfg(target_os = "macos")]
 impl<'a> OAuthCallbackRequest<'a> {
     pub fn from_credential(cred: &'a AppleIdCredential, tenant_id: u64) -> Self {
         Self {
@@ -117,6 +125,7 @@ impl std::fmt::Debug for IssuedSession {
 
 /// Exchange a native `identityToken` for a session, adapting the decoded body
 /// into the domain-level [`IssuedSession`].
+#[cfg(target_os = "macos")]
 pub async fn post_oauth_callback(
     client: &ApiClient,
     config: &TaimMemberConfig,

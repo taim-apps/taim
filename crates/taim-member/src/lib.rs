@@ -16,6 +16,7 @@ pub mod config;
 pub mod error;
 mod os;
 
+#[cfg(target_os = "macos")]
 pub use apple::AppleIdCredential;
 pub use backend::account::{
     fetch_account_info, spawn_account_info_fetch, AccountInfoPayload,
@@ -34,6 +35,7 @@ pub use error::{TaimMemberError, TaimMemberResult};
 pub use os::AppleLoginPath;
 
 use crate::apple::web::WebLoginHandle;
+#[cfg(target_os = "macos")]
 use crate::backend::apple_oauth;
 use process_runtime::spawn;
 

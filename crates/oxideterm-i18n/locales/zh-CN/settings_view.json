@@ -2493,6 +2493,7 @@
       "subscription_period_row": "当前周期",
       "balance_title": "AI 用量",
       "purchase_cancelled": "已取消购买",
+      "purchase_pending": "等待批准",
       "subscription_status_checking": "正在查询订阅状态…",
       "vault_sync_failed": "同步云端数据失败，将自动重试。",
       "vault_notify_label": "云端变更通知",

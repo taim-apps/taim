@@ -2493,6 +2493,7 @@
       "subscription_period_row": "현재 기간",
       "balance_title": "AI 사용량",
       "purchase_cancelled": "구매를 취소했습니다",
+      "purchase_pending": "승인 대기 중",
       "subscription_status_checking": "구독 상태 확인 중…",
       "vault_sync_failed": "클라우드 데이터 동기화에 실패했습니다. 자동으로 다시 시도합니다.",
       "vault_notify_label": "클라우드 변경 알림",

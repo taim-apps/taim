@@ -6,8 +6,8 @@
 
 use base_config::TaimEnv;
 use gpui::{
-    AnyElement, Context, IntoElement, ParentElement, Render, SharedString, Styled, Task, Window,
-    div, prelude::*, px, rgb,
+    AnyElement, Context, ElementId, IntoElement, ParentElement, Render, SharedString, Styled, Task,
+    Window, div, prelude::*, px, rgb,
 };
 use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
@@ -17,8 +17,9 @@ use taim_member::{
     fetch_subscription_status, start_taim_sign_in,
 };
 use taim_pay::{
-    PayConfig, PayError,
+    PayConfig, PayError, PaymentProvider, PurchaseOutcome,
     apple::{AppleProvider, RestoreSummary},
+    catalog::{BillingPeriod, CatalogEntry, Offering},
 };
 
 use crate::navigation::MIN_TOUCH_TARGET;
@@ -33,6 +34,15 @@ pub struct MembershipPage {
     pay: Option<PayConfig>,
     signed_in: bool,
     subscription: Option<SubscriptionStatusPayload>,
+    /// Apple 渠道商品目录（已用 StoreKit 本地化价格回填）。
+    catalog: Vec<CatalogEntry>,
+    /// 目录拉取失败的原因；成功或未拉取时为 `None`。
+    ///
+    /// 目录失败不能阻塞页面：恢复购买与登录仍然可用，
+    /// 因此只记录提示文案，不进入 `busy`。
+    catalog_error: Option<String>,
+    /// 目录取数是否在途：决定空目录时显示加载态还是「暂无可购买的商品」。
+    catalog_loading: bool,
     busy: bool,
     /// 最近一次操作的结果文案；成功与失败共用一处展示。
     status: Option<String>,
@@ -54,12 +64,16 @@ impl MembershipPage {
             pay,
             signed_in,
             subscription: None,
+            catalog: Vec::new(),
+            catalog_error: None,
+            catalog_loading: false,
             busy: false,
             status: None,
             _task: None,
         };
         if signed_in {
             page.reload_subscription(cx);
+            page.load_catalog(cx);
         }
         page
     }
@@ -67,6 +81,42 @@ impl MembershipPage {
     pub fn set_environment(&mut self, tokens: ThemeTokens, i18n: I18n, cx: &mut Context<Self>) {
         self.tokens = tokens;
         self.i18n = i18n;
+        cx.notify();
+    }
+
+    /// 拉取 Apple 渠道目录：商品键与发放规则来自后端，展示价与周期来自 StoreKit。
+    ///
+    /// 目录失败只记录提示：恢复购买与登录不依赖目录，页面不能被一处失败拖住。
+    fn load_catalog(&mut self, cx: &mut Context<Self>) {
+        let Some(pay) = self.pay.clone() else {
+            return;
+        };
+        self.catalog_loading = true;
+        self.catalog_error = None;
+        self._task = Some(cx.spawn(async move |page, cx| {
+            let client = process_runtime::api_client();
+            let result = process_runtime::spawn(async move {
+                AppleProvider::load_catalog(client, &pay).await
+            })
+            .await
+            // 工作线程 panic 也不该拖垮页面：按平台错误处理，保留恢复购买入口。
+            .unwrap_or_else(|error| Err(PayError::Platform(error.to_string())));
+            page.update(cx, |page, cx| {
+                page.catalog_loading = false;
+                match result {
+                    Ok(entries) => page.catalog = entries,
+                    Err(PayError::SessionExpired) => {
+                        page.signed_in = false;
+                        page.catalog.clear();
+                    }
+                    Err(error) => {
+                        page.catalog_error = Some(pay_error_text(&page.i18n, &error));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
         cx.notify();
     }
 
@@ -113,6 +163,7 @@ impl MembershipPage {
                             page.signed_in = true;
                             page.status = None;
                             page.reload_subscription(cx);
+                            page.load_catalog(cx);
                         }
                         Err(_) => {
                             page.status =
@@ -134,6 +185,8 @@ impl MembershipPage {
         let cleared = token_store::clear().is_ok();
         self.signed_in = false;
         self.subscription = None;
+        self.catalog.clear();
+        self.catalog_error = None;
         self.status = (!cleared).then(|| self.i18n.t("settings_view.account.logout"));
         cx.notify();
     }
@@ -147,14 +200,28 @@ impl MembershipPage {
         };
         self.busy = true;
         self._task = Some(cx.spawn(async move |page, cx| {
-            let provider = AppleProvider::new(process_runtime::api_client(), pay, Vec::new());
-            let result: Result<RestoreSummary, PayError> = provider.restore_summary().await;
+            let client = process_runtime::api_client();
+            // StoreKit 的异步操作必须跑在 Tokio 工作线程上：GPUI 主线程在等待期间
+            // 不推进主 actor，直接 await 会让原生弹层永远出不来。
+            let result: Result<RestoreSummary, PayError> = process_runtime::spawn(async move {
+                let provider = AppleProvider::new(client, pay, Vec::new());
+                provider.restore_summary().await
+            })
+            .await
+            .unwrap_or_else(|error| Err(PayError::Platform(error.to_string())));
             page.update(cx, |page, cx| {
                 page.busy = false;
                 match result {
                     Ok(_) => {
                         page.status = None;
                         page.reload_subscription(cx);
+                    }
+                    Err(PayError::SessionExpired) => {
+                        page.signed_in = false;
+                        page.subscription = None;
+                        page.catalog.clear();
+                        page.status =
+                            Some(page.i18n.t("settings_view.account.generic_sign_in_title"));
                     }
                     Err(error) => {
                         page.status = Some(pay_error_text(&page.i18n, &error));
@@ -167,18 +234,66 @@ impl MembershipPage {
         cx.notify();
     }
 
-    /// 未登录时把用户带到登录流程，而不是展示一个点了也没反应的购买按钮。
-    fn subscribe(&mut self, cx: &mut Context<Self>) {
-        if !self.signed_in {
-            self.sign_in(cx);
-        }
+    /// 购买一个报价：StoreKit 原生面板负责收款，后端负责发放权益。
+    ///
+    /// 结局按可观察后果处理：已付款只刷新服务端权益；取消与待批准是正常分支，
+    /// 只给提示；会话失效回到未登录态并引导登录。
+    fn purchase(&mut self, offering: Offering, cx: &mut Context<Self>) {
+        let Some(pay) = self.pay.clone() else {
+            self.status = Some(self.i18n.t("settings_view.account.topup_failed"));
+            cx.notify();
+            return;
+        };
+        self.busy = true;
+        self._task = Some(cx.spawn(async move |page, cx| {
+            let client = process_runtime::api_client();
+            // 同恢复购买：StoreKit 必须在 Tokio 工作线程上驱动，主线程只等待句柄。
+            let result = process_runtime::spawn(async move {
+                let provider = AppleProvider::new(client, pay, vec![offering.clone()]);
+                provider.purchase(&offering).await
+            })
+            .await
+            .unwrap_or_else(|error| Err(PayError::Platform(error.to_string())));
+            page.update(cx, |page, cx| {
+                page.busy = false;
+                match result {
+                    Ok(PurchaseOutcome::PlatformPaid { .. }) => {
+                        page.status = None;
+                        page.reload_subscription(cx);
+                    }
+                    Ok(PurchaseOutcome::Cancelled) => {
+                        page.status =
+                            Some(page.i18n.t("settings_view.account.purchase_cancelled"));
+                    }
+                    Ok(PurchaseOutcome::Pending) => {
+                        page.status = Some(page.i18n.t("settings_view.account.purchase_pending"));
+                    }
+                    Ok(PurchaseOutcome::OrderCreated { .. }) => {
+                        // 本期只有 Apple（A 类渠道），落到这里说明后端契约变了。
+                        page.status = Some(page.i18n.t("settings_view.account.topup_failed"));
+                    }
+                    Err(PayError::SessionExpired) => {
+                        page.signed_in = false;
+                        page.subscription = None;
+                        page.catalog.clear();
+                        page.status =
+                            Some(page.i18n.t("settings_view.account.generic_sign_in_title"));
+                    }
+                    Err(error) => page.status = Some(pay_error_text(&page.i18n, &error)),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     fn row(
         &self,
-        id: &'static str,
+        id: impl Into<ElementId>,
         icon: LucideIcon,
         label: SharedString,
+        detail: Option<SharedString>,
         disabled: bool,
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
@@ -208,7 +323,22 @@ impl MembershipPage {
                     .size(px(20.0))
                     .text_color(rgb(tokens.ui.accent)),
             )
-            .child(div().flex_1().text_size(px(15.0)).child(label))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(15.0)).child(label))
+                    // 价格与周期是次要信息：不占主行，避免商品名被挤断。
+                    .when_some(detail, |column, detail| {
+                        column.child(
+                            div()
+                                .text_size(px(13.0))
+                                .text_color(rgb(tokens.ui.text_muted))
+                                .child(detail),
+                        )
+                    }),
+            )
             .into_any_element()
     }
 }
@@ -231,6 +361,54 @@ impl Render for MembershipPage {
             None if signed_in => self.i18n.t("settings_view.account.subscription_status_checking"),
             None => self.i18n.t("settings_view.account.session_restore_hint"),
         };
+        // 商品行只收有本地化价格的报价：后端价格是参考值，
+        // 展示它会让用户按错误的价格预期付款。
+        let product_rows: Vec<AnyElement> = self
+            .catalog
+            .iter()
+            .flat_map(|entry| {
+                entry
+                    .offerings
+                    .iter()
+                    .filter(|offering| !offering.display_price.is_empty())
+                    .map(|offering| (entry.title.clone(), offering.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .map(|(title, offering)| {
+                let period = match offering.billing_period {
+                    Some(BillingPeriod::Monthly) => {
+                        Some(self.i18n.t("settings_view.account.subscription_monthly_per"))
+                    }
+                    Some(BillingPeriod::Annual) => {
+                        Some(self.i18n.t("settings_view.account.subscription_annual_per"))
+                    }
+                    None => None,
+                };
+                let detail = match period {
+                    Some(period) => format!("{} · {period}", offering.display_price),
+                    None => offering.display_price.clone(),
+                };
+                let id = format!("membership-product-{}", offering.channel_product_id);
+                self.row(
+                    id,
+                    LucideIcon::Sparkles,
+                    title.into(),
+                    Some(detail.into()),
+                    busy,
+                    cx,
+                    move |page, cx| page.purchase(offering.clone(), cx),
+                )
+            })
+            .collect();
+        // 空目录分两种：还在拉取时是加载态，拉取结束仍为空才是「没有可售商品」。
+        let catalog_hint = if self.catalog_loading {
+            Some(self.i18n.t("settings_view.account.subscription_loading"))
+        } else if product_rows.is_empty() && signed_in {
+            Some(self.i18n.t("settings_view.account.top_up_unavailable"))
+        } else {
+            None
+        };
+        let catalog_error = self.catalog_error.clone();
         div()
             .size_full()
             .flex()
@@ -257,11 +435,43 @@ impl Render for MembershipPage {
                             .child(subtitle),
                     ),
             )
+            // 商品多于一屏时可滚动：订阅档位与额度包共用这一处列表。
+            .child(
+                div()
+                    .id("membership-products")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .children(product_rows)
+                    .when_some(catalog_hint, |list, hint| {
+                        list.child(
+                            div()
+                                .px(px(16.0))
+                                .py(px(12.0))
+                                .text_size(px(13.0))
+                                .text_color(rgb(tokens.ui.text_muted))
+                                .child(hint),
+                        )
+                    })
+                    .when_some(catalog_error, |list, error| {
+                        list.child(
+                            div()
+                                .px(px(16.0))
+                                .py(px(12.0))
+                                .text_size(px(13.0))
+                                .text_color(rgb(tokens.ui.warning))
+                                .child(error),
+                        )
+                    }),
+            )
             .when(!signed_in, |page| {
                 page.child(self.row(
                     "membership-sign-in",
                     LucideIcon::UserRound,
                     self.i18n.t("settings_view.account.sign_in_with_apple").into(),
+                    None,
                     busy,
                     cx,
                     |page, cx| page.sign_in(cx),
@@ -269,17 +479,10 @@ impl Render for MembershipPage {
             })
             .when(signed_in, |page| {
                 page.child(self.row(
-                    "membership-subscribe",
-                    LucideIcon::Sparkles,
-                    self.i18n.t("settings_view.account.subscription_title").into(),
-                    busy,
-                    cx,
-                    |page, cx| page.subscribe(cx),
-                ))
-                .child(self.row(
                     "membership-restore",
                     LucideIcon::RotateCcw,
                     self.i18n.t("settings_view.account.restore_purchases").into(),
+                    None,
                     busy,
                     cx,
                     |page, cx| page.restore(cx),
@@ -288,6 +491,7 @@ impl Render for MembershipPage {
                     "membership-sign-out",
                     LucideIcon::Power,
                     self.i18n.t("settings_view.account.logout").into(),
+                    None,
                     busy,
                     cx,
                     |page, cx| page.sign_out(cx),
