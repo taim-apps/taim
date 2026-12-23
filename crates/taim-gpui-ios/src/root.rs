@@ -44,7 +44,7 @@ use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
 use oxideterm_ssh::{ConnectionPoolConfig, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
-use oxideterm_workspace::{Tab, TabKind, TabTitleSource};
+use oxideterm_workspace::{PaneId, SplitDirection, Tab, TabKind, TabTitleSource};
 
 use crate::{
     layout::LayoutMode,
@@ -155,8 +155,8 @@ pub struct RootView {
     ssh_registry: SshConnectionRegistry,
     /// SSH 后台任务的所有者；随应用存活，不在会话关闭时销毁。
     runtime: Arc<tokio::runtime::Runtime>,
-    /// 当前打开的单窗格会话；阶段 8 之前 iPad 也只保留一个。
-    active_session: Option<MobileSession>,
+    /// 当前打开的终端窗格树；iPad 可在一个会话页内分出多个窗格。
+    pane_layout: crate::pane_layout::MobilePaneLayout,
     /// 当前打开的 SFTP 文件页；离开该路由时释放其中的 SFTP 消费者租约。
     sftp_page: Option<Entity<crate::sftp::MobileSftpPage>>,
     /// 端口转发规则按连接隔离；页面退出只释放页面状态，规则保留在按连接索引的实体中。
@@ -264,22 +264,7 @@ impl RootView {
                 );
                 if let Some(session) = session {
                     let title = session.title.clone();
-                    let pane = session.pane.clone();
-                    cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
-                        if matches!(event, TerminalPaneEvent::Exited { .. }) {
-                            if root.go_back(cx) {
-                                root.active_session = None;
-                                cx.notify();
-                            }
-                        }
-                    })
-                    .detach();
-                    root.active_session = Some(session);
-                    root.shell.navigation_mut().push(MobileRoute::Session {
-                        connection_id: id.clone(),
-                        title,
-                    });
-                    cx.notify();
+                    root.open_session_pane(id.clone(), title, session, window, cx);
                 }
             }
         })
@@ -381,7 +366,7 @@ impl RootView {
             connection_store,
             ssh_registry,
             runtime,
-            active_session: None,
+            pane_layout: crate::pane_layout::MobilePaneLayout::new(),
             sftp_page: None,
             forward_rules,
             forwards_page: None,
@@ -652,21 +637,7 @@ impl RootView {
                 window,
                 cx,
             ) {
-                let pane = session.pane.clone();
-                cx.subscribe_in(&pane, window, |root, _, event, _, cx| {
-                    if matches!(event, TerminalPaneEvent::Exited { .. })
-                        && root.go_back(cx)
-                    {
-                        root.active_session = None;
-                        cx.notify();
-                    }
-                })
-                .detach();
-                self.active_session = Some(session);
-                self.shell.navigation_mut().push(MobileRoute::Session {
-                    connection_id: id,
-                    title,
-                });
+                self.open_session_pane(id, title, session, window, cx);
             }
             cx.notify();
             return;
@@ -745,29 +716,66 @@ impl RootView {
         .into_any_element()
     }
 
-    /// 会话页：终端占据安全区上方剩余高度，软键盘与工具栏从底部扣减。
+    /// 会话页：窗格树占据安全区上方剩余高度，软键盘与工具栏从底部扣减。
     /// 快捷命令面板作为终端下方的停靠区，与桌面端同一视图；面板打开时终端让出空间，
-    /// 避免面板被裁到不可见。
-    fn session_page(&self, session: &MobileSession, cx: &Context<Self>) -> AnyElement {
-        use gpui::{ElementId, IntoElement, div, prelude::*, px};
+    /// 避免面板被裁到不可见。分屏、焦点与分隔条都由共享的 `PaneTree` 渲染。
+    fn session_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use gpui::{IntoElement, div, prelude::*, px};
+        use oxideterm_gpui_shell::panes::PaneHost;
+        let Some(root) = self.pane_layout.root().cloned() else {
+            return self.sessions_empty();
+        };
         let quick_commands_open = self
             .quick_commands_page
             .as_ref()
             .is_some_and(|page| page.read(cx).is_open(cx));
+        // `PaneTree` 只在本次渲染内借用 i18n，克隆一份避免与 `&mut self` 的宿主借用冲突。
+        let i18n = self.i18n.clone();
+        let tree = oxideterm_gpui_shell::panes::PaneTree {
+            tab: self.pane_layout.tab_id(),
+            active: self.pane_layout.active_pane_id(),
+            zoomed: self.pane_layout.zoomed(),
+            drag: self.pane_layout.drag(),
+            supports_detach: false,
+            drop_regions: None,
+            tokens: self.tokens,
+            i18n: &i18n,
+            header_background: rgb(self.tokens.ui.bg_panel),
+            divider: gpui::rgba(
+                (self.tokens.ui.divider << 8)
+                    | oxideterm_gpui_shell::panes::SPLIT_HANDLE_LINE_ALPHA,
+            ),
+        };
+        let tree = tree.render(&root, self, window, cx);
+        // 拖动分隔条期间整页盖一层透明捕获层：分隔条很窄，手指一旦滑出就收不到
+        // move/up 事件；由外层统一转发位移并在抬手时结束拖动。
+        let dragging = self.pane_layout.drag().is_some();
         div()
-            .id(ElementId::Name(format!("mobile-terminal-{}", session.connection_id).into()))
+            .id("mobile-terminal-page")
             .w_full()
             .flex_1()
             .min_h(px(0.0))
             .flex()
             .flex_col()
+            .when(dragging, |body| {
+                body.relative()
+                    .on_mouse_move(cx.listener(
+                        |root, event: &gpui::MouseMoveEvent, window, cx| {
+                            if let Some(drag) = root.pane_layout.drag() {
+                                let request = drag.resize_at(event.position);
+                                root.pane_request(request, window, cx);
+                            }
+                        },
+                    ))
+                    .on_mouse_up(
+                        gpui::MouseButton::Left,
+                        cx.listener(|root, _: &gpui::MouseUpEvent, window, cx| {
+                            root.finish_split_drag(window, cx);
+                        }),
+                    )
+            })
             .when(quick_commands_open, |body| body.min_h(px(180.0)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .child(session.pane.clone()),
-            )
+            .child(div().flex_1().min_h(px(0.0)).child(tree))
             .children(
                 self.quick_commands_page
                     .as_ref()
@@ -776,8 +784,142 @@ impl RootView {
             .into_any_element()
     }
 
-    pub(crate) fn active_session(&self) -> Option<&MobileSession> {
-        self.active_session.as_ref()
+    /// 当前活动窗格的终端；触屏工具栏等单目标入口都从这里取。
+    pub(crate) fn active_session(&self) -> Option<&Entity<oxideterm_gpui_terminal::TerminalPane>> {
+        self.pane_layout.active_pane().map(|pane| &pane.pane)
+    }
+
+    /// 当前会话页对应的已保存连接 id；同一分屏的所有窗格共享它。
+    fn active_connection_id(&self) -> Option<String> {
+        self.pane_layout
+            .active_pane()
+            .map(|pane| pane.connection_id.clone())
+    }
+
+    /// 打开会话页：整页布局重置为单窗格，并订阅每个窗格的退出事件。
+    fn open_session_pane(
+        &mut self,
+        connection_id: String,
+        title: String,
+        session: MobileSession,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let pane_id = self.pane_layout.reset(crate::pane_layout::MobilePaneSession {
+            connection_id: connection_id.clone(),
+            title: title.clone(),
+            pane: session.pane,
+        });
+        self.subscribe_pane_exit(pane_id, window, cx);
+        self.shell.navigation_mut().push(MobileRoute::Session {
+            connection_id,
+            title,
+        });
+        cx.notify();
+    }
+
+    /// 单个窗格退出只关掉该窗格；最后一个窗格退出才回退路由。
+    fn subscribe_pane_exit(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.pane_layout.pane(pane_id).map(|pane| pane.pane.clone()) else {
+            return;
+        };
+        cx.subscribe_in(&pane, window, move |root, _, event, window, cx| {
+            if matches!(event, TerminalPaneEvent::Exited { .. }) {
+                root.close_pane(pane_id, window, cx);
+            }
+        })
+        .detach();
+    }
+
+    /// 在活动窗格旁分出新的终端窗格。
+    ///
+    /// 新窗格在已连接的节点上再开一个终端通道（`SshSessionConfig::for_existing_connection`），
+    /// 复用同一物理连接；节点尚未连上时不分屏，原窗格保持不变。
+    pub(crate) fn split_active_pane(
+        &mut self,
+        direction: SplitDirection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((connection_id, source)) = self
+            .pane_layout
+            .active_pane()
+            .map(|pane| (pane.connection_id.clone(), pane.pane.clone()))
+        else {
+            return;
+        };
+        // 先只读取出连接句柄，再在 `&mut App` 上创建新终端。
+        let handle = source.read_with(cx, |pane, _| pane.ssh_connection_handle());
+        let Some(handle) = handle else {
+            return;
+        };
+        // 先取出闭包要用的字段，避免在 `read_with` 内再次借用 `self`。
+        let Some(session) = MobileSession::try_split(
+            handle,
+            &connection_id,
+            &self.connection_store,
+            &self.ssh_registry,
+            self.runtime.clone(),
+            self.tokens,
+            window,
+            cx,
+        ) else {
+            return;
+        };
+        let pane_id = self.pane_layout.alloc_pane_id();
+        let session_id = self.pane_layout.alloc_session_id();
+        // 先让树接受新叶子再登记会话：树拒绝（已达上限）时直接丢弃新会话，
+        // 终端实体随之释放，不会留下没有消费者的窗格。
+        if self
+            .pane_layout
+            .split_active(direction, pane_id, session_id)
+            .is_none()
+        {
+            return;
+        }
+        self.pane_layout.insert_pane(
+            pane_id,
+            crate::pane_layout::MobilePaneSession {
+                connection_id: connection_id.clone(),
+                title: session.title.clone(),
+                pane: session.pane,
+            },
+        );
+        self.subscribe_pane_exit(pane_id, window, cx);
+        if let Some(pane) = self.pane_layout.pane(pane_id) {
+            pane.pane.update(cx, |pane, cx| pane.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// 关闭一个窗格；最后一个窗格关闭时退出会话路由。
+    fn close_pane(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let remaining = self.pane_layout.close_pane(pane_id);
+        if !remaining {
+            self.go_back(cx);
+        } else if let Some(pane) = self.pane_layout.active_pane() {
+            let pane = pane.pane.clone();
+            pane.update(cx, |pane, cx| pane.focus(window, cx));
+        }
+        cx.notify();
+    }
+
+    /// 结束分隔条拖动：抬手或指针捕获丢失后都必须清掉，否则会一直转发位移。
+    fn finish_split_drag(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane_layout.drag().is_some() {
+            self.pane_layout.set_drag(None);
+            cx.notify();
+        }
+    }
+
+    fn focus_pane(&mut self, pane_id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane_layout.set_active(pane_id) {
+            if let Some(pane) = self.pane_layout.pane(pane_id) {
+                let pane = pane.pane.clone();
+                pane.update(cx, |pane, cx| pane.focus(window, cx));
+            }
+            cx.notify();
+        }
     }
 
     /// 出栈时只释放当前页持有的消费者；物理连接仍由注册表按其它消费者决定存活。
@@ -797,10 +939,12 @@ impl RootView {
             self.forwards_page = None;
         }
         // 快捷命令面板持有终端面板引用；离开会话必须一并释放，否则会留下消费者。
+        // 会话路由只对应一个连接，整棵窗格树随路由一起收起，各窗格的消费者同时释放。
         if leaving_session
             && !matches!(self.shell.navigation().top(), MobileRoute::Session { .. })
         {
             self.quick_commands_page = None;
+            self.pane_layout.clear();
         }
         // 凭证页的口令流程随页面释放而零化，返回后不得残留。
         if !matches!(
@@ -814,10 +958,9 @@ impl RootView {
 
     /// 从终端工具栏进入远端文件页：页面自己登记 SFTP 消费者，不另建 SSH 连接。
     pub(crate) fn open_sftp(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.active_session.as_ref() else {
+        let Some(connection_id) = self.active_connection_id() else {
             return;
         };
-        let connection_id = session.connection_id.clone();
         if matches!(
             self.shell.navigation().top(),
             MobileRoute::SftpFiles(id) if *id == connection_id
@@ -843,10 +986,9 @@ impl RootView {
 
     /// 从终端工具栏进入转发规则页；不另建 SSH 连接，也不恢复桌面监听器。
     pub(crate) fn open_forwards(&mut self, cx: &mut Context<Self>) {
-        let Some(session) = self.active_session.as_ref() else {
+        let Some(connection_id) = self.active_connection_id() else {
             return;
         };
-        let connection_id = session.connection_id.clone();
         if matches!(
             self.shell.navigation().top(),
             MobileRoute::Forwards(id) if *id == connection_id
@@ -871,7 +1013,7 @@ impl RootView {
 
     /// 从终端工具栏进入快捷命令页；命令只发给当前会话的终端。
     pub(crate) fn open_quick_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(session) = self.active_session.as_ref() else {
+        let Some(session) = self.pane_layout.active_pane() else {
             return;
         };
         let connection_id = session.connection_id.clone();
@@ -922,6 +1064,17 @@ impl RootView {
             MobilePaletteAction::OpenSftp => self.open_sftp(cx),
             MobilePaletteAction::OpenForwards => self.open_forwards(cx),
             MobilePaletteAction::OpenQuickCommands => self.open_quick_commands(window, cx),
+            MobilePaletteAction::SplitHorizontal => {
+                self.split_active_pane(SplitDirection::Horizontal, window, cx)
+            }
+            MobilePaletteAction::SplitVertical => {
+                self.split_active_pane(SplitDirection::Vertical, window, cx)
+            }
+            MobilePaletteAction::ClosePane => {
+                if let Some(pane) = self.pane_layout.active_pane_id() {
+                    self.close_pane(pane, window, cx);
+                }
+            }
         }
     }
 
@@ -958,8 +1111,8 @@ impl RootView {
         let terminal_context = Rc::new(move |cx: &App| {
             let root = context_owner.upgrade()?;
             let root = root.read(cx);
-            let session = root.active_session.as_ref()?;
-            let pane = session.pane.read(cx);
+            let session = root.active_session()?;
+            let pane = session.read(cx);
             build_single_terminal_context(
                 pane.selected_text_snapshot(),
                 Some(pane.visible_text_snapshot().as_str()),
@@ -996,7 +1149,12 @@ impl RootView {
     }
 
     /// 一个路由对应的真实页面。
-    fn page(&self, route: &MobileRoute, cx: &mut Context<Self>) -> AnyElement {
+    fn page(
+        &mut self,
+        route: &MobileRoute,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
@@ -1014,12 +1172,13 @@ impl RootView {
                 .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
-            MobileRoute::Session { connection_id, .. } => self
-                .active_session
-                .as_ref()
-                .filter(|session| session.connection_id == *connection_id)
-                .map(|session| self.session_page(session, cx))
-                .unwrap_or_else(|| self.sessions_empty()),
+            MobileRoute::Session { connection_id, .. } => {
+                if self.pane_layout.contains_connection(connection_id) {
+                    self.session_page(window, cx)
+                } else {
+                    self.sessions_empty()
+                }
+            }
             MobileRoute::ConnectionDetail(id) => self
                 .detail_form
                 .as_ref()
@@ -1230,7 +1389,12 @@ impl RootView {
         cx.notify();
     }
 
-    fn page_for_kind(&self, kind: &TabKind, cx: &mut Context<Self>) -> AnyElement {
+    fn page_for_kind(
+        &mut self,
+        kind: &TabKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         match kind {
             TabKind::SessionManager => self.catalog.clone().into_any_element(),
             // 审计入口在设置页下方，紧凑与常规布局共用同一个只读页面。
@@ -1248,7 +1412,10 @@ impl RootView {
                 .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))
                 .into_any_element(),
-            TabKind::Workspace => self.page(self.shell.navigation().top(), cx),
+            TabKind::Workspace => {
+                let route = self.shell.navigation().top().clone();
+                self.page(&route, window, cx)
+            }
             _ => self.sessions_empty(),
         }
     }
@@ -1340,7 +1507,10 @@ impl RootView {
             .when(depth > 1, |body| {
                 body.on_back_gesture(cx.listener(handle_back_gesture))
             })
-            .child(self.page(self.shell.navigation().top(), cx));
+            .child({
+                let route = self.shell.navigation().top().clone();
+                self.page(&route, window, cx)
+            });
         let in_session = matches!(
             self.shell.navigation().top(),
             MobileRoute::Session { .. }
@@ -1441,7 +1611,7 @@ impl RootView {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(self.page_for_kind(&self.active_kind(), cx))
+                .child(self.page_for_kind(&self.active_kind(), window, cx))
                 .when(
                     matches!(
                         self.shell.navigation().top(),
@@ -1673,6 +1843,88 @@ impl ShellHost for RootView {
             _ => {}
         }
         cx.notify();
+    }
+}
+
+impl oxideterm_gpui_shell::panes::PaneHost for RootView {
+    fn mount_pane(
+        &mut self,
+        _tab: oxideterm_workspace::TabId,
+        pane: oxideterm_workspace::PaneId,
+        content: oxideterm_gpui_shell::panes::PaneContent,
+        split: bool,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> Option<oxideterm_gpui_shell::panes::MountedPane> {
+        use oxideterm_gpui_shell::panes::{MountedPane, PaneContent};
+        // 移动端会话页只承载终端：页面内容走各自的路由，不进入窗格树。
+        let PaneContent::Terminal(_) = content else {
+            return None;
+        };
+        let session = self.pane_layout.pane(pane)?;
+        Some(MountedPane {
+            // 分屏后每个窗格都需要标题条区分身份；单窗格时不占空间。
+            title: if split {
+                session.title.clone()
+            } else {
+                String::new()
+            },
+            body: session.pane.clone().into_any_element(),
+            // 终端自带输入处理，点击时按捕获阶段选中窗格。
+            capture_focus: true,
+            toolbar: None,
+            overlays: Vec::new(),
+        })
+    }
+
+    fn pane_request(
+        &mut self,
+        request: oxideterm_gpui_shell::panes::ShellPaneRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        use oxideterm_gpui_shell::panes::ShellPaneRequest;
+        match request {
+            ShellPaneRequest::Focus(_, pane, _) => {
+                self.focus_pane(pane, window, cx);
+                true
+            }
+            ShellPaneRequest::ToggleZoom(_, _) => {
+                if self.pane_layout.toggle_zoom() {
+                    cx.notify();
+                }
+                true
+            }
+            ShellPaneRequest::Swap(_, source, target) => {
+                if self.pane_layout.swap_panes(source, target) {
+                    cx.notify();
+                }
+                true
+            }
+            ShellPaneRequest::ClosePane(_, pane, _) => {
+                self.close_pane(pane, window, cx);
+                true
+            }
+            ShellPaneRequest::StartResize(drag) => {
+                self.pane_layout.set_drag(Some(drag));
+                cx.notify();
+                true
+            }
+            ShellPaneRequest::Resize(_, group, sizes) => {
+                if self.pane_layout.update_group_sizes(group, &sizes) {
+                    cx.notify();
+                }
+                true
+            }
+            ShellPaneRequest::Reset(_, group) => {
+                if self.pane_layout.reset_group_sizes(group) {
+                    cx.notify();
+                }
+                true
+            }
+            // 移动端没有跨窗口拖出与拖放合流。
+            ShellPaneRequest::MoveOut(..) | ShellPaneRequest::Drop { .. } => false,
+        }
     }
 }
 

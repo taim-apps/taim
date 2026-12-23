@@ -12,6 +12,7 @@ mod forwards;
 mod layout;
 mod membership;
 mod navigation;
+mod pane_layout;
 mod quick_commands;
 mod root;
 mod session;

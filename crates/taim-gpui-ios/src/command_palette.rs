@@ -40,6 +40,10 @@ pub enum MobilePaletteAction {
     OpenSftp,
     OpenForwards,
     OpenQuickCommands,
+    /// 会话内窗格操作：左右/上下分屏与关闭当前窗格。
+    SplitHorizontal,
+    SplitVertical,
+    ClosePane,
 }
 
 /// 面板没有异步数据源，所有命令都是同步的，因此没有待取消的任务。
@@ -316,6 +320,27 @@ impl MobilePalette {
                     "terminal.quick_commands.title",
                     LucideIcon::Zap,
                     MobilePaletteAction::OpenQuickCommands,
+                ),
+                command(
+                    "mobile:split-horizontal",
+                    &self.i18n,
+                    "menu.terminal.split_horizontal",
+                    LucideIcon::SplitSquareHorizontal,
+                    MobilePaletteAction::SplitHorizontal,
+                ),
+                command(
+                    "mobile:split-vertical",
+                    &self.i18n,
+                    "menu.terminal.split_vertical",
+                    LucideIcon::SplitSquareVertical,
+                    MobilePaletteAction::SplitVertical,
+                ),
+                command(
+                    "mobile:close-pane",
+                    &self.i18n,
+                    "menu.terminal.close_pane",
+                    LucideIcon::X,
+                    MobilePaletteAction::ClosePane,
                 ),
             ]);
         }

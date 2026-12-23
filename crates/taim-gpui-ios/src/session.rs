@@ -33,7 +33,6 @@ const CONTROL_SEQUENCES: [(&str, &[u8]); 7] = [
 ];
 
 pub struct MobileSession {
-    pub connection_id: String,
     pub title: String,
     pub pane: Entity<TerminalPane>,
 }
@@ -56,24 +55,76 @@ impl MobileSession {
         let config = SshSessionConfig::for_dedicated_connection(ssh_config, None)
             .with_registry(
                 registry.clone(),
-                ConnectionConsumer::Terminal(connection_id.to_owned()),
+                ConnectionConsumer::Terminal(next_consumer_id(connection_id)),
             )
             .with_managed_key_resolver(managed_key_resolver_from_store(store))
             .with_deferred_pty(true)
             .with_runtime(runtime);
-        let mut preferences = TerminalUiPreferences::default();
-        preferences.theme = TerminalUiTheme::from_tokens(tokens);
         let pane = cx
             .new(|cx| {
-                TerminalPane::new_ssh_with_preferences(config, preferences, window, cx)
+                TerminalPane::new_ssh_with_preferences(config, terminal_preferences(tokens), window, cx)
                     .expect("failed to start the mobile SSH terminal")
             });
         Some(Self {
-            connection_id: connection_id.to_owned(),
             title,
             pane,
         })
     }
+
+    /// 在已连接的节点上再开一个终端通道：复用同一物理连接，不重复认证。
+    ///
+    /// 节点尚未连上（没有连接句柄）时返回 `None`，调用方保持原窗格不变，
+    /// 不去新建一条无人管理的连接。
+    pub fn try_split(
+        handle: oxideterm_ssh::SshConnectionHandle,
+        connection_id: &str,
+        store: &ConnectionStore,
+        registry: &SshConnectionRegistry,
+        runtime: Arc<tokio::runtime::Runtime>,
+        tokens: ThemeTokens,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
+    ) -> Option<Self> {
+        let handle_connection_id = handle.connection_id().to_owned();
+        let connection = store.get(connection_id)?;
+        let config = SshSessionConfig::for_existing_connection(
+            handle_connection_id,
+            connection.host.clone(),
+            connection.port,
+            connection.username.clone(),
+        )
+        .with_registry(
+            registry.clone(),
+            ConnectionConsumer::Terminal(next_consumer_id(connection_id)),
+        )
+        .with_deferred_pty(true)
+        .with_runtime(runtime);
+        let pane = cx
+            .new(|cx| {
+                TerminalPane::new_ssh_with_preferences(config, terminal_preferences(tokens), window, cx)
+                    .expect("failed to start the split mobile SSH terminal")
+            });
+        Some(Self {
+            title: connection.name.clone(),
+            pane,
+        })
+    }
+}
+
+/// 同一连接可以有多个终端窗格，注册表按消费者身份计数；
+/// 重复身份会让第二个窗格少登记一次租约，因此每次开终端都取一个新序号。
+fn next_consumer_id(connection_id: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!(
+        "mobile:{connection_id}:{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+fn terminal_preferences(tokens: ThemeTokens) -> TerminalUiPreferences {
+    let mut preferences = TerminalUiPreferences::default();
+    preferences.theme = TerminalUiTheme::from_tokens(tokens);
+    preferences
 }
 
 /// 触屏控制栏：按钮的文案与动作规格都来自通用终端组件，命中区不小于 44pt。
@@ -125,12 +176,51 @@ pub fn touch_toolbar(
             toolbar_button(&tokens, spec.label, None, options)
                 .id(ElementId::Name(spec.id))
                 .on_click(cx.listener(move |root, _event, _window, cx| {
-                    if let Some(session) = root.active_session() {
-                        session.pane.update(cx, |pane, cx| {
+                    if let Some(pane) = root.active_session() {
+                        pane.update(cx, |pane, cx| {
                             pane.send_command_sender_raw_bytes(sequence, cx);
                         });
                     }
                 })),
+        );
+    }
+    // 分屏入口放在触屏工具栏：iPad 上没有硬件键盘，面板之外也需要一键分屏。
+    for (id, label_key, direction) in [
+        (
+            "mobile-terminal-split-horizontal",
+            "menu.terminal.split_horizontal",
+            oxideterm_workspace::SplitDirection::Horizontal,
+        ),
+        (
+            "mobile-terminal-split-vertical",
+            "menu.terminal.split_vertical",
+            oxideterm_workspace::SplitDirection::Vertical,
+        ),
+    ] {
+        let label = i18n.t(label_key);
+        row = row.child(
+            toolbar_button(
+                &tokens,
+                label.clone(),
+                None,
+                ToolbarButtonOptions {
+                    button: ButtonOptions {
+                        variant: ButtonVariant::Secondary,
+                        size: ButtonSize::Default,
+                        radius: ButtonRadius::Md,
+                        disabled: false,
+                    },
+                    has_background: true,
+                    height: Some(MIN_TOUCH_TARGET),
+                    min_width: Some(MIN_TOUCH_TARGET),
+                    ..Default::default()
+                },
+            )
+            .id(id)
+            .aria_label(SharedString::from(label))
+            .on_click(cx.listener(move |root, _: &ClickEvent, window, cx| {
+                root.split_active_pane(direction, window, cx);
+            })),
         );
     }
     let files_label = i18n.t("sidebar.panels.sftp");
