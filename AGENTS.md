@@ -64,6 +64,7 @@
 - **主包只留窗口骨架与运行时桥接**：`oxideterm-gpui-app` 只负责窗口外壳、标签页与窗格树调度、`ime` 与全局快捷键、节点/会话运行态注册表以及对子包的窄 `HostBridge`；不得再向 `WorkspaceApp` 直接堆业务字段和大段界面渲染。
 - **独立 `Render` 与局部刷新红线**：`oxideterm-gpui-*` 功能 crate 必须自己拥有状态实体、`impl Render` 视图、列表缓存和局部 `cx.notify()`，多弹窗句柄优先收拢成单一聚合结构；禁止反向依赖 `oxideterm-gpui-app`，禁止图省事在 `workspace/root/init.rs` 增加全窗口 `cx.observe(..., |_, _, cx| cx.notify())`。
 - **落位与拆包门禁**：新增独立功能模块、新建 crate 或重构主包代码前，先阅读 `.agents/skills/split-crate-by-responsibility/SKILL.md` 按规范划清边界。
+- **iOS 系统交互桥接边界**：iPhone / iPad 的系统级交互组件（键盘与输入 accessory、push / pop 转场与边缘返回手势、action sheet、分享面板、系统选择器、弹层与系统菜单）通过 `crates/gpui-pre/gpui_ios` 调用 UIKit 原生呈现，不引入 SwiftUI / Compose 壳或 UniFFI 跨语言层；应用视图与业务内容仍由 GPUI 绘制，macOS / Windows / Linux / Android / Web 全部保持 GPUI 自绘，不引入原生 UI 桥接。Rust 业务 crate 不得出现 UIKit 类型，不得与 GPUI 自绘实现两套并存；逐项范围与清理清单见 `taim-doc/全平台/GPUI-iOS移动端/detail/10-iOS适配落地清单.md`。
 
 ## 修改前检查
 
