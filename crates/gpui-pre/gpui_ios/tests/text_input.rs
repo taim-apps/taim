@@ -45,6 +45,18 @@ mod window {
     }
 }
 
+// 集成测试夹具没有窗口级工具栏宿主；文本输入视图取不到附件时返回 None，
+// 与无会话页时 UIKit 不呈现 accessory 的语义一致。
+#[cfg(target_os = "ios")]
+mod keyboard_accessory {
+    use objc2::rc::Retained;
+    use objc2_ui_kit::UIView;
+
+    pub(crate) fn current_accessory_view() -> Option<Retained<UIView>> {
+        None
+    }
+}
+
 fn main() {
     #[cfg(target_os = "ios")]
     {

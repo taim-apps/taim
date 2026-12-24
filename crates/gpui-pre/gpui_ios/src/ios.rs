@@ -1,18 +1,19 @@
 //! UIKit-backed implementation details for the iOS GPUI platform.
 //!
-//! OxideTerm modification: `keyboard`, `keyboard_inset` and `spring_animation` come from Parallax's
-//! iOS patch series; see crates/gpui-pre/gpui/OXIDETERM_PATCHES.md.
+//! OxideTerm modification: `keyboard` and `keyboard_inset` come from Parallax's
+//! iOS patch series; see crates/gpui-pre/gpui/OXIDETERM_PATCHES.md. 键盘动画与工具栏由 UIKit 同步，
+//! 本仓库不再逐帧采样弹簧曲线，见 `keyboard_accessory`。
 
 mod application;
 mod display;
 mod document_picker;
 mod events;
 mod keyboard;
+mod keyboard_accessory;
 mod keyboard_inset;
 mod navigation;
 mod platform;
 mod presentation;
-mod spring_animation;
 mod text_input;
 mod window;
 
@@ -63,6 +64,9 @@ pub use navigation::{
 };
 pub use platform::*;
 pub use presentation::{SystemInteractionCallback, verify_system_bridge};
+pub use keyboard_accessory::{
+    AccessoryCallback, AccessoryItem, set_accessory_callback, sync_keyboard_accessory,
+};
 pub use window::set_status_bar_style;
 pub(crate) use window::*;
 

@@ -137,6 +137,13 @@ define_class!(
     unsafe impl NSObjectProtocol for TextInputView {}
 
     impl TextInputView {
+        // 键盘工具栏是第一响应者的 inputAccessoryView；由 UIKit 随键盘升起与收起，不占用 GPUI 内容区。
+        // 无工具栏项时返回 None，UIKit 使用默认的无 accessory 键盘面。
+        #[unsafe(method_id(inputAccessoryView))]
+        fn input_accessory_view(&self) -> Option<Retained<UIView>> {
+            super::keyboard_accessory::current_accessory_view()
+        }
+
         #[unsafe(method(canBecomeFirstResponder))]
         fn can_become_first_responder(&self) -> bool {
             self.ivars().keyboard_desired.get()

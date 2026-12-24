@@ -156,6 +156,7 @@ features = [
     "UIAlertController",
     "UIBarAppearance",
     "UIBarButtonItem",
+    "UIToolbar",
     "UIBarItem",
     "UIColor",
     "UINavigationBar",

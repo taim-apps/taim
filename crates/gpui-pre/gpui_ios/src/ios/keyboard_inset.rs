@@ -1,16 +1,10 @@
 // Ported from flutter/flutter engine/src/flutter/shell/platform/darwin/ios/framework/Source/KeyboardInsetManager.swift
 // and the keyboard test cases of FlutterViewControllerTest.mm @ 3.50.1 (ae9b586f34a8443573f82ef57c3bf914a908cbf7).
 // Copyright 2014 The Flutter Authors. BSD-3-Clause, see third_party/flutter/LICENSE.
-//! The keyboard's bottom inset, decided on plain values (no UIKit), so the host can test it.
+//! 键盘底部 inset 的纯值计算：只决定目标 inset，不持有动画状态。
 //!
-//! Flutter's `FlutterKeyboardInsetManager`: a keyboard notification's end frame becomes the part of the docked
-//! keyboard that covers the view (floating, undocked and split keyboards cover nothing), in the screen's coordinate
-//! space, with Slide Over's offset; then an animation toward it, which the window samples each frame: on the
-//! keyboard's own spring curve when UIKit animates it with a `CASpringAnimation` (spring_animation.rs), else from the
-//! hidden view's presentation layer. Lengths are points (Flutter's are physical pixels: it multiplies by the screen's
-//! scale, GPUI's insets are logical).
-
-use super::spring_animation::SpringAnimation;
+//! inset 与动画参数都来自 UIKit 键盘通知，窗口侧用系统动画参数同步到 `Window.insets().ime`，
+//! 不在这里逐帧采样、也不复制通知的曲线。
 
 /// A `CGRect` as plain values.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -23,12 +17,7 @@ pub(crate) struct Rect {
 
 impl Rect {
     pub(crate) const fn new(x: f64, y: f64, width: f64, height: f64) -> Self {
-        Self {
-            x,
-            y,
-            width,
-            height,
-        }
+        Self { x, y, width, height }
     }
 
     fn max_y(&self) -> f64 {
@@ -65,17 +54,17 @@ pub(crate) enum NotificationName {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct KeyboardNotification {
     pub name: NotificationName,
-    /// `UIKeyboardFrameBeginUserInfoKey` (zero when absent).
-    pub begin: Rect,
     /// `UIKeyboardFrameEndUserInfoKey` (zero when absent).
     pub end: Rect,
     /// `UIKeyboardAnimationDurationUserInfoKey`, seconds (0 when absent).
     pub duration: f64,
+    /// `UIKeyboardAnimationCurveUserInfoKey` translated to a `UIViewAnimationOptions` curve.
+    pub curve: i64,
     /// `UIKeyboardIsLocalUserInfoKey`: false for another app's keyboard (iPad Split View); absent counts as local.
     pub is_local: Option<bool>,
 }
 
-/// Where the view is: the answers of Flutter's `FlutterKeyboardInsetManagerDelegate`.
+/// Where the view is in its screen's coordinate space.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ViewGeometry {
     /// The screen's bounds.
@@ -94,76 +83,30 @@ pub(crate) enum KeyboardMode {
     Floating,
 }
 
-/// The animation toward the target inset.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum KeyboardAnimation {
-    Idle,
-    /// Flutter's `keyboardAnimationIsShowing` while its vsync client lives; `generation` names the animation, so a
-    /// completion of one that was replaced is ignored (Flutter compares vsync clients). `spring` is Flutter's
-    /// `keyboardSpringAnimation` with its `keyboardAnimationStartTime` (`CACurrentMediaTime`, seconds), set once
-    /// UIKit animates with a spring; `None`: the presentation layer is sampled.
-    Running {
-        showing: bool,
-        generation: u64,
-        spring: Option<(SpringAnimation, f64)>,
-    },
-}
-
-/// A `CASpringAnimation`'s parameters.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct KeyboardSpring {
-    pub stiffness: f64,
-    pub damping: f64,
-    pub mass: f64,
-    pub initial_velocity: f64,
-}
-
-/// Where the inset is on a frame (Flutter's `handleKeyboardAnimationCallback(withTargetTime:)`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum InsetSample {
-    /// No animation runs: the inset stays.
-    Idle,
-    /// The spring's value at the frame's target time.
-    Spring(f64),
-    /// No spring: the hidden view's presented `y`.
-    PresentationLayer,
-}
-
-/// What the window does for a notification.
+/// What the window does for a notification. 动画本身由 UIKit 执行，这里只给出目标与系统参数。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum KeyboardInsetAction {
     /// Another app's keyboard, or a dragged one: nothing.
     Ignore,
     /// The inset is already the target: nothing.
     Unchanged,
-    /// Cancel any animation and set the inset to 0 now (Flutter's `hideKeyboardImmediately`).
+    /// Cancel any animation and set the inset to 0 now.
     HideImmediately,
-    /// Animate from the current inset to `target_view_inset_bottom` over `duration` seconds, as animation `generation`.
-    Start { duration: f64, generation: u64 },
-    /// The running animation goes the same way: it continues, and its completion lands on the new target.
-    Compound,
+    /// 由 UIKit 按通知的 duration 与 curve 把 inset 同步到目标值。
+    Apply {
+        inset: f64,
+        duration: f64,
+        curve: i64,
+    },
 }
 
-/// Flutter's `FlutterKeyboardInsetManager` state.
-#[derive(Debug)]
+/// inset 目标状态；动画的逐帧进度不在这里持有。
+#[derive(Debug, Default)]
 pub(crate) struct KeyboardInsetManager {
     pub target_view_inset_bottom: f64,
-    pub animation: KeyboardAnimation,
-    next_generation: u64,
-}
-
-impl Default for KeyboardInsetManager {
-    fn default() -> Self {
-        Self {
-            target_view_inset_bottom: 0.,
-            animation: KeyboardAnimation::Idle,
-            next_generation: 0,
-        }
-    }
 }
 
 impl KeyboardInsetManager {
-    /// Flutter's `handleKeyboardNotification(_:)`. See https://flutter.dev/go/ios-keyboard-calculating-inset.
     pub(crate) fn handle_keyboard_notification(
         &mut self,
         notification: &KeyboardNotification,
@@ -175,129 +118,38 @@ impl KeyboardInsetManager {
         let keyboard_mode = calculate_keyboard_attach_mode(notification, geometry);
         let calculated_inset = calculate_keyboard_inset(&notification.end, keyboard_mode, geometry);
 
-        // If the software keyboard is displayed before displaying the PasswordManager prompt,
-        // UIKeyboardWillHideNotification will occur immediately after UIKeyboardWillShowNotification.
-        // The duration of the animation will be 0.0, and the calculated inset will be 0.0. In this
-        // case, it is necessary to cancel the animation and hide the keyboard immediately.
-        // https://github.com/flutter/flutter/pull/164884
+        // 密码管理器提示抢占时 UIKit 会紧接着发 WillHide 且 inset 为 0、duration 为 0；
+        // 这种通知没有可同步的动画，直接清零避免残留遮挡。
         if keyboard_mode == KeyboardMode::Hidden
             && calculated_inset == 0.
             && notification.duration == 0.
         {
-            self.hide_keyboard_immediately();
+            self.target_view_inset_bottom = 0.;
             return KeyboardInsetAction::HideImmediately;
         }
 
-        // Avoid double triggering startKeyBoardAnimation.
         if self.target_view_inset_bottom == calculated_inset {
             return KeyboardInsetAction::Unchanged;
         }
         self.target_view_inset_bottom = calculated_inset;
-
-        // Animation calls made while the keyboard animates the same way let the current animation continue with
-        // the new target instead of starting a new one.
-        let keyboard_will_show = notification.begin.y > notification.end.y;
-        if let KeyboardAnimation::Running {
-            showing, spring, ..
-        } = &mut self.animation
-            && *showing == keyboard_will_show
-        {
-            if let Some((spring, _)) = spring {
-                spring.to_value = self.target_view_inset_bottom;
-            }
-            return KeyboardInsetAction::Compound;
-        }
-        let generation = self.next_generation;
-        self.next_generation = self.next_generation.wrapping_add(1);
-        self.animation = KeyboardAnimation::Running {
-            showing: keyboard_will_show,
-            generation,
-            spring: None,
-        };
-        KeyboardInsetAction::Start {
+        KeyboardInsetAction::Apply {
+            inset: calculated_inset,
             duration: notification.duration,
-            generation,
+            curve: notification.curve,
         }
-    }
-
-    /// Flutter's `setUpKeyboardSpringAnimationIfNeeded(_:)`, once UIKit animates the running animation: a spring
-    /// (`keyboard_spring`, the hidden view's `CASpringAnimation`) from `original_view_inset_bottom` to the target,
-    /// started at `start_time`; `None` (not a spring) samples the presentation layer.
-    pub(crate) fn set_up_keyboard_spring_animation_if_needed(
-        &mut self,
-        keyboard_spring: Option<KeyboardSpring>,
-        original_view_inset_bottom: f64,
-        start_time: f64,
-    ) {
-        let target = self.target_view_inset_bottom;
-        if let KeyboardAnimation::Running { spring, .. } = &mut self.animation {
-            *spring = keyboard_spring.map(|keyboard| {
-                let animation = SpringAnimation::new(
-                    keyboard.stiffness,
-                    keyboard.damping,
-                    keyboard.mass,
-                    keyboard.initial_velocity,
-                    original_view_inset_bottom,
-                    target,
-                );
-                (animation, start_time)
-            });
-        }
-    }
-
-    /// The inset on a frame whose vsync target is `target_time` (`CACurrentMediaTime`'s clock).
-    pub(crate) fn sample(&self, target_time: f64) -> InsetSample {
-        match self.animation {
-            KeyboardAnimation::Idle => InsetSample::Idle,
-            KeyboardAnimation::Running {
-                spring: Some((spring, start_time)),
-                ..
-            } => InsetSample::Spring(spring.curve_function((target_time - start_time).max(0.))),
-            KeyboardAnimation::Running { spring: None, .. } => InsetSample::PresentationLayer,
-        }
-    }
-
-    /// Flutter's animation completion: when `generation` is still the running animation, it is over and the inset
-    /// is the target (`ensureViewportMetricsIsCorrect`). Returns whether it was.
-    pub(crate) fn finish(&mut self, generation: u64) -> bool {
-        let current = matches!(
-            self.animation,
-            KeyboardAnimation::Running { generation: running, .. } if running == generation
-        );
-        if current {
-            self.animation = KeyboardAnimation::Idle;
-        }
-        current
-    }
-
-    /// Flutter's `hideKeyboardImmediately`.
-    pub(crate) fn hide_keyboard_immediately(&mut self) {
-        self.animation = KeyboardAnimation::Idle;
-        self.target_view_inset_bottom = 0.;
     }
 }
 
 /// Flutter's `shouldIgnoreKeyboardNotification(_:)`. Its other-view-controller check is not needed: each GPUI window
 /// observes for its own view.
 pub(crate) fn should_ignore_keyboard_notification(notification: &KeyboardNotification) -> bool {
-    // Don't ignore UIKeyboardWillHideNotification notifications.
-    // Even if the notification is triggered in the background or by a different app/view
-    // controller, we want to always handle this notification to avoid inaccurate inset when in a
-    // multitasking mode or when switching between apps.
     if notification.name == NotificationName::WillHide {
         return false;
     }
-    // Ignore notification when keyboard's dimensions and position are all zeroes for
-    // UIKeyboardWillChangeFrameNotification. This happens when keyboard is dragged. Do not ignore
-    // if the notification is UIKeyboardWillShowNotification, as CGRectZero for that notification
-    // only occurs when Minimized/Expanded Shortcuts Bar is dropped after dragging, which we later
-    // use to categorize it as floating.
     if notification.name == NotificationName::WillChangeFrame && notification.end == Rect::default()
     {
         return true;
     }
-    // When keyboard's height or width is set to 0, don't ignore. This does not happen often but can
-    // happen sometimes when switching between multitasking modes.
     if notification.end.is_empty() {
         return false;
     }
@@ -318,12 +170,9 @@ pub(crate) fn calculate_keyboard_attach_mode(
         return KeyboardMode::Hidden;
     }
     let keyboard_frame = notification.end;
-    // If keyboard's dimensions and position are all zeroes, that means it's a Minimized/Expanded
-    // Shortcuts Bar that has been dropped after dragging, which we categorize as floating.
     if keyboard_frame == Rect::default() {
         return KeyboardMode::Floating;
     }
-    // If keyboard's width or height are 0, it's hidden.
     if keyboard_frame.is_empty() {
         return KeyboardMode::Hidden;
     }
@@ -332,9 +181,6 @@ pub(crate) fn calculate_keyboard_attach_mode(
     adjusted_keyboard_frame.y +=
         calculate_multitasking_adjustment(&screen_rect, &keyboard_frame, geometry);
 
-    // If the keyboard is partially or fully showing within the screen, it's either docked or
-    // floating. Sometimes with custom keyboard extensions, the keyboard's position may be off by a
-    // small decimal amount (which is why CGRectIntersectRect can't be used). Round to compare.
     let intersection = adjusted_keyboard_frame.intersection(&screen_rect);
     if intersection.height.round() > 0. && intersection.width > 0. {
         if adjusted_keyboard_frame.max_y().round() < screen_rect.height {
@@ -351,14 +197,9 @@ pub(crate) fn calculate_multitasking_adjustment(
     keyboard_frame: &Rect,
     geometry: &ViewGeometry,
 ) -> f64 {
-    // In Slide Over mode, the keyboard's frame does not include the space below the app, even
-    // though the keyboard may be at the bottom of the screen. To handle, shift the Y origin by the
-    // amount of space below the app.
     if !geometry.pad_in_slide_over_or_stage_manager {
         return 0.;
     }
-    // Stage Manager mode will also meet the above parameters, but it does not handle the keyboard
-    // positioning the same way, so skip if keyboard is at bottom of page.
     if screen_rect.height == keyboard_frame.max_y() {
         return 0.;
     }
@@ -367,13 +208,12 @@ pub(crate) fn calculate_multitasking_adjustment(
 }
 
 /// Flutter's `calculateKeyboardInset(_:keyboardMode:)`, in points: the height of the docked keyboard's part that
-/// covers the view.
+/// covers the view. 浮动与拆分键盘不覆盖窗口底部时 inset 为 0，与现状一致。
 pub(crate) fn calculate_keyboard_inset(
     keyboard_frame: &Rect,
     keyboard_mode: KeyboardMode,
     geometry: &ViewGeometry,
 ) -> f64 {
-    // Only docked keyboards will have an inset.
     if keyboard_mode != KeyboardMode::Docked {
         return 0.;
     }
@@ -398,54 +238,23 @@ mod tests {
     fn notification(name: NotificationName, end: Rect, is_local: bool) -> KeyboardNotification {
         KeyboardNotification {
             name,
-            begin: Rect::default(),
             end,
             duration: 0.25,
+            curve: 0,
             is_local: Some(is_local),
         }
     }
 
     #[test]
     fn calculate_keyboard_attach_mode_rows() {
-        // testCalculateKeyboardAttachMode: (case, notification, end frame, mode).
         let long_decimal_height = 320.666666666666666;
         let rows = [
-            (
-                "hide notification",
-                WillHide,
-                Rect::default(),
-                KeyboardMode::Hidden,
-            ),
-            (
-                "all zeros",
-                WillChangeFrame,
-                Rect::default(),
-                KeyboardMode::Floating,
-            ),
-            (
-                "0 height",
-                WillChangeFrame,
-                Rect::new(0., 0., W, 0.),
-                KeyboardMode::Hidden,
-            ),
-            (
-                "floating",
-                WillChangeFrame,
-                Rect::new(0., 0., 320., 320.),
-                KeyboardMode::Floating,
-            ),
-            (
-                "undocked",
-                WillChangeFrame,
-                Rect::new(0., 0., W, 320.),
-                KeyboardMode::Floating,
-            ),
-            (
-                "docked",
-                WillChangeFrame,
-                Rect::new(0., H - 320., W, 320.),
-                KeyboardMode::Docked,
-            ),
+            ("hide notification", WillHide, Rect::default(), KeyboardMode::Hidden),
+            ("all zeros", WillChangeFrame, Rect::default(), KeyboardMode::Floating),
+            ("0 height", WillChangeFrame, Rect::new(0., 0., W, 0.), KeyboardMode::Hidden),
+            ("floating", WillChangeFrame, Rect::new(0., 0., 320., 320.), KeyboardMode::Floating),
+            ("undocked", WillChangeFrame, Rect::new(0., 0., W, 320.), KeyboardMode::Floating),
+            ("docked", WillChangeFrame, Rect::new(0., H - 320., W, 320.), KeyboardMode::Docked),
             (
                 "docked - rounded values",
                 WillChangeFrame,
@@ -458,12 +267,7 @@ mod tests {
                 Rect::new(0., H - 0.0000001, W, long_decimal_height),
                 KeyboardMode::Hidden,
             ),
-            (
-                "hidden",
-                WillChangeFrame,
-                Rect::new(0., H, W, 320.),
-                KeyboardMode::Hidden,
-            ),
+            ("hidden", WillChangeFrame, Rect::new(0., H, W, 320.), KeyboardMode::Hidden),
         ];
         for (name, notification_name, end, mode) in rows {
             let got =
@@ -474,30 +278,11 @@ mod tests {
 
     #[test]
     fn should_ignore_keyboard_notification_rows() {
-        // testShouldIgnoreKeyboardNotification: (case, notification, end frame, is local, ignored).
         let valid = Rect::new(0., H - 320., W, 320.);
         let rows = [
-            (
-                "Hide notification, valid keyboard",
-                WillHide,
-                valid,
-                false,
-                false,
-            ),
-            (
-                "All zero keyboard",
-                WillChangeFrame,
-                Rect::default(),
-                true,
-                true,
-            ),
-            (
-                "Zero height keyboard",
-                WillChangeFrame,
-                Rect::new(0., 0., W, 0.),
-                false,
-                false,
-            ),
+            ("Hide notification, valid keyboard", WillHide, valid, false, false),
+            ("All zero keyboard", WillChangeFrame, Rect::default(), true, true),
+            ("Zero height keyboard", WillChangeFrame, Rect::new(0., 0., W, 0.), false, false),
             (
                 "Valid keyboard, triggered from another app",
                 WillChangeFrame,
@@ -519,8 +304,6 @@ mod tests {
 
     #[test]
     fn multitasking_adjustment_and_inset() {
-        // testCalculateMultitaskingAdjustment and testCalculateKeyboardInset: a view 20 points short of the
-        // screen's bottom, a keyboard 20 points above it.
         let view = Rect::new(0., 0., 320., H - 20.);
         let keyboard = Rect::new(20., H - 320., W, 300.);
         let slide_over = ViewGeometry {
@@ -548,34 +331,31 @@ mod tests {
 
     #[test]
     fn handle_keyboard_notification_rows() {
-        // One row per Flutter test: a starting target inset, then notifications (name, begin, end, duration) with
-        // the action each gives and the target after it.
+        // 每行：起始目标 inset、若干通知与期望动作、每步后的目标 inset。
+        // 系统动画只同步目标值，同方向的连续帧变化直接给出新的 Apply 目标。
         type Step = (
             (NotificationName, Rect, Rect, f64),
             KeyboardInsetAction,
             f64,
         );
         let docked = Rect::new(0., H - 320., W, 320.);
-        let start = |duration, generation| KeyboardInsetAction::Start {
-            duration,
-            generation,
+        let apply = |inset| KeyboardInsetAction::Apply {
+            inset,
+            duration: 0.25,
+            curve: 0,
         };
         let rows: &[(&str, f64, &[Step])] = &[
             (
                 "testHandleKeyboardNotification",
                 0.,
-                &[(
-                    (WillShow, Rect::default(), docked, 0.25),
-                    start(0.25, 0),
-                    320.,
-                )],
+                &[( (WillShow, Rect::default(), docked, 0.25), apply(320.), 320.)],
             ),
             (
                 "testEnsureBottomInsetIsZeroWhenKeyboardDismissed",
                 10.,
                 &[(
                     (WillHide, Rect::default(), Rect::default(), 0.25),
-                    start(0.25, 0),
+                    apply(0.),
                     0.,
                 )],
             ),
@@ -583,11 +363,7 @@ mod tests {
                 "testStopKeyBoardAnimationWhenReceivedWillHideNotificationAfterWillShowNotification",
                 0.,
                 &[
-                    (
-                        (WillShow, Rect::default(), docked, 0.25),
-                        start(0.25, 0),
-                        320.,
-                    ),
+                    ((WillShow, Rect::default(), docked, 0.25), apply(320.), 320.),
                     (
                         (WillHide, Rect::default(), docked, 0.),
                         KeyboardInsetAction::HideImmediately,
@@ -606,7 +382,7 @@ mod tests {
                             Rect::new(0., H - 250., W, 500.),
                             0.25,
                         ),
-                        start(0.25, 0),
+                        apply(250.),
                         250.,
                     ),
                     (
@@ -616,7 +392,7 @@ mod tests {
                             Rect::new(0., H - 500., W, 500.),
                             0.25,
                         ),
-                        KeyboardInsetAction::Compound,
+                        apply(500.),
                         500.,
                     ),
                     (
@@ -626,7 +402,7 @@ mod tests {
                             Rect::new(0., H - 250., W, 500.),
                             0.25,
                         ),
-                        start(0.25, 1),
+                        apply(250.),
                         250.,
                     ),
                     (
@@ -636,7 +412,7 @@ mod tests {
                             Rect::new(0., H, W, 500.),
                             0.25,
                         ),
-                        KeyboardInsetAction::Compound,
+                        apply(0.),
                         0.,
                     ),
                 ],
@@ -645,11 +421,7 @@ mod tests {
                 "GPUI: a repeated frame is unchanged; another app's keyboard is ignored",
                 0.,
                 &[
-                    (
-                        (WillShow, Rect::default(), docked, 0.25),
-                        start(0.25, 0),
-                        320.,
-                    ),
+                    ((WillShow, Rect::default(), docked, 0.25), apply(320.), 320.),
                     (
                         (WillChangeFrame, docked, docked, 0.25),
                         KeyboardInsetAction::Unchanged,
@@ -661,16 +433,15 @@ mod tests {
         for (name, initial, steps) in rows {
             let mut manager = KeyboardInsetManager {
                 target_view_inset_bottom: *initial,
-                ..Default::default()
             };
-            for (index, ((notification_name, begin, end, duration), action, target)) in
+            for (index, ((notification_name, _begin, end, duration), action, target)) in
                 steps.iter().enumerate()
             {
                 let notification = KeyboardNotification {
                     name: *notification_name,
-                    begin: *begin,
                     end: *end,
                     duration: *duration,
+                    curve: 0,
                     is_local: Some(true),
                 };
                 assert_eq!(
@@ -693,102 +464,5 @@ mod tests {
             other_app.handle_keyboard_notification(&notification, &FULL),
             KeyboardInsetAction::Ignore
         );
-    }
-
-    #[test]
-    fn keyboard_spring_rows() {
-        // The keyboard's spring (iOS's CASpringAnimation: mass 3, stiffness 1000, damping 500), as Flutter's
-        // keyboardSpringAnimation drives the inset. (row, frame time after the start, sample)
-        let keyboard = KeyboardSpring {
-            stiffness: 1000.,
-            damping: 500.,
-            mass: 3.,
-            initial_velocity: 0.,
-        };
-        let show = KeyboardNotification {
-            name: WillShow,
-            begin: Rect::new(0., H, W, 320.),
-            end: Rect::new(0., H - 320., W, 320.),
-            duration: 0.5,
-            is_local: Some(true),
-        };
-        let mut manager = KeyboardInsetManager::default();
-        assert_eq!(manager.sample(10.), InsetSample::Idle, "idle");
-        manager.handle_keyboard_notification(&show, &FULL);
-        assert_eq!(
-            manager.sample(10.),
-            InsetSample::PresentationLayer,
-            "no spring yet: the presentation layer"
-        );
-        manager.set_up_keyboard_spring_animation_if_needed(Some(keyboard), 0., 10.);
-        let spring = |manager: &KeyboardInsetManager, time| match manager.sample(time) {
-            InsetSample::Spring(value) => value,
-            other => panic!("not a spring sample: {other:?}"),
-        };
-        let rows = [
-            ("before start clamps to current inset", 9.5, 0.),
-            ("starts at the current inset", 10., 0.),
-            ("reaches the target by 0.6 s", 10.6, 320.),
-        ];
-        for (name, time, expected) in rows {
-            let value = spring(&manager, time);
-            assert!((value - expected).abs() < 1., "{name}: {value}");
-        }
-        let halfway = spring(&manager, 10.1);
-        assert!(0. < halfway && halfway < 320., "between: {halfway}");
-        // testKeyboardAnimationIsShowingAndCompounding: a same-direction change moves the spring's target.
-        let higher = KeyboardNotification {
-            name: WillChangeFrame,
-            begin: show.end,
-            end: Rect::new(0., H - 400., W, 400.),
-            ..show
-        };
-        assert_eq!(
-            manager.handle_keyboard_notification(&higher, &FULL),
-            KeyboardInsetAction::Compound
-        );
-        assert!((spring(&manager, 10.6) - 400.).abs() < 1., "compounded target");
-        manager.set_up_keyboard_spring_animation_if_needed(None, 0., 10.);
-        assert_eq!(
-            manager.sample(10.6),
-            InsetSample::PresentationLayer,
-            "not a spring"
-        );
-    }
-
-    #[test]
-    fn finish_only_the_running_animation() {
-        // Flutter's completion block acts only while its vsync client is still the current one.
-        let mut manager = KeyboardInsetManager::default();
-        let show = KeyboardNotification {
-            name: WillShow,
-            begin: Rect::new(0., H, W, 320.),
-            end: Rect::new(0., H - 320., W, 320.),
-            duration: 0.25,
-            is_local: Some(true),
-        };
-        assert_eq!(
-            manager.handle_keyboard_notification(&show, &FULL),
-            KeyboardInsetAction::Start {
-                duration: 0.25,
-                generation: 0
-            }
-        );
-        let hide = KeyboardNotification {
-            begin: show.end,
-            end: show.begin,
-            ..show
-        };
-        assert_eq!(
-            manager.handle_keyboard_notification(&hide, &FULL),
-            KeyboardInsetAction::Start {
-                duration: 0.25,
-                generation: 1
-            }
-        );
-        assert!(!manager.finish(0), "the replaced show's completion");
-        assert!(manager.finish(1), "the hide's completion");
-        assert_eq!(manager.animation, KeyboardAnimation::Idle);
-        assert!(!manager.finish(1), "a second completion");
     }
 }

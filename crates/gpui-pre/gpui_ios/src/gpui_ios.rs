@@ -13,9 +13,10 @@ mod edit_menu;
 
 #[cfg(target_os = "ios")]
 pub use ios::{
-    IosPlatform, NativeNavigationContent, NativeRouteCallback, SystemInteractionCallback,
-    compact_presenter, current_platform, is_native_back_available, restore_regular_navigation,
-    set_route_callback, sync_compact_navigation, verify_system_bridge,
+    AccessoryCallback, AccessoryItem, IosPlatform, NativeNavigationContent, NativeRouteCallback,
+    SystemInteractionCallback, compact_presenter, current_platform, is_native_back_available,
+    restore_regular_navigation, set_accessory_callback, set_route_callback, sync_compact_navigation,
+    sync_keyboard_accessory, verify_system_bridge,
 };
 
 /// The foreground color used by the iOS status bar.

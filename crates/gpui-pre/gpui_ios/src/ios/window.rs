@@ -16,8 +16,8 @@ use accesskit_ios::SubclassingAdapter;
 use super::events::*;
 use super::keyboard::{KeyResponder, Press, PressPhase, Primary};
 use super::keyboard_inset::{
-    InsetSample, KeyboardInsetAction, KeyboardInsetManager, KeyboardNotification, KeyboardSpring,
-    NotificationName, Rect, ViewGeometry,
+    KeyboardInsetAction, KeyboardInsetManager, KeyboardNotification, NotificationName, Rect,
+    ViewGeometry,
 };
 use super::text_input::TextInputView;
 use super::{CallbackSlot, IosDisplay, platform::IosPlatformState};
@@ -44,13 +44,14 @@ use objc2_foundation::{
     NSArray, NSNotification, NSNotificationCenter, NSNumber, NSObjectProtocol, NSSet, NSString,
     NSValue,
 };
-use objc2_quartz_core::{CACurrentMediaTime, CAMetalLayer, CASpringAnimation};
+use objc2_quartz_core::{CACurrentMediaTime, CAMetalLayer};
 use objc2_ui_kit::{
-    NSValueUIGeometryExtensions, UIKeyboardAnimationDurationUserInfoKey,
-    UIKeyboardFrameBeginUserInfoKey, UIKeyboardFrameEndUserInfoKey, UIKeyboardIsLocalUserInfoKey,
+    NSValueUIGeometryExtensions, UIKeyboardAnimationCurveUserInfoKey,
+    UIKeyboardAnimationDurationUserInfoKey, UIKeyboardFrameEndUserInfoKey,
+    UIKeyboardIsLocalUserInfoKey,
     UIKeyboardWillChangeFrameNotification, UIKeyboardWillHideNotification,
     UIKeyboardWillShowNotification, UIStatusBarStyle, UIUserInterfaceIdiom,
-    UIUserInterfaceSizeClass,
+    UIUserInterfaceSizeClass, UIResponder,
 };
 use objc2_ui_kit::{
     UICornerConfiguration, UICornerRadius, UIEvent, UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress,
@@ -97,10 +98,50 @@ impl DeactivationHandler for A11yDeactivationHandler {
     }
 }
 
+/// 把 `UIViewAnimationCurve`（0=EaseInOut / 1=EaseIn / 2=EaseOut / 3=Linear）
+/// 换算成同名三次贝塞尔在进度 t 处的纵值，与系统键盘动画使用同一组控制点。
+fn keyboard_curve_eased(curve: i64, t: f64) -> f64 {
+    let t = t.clamp(0., 1.);
+    if curve == 3 {
+        return t;
+    }
+    let (x1, y1, x2, y2) = match curve {
+        1 => (0.42, 0.0, 1.0, 1.0),
+        2 => (0.0, 0.0, 0.58, 1.0),
+        _ => (0.42, 0.0, 0.58, 1.0),
+    };
+    let bezier = |u: f64, a: f64, b: f64| {
+        let v = 1. - u;
+        3. * v * v * u * a + 3. * v * u * u * b + u * u * u
+    };
+    // 二分求 x(u)=t 的参数 u，再取同一参数的纵值。
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    for _ in 0..24 {
+        let mid = (lo + hi) / 2.;
+        if bezier(mid, x1, x2) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bezier((lo + hi) / 2., y1, y2)
+}
+
 #[derive(Clone, Copy)]
 struct KeyboardDismissTouch {
     id: TouchId,
     start_position: Point<Pixels>,
+}
+
+/// 一次键盘 inset 同步的进度参数：起止值与起止时刻由当前动画状态持有，
+/// 每帧进度由 UIKit 通知给出的 duration 与 curve 决定，不再采样弹簧或表现层。
+#[derive(Clone, Copy)]
+struct KeyboardInsetAnimation {
+    from: f32,
+    to: f32,
+    start: f64,
+    duration: f64,
+    curve: i64,
 }
 
 /// Global storage for the current status bar style.
@@ -424,11 +465,9 @@ pub(crate) struct IosWindowState {
     keyboard_dismiss_touch: Cell<Option<KeyboardDismissTouch>>,
     /// The keyboard's bottom inset GPUI was last told, in points: the keyboard animation's current value.
     keyboard_height: Cell<f32>,
-    /// The inset's target and animation (keyboard_inset.rs).
+    /// The inset's target (keyboard_inset.rs); 动画曲线与时长从 UIKit 通知原样取用，不在此逐帧采样。
     keyboard_inset: RefCell<KeyboardInsetManager>,
-    /// Flutter's `keyboardAnimationView`: a hidden view whose `y` UIKit animates with the keyboard's duration and
-    /// curve; its spring (or, without one, its presentation layer) gives each frame's inset.
-    keyboard_animation_view: Retained<UIView>,
+    keyboard_animation: Cell<Option<KeyboardInsetAnimation>>,
     /// Current mouse position (from touch)
     mouse_position: Cell<Point<Pixels>>,
     /// Current modifiers
@@ -567,9 +606,13 @@ impl IosWindow {
         text_interaction.setDelegate(Some(ProtocolObject::from_ref(&*view)));
         view.addInteraction(ProtocolObject::from_ref(&*text_interaction));
 
-        let keyboard_animation_view = UIView::new(main_thread);
-        keyboard_animation_view.setHidden(true);
-        view.addSubview(&keyboard_animation_view);
+        // 键盘工具栏挂在文本输入视图的 inputAccessoryView 上（keyboard_accessory.rs）：
+        // 响应者由本窗口的文本输入视图充当，窗口创建后登记到工具栏宿主。
+        // SAFETY: TextInputView 的超类是 UIView，向上转 UIResponder 不改变对象身份。
+        let accessory_responder: Retained<UIResponder> = unsafe {
+            Retained::cast_unchecked(Retained::<AnyObject>::from(text_input_view.clone()))
+        };
+        super::keyboard_accessory::register_responder(accessory_responder);
 
         let state = IosWindowState {
             platform: Rc::downgrade(platform),
@@ -602,7 +645,7 @@ impl IosWindow {
             keyboard_dismiss_touch: Cell::new(None),
             keyboard_height: Cell::new(0.),
             keyboard_inset: RefCell::default(),
-            keyboard_animation_view,
+            keyboard_animation: Cell::new(None),
             mouse_position: Cell::new(Point::default()),
             modifiers: Cell::new(Modifiers::default()),
             key_responder: RefCell::default(),
@@ -670,13 +713,10 @@ impl IosWindowState {
         self.keyboard_observers.borrow_mut().extend(observers);
     }
 
-    // Ported from flutter/flutter engine/src/flutter/shell/platform/darwin/ios/framework/Source/
-    // KeyboardInsetManager.swift (`handleKeyboardNotification(_:)`, `startKeyBoardAnimation(_:)`,
-    // `handleKeyboardAnimationCallback(withTargetTime:)`) and FlutterViewController.mm (`keyboardWillShowNotification:`,
-    // `keyboardWillChangeFrame:`, `keyboardWillBeHidden:`, `isPadInSlideOverOrStageManagerMode`,
-    // `convertViewRectToScreen:`) @ 3.50.1 (ae9b586f34a8443573f82ef57c3bf914a908cbf7). Copyright 2014 The Flutter
-    // Authors. BSD-3-Clause, see third_party/flutter/LICENSE.
-    /// Turns a keyboard notification into the inset's target and starts the animation toward it.
+    // 键盘方向与 inset 目标仍按 Flutter 的分类（停靠才避让，浮动/拆分不避让）：只取目标值，
+    // 动画时长与曲线从这条 UIKit 通知原样取用（duration/curve），不再另起隐藏视图或弹簧采样；
+    // 实际写入进度由 step_keyboard_inset_animation 按这组系统参数推进。
+    /// Turns a keyboard notification into the inset target and syncs it with UIKit's animation.
     fn handle_keyboard_notification(&self, name: NotificationName, notification: &NSNotification) {
         let user_info = notification.userInfo();
         let value = |key: &NSString| user_info.as_ref().and_then(|info| info.objectForKey(key));
@@ -694,10 +734,11 @@ impl IosWindowState {
         let notification = unsafe {
             KeyboardNotification {
                 name,
-                begin: rect(UIKeyboardFrameBeginUserInfoKey),
                 end: rect(UIKeyboardFrameEndUserInfoKey),
                 duration: number(UIKeyboardAnimationDurationUserInfoKey)
                     .map_or(0., |duration| duration.doubleValue()),
+                curve: number(UIKeyboardAnimationCurveUserInfoKey)
+                    .map_or(0, |curve| curve.integerValue() as i64),
                 is_local: number(UIKeyboardIsLocalUserInfoKey).map(|local| local.boolValue()),
             }
         };
@@ -706,17 +747,16 @@ impl IosWindowState {
             .borrow_mut()
             .handle_keyboard_notification(&notification, &self.keyboard_geometry());
         match action {
-            KeyboardInsetAction::Ignore
-            | KeyboardInsetAction::Unchanged
-            | KeyboardInsetAction::Compound => {}
+            KeyboardInsetAction::Ignore | KeyboardInsetAction::Unchanged => {}
             KeyboardInsetAction::HideImmediately => {
-                self.keyboard_animation_view.layer().removeAllAnimations();
+                self.keyboard_animation.set(None);
                 self.set_keyboard_height(0.);
             }
-            KeyboardInsetAction::Start {
+            KeyboardInsetAction::Apply {
+                inset,
                 duration,
-                generation,
-            } => self.start_keyboard_animation(duration, generation),
+                curve,
+            } => self.apply_keyboard_inset(inset, duration, curve),
         }
     }
 
@@ -742,77 +782,47 @@ impl IosWindowState {
         }
     }
 
-    /// Flutter's `startKeyBoardAnimation(_:)`: UIKit animates the hidden view's `y` from the current inset to the
-    /// target with the keyboard's duration (and, inside the notification, its curve); its `CASpringAnimation`, if
-    /// it is one, becomes the spring `step_keyboard_animation` samples each frame. The completion of the animation
-    /// still running sets the target.
-    fn start_keyboard_animation(&self, duration: f64, generation: u64) {
-        let view = &self.keyboard_animation_view;
-        view.layer().removeAllAnimations();
-        let frame_at = |inset: f64| CGRect::new(CGPoint::new(0., inset), CGSize::ZERO);
-        let original_view_inset_bottom = self.keyboard_height.get() as f64;
-        view.setFrame(frame_at(original_view_inset_bottom));
-        // Core Animation's clock, the one the display link's target times are on.
-        let start_time = CACurrentMediaTime();
-        let target = self.keyboard_inset.borrow().target_view_inset_bottom;
-        let animations = block2::RcBlock::new({
-            let view = view.clone();
-            move || {
-                view.setFrame(frame_at(target));
-                view.layoutIfNeeded();
-            }
-        });
-        let window = self.view.ivars().0.borrow().clone();
-        let completion = block2::RcBlock::new(move |_finished: objc2::runtime::Bool| {
-            let Some(window) = window.upgrade() else {
-                return;
-            };
-            if window.keyboard_inset.borrow_mut().finish(generation) {
-                let target = window.keyboard_inset.borrow().target_view_inset_bottom;
-                window.set_keyboard_height(target as f32);
-            }
-        });
-        UIView::animateWithDuration_animations_completion(
+    /// 用 UIKit 通知给的 duration 与 curve 把当前 inset 同步到目标值。
+    ///
+    /// 进度只在这里登记起止值与时刻，实际值由 display link 的每帧回调按同一组
+    /// 系统参数插值写入（见 step_keyboard_inset_animation）：跟随系统键盘时长与曲线，
+    /// 但不自绘隐藏视图、不采弹簧曲线，也不读取表现层。中途改向时从当前已写入的
+    /// inset 继续（BeginFromCurrentState 语义），不会跳回起点。
+    fn apply_keyboard_inset(&self, target: f64, duration: f64, curve: i64) {
+        let to = target as f32;
+        if duration <= 0. {
+            self.keyboard_animation.set(None);
+            self.set_keyboard_height(to);
+            return;
+        }
+        let start = CACurrentMediaTime();
+        self.keyboard_animation.set(Some(KeyboardInsetAnimation {
+            from: self.keyboard_height.get(),
+            to,
+            start,
             duration,
-            &animations,
-            Some(&completion),
-            view.mtm(),
-        );
-        // The animation UIKit added for the new frame inside the notification: the keyboard's own curve.
-        // SAFETY: reading the layer's animation for a key on the main thread.
-        let animation = unsafe { view.layer().animationForKey(&NSString::from_str("position")) };
-        let keyboard_spring = animation
-            .and_then(|animation| animation.downcast::<CASpringAnimation>().ok())
-            .map(|spring| KeyboardSpring {
-                stiffness: spring.stiffness(),
-                damping: spring.damping(),
-                mass: spring.mass(),
-                initial_velocity: spring.initialVelocity(),
-            });
-        self.keyboard_inset
-            .borrow_mut()
-            .set_up_keyboard_spring_animation_if_needed(
-                keyboard_spring,
-                original_view_inset_bottom,
-                start_time,
-            );
+            curve,
+        }));
+        self.step_keyboard_inset_animation(start);
     }
 
-    /// Flutter's `handleKeyboardAnimationCallback(withTargetTime:)`: while the animation runs, the inset is the
-    /// keyboard's spring at the frame's vsync target time, or without a spring the hidden view's presented `y`.
-    fn step_keyboard_animation(&self, target_time: f64) {
-        let sample = self.keyboard_inset.borrow().sample(target_time);
-        match sample {
-            InsetSample::Idle => {}
-            InsetSample::Spring(inset) => self.set_keyboard_height(inset as f32),
-            InsetSample::PresentationLayer => {
-                // SAFETY: reading the presentation copy of a layer on the main thread.
-                if let Some(presented) =
-                    unsafe { self.keyboard_animation_view.layer().presentationLayer() }
-                {
-                    self.set_keyboard_height(presented.frame().origin.y as f32);
-                }
-            }
+    /// 按系统 duration 与 curve 把运行中的 inset 插值推进一帧；无动画时不写熄。
+    fn step_keyboard_inset_animation(&self, target_time: f64) {
+        let Some(animation) = self.keyboard_animation.get() else {
+            return;
+        };
+        if animation.duration <= 0. {
+            self.keyboard_animation.set(None);
+            self.set_keyboard_height(animation.to);
+            return;
+        }
+        let progress = ((target_time - animation.start) / animation.duration).clamp(0., 1.);
+        let eased = keyboard_curve_eased(animation.curve, progress);
+        let height = animation.from + (animation.to - animation.from) * eased as f32;
+        self.set_keyboard_height(height);
+        if progress >= 1. {
+            self.keyboard_animation.set(None);
+            self.set_keyboard_height(animation.to);
         }
     }
 
@@ -993,7 +1003,7 @@ impl IosWindowState {
 
     /// One display-link frame; `target_time` is its vsync target (`CADisplayLink.targetTimestamp`).
     pub(super) fn request_frame(&self, target_time: f64) {
-        self.step_keyboard_animation(target_time);
+        self.step_keyboard_inset_animation(target_time);
         self.request_frame_callback.with(|callback| {
             let force_render = self.force_next_frame.replace(false);
             callback(RequestFrameOptions {

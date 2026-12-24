@@ -5,11 +5,9 @@
 
 use std::sync::Arc;
 
-use gpui::{AnyElement, AppContext, ClickEvent, Context, Entity, SharedString, px, rgb};
+use gpui::{AppContext, Entity};
 use oxideterm_connections::ConnectionStore;
-use oxideterm_gpui_terminal::{
-    TerminalPane, TerminalToolbarActionSpec, TerminalUiPreferences, TerminalUiTheme,
-};
+use oxideterm_gpui_terminal::{TerminalPane, TerminalUiPreferences, TerminalUiTheme};
 use oxideterm_i18n::I18n;
 use oxideterm_session_adapter::{
     managed_key_resolver_from_store, ssh_config_from_saved_connection,
@@ -18,8 +16,6 @@ use oxideterm_settings::PersistedSettings;
 use oxideterm_ssh::{ConnectionConsumer, SshConnectionRegistry};
 use oxideterm_terminal::SshSessionConfig;
 use oxideterm_theme::ThemeTokens;
-
-use crate::navigation::MIN_TOUCH_TARGET;
 
 /// 工具栏按钮对应的原始控制序列；直接送进 PTY，不经过键盘事件层。
 const CONTROL_SEQUENCES: [(&str, &[u8]); 7] = [
@@ -127,156 +123,64 @@ fn terminal_preferences(tokens: ThemeTokens) -> TerminalUiPreferences {
     preferences
 }
 
-/// 触屏控制栏：按钮的文案与动作规格都来自通用终端组件，命中区不小于 44pt。
-pub fn touch_toolbar(
-    i18n: &I18n,
-    tokens: ThemeTokens,
-    settings: &PersistedSettings,
-    cx: &mut Context<crate::root::RootView>,
-) -> AnyElement {
-    use gpui::{ElementId, IntoElement, div, prelude::*};
-    use oxideterm_gpui_ui::button::{ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, ToolbarButtonOptions, toolbar_button};
+/// 附件工具栏中的一个按钮规格；文案已完成国际化，动作只以预定义 id 回传。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TouchToolbarItem {
+    pub id: String,
+    pub label: String,
+}
 
-    let mut row = div()
-        .id("mobile-terminal-touch-toolbar")
-        .flex_none()
-        .w_full()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap(px(8.0))
-        .pt(px(8.0))
-        .pb(px(8.0))
-        .bg(rgb(tokens.ui.bg_panel))
-        .border_t_1()
-        .border_color(rgb(tokens.ui.divider));
-    for (id, sequence) in CONTROL_SEQUENCES {
-        let spec = TerminalToolbarActionSpec {
-            id: (*id).into(),
+/// 控制序列按钮对应的原始字节；直接送进 PTY，不经过键盘事件层。
+pub fn touch_toolbar_sequence(id: &str) -> Option<&'static [u8]> {
+    CONTROL_SEQUENCES
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, bytes)| *bytes)
+}
+
+/// 触屏工具栏的按钮序列：控制序列、分屏、SFTP、转发与快捷命令入口，文案键不变。
+/// 工具栏本身由系统 input accessory 承载（见 gpui_ios 的 keyboard_accessory），
+/// 这里只给出按钮规格，不再绘制 GPUI 工具栏。
+pub fn touch_toolbar_items(
+    i18n: &I18n,
+    settings: &PersistedSettings,
+) -> Vec<TouchToolbarItem> {
+    let mut items = CONTROL_SEQUENCES
+        .iter()
+        .map(|(id, _)| TouchToolbarItem {
+            id: (*id).to_owned(),
             label: i18n.t(&format!("terminal.touch_toolbar.{id}")),
-            enabled: true,
-            active: false,
-            disabled_hint: None,
-        };
-        let options = ToolbarButtonOptions {
-            button: ButtonOptions {
-                variant: ButtonVariant::Outline,
-                size: ButtonSize::Default,
-                radius: ButtonRadius::Md,
-                disabled: !spec.enabled,
-            },
-            has_background: true,
-            height: Some(MIN_TOUCH_TARGET),
-            min_width: Some(MIN_TOUCH_TARGET),
-            ..Default::default()
-        };
-        // 工具栏只发送预定义序列，不暴露指针或文本输入语义。
-        row = row.child(
-            toolbar_button(&tokens, spec.label, None, options)
-                .id(ElementId::Name(spec.id))
-                .on_click(cx.listener(move |root, _event, _window, cx| {
-                    if let Some(pane) = root.active_session() {
-                        pane.update(cx, |pane, cx| {
-                            pane.send_command_sender_raw_bytes(sequence, cx);
-                        });
-                    }
-                })),
-        );
-    }
+        })
+        .collect::<Vec<_>>();
     // 分屏入口放在触屏工具栏：iPad 上没有硬件键盘，面板之外也需要一键分屏。
-    for (id, label_key, direction) in [
+    for (id, label_key) in [
         (
             "mobile-terminal-split-horizontal",
             "menu.terminal.split_horizontal",
-            oxideterm_workspace::SplitDirection::Horizontal,
         ),
         (
             "mobile-terminal-split-vertical",
             "menu.terminal.split_vertical",
-            oxideterm_workspace::SplitDirection::Vertical,
         ),
     ] {
-        let label = i18n.t(label_key);
-        row = row.child(
-            toolbar_button(
-                &tokens,
-                label.clone(),
-                None,
-                ToolbarButtonOptions {
-                    button: ButtonOptions {
-                        variant: ButtonVariant::Secondary,
-                        size: ButtonSize::Default,
-                        radius: ButtonRadius::Md,
-                        disabled: false,
-                    },
-                    has_background: true,
-                    height: Some(MIN_TOUCH_TARGET),
-                    min_width: Some(MIN_TOUCH_TARGET),
-                    ..Default::default()
-                },
-            )
-            .id(id)
-            .aria_label(SharedString::from(label))
-            .on_click(cx.listener(move |root, _: &ClickEvent, window, cx| {
-                root.split_active_pane(direction, window, cx);
-            })),
-        );
+        items.push(TouchToolbarItem {
+            id: id.to_owned(),
+            label: i18n.t(label_key),
+        });
     }
-    let files_label = i18n.t("sidebar.panels.sftp");
-    row = row.child(
-        toolbar_button(
-            &tokens,
-            files_label.clone(),
-            None,
-            ToolbarButtonOptions {
-                button: ButtonOptions {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Default,
-                    radius: ButtonRadius::Md,
-                    disabled: false,
-                },
-                has_background: true,
-                height: Some(MIN_TOUCH_TARGET),
-                min_width: Some(MIN_TOUCH_TARGET),
-                ..Default::default()
-            },
-        )
-        .id("mobile-terminal-sftp-entry")
-        .aria_label(SharedString::from(files_label))
-        .on_click(cx.listener(|root, _: &ClickEvent, _, cx| {
-            root.open_sftp(cx);
-        })),
-    );
-    let forwards_label = i18n.t("sidebar.panels.forwards");
-    row = row.child(
-        toolbar_button(
-            &tokens,
-            forwards_label.clone(),
-            None,
-            ToolbarButtonOptions {
-                button: ButtonOptions {
-                    variant: ButtonVariant::Secondary,
-                    size: ButtonSize::Default,
-                    radius: ButtonRadius::Md,
-                    disabled: false,
-                },
-                has_background: true,
-                height: Some(MIN_TOUCH_TARGET),
-                min_width: Some(MIN_TOUCH_TARGET),
-                ..Default::default()
-            },
-        )
-        .id("mobile-terminal-forwards-entry")
-        .aria_label(SharedString::from(forwards_label))
-        .on_click(cx.listener(|root, _: &ClickEvent, _, cx| {
-            root.open_forwards(cx);
-        })),
-    );
+    items.push(TouchToolbarItem {
+        id: "mobile-terminal-sftp-entry".to_owned(),
+        label: i18n.t("sidebar.panels.sftp"),
+    });
+    items.push(TouchToolbarItem {
+        id: "mobile-terminal-forwards-entry".to_owned(),
+        label: i18n.t("sidebar.panels.forwards"),
+    });
     if settings.terminal.command_bar.quick_commands_enabled {
-        row = row.child(crate::quick_commands::quick_commands_entry(
-            i18n, tokens, cx,
-        ));
+        items.push(TouchToolbarItem {
+            id: "mobile-terminal-quick-commands-entry".to_owned(),
+            label: i18n.t("terminal.quick_commands.title"),
+        });
     }
-    row.into_any_element()
+    items
 }

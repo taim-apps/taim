@@ -53,7 +53,7 @@ use crate::{
         MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, NativeBridgeEvent,
         NativeContentAdapter, NativeNavigationBridge, NativeRoute,
     },
-    session::{MobileSession, touch_toolbar},
+    session::{MobileSession, touch_toolbar_items, touch_toolbar_sequence},
 };
 
 /// 常规布局的左栏宽度：移动端没有持久化的侧栏宽度，取足以放下连接树与设置列表的中间值。
@@ -357,6 +357,25 @@ impl RootView {
             });
         }));
         native_navigation.install();
+
+        // 终端工具栏由系统 input accessory 承载：按钮回传预定义动作 id，
+        // 经与原生导航回传相同的弱实体异步入口回到根视图分发。
+        #[cfg(target_os = "ios")]
+        {
+            let accessory_owner = cx.weak_entity();
+            let accessory_cx = RefCell::new(cx.to_async());
+            let handler: Rc<gpui_ios::AccessoryCallback> = Rc::new(move |callback| {
+                let gpui_ios::SystemInteractionCallback::OptionSelected { value, .. } = callback
+                else {
+                    return;
+                };
+                let mut accessory_cx = accessory_cx.borrow_mut();
+                let _ = accessory_owner.update_in(&mut *accessory_cx, |root, window, cx| {
+                    root.handle_accessory_action(&value, window, cx);
+                });
+            });
+            gpui_ios::set_accessory_callback(Some(handler));
+        }
 
         Self {
             shell: MobileShellState::new(),
@@ -997,6 +1016,66 @@ impl RootView {
         }
     }
 
+    /// 把当前工具栏按钮同步到系统 input accessory；非会话页不呈现附件。
+    ///
+    /// Compact 与 Regular 共用同一入口，布局切换不改变按钮集合；文案与规格
+    /// 仍来自 session 模块，这里只做系统承载同步。
+    fn sync_keyboard_accessory(&self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let items = if matches!(
+                self.shell.navigation().top(),
+                MobileRoute::Session { .. }
+            ) {
+                let settings = self.settings.read(cx).settings(cx).clone();
+                touch_toolbar_items(&self.i18n, &settings)
+                    .into_iter()
+                    .map(|item| gpui_ios::AccessoryItem {
+                        id: item.id,
+                        label: item.label,
+                    })
+                    .collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            gpui_ios::sync_keyboard_accessory(&items);
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = cx;
+        }
+    }
+
+    /// 系统附件按钮的唯一分发入口：动作与原 GPUI 工具栏逐项对应，
+    /// 控制序列只由预定义 id 映射，不接受任意文本输入。
+    fn handle_accessory_action(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(sequence) = touch_toolbar_sequence(id) {
+            if let Some(pane) = self.active_session().cloned() {
+                pane.update(cx, |pane, cx| {
+                    pane.send_command_sender_raw_bytes(sequence, cx);
+                });
+            }
+            return;
+        }
+        match id {
+            "mobile-terminal-split-horizontal" => {
+                self.split_active_pane(SplitDirection::Horizontal, window, cx)
+            }
+            "mobile-terminal-split-vertical" => {
+                self.split_active_pane(SplitDirection::Vertical, window, cx)
+            }
+            "mobile-terminal-sftp-entry" => self.open_sftp(cx),
+            "mobile-terminal-forwards-entry" => self.open_forwards(cx),
+            "mobile-terminal-quick-commands-entry" => self.open_quick_commands(window, cx),
+            _ => {}
+        }
+    }
+
     /// 原生导航栏右侧按钮只转给既有命令面板入口，不另建交互层。
     fn toggle_command_palette_from_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_command_palette(window, cx);
@@ -1503,7 +1582,7 @@ impl RootView {
         // 紧凑布局的原生导航栏与底部 Tab 由 UIKit 绘制；GPUI 只渲染内容区与叠加面板，
         // 因此这里不再自绘顶部返回按钮，也不再挂 GPUI 返回手势监听。
         let insets = window.insets();
-        // 键盘高度由底部 Tab 栏让出，底部栏本身连同工具栏高于键盘。
+        // 键盘（含系统附件）高度由底部 Tab 栏让出，工具栏不再在内容区另占一段高度。
         let safe_bottom = f32::from(insets.safe_area.bottom);
         let ime_bottom = f32::from(insets.ime.bottom);
         let page = div()
@@ -1525,16 +1604,8 @@ impl RootView {
                 let route = self.shell.navigation().top().clone();
                 self.page(&route, window, cx)
             });
-        let in_session = matches!(
-            self.shell.navigation().top(),
-            MobileRoute::Session { .. }
-        );
-        let page = if in_session {
-            let settings = self.settings.read(cx).settings(cx).clone();
-            page.child(touch_toolbar(&self.i18n, self.tokens, &settings, cx))
-        } else {
-            page
-        };
+        // 触屏工具栏已改为系统 input accessory：随键盘升起，不再占 GPUI 内容区，
+        // 底部仍按安全区加键盘高度让位，不对工具栏重复让位。
         div()
             .size_full()
             .relative()
@@ -1613,17 +1684,9 @@ impl RootView {
                 .size_full()
                 .flex()
                 .flex_col()
+                // 触屏工具栏同样走系统 input accessory（见 sync_keyboard_accessory），
+                // 这里不再绘制 GPUI 工具栏，底部由根插槽的安全区/键盘让位处理。
                 .child(self.page_for_kind(&self.active_kind(), window, cx))
-                .when(
-                    matches!(
-                        self.shell.navigation().top(),
-                        MobileRoute::Session { .. }
-                    ),
-                    |center| {
-                        let settings = self.settings.read(cx).settings(cx).clone();
-                        center.child(touch_toolbar(&self.i18n, self.tokens, &settings, cx))
-                    },
-                )
                 .into_any_element(),
             right_panel: RailElements::default(),
             right_rail: None,
@@ -1981,6 +2044,7 @@ impl Render for RootView {
         #[cfg(target_os = "ios")]
         self.sync_native_navigation();
         // 系统外观可能在两次设置事件之间变化，渲染时补一次同步。
+        self.sync_keyboard_accessory(cx);
         let dark = is_dark(window.appearance());
         if dark != self.dark {
             self.sync_environment(dark, cx);

@@ -6,7 +6,7 @@
 use std::{collections::BTreeMap, rc::Rc};
 
 use gpui::{
-    AnyElement, Context, Entity, FocusHandle, Render, SharedString, Window, div, prelude::*, rgb,
+    Context, Entity, FocusHandle, Render, SharedString, Window, div, prelude::*, rgb,
 };
 use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_quick_commands::{
@@ -331,42 +331,4 @@ impl Render for MobileQuickCommandsPage {
             .child(self.views.manager.clone())
             .into_any_element()
     }
-}
-
-/// 终端工具栏上的快捷命令入口：按钮规格与其它工具栏按钮一致，命中区不小于 44pt。
-pub fn quick_commands_entry(
-    i18n: &I18n,
-    tokens: ThemeTokens,
-    cx: &mut Context<crate::root::RootView>,
-) -> AnyElement {
-    use gpui::{ClickEvent, ElementId};
-    use oxideterm_gpui_ui::button::{
-        ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, ToolbarButtonOptions,
-        toolbar_button,
-    };
-
-    let label = i18n.t("terminal.quick_commands.title");
-    toolbar_button(
-        &tokens,
-        label.clone(),
-        None,
-        ToolbarButtonOptions {
-            button: ButtonOptions {
-                variant: ButtonVariant::Secondary,
-                size: ButtonSize::Default,
-                radius: ButtonRadius::Md,
-                disabled: false,
-            },
-            has_background: true,
-            height: Some(crate::navigation::MIN_TOUCH_TARGET),
-            min_width: Some(crate::navigation::MIN_TOUCH_TARGET),
-            ..Default::default()
-        },
-    )
-    .id(ElementId::Name("mobile-terminal-quick-commands-entry".into()))
-    .aria_label(SharedString::from(label))
-    .on_click(cx.listener(|root, _: &ClickEvent, window, cx| {
-        root.open_quick_commands(window, cx);
-    }))
-    .into_any_element()
 }
