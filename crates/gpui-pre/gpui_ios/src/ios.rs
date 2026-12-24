@@ -10,6 +10,7 @@ mod events;
 mod keyboard;
 mod keyboard_inset;
 mod platform;
+mod presentation;
 mod spring_animation;
 mod text_input;
 mod window;
@@ -56,6 +57,7 @@ impl<T> CallbackSlot<T> {
 
 pub(crate) use display::*;
 pub use platform::*;
+pub use presentation::{SystemInteractionCallback, verify_system_bridge};
 pub use window::set_status_bar_style;
 pub(crate) use window::*;
 

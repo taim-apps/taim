@@ -13,6 +13,7 @@
 
 use super::{CallbackSlot, application::IosApplicationState};
 use super::{IosDisplay, IosWindow};
+use crate::ios::presentation::PresentationGuard;
 use anyhow::anyhow;
 use block2::RcBlock;
 use futures::{
@@ -51,6 +52,8 @@ use std::{
 thread_local! {
     // 菜单关闭前必须有人强持有控制器，否则 UIKit 回调会落到已释放对象。
     static COMPANION: RefCell<Option<OpenController>> = const { RefCell::new(None) };
+    // 系统界面呈现期间由这里强持有控制器与一次性回调，防止重复呈现和悬挂回调。
+    static ACTIVE_PRESENTATION: RefCell<Option<Rc<PresentationGuard>>> = const { RefCell::new(None) };
 }
 
 struct OpenController {
@@ -58,6 +61,36 @@ struct OpenController {
 }
 
 pub struct IosPlatform(Rc<IosPlatformState>);
+
+/// 呈现保活槽只在主线程访问；通过 `Rc::ptr_eq` 确保只回收本次呈现。
+pub(crate) fn is_presentation_idle() -> bool {
+    ACTIVE_PRESENTATION.with_borrow(|active| active.is_none())
+}
+
+pub(crate) fn set_active_presentation(guard: Option<Rc<PresentationGuard>>) {
+    ACTIVE_PRESENTATION.with_borrow_mut(|active| *active = guard);
+}
+
+pub(crate) fn active_controller(guard: &Rc<PresentationGuard>) -> Option<Retained<UIViewController>> {
+    ACTIVE_PRESENTATION.with_borrow(|active| {
+        active
+            .as_ref()
+            .is_some_and(|current| Rc::ptr_eq(current, guard))
+            .then(|| guard.controller())
+            .flatten()
+    })
+}
+
+pub(crate) fn clear_active_presentation(guard: &Rc<PresentationGuard>) {
+    ACTIVE_PRESENTATION.with_borrow_mut(|active| {
+        if active
+            .as_ref()
+            .is_some_and(|current| Rc::ptr_eq(current, guard))
+        {
+            *active = None;
+        }
+    });
+}
 
 pub(crate) struct IosPlatformState {
     pub(super) application: IosApplicationState,
@@ -183,14 +216,7 @@ impl IosPlatform {
         &self,
         present: impl FnOnce(Option<Retained<UIViewController>>) + 'static,
     ) {
-        self.0
-            .foreground_executor
-            .spawn(async move {
-                let presenter = super::application::current_platform()
-                    .and_then(|state| IosPlatform(state).presented_view_controller());
-                present(presenter);
-            })
-            .detach();
+        self::spawn_on_main_thread(present);
     }
 
     fn open_url_with_system(url: &NSURL) {
@@ -201,6 +227,20 @@ impl IosPlatform {
             app.openURL_options_completionHandler(url, &NSDictionary::new(), None);
         }
     }
+}
+
+pub(crate) fn spawn_on_main_thread(
+    present: impl FnOnce(Option<Retained<UIViewController>>) + 'static,
+) {
+    let state = super::application::current_platform()
+        .expect("iOS platform must be initialized before presenting");
+    let foreground_executor = state.foreground_executor.clone();
+    foreground_executor
+        .spawn(async move {
+            let presenter = IosPlatform(state).presented_view_controller();
+            present(presenter);
+        })
+        .detach();
 }
 
 /// A simple iOS keyboard layout.
