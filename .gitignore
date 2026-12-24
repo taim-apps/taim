@@ -56,3 +56,5 @@ docs/development/kitty-graphics-compatibility.md
 # Local agent skills
 /.agents/skills/impeccable/
 /skills-lock.json
+# SwiftPM 在 fork 的包目录内生成的调试索引缓存
+crates/storekit-rs/swift-bridge/.build/

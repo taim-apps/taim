@@ -132,6 +132,7 @@ default-members = ["crates/oxideterm-gpui-app"]
 resolver = "2"
 
 [patch.crates-io]
+storekit-rs = { path = "crates/storekit-rs" }
 xim-ctext = { path = "crates/gpui-pre/xim-ctext" }
 zed-xim = { path = "crates/gpui-pre/zed-xim" }
 alacritty_terminal = { path = "crates/alacritty-terminal" }

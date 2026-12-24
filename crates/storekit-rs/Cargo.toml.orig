@@ -1,0 +1,80 @@
+[package]
+name = "storekit-rs"
+version = "0.5.3"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+homepage = "https://github.com/doom-fish/storekit-rs"
+repository = "https://github.com/doom-fish/storekit-rs"
+description = "Safe Rust bindings for Apple's StoreKit framework — in-app purchases and transaction streams on macOS"
+authors = ["Per Johansson <per@doom.fish>"]
+keywords = ["storekit", "iap", "macos", "subscriptions", "apple"]
+categories = ["api-bindings", "os::macos-apis"]
+rust-version = "1.82"
+readme = "README.md"
+build = "build.rs"
+include = [
+    "src/**/*",
+    "swift-bridge/Package.swift",
+    "swift-bridge/Sources/**/*",
+    "examples/**/*",
+    "tests/**/*",
+    "build.rs",
+    "Cargo.toml",
+    "README.md",
+    "LICENSE-*",
+    "CHANGELOG.md",
+    "COVERAGE.md",
+]
+
+[lints.rust]
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+
+[lib]
+name = "storekit"
+crate-type = ["lib"]
+
+[features]
+default = []
+async = []
+
+[dependencies]
+base64 = "0.22"
+doom-fish-utils = { path = "../doom-fish-utils", version = ">=0.4.1, <0.5" }
+serde = { version = "1.0.183", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+pollster = "0.3"
+
+[package.metadata.docs.rs]
+all-features = true
+default-target = "aarch64-apple-darwin"
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
+rustdoc-args = ["--cfg", "docsrs"]
+
+[badges]
+maintenance = { status = "actively-developed" }
+
+[[test]]
+name = "main_thread_tests"
+harness = false
+
+[[example]]
+name = "20_async_products"
+required-features = ["async"]
+
+[[example]]
+name = "21_async_app_transaction"
+required-features = ["async"]
+
+[[example]]
+name = "22_async_storefront"
+required-features = ["async"]
+
+[profile.release]
+debug = "full"
+strip = "none"
