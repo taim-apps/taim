@@ -47,6 +47,7 @@ use oxideterm_theme::ThemeTokens;
 use oxideterm_workspace::{PaneId, SplitDirection, Tab, TabKind, TabTitleSource};
 
 use crate::{
+    fonts,
     layout::LayoutMode,
     navigation::{
         MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, compact_bottom_bar,
@@ -215,6 +216,7 @@ impl RootView {
         ssh_registry.set_task_runtime(runtime.handle().clone());
         let dark = is_dark(cx.window_appearance());
         let (tokens, i18n) = settings.read(cx).environment(dark, cx);
+        let tokens = fonts::ios_theme_tokens(tokens);
         let catalog_data = PortableCatalogData {
             items: saved_session_manager_items(&connection_store, Vec::new())
                 .into_iter()
@@ -389,6 +391,7 @@ impl RootView {
     /// 从设置页重新读取主题与语言，并同步给连接页：两页必须使用同一份令牌。
     fn sync_environment(&mut self, dark: bool, cx: &mut Context<Self>) {
         let (tokens, i18n) = self.settings.read(cx).environment(dark, cx);
+        let tokens = fonts::ios_theme_tokens(tokens);
         self.dark = dark;
         self.tokens = tokens;
         self.i18n = i18n.clone();

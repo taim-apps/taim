@@ -16,6 +16,7 @@ use oxideterm_theme::ThemeTokens;
 
 use crate::{
     app_lock::{AppLockChanged, AppLockEntity, LockScreen, LockScreenEvent},
+    fonts,
     root::{RootView, is_dark},
 };
 
@@ -69,6 +70,7 @@ impl AppLockGate {
         let lock = cx.new(AppLockEntity::load);
         let dark = is_dark(cx.window_appearance());
         let (tokens, i18n) = settings.read(cx).environment(dark, cx);
+        let tokens = fonts::ios_theme_tokens(tokens);
         let locked = lock.read(cx).configured();
 
         // 退到后台即上锁：iOS 可能直接杀掉进程，回前台时不能假设内存状态可信。
@@ -129,6 +131,7 @@ impl AppLockGate {
         }
         self.dark = dark;
         let (tokens, i18n) = self.settings.read(cx).environment(dark, cx);
+        let tokens = fonts::ios_theme_tokens(tokens);
         self.tokens = tokens;
         self.i18n = i18n.clone();
         if let Some(screen) = &self.lock_screen {

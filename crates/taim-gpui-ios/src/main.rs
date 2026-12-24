@@ -9,6 +9,7 @@ mod app_lock;
 mod app_lock_gate;
 mod command_palette;
 mod forwards;
+mod fonts;
 mod layout;
 mod membership;
 mod navigation;
