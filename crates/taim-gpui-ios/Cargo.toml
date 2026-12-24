@@ -24,6 +24,9 @@ app-store-distribution = ["taim-pay/app-store-distribution"]
 name = "taim"
 path = "src/main.rs"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+gpui-pre-ios = { path = "../gpui-pre/gpui_ios" }
+
 [dependencies]
 gpui.workspace = true
 gpui_platform = { workspace = true, features = ["font-kit"] }

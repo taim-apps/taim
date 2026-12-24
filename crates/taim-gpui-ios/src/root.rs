@@ -6,7 +6,7 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, App, AppContext, BackGestureEvent, BackGesturePhase, ClickEvent, Context, Entity,
+    AnyElement, App, AppContext, ClickEvent, Context, Entity,
     FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render,
     SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
     svg,
@@ -50,8 +50,8 @@ use crate::{
     fonts,
     layout::LayoutMode,
     navigation::{
-        MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, compact_bottom_bar,
-        compact_top_bar,
+        MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, NativeBridgeEvent,
+        NativeContentAdapter, NativeNavigationBridge, NativeRoute,
     },
     session::{MobileSession, touch_toolbar},
 };
@@ -74,19 +74,6 @@ fn connections_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
         .join("connections.json")
-}
-
-/// 返回手势：只有平台判定为 `Committed` 才出栈；`Started` / `Progressed` 由
-/// `on_back_gesture` 自身认领（prevent_default + stop_propagation），这里不改状态。
-fn handle_back_gesture(
-    root: &mut RootView,
-    event: &BackGestureEvent,
-    _window: &mut Window,
-    cx: &mut Context<RootView>,
-) {
-    if event.phase == BackGesturePhase::Committed && root.go_back(cx) {
-        cx.notify();
-    }
 }
 
 pub(crate) fn is_dark(appearance: WindowAppearance) -> bool {
@@ -188,6 +175,8 @@ pub struct RootView {
     /// 框架内容槽：`WorkspaceShell` 的渲染闭包无法拿到 `Context<RootView>`，
     /// 因此在 `RootView::render` 里构建好 `ShellContent` 后放入，由框架取出消费。
     frame_content: Rc<RefCell<Option<ShellContent>>>,
+    /// 紧凑布局的原生 `UINavigationController` 桥：只同步路径与标题，不持有业务状态。
+    native_navigation: NativeNavigationBridge,
 }
 
 impl RootView {
@@ -356,6 +345,19 @@ impl RootView {
             )
         });
 
+        // 原生返回手势完成后只回传栈顶路径，由本视图统一同步状态与释放页面消费者。
+        // 回调由 UIKit 在主线程同步触发，须经异步上下文回到 GPUI；
+        // `RefCell` 是因为桥接口只接受 `Fn` 回调，而 `update_in` 需要 `&mut` 上下文。
+        let bridge_owner = cx.weak_entity();
+        let async_cx = RefCell::new(cx.to_async());
+        let native_navigation = NativeNavigationBridge::new(Rc::new(move |event| {
+            let mut async_cx = async_cx.borrow_mut();
+            let _ = bridge_owner.update_in(&mut *async_cx, |root, window, cx| {
+                root.handle_native_event(event, window, cx);
+            });
+        }));
+        native_navigation.install();
+
         Self {
             shell: MobileShellState::new(),
             tokens,
@@ -385,6 +387,7 @@ impl RootView {
             strip,
             frame,
             frame_content,
+            native_navigation,
         }
     }
 
@@ -959,6 +962,46 @@ impl RootView {
         popped
     }
 
+    /// 原生栈转场后的唯一状态同步入口：按回传路径出栈或切换 Tab，并释放离开页面的消费者。
+    fn handle_native_event(
+        &mut self,
+        event: NativeBridgeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            NativeBridgeEvent::OpenPalette => self.toggle_command_palette_from_native(window, cx),
+            NativeBridgeEvent::RouteChanged(route) => {
+                let Some((tab, target)) = NativeRoute::parse(&route) else {
+                    return;
+                };
+                let Some(tab) = MobileTab::ALL.get(tab).copied() else {
+                    return;
+                };
+                if tab != self.shell.navigation().active_tab() {
+                    self.shell.navigation_mut().select_from_native(tab);
+                    self.rails.section = section_for_tab(tab);
+                    self.select_regular_tab(kind_for_tab(tab));
+                    cx.notify();
+                    return;
+                }
+                while self.shell.navigation().depth() > 1
+                    && self.shell.navigation().top() != &target
+                {
+                    if !self.go_back(cx) {
+                        break;
+                    }
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// 原生导航栏右侧按钮只转给既有命令面板入口，不另建交互层。
+    fn toggle_command_palette_from_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_command_palette(window, cx);
+    }
+
     /// 从终端工具栏进入远端文件页：页面自己登记 SFTP 消费者，不另建 SSH 连接。
     pub(crate) fn open_sftp(&mut self, cx: &mut Context<Self>) {
         let Some(connection_id) = self.active_connection_id() else {
@@ -1423,25 +1466,24 @@ impl RootView {
         }
     }
 
-    /// 顶部标题栏文案：详情页优先显示连接名，其余用路由的兜底键。
-    fn route_title(&self) -> SharedString {
-        let route = self.shell.navigation().top();
+    /// 原生导航栏的页面标题：复用紧凑壳的标题文案规则，不新增文案键。
+    fn route_title_for(&self, route: &MobileRoute) -> String {
         match route {
             MobileRoute::ConnectionDetail(id) if id.is_empty() => {
-                SharedString::from(self.i18n.t("sessionManager.toolbar.new_connection"))
+                self.i18n.t("sessionManager.toolbar.new_connection").to_string()
             }
             MobileRoute::ConnectionDetail(id) => self
                 .connection_store
                 .get(id)
-                .map(|connection| SharedString::from(connection.name.clone()))
-                .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
+                .map(|connection| connection.name.clone())
+                .unwrap_or_else(|| self.i18n.t(route.title_key()).to_string()),
             MobileRoute::SftpFiles(connection_id) | MobileRoute::Forwards(connection_id) => self
                 .connection_store
                 .get(connection_id)
-                .map(|connection| SharedString::from(connection.name.clone()))
-                .unwrap_or_else(|| SharedString::from(self.i18n.t(route.title_key()))),
-            MobileRoute::Session { title, .. } => SharedString::from(title.clone()),
-            _ => SharedString::from(self.i18n.t(route.title_key())),
+                .map(|connection| connection.name.clone())
+                .unwrap_or_else(|| self.i18n.t(route.title_key()).to_string()),
+            MobileRoute::Session { title, .. } => title.clone(),
+            _ => self.i18n.t(route.title_key()).to_string(),
         }
     }
 
@@ -1458,42 +1500,12 @@ impl RootView {
     }
 
     fn compact(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // 紧凑布局的原生导航栏与底部 Tab 由 UIKit 绘制；GPUI 只渲染内容区与叠加面板，
+        // 因此这里不再自绘顶部返回按钮，也不再挂 GPUI 返回手势监听。
         let insets = window.insets();
-        let safe_top = f32::from(insets.safe_area.top);
-        let safe_bottom = f32::from(insets.safe_area.bottom);
         // 键盘高度由底部 Tab 栏让出，底部栏本身连同工具栏高于键盘。
+        let safe_bottom = f32::from(insets.safe_area.bottom);
         let ime_bottom = f32::from(insets.ime.bottom);
-        let depth = self.shell.navigation().depth();
-        let back_label = (depth > 1).then(|| {
-            let key = self
-                .shell
-                .navigation()
-                .previous()
-                .map_or("sidebar.tab_scope.connections", MobileRoute::title_key);
-            SharedString::from(self.i18n.t(key))
-        });
-        let title = self.route_title();
-        let top = compact_top_bar(
-            &self.tokens,
-            &self.i18n,
-            title,
-            back_label,
-            safe_top,
-            Some(crate::command_palette::palette_entry(
-                &self.tokens,
-                &self.i18n,
-                cx.listener(|root, _: &ClickEvent, window, cx| {
-                    root.toggle_command_palette(window, cx);
-                }),
-            )),
-            cx.listener(|root, _: &ClickEvent, _, cx| {
-                if root.go_back(cx) {
-                    cx.notify();
-                }
-            }),
-        );
-        // 根页面不挂手势监听，系统返回手势保持可用；栈深大于 1 时才在最外层认领。
-        // 页面区域必须撑满剩余空间：子页面自带 size_full，不撑满会塌成内容高度。
         let page = div()
             .id("mobile-compact-body")
             .flex_1()
@@ -1501,15 +1513,14 @@ impl RootView {
             .w_full()
             .flex()
             .flex_col()
+            .pl(px(f32::from(window.insets().safe_area.left)))
+            .pr(px(f32::from(window.insets().safe_area.right)))
             .on_key_down(cx.listener(|root, event: &KeyDownEvent, window, cx| {
                 // 外接键盘在 iPhone 上同样可用：面板按键统一在这里先认领。
                 if root.handle_palette_key(event, window, cx) {
                     cx.stop_propagation();
                 }
             }))
-            .when(depth > 1, |body| {
-                body.on_back_gesture(cx.listener(handle_back_gesture))
-            })
             .child({
                 let route = self.shell.navigation().top().clone();
                 self.page(&route, window, cx)
@@ -1524,27 +1535,15 @@ impl RootView {
         } else {
             page
         };
-        let active = self.shell.navigation().active_tab();
-        let owner = cx.weak_entity();
-        let bottom = compact_bottom_bar(
-            &self.tokens,
-            &self.i18n,
-            active,
-            safe_bottom + ime_bottom,
-            move |tab, _event, _, cx| {
-                let _ = owner.update(cx, |root, cx| root.activate_tab(tab, cx));
-            },
-        );
         div()
             .size_full()
             .relative()
             .flex()
             .flex_col()
+            .pb(px(safe_bottom + ime_bottom))
             .bg(rgb(self.tokens.ui.bg))
             .text_color(rgb(self.tokens.ui.text))
-            .child(top)
             .child(page)
-            .child(bottom)
             .when(self.palette.read(cx).is_open(cx), |body| {
                 body.child(self.palette.clone())
             })
@@ -1931,10 +1930,56 @@ impl oxideterm_gpui_shell::panes::PaneHost for RootView {
     }
 }
 
+impl NativeContentAdapter for RootView {
+    fn title_for(&self, route: &str) -> String {
+        NativeRoute::parse(route)
+            .map(|(_, route)| self.route_title_for(&route))
+            .unwrap_or_default()
+    }
+
+    fn trailing_label(&self, route: &str) -> Option<String> {
+        NativeRoute::parse(route)
+            .map(|(_, route)| !matches!(route, MobileRoute::Session { .. }))
+            .unwrap_or(false)
+            .then(|| self.i18n.t("command_palette.title").to_string())
+    }
+
+    fn tab_titles(&self) -> [String; 3] {
+        MobileTab::ALL.map(|tab| self.i18n.t(tab.label_key()).to_string())
+    }
+}
+
+impl RootView {
+    /// 每帧把三栈的路径与当前 Tab 同步给原生导航；原生侧会复用已存在的页面控制器。
+    #[cfg(target_os = "ios")]
+    fn sync_native_navigation(&self) {
+        if self.shell.layout() == LayoutMode::Regular {
+            self.native_navigation.restore_regular();
+            return;
+        }
+        let stacks: [Vec<String>; 3] = std::array::from_fn(|index| {
+            let tab = MobileTab::ALL[index];
+            self.shell
+                .navigation()
+                .stack_for_tab(tab)
+                .iter()
+                .map(|route| NativeRoute::new(index, route).as_str().to_owned())
+                .collect::<Vec<_>>()
+        });
+        let refs = stacks.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let routes: [&[String]; 3] = [refs[0], refs[1], refs[2]];
+        self.native_navigation
+            .sync(routes, self.shell.navigation().active_tab().index(), self);
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 每帧按当前可用尺寸重算：旋转、分屏与 Slide Over 都会改变它。
         self.shell.apply_viewport(window.viewport_size());
+        // Compact 由 UINavigationController 承载转场与返回手势；Regular 恢复 GPUI 外壳。
+        #[cfg(target_os = "ios")]
+        self.sync_native_navigation();
         // 系统外观可能在两次设置事件之间变化，渲染时补一次同步。
         let dark = is_dark(window.appearance());
         if dark != self.dark {

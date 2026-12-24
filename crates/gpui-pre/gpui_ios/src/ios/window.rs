@@ -23,7 +23,7 @@ use super::text_input::TextInputView;
 use super::{CallbackSlot, IosDisplay, platform::IosPlatformState};
 use gpui::accesskit::{ActionHandler, ActivationHandler, DeactivationHandler};
 use gpui::{
-    A11yCallbacks, AnyWindowHandle, BackGestureEvent, BackGesturePhase, Bounds, Capslock, Corners,
+    A11yCallbacks, AnyWindowHandle, Bounds, Capslock, Corners,
     DevicePixels, DispatchEventResult, DisplayId, Edges, GpuSpecs, Modifiers, Pixels, PlatformAtlas,
     PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
     PromptLevel, RequestFrameOptions, Scene, Size, TextInputConfiguration, TextInputStateChange,
@@ -53,12 +53,10 @@ use objc2_ui_kit::{
     UIUserInterfaceSizeClass,
 };
 use objc2_ui_kit::{
-    UICornerConfiguration, UICornerRadius, UIEvent, UIGestureRecognizer,
-    UIGestureRecognizerDelegate, UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress,
-    UIPressPhase, UIPressesEvent, UIRectCorner, UIRectEdge, UIScreen,
-    UIScreenEdgePanGestureRecognizer, UIScrollTypeMask, UITextInteraction, UITextInteractionDelegate,
-    UITextInteractionMode, UITouch, UITraitCollection, UITraitEnvironment,
-    UIUserInterfaceLayoutDirection, UIUserInterfaceStyle, UIView, UIViewAutoresizing,
+    UICornerConfiguration, UICornerRadius, UIEvent, UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress,
+    UIPressPhase, UIPressesEvent, UIRectCorner, UIScreen, UIScrollTypeMask,
+    UITextInteraction, UITextInteractionDelegate, UITextInteractionMode, UITouch, UITraitCollection, UITraitEnvironment,
+    UIUserInterfaceStyle, UIView, UIViewAutoresizing,
     UIViewController, UIWindow, UIWindowScene,
 };
 use parking_lot::Mutex;
@@ -145,6 +143,15 @@ define_class!(
             unsafe {
                 let _: () = msg_send![super(self), viewDidLayoutSubviews];
             }
+            self.ivars().with_window(IosWindowState::handle_layout_change);
+        }
+
+        #[unsafe(method(viewDidAppear:))]
+        fn view_did_appear(&self, animated: bool) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidAppear: animated];
+            }
+            // UIKit 在转场结束后才给原生视图真实 bounds，此时同步 Metal 绘制区。
             self.ivars().with_window(IosWindowState::handle_layout_change);
         }
 
@@ -290,26 +297,10 @@ define_class!(
                 .with_window(|window| window.handle_scroll(recognizer));
         }
 
-        #[unsafe(method(handleBackGesture:))]
-        fn handle_back_gesture(&self, recognizer: &UIScreenEdgePanGestureRecognizer) {
-            self.ivars()
-                .with_window(|window| window.handle_back_gesture(recognizer));
-        }
-
         #[unsafe(method(handlePinch:))]
         fn handle_pinch(&self, recognizer: &UIPinchGestureRecognizer) {
             self.ivars()
                 .with_window(|window| window.handle_pinch(recognizer));
-        }
-    }
-
-    unsafe impl UIGestureRecognizerDelegate for MetalView {
-        // Only the back-gesture recognizer uses this view as its delegate.
-        #[unsafe(method(gestureRecognizerShouldBegin:))]
-        fn gesture_recognizer_should_begin(&self, recognizer: &UIGestureRecognizer) -> bool {
-            self.ivars()
-                .with_window(|window| window.begin_back_gesture(recognizer))
-                .unwrap_or(false)
         }
     }
 
@@ -431,8 +422,6 @@ pub(crate) struct IosWindowState {
     appearance_changed_callback: CallbackSlot<Box<dyn FnMut()>>,
     insets_changed_callback: CallbackSlot<Box<dyn FnMut(WindowInsets)>>,
     keyboard_dismiss_touch: Cell<Option<KeyboardDismissTouch>>,
-    /// Where the back gesture an element claimed started, while it runs.
-    back_gesture_start: Cell<Option<Point<Pixels>>>,
     /// The keyboard's bottom inset GPUI was last told, in points: the keyboard animation's current value.
     keyboard_height: Cell<f32>,
     /// The inset's target and animation (keyboard_inset.rs).
@@ -535,30 +524,8 @@ impl IosWindow {
         scroll_recognizer.setCancelsTouchesInView(false);
         view.addGestureRecognizer(&scroll_recognizer);
 
-        // The leading-edge swipe is iOS's back gesture. The delegate lets it
-        // begin only when an element claims it; it then cancels the touches it
-        // took over, so GPUI's own recognizer abandons any pan it had started.
-        let back_target: &AnyObject = &view;
-        // SAFETY: `MetalView` implements `handleBackGesture:` and owns the recognizer.
-        let back_recognizer = unsafe {
-            UIScreenEdgePanGestureRecognizer::initWithTarget_action(
-                UIScreenEdgePanGestureRecognizer::alloc(main_thread),
-                Some(back_target),
-                Some(sel!(handleBackGesture:)),
-            )
-        };
-        back_recognizer.setEdges(
-            if view.effectiveUserInterfaceLayoutDirection()
-                == UIUserInterfaceLayoutDirection::RightToLeft
-            {
-                UIRectEdge::Right
-            } else {
-                UIRectEdge::Left
-            },
-        );
-        back_recognizer.setDelegate(Some(ProtocolObject::from_ref(&*view)));
-        view.addGestureRecognizer(&back_recognizer);
-
+        // 返回手势由 UINavigationController 的 interactivePopGestureRecognizer 拥有；
+        // GPUI 的 MetalView 不再挂边缘手势识别器，避免两套返回路径并存。
         // 双指捏合由 UIKit 原生识别，换算成 GPUI 的 Pinch 事件。
         // 不吞掉触摸：终端视图仍要收到手指的 touches 与滚动。
         let pinch_target: &AnyObject = &view;
@@ -577,6 +544,7 @@ impl IosWindow {
         let view_controller = ViewController::new(main_thread);
         view_controller.setView(Some(&view));
         window.setRootViewController(Some(&view_controller));
+        super::platform::keep_gpu_root(view_controller.clone().into_super());
 
         // Make the window visible
         window.makeKeyAndVisible();
@@ -632,7 +600,6 @@ impl IosWindow {
             appearance_changed_callback: CallbackSlot::default(),
             insets_changed_callback: CallbackSlot::default(),
             keyboard_dismiss_touch: Cell::new(None),
-            back_gesture_start: Cell::new(None),
             keyboard_height: Cell::new(0.),
             keyboard_inset: RefCell::default(),
             keyboard_animation_view,
@@ -971,44 +938,6 @@ impl IosWindowState {
         self.modifiers.set(event.modifiers);
         self.input_callback
             .with(|callback| callback(PlatformInput::Scroll(event)));
-    }
-
-    /// Offers a starting back gesture to GPUI, returning whether an element
-    /// claimed it.
-    fn begin_back_gesture(&self, recognizer: &UIGestureRecognizer) -> bool {
-        let location = recognizer.locationInView(Some(&self.view));
-        let start_position = Point::new(px(location.x as f32), px(location.y as f32));
-        let claimed = self
-            .input_callback
-            .with(|callback| {
-                callback(PlatformInput::BackGesture(BackGestureEvent {
-                    phase: BackGesturePhase::Started,
-                    start_position,
-                    progress: 0.,
-                }))
-            })
-            .is_some_and(|result| result.default_prevented);
-        self.back_gesture_start
-            .set(claimed.then_some(start_position));
-        claimed
-    }
-
-    /// Delivers a step of a claimed back gesture.
-    fn handle_back_gesture(&self, recognizer: &UIScreenEdgePanGestureRecognizer) {
-        let Some(start_position) = self.back_gesture_start.get() else {
-            return;
-        };
-        let Some(event) = back_event(recognizer, &self.view, start_position) else {
-            return;
-        };
-        if matches!(
-            event.phase,
-            BackGesturePhase::Committed | BackGesturePhase::Cancelled
-        ) {
-            self.back_gesture_start.set(None);
-        }
-        self.input_callback
-            .with(|callback| callback(PlatformInput::BackGesture(event)));
     }
 
     /// Delivers one step of a two-finger pinch gesture.

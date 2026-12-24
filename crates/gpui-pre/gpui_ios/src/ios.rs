@@ -9,6 +9,7 @@ mod document_picker;
 mod events;
 mod keyboard;
 mod keyboard_inset;
+mod navigation;
 mod platform;
 mod presentation;
 mod spring_animation;
@@ -56,6 +57,10 @@ impl<T> CallbackSlot<T> {
 }
 
 pub(crate) use display::*;
+pub use navigation::{
+    NativeNavigationContent, NativeRouteCallback, compact_presenter, is_native_back_available,
+    restore_regular_navigation, set_route_callback, sync_compact_navigation,
+};
 pub use platform::*;
 pub use presentation::{SystemInteractionCallback, verify_system_bridge};
 pub use window::set_status_bar_style;

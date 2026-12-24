@@ -42,6 +42,16 @@ impl MobileNavigation {
         self.stack().top()
     }
 
+    /// 按 Tab 下标读取该 Tab 的栈，用于同步原生三栈而不改变当前选择。
+    pub fn stack_for_tab(&self, tab: MobileTab) -> &NavigationStack<MobileRoute> {
+        &self.stacks[tab.index()]
+    }
+
+    /// 原生 Tab 切换后的选择同步；不改变任何栈内容。
+    pub fn select_from_native(&mut self, tab: MobileTab) {
+        self.active_tab = tab;
+    }
+
     pub fn depth(&self) -> usize {
         self.stack().depth()
     }
@@ -59,13 +69,6 @@ impl MobileNavigation {
         self.stack_mut().pop().is_some()
     }
 
-    /// 上一页的路由，用于标题栏的返回文案。
-    pub fn previous(&self) -> Option<&MobileRoute> {
-        let stack = self.stack();
-        let mut iter = stack.iter().rev();
-        iter.next();
-        iter.next()
-    }
 }
 
 impl Default for MobileNavigation {

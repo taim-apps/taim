@@ -37,7 +37,7 @@ use objc2_foundation::{
 use objc2_ui_kit::{
     UIApplication, UIPasteboard, UIScreenModeDidChangeNotification,
     UITextInputCurrentInputModeDidChangeNotification, UITraitEnvironment, UIUserInterfaceStyle,
-    UIViewController, UIDocumentInteractionController,
+    UIViewController, UIDocumentInteractionController, UIWindow,
 };
 #[allow(deprecated)]
 // Match UIScreen enumeration, including displays without a connected scene.
@@ -54,6 +54,10 @@ thread_local! {
     static COMPANION: RefCell<Option<OpenController>> = const { RefCell::new(None) };
     // 系统界面呈现期间由这里强持有控制器与一次性回调，防止重复呈现和悬挂回调。
     static ACTIVE_PRESENTATION: RefCell<Option<Rc<PresentationGuard>>> = const { RefCell::new(None) };
+    // 当前 GPUI 窗口的根视图控制器：在原生导航接管 window.rootViewController 后仍需保活。
+    static GPUI_ROOT_CONTROLLER: RefCell<Option<Retained<UIViewController>>> = const {
+        RefCell::new(None)
+    };
 }
 
 struct OpenController {
@@ -90,6 +94,42 @@ pub(crate) fn clear_active_presentation(guard: &Rc<PresentationGuard>) {
             *active = None;
         }
     });
+}
+
+/// 记录 GPUI 窗口的根控制器；原生导航接管 rootViewController 后仍由此保活。
+pub(crate) fn keep_gpu_root(controller: Retained<UIViewController>) {
+    GPUI_ROOT_CONTROLLER.with_borrow_mut(|slot| *slot = Some(controller));
+}
+
+pub(crate) fn root_gpu_view_controller() -> Option<Retained<UIViewController>> {
+    GPUI_ROOT_CONTROLLER.with_borrow(|slot| slot.clone())
+}
+
+pub(crate) fn key_window() -> Option<Retained<UIWindow>> {
+    let window = if let Some(scene) = IosApplicationState::application_window_scene() {
+        let windows = scene.windows();
+        windows
+            .iter()
+            .find(|window| window.isKeyWindow())
+            .or_else(|| windows.firstObject())
+    } else {
+        #[allow(deprecated)]
+        UIApplication::sharedApplication(
+            main_thread_marker().expect("UIKit requires the main thread"),
+        )
+        .keyWindow()
+    }?;
+    Some(window)
+}
+
+/// 当前呈现中的控制器：原生导航接管根控制器后，系统弹层应交给呈现栈顶。
+pub(crate) fn top_presented_view_controller() -> Option<Retained<UIViewController>> {
+    let mut controller = super::navigation::compact_presenter()
+        .or_else(|| key_window()?.rootViewController())?;
+    while let Some(presented) = controller.presentedViewController() {
+        controller = presented;
+    }
+    Some(controller)
 }
 
 pub(crate) struct IosPlatformState {
@@ -163,29 +203,12 @@ impl IosPlatform {
     }
 
     fn root_view_controller(&self) -> Option<Retained<UIViewController>> {
-        let window = if let Some(scene) = self.0.application.window_scene() {
-            let windows = scene.windows();
-            windows
-                .iter()
-                .find(|window| window.isKeyWindow())
-                .or_else(|| windows.firstObject())
-        } else {
-            // Legacy hosts can create a GPUI window without supplying a scene.
-            #[allow(deprecated)]
-            UIApplication::sharedApplication(
-                main_thread_marker().expect("UIKit requires the main thread"),
-            )
-            .keyWindow()
-        }?;
+        let window = super::platform::key_window()?;
         window.rootViewController()
     }
 
     fn presented_view_controller(&self) -> Option<Retained<UIViewController>> {
-        let mut view_controller = self.root_view_controller()?;
-        while let Some(presented) = view_controller.presentedViewController() {
-            view_controller = presented;
-        }
-        Some(view_controller)
+        super::platform::top_presented_view_controller()
     }
 
     fn dismiss_presented_browser(&self) {

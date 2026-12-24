@@ -13122,6 +13122,7 @@ dependencies = [
  "anyhow",
  "base-config",
  "gpui-pre",
+ "gpui-pre-ios",
  "gpui-pre-platform",
  "oxideterm-ai",
  "oxideterm-app-lock",

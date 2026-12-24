@@ -90,6 +90,10 @@ impl IosApplicationState {
         self.scene.borrow().clone()
     }
 
+    pub(super) fn application_window_scene() -> Option<Retained<UIWindowScene>> {
+        current_platform()?.application.window_scene()
+    }
+
     pub(super) fn register_window(&self, window: &Rc<IosWindowState>) {
         self.windows.borrow_mut().push(Rc::downgrade(window));
     }

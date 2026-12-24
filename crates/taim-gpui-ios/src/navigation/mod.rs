@@ -4,12 +4,14 @@
 //! 当前 Tab 与各栈内容都原样保留，不需要重建。
 
 mod bar;
+mod bridge;
 mod route;
 mod stack;
 mod state;
 mod tab;
 
-pub use bar::{MIN_TOUCH_TARGET, compact_bottom_bar, compact_top_bar};
+pub use bar::MIN_TOUCH_TARGET;
+pub use bridge::{NativeBridgeEvent, NativeContentAdapter, NativeNavigationBridge, NativeRoute};
 pub use route::MobileRoute;
 pub use stack::NavigationStack;
 pub use state::MobileShellState;
