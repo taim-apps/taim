@@ -70,6 +70,8 @@ pub(super) struct Sidebar<'a, T> {
     pub active_tab: SettingsTab,
     pub dispatch: Rc<dyn Fn(SettingsSurfaceRequest, &mut Window, &mut App)>,
     pub desktop_toolbar: bool,
+    /// Compact 单列列表模式：行高与宽度按触控目标展开，不显示桌面搜索面板。
+    pub compact_list: bool,
 }
 
 impl<T: SettingsRouteOwner> Sidebar<'_, T> {
@@ -148,31 +150,45 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
         let settings_nav_scroll = self.state.nav_scroll.clone();
         let settings_nav_width = frame.tokens.metrics.settings_nav_width;
         let navigation_groups = &frame.groups;
-        let nav = div()
-            .w(px(settings_nav_width))
-            .min_w(px(settings_nav_width))
-            .max_w(px(settings_nav_width))
-            .h_full()
-            .flex_none()
-            .overflow_hidden()
-            // Mirrors Tauri's `min-h-0` settings sidebar contract: the title
-            // stays fixed and the tab list owns vertical overflow instead of
-            // forcing the sidebar to grow with every added settings category.
-            .min_h(px(0.0))
-            .flex()
-            .flex_col()
-            .pb_4()
-            // The enclosing `tab_canvas_surface` already paints the uniform
-            // base tint when a background image is active; keeping the nav
-            // column transparent preserves the sidebar seam and leaves card
-            // budget for the active selection pill.
-            .bg(if frame.has_background {
-                rgba(0x00000000)
-            } else {
-                rgb(theme.bg_panel)
-            })
-            .border_r_1()
-            .border_color(rgb(theme.border));
+        let nav = if self.compact_list {
+            div()
+                .size_full()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .pb_4()
+                .bg(if frame.has_background {
+                    rgba(0x00000000)
+                } else {
+                    rgb(theme.bg_panel)
+                })
+        } else {
+            div()
+                .w(px(settings_nav_width))
+                .min_w(px(settings_nav_width))
+                .max_w(px(settings_nav_width))
+                .h_full()
+                .flex_none()
+                .overflow_hidden()
+                // Mirrors Tauri's `min-h-0` settings sidebar contract: the title
+                // stays fixed and the tab list owns vertical overflow instead of
+                // forcing the sidebar to grow with every added settings category.
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .pb_4()
+                // The enclosing `tab_canvas_surface` already paints the uniform
+                // base tint when a background image is active; keeping the nav
+                // column transparent preserves the sidebar seam and leaves card
+                // budget for the active selection pill.
+                .bg(if frame.has_background {
+                    rgba(0x00000000)
+                } else {
+                    rgb(theme.bg_panel)
+                })
+                .border_r_1()
+                .border_color(rgb(theme.border))
+        };
 
         let show_results = search.show_results;
         let search_field = self.render_settings_search_field(frame, &mut search);
@@ -209,6 +225,24 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                     &settings_nav_scroll,
                 ));
             }
+        }
+
+        if self.compact_list {
+            return nav.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_hidden()
+                    .relative()
+                    .child(list)
+                    .child(vertical_scrollbar_layer(
+                        "settings-nav-scrollbar",
+                        &settings_nav_scroll,
+                    )),
+            )
+            .into_any_element();
         }
 
         if show_results {
@@ -265,7 +299,14 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
                 None => surface.into_any_element(),
             }
         });
-        nav_row(&frame.tokens, &frame.i18n, tab, active, selection_surface)
+        nav_row(
+            &frame.tokens,
+            &frame.i18n,
+            tab,
+            active,
+            selection_surface,
+            self.compact_list,
+        )
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 let _ = owner.update(cx, |this, cx| {
                     let active_tab = this.active_tab(cx);
@@ -502,12 +543,21 @@ pub(super) fn nav_row(
     tab: SettingsTab,
     active: bool,
     selection_surface: Option<AnyElement>,
+    compact_list: bool,
 ) -> gpui::Div {
     let theme = tokens.ui;
+    let row_height = if compact_list {
+        tokens
+            .metrics
+            .settings_nav_entry_height
+            .max(super::portable::COMPACT_SETTINGS_MIN_TOUCH_TARGET)
+    } else {
+        tokens.metrics.settings_nav_entry_height
+    };
     div()
         // Focus/hover surfaces slide with the active tab, so keep the fixed row
         // height free of padding that would stretch the 24px badge identity.
-        .h(px(tokens.metrics.settings_nav_entry_height))
+        .h(px(row_height))
         .w_full()
         .min_w_0()
         .flex_none()

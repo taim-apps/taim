@@ -9,15 +9,17 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, MouseButton, Render,
-    ScrollHandle, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseUpEvent, Render, ScrollHandle, Subscription, WeakEntity, Window,
+    WindowAppearance, div, prelude::*, px, rgb,
 };
 use oxideterm_gpui_ui::select::{OverlayAnchor, SelectAnchorId};
 use oxideterm_i18n::{I18n, Locale};
 use oxideterm_settings::{Language, PersistedSettings};
 use oxideterm_settings_model::{
     AiSettingsPage, SETTINGS_SECTION_HEADER_ITEM_COUNT, SettingsDynamicSectionCounts,
-    SettingsNavigationLayout, SettingsSectionId, ThemeEditorState, settings_tab_sections,
+    SettingsNavigationLayout, SettingsSectionId, ThemeEditorState,
+    settings_tab_sections,
 };
 use oxideterm_theme::ThemeTokens;
 
@@ -28,7 +30,7 @@ use super::{
     terminal_page_badge,
 };
 use crate::{
-    SettingsInput, SettingsRouteState, SettingsSearchResult, SettingsSelect,
+    SettingsInput, SettingsRouteState, SettingsRouteTarget, SettingsSearchResult, SettingsSelect,
     SettingsSelectAnchorExt, SettingsSlider, SettingsTab, TerminalSettingsPage,
     components::{SettingsComponents, SettingsControls, SettingsImeSource},
     keybinding_page::KeybindingState,
@@ -68,6 +70,8 @@ pub struct PortableSettingsSurface {
     state: Entity<PageState>,
     picker: Entity<SettingsThemePicker>,
     ai_providers: Entity<crate::ai::providers::AiProviderSettingsView>,
+    /// Compact 单列栈模式开关，由宿主在 Compact 分支驱动；桌面与 Regular 路径恒为 None。
+    compact_root: std::cell::RefCell<Option<WeakEntity<PageState>>>,
     _observe: Subscription,
     _edits: Subscription,
 }
@@ -119,6 +123,9 @@ mod browser_tests {
         });
     }
 }
+
+/// Compact 单列列表的最小触控高度：与 iOS `MIN_TOUCH_TARGET` 对齐，业务 crate 不依赖平台常量。
+pub(crate) const COMPACT_SETTINGS_MIN_TOUCH_TARGET: f32 = 44.0;
 
 fn supported(tab: SettingsTab, section: SettingsSectionId) -> bool {
     use SettingsSectionId::*;
@@ -307,6 +314,10 @@ struct PageState {
     search_open: bool,
     focus: FocusHandle,
     fields: Fields,
+    /// 设置内部目标变化时由本视图通知宿主，只在 Compact 栈模式下生效。
+    navigation_sink: Option<Rc<dyn Fn(SettingsRouteTarget, &mut App)>>,
+    /// Compact 栈模式下由宿主注入的当前路由目标，根页为 None。
+    navigation_route: Option<Cell<Option<SettingsRouteTarget>>>,
     select: Option<SettingsSelect>,
     /// 宿主注入的选项呈现钩子；None 时沿用 GPUI 弹层（桌面默认）。
     select_sink: Option<SettingsSelectHostSink>,
@@ -365,6 +376,71 @@ impl PortableSettingsSurface {
         cx: &mut Context<Self>,
     ) -> Self {
         Self::with_sections(settings, actions, SettingsHost::Mobile, None, cx)
+    }
+
+    /// 设置 Compact 单列栈模式；`on_navigate` 仅在注册时写入，渲染期切模式不覆盖它。
+    /// 用户手势触发回调由宿主压栈，路由侧再通过 `sync_navigation_route` 回写，不产生二次压栈。
+    pub fn set_navigation_sink(
+        &self,
+        on_navigate: impl Fn(SettingsRouteTarget, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.state.update(cx, |state, cx| {
+            state.navigation_sink = Some(Rc::new(on_navigate));
+            cx.notify();
+        });
+    }
+
+    pub fn set_compact_stack_mode(&self, enabled: bool, cx: &mut Context<Self>) {
+        self.state.update(cx, |state, cx| {
+            let changed = if enabled {
+                if state.navigation_route.is_none() {
+                    state.navigation_route = Some(Cell::new(None));
+                    true
+                } else {
+                    false
+                }
+            } else {
+                state.navigation_route.take().is_some()
+            };
+            if changed {
+                cx.notify();
+            }
+        });
+        let next = enabled.then(|| self.state.downgrade());
+        if self.compact_root.borrow().is_some() != enabled {
+            self.compact_root.replace(next);
+            cx.notify();
+        }
+    }
+
+    /// 当前设置内部目标；Compact 栈与 Regular 双栏共用这一份状态。
+    pub fn route_target(&self, cx: &App) -> SettingsRouteTarget {
+        self.state.read(cx).route.route_snapshot().target
+    }
+
+    /// 宿主按当前路由单向同步设置内部目标，不回写路由栈，避免形成压栈环路。
+    pub fn sync_navigation_route(
+        &self,
+        target: Option<SettingsRouteTarget>,
+        cx: &mut App,
+    ) {
+        self.state.update(cx, |state, cx| {
+            if let Some(slot) = &state.navigation_route {
+                if slot.get() != target {
+                    slot.set(target);
+                    cx.notify();
+                }
+            }
+            let desired = target.unwrap_or_default();
+            if state.route.route_snapshot().target != desired {
+                state.route.go_to_target(desired);
+                state.target.set(None);
+                state.search_open = false;
+                state.fields.blur();
+                cx.notify();
+            }
+        });
     }
 
     pub fn browser_workspace_with_wallpapers(
@@ -427,6 +503,8 @@ impl PortableSettingsSurface {
             select: None,
             select_sink: None,
             select_presented: Cell::new(false),
+            navigation_sink: None,
+            navigation_route: None,
             anchors: Default::default(),
             slider: None,
             terminal_custom: false,
@@ -470,7 +548,15 @@ impl PortableSettingsSurface {
             state,
             picker,
             ai_providers,
+            compact_root: std::cell::RefCell::new(None),
         }
+    }
+
+    /// Compact 栈模式下只渲染宿主压入的分组目标；栈回到根页时返回 None，渲染一级菜单。
+    fn compact_nav_target(&self, cx: &App) -> Option<SettingsRouteTarget> {
+        let route = self.compact_root.borrow().as_ref()?.upgrade()?;
+        let state = route.read(cx);
+        state.navigation_route.as_ref()?.get()
     }
 
     pub fn captures_workspace_shortcuts(&self, cx: &App) -> bool {
@@ -684,6 +770,7 @@ impl PageState {
         cx.notify();
     }
 
+    /// 用户手势写入设置目标后通知宿主压栈；外部同步写目标不走此处，避免环路。
     fn go_to_target(&mut self, target: crate::SettingsRouteTarget, cx: &mut Context<Self>) -> bool {
         if !self.route.go_to_target(target) {
             return false;
@@ -691,6 +778,11 @@ impl PageState {
         self.target.set(None);
         self.search_open = false;
         self.fields.blur();
+        if self.navigation_route.is_some()
+            && let Some(sink) = self.navigation_sink.clone()
+        {
+            sink(target, cx);
+        }
         cx.notify();
         true
     }
@@ -749,6 +841,13 @@ impl PageState {
         self.select = None;
         self.slider = None;
         self.shortcuts.stop_keybinding_recording(cx);
+        // 根页菜单与搜索命中都代表一次用户导航；Compact 下即使目标与当前分组相同，
+        // 点击列表仍应压入对应分组页，因此用栈模式而非目标变化作为触发条件。
+        if self.navigation_route.is_some()
+            && let Some(sink) = self.navigation_sink.clone()
+        {
+            sink(self.route.route_snapshot().target, cx);
+        }
         cx.notify();
     }
 
@@ -1071,6 +1170,14 @@ impl Render for PortableSettingsSurface {
                 offset_in_item: px(0.0),
             });
         }
+        let compact_stack = self.compact_root.borrow().is_some();
+        let mut nav_target = None;
+        if compact_stack {
+            nav_target = self.compact_nav_target(cx);
+            if nav_target.is_none() {
+                state.target.set(None);
+            }
+        }
         let tokens = frame.tokens;
         let dispatch = actions::window_dispatch(self.state.downgrade(), self.picker.downgrade());
         let cached;
@@ -1093,6 +1200,7 @@ impl Render for PortableSettingsSurface {
             owner: owner.clone(),
             active_tab: tab,
             desktop_toolbar: false,
+            compact_list: compact_stack && nav_target.is_none(),
             dispatch: Rc::new(move |request, _, cx| {
                 let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
             }),
@@ -1100,7 +1208,6 @@ impl Render for PortableSettingsSurface {
         .render(&frame, search);
         let list = state.list.state().clone();
         let owner = self.state.clone();
-        let focus = state.focus.clone();
         let ime = state.fields.active.is_some();
         let ui_font = frame.ui_font.clone();
         let has_background = frame.has_background;
@@ -1131,6 +1238,7 @@ impl Render for PortableSettingsSurface {
                     });
                 })
             },
+            compact_stack && nav_target.is_none(),
             move |frame, section, cx| {
                 // 便携模式沿用桌面端下钻卡片，子页请求走同一个导航分发入口。
                 if section == SettingsSectionId::TerminalPageSwitcher {
@@ -1187,33 +1295,63 @@ impl Render for PortableSettingsSurface {
                 }
             },
         );
-        let owner = self.state.clone();
-        let picker = self.picker.clone();
-        let root = settings_layout(&tokens, has_background, nav, content)
-            .id("portable-settings")
-            .min_h_0()
-            .font_family(ui_font)
-            .track_focus(&focus)
-            .capture_any_mouse_down({
-                let focus = focus.clone();
-                let owner = self.state.clone();
-                move |event, w, cx| {
-                    w.focus(&focus, cx);
-                    owner.update(cx, |s, cx| {
-                        if s.fields.active.is_some() && !s.fields.hit(event.position) {
-                            s.fields.blur();
-                            cx.notify();
-                        }
-                    });
-                }
-            })
-            .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+        let focus = state.focus.clone();
+        let focus_handler = {
+            let focus = focus.clone();
+            let owner = self.state.clone();
+            move |event: &MouseDownEvent, w: &mut Window, cx: &mut App| {
+                w.focus(&focus, cx);
+                owner.update(cx, |s, cx| {
+                    if s.fields.active.is_some() && !s.fields.hit(event.position) {
+                        s.fields.blur();
+                        cx.notify();
+                    }
+                });
+            }
+        };
+        let key_handler = {
+            let owner = self.state.clone();
+            let picker = self.picker.clone();
+            move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
                 owner.update(cx, |s, cx| s.key(event, &picker, window, cx));
-            })
-            .on_mouse_up(MouseButton::Left, {
-                let state = self.state.clone();
-                move |_, _, cx| state.update(cx, |s, _| s.slider = None)
-            });
+            }
+        };
+        let mouse_up_handler = {
+            let state = self.state.clone();
+            move |_: &MouseUpEvent, _: &mut Window, cx: &mut App| {
+                state.update(cx, |s, _| s.slider = None)
+            }
+        };
+        let root: gpui::Stateful<gpui::Div> = if compact_stack && nav_target.is_some() {
+            div()
+                .size_full()
+                .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .bg(if has_background {
+                    rgb(0x00000000)
+                } else {
+                    rgb(tokens.ui.bg)
+                })
+                .text_color(rgb(tokens.ui.text))
+                .child(content)
+                .id("portable-settings")
+                .min_h_0()
+                .font_family(ui_font)
+                .track_focus(&focus)
+                .capture_any_mouse_down(focus_handler)
+                .capture_key_down(key_handler)
+                .on_mouse_up(MouseButton::Left, mouse_up_handler)
+        } else {
+            settings_layout(&tokens, has_background, nav, content)
+                .id("portable-settings")
+                .min_h_0()
+                .font_family(ui_font)
+                .track_focus(&focus)
+                .capture_any_mouse_down(focus_handler)
+                .capture_key_down(key_handler)
+                .on_mouse_up(MouseButton::Left, mouse_up_handler)
+        };
         let overlays = self.overlays(&tokens, dispatch, cx);
         root.children(overlays).when(ime, |root| {
             let owner = self.state.clone();

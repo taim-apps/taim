@@ -12,6 +12,9 @@ use gpui_ios::{
     restore_regular_navigation, set_route_callback, sync_compact_navigation,
 };
 
+use oxideterm_gpui_settings_view::SettingsRouteTarget;
+use oxideterm_settings_model::{AiSettingsPage, SettingsTab, TerminalSettingsPage};
+
 use super::MobileRoute;
 
 /// 原生栈的页面路径串：Tab 序号 + 路由，按 `/` 分隔且转义路由文本中的分隔符。
@@ -47,6 +50,20 @@ impl NativeRoute {
             }
             Some(("SftpFiles", id)) => MobileRoute::SftpFiles(id.to_owned()),
             Some(("Forwards", id)) => MobileRoute::Forwards(id.to_owned()),
+            Some(("SettingsDetail", rest)) => {
+                let [tab, terminal_page, ai_page] = rest.split('|').collect::<Vec<_>>()[..] else {
+                    return None;
+                };
+                // 三个内部目标字段均来自预定义枚举 id，非法或过期路径不改变 Rust 导航状态。
+                let tab = SettingsTab::from_id(tab)?;
+                let terminal_page = parse_terminal_page(terminal_page)?;
+                let ai_page = parse_ai_page(ai_page)?;
+                MobileRoute::SettingsDetail(SettingsRouteTarget {
+                    tab,
+                    terminal_page,
+                    ai_page,
+                })
+            }
             None => match decoded.as_str() {
                 "ConnectionsCatalog" => MobileRoute::ConnectionsCatalog,
                 "SessionsList" => MobileRoute::SessionsList,
@@ -77,7 +94,51 @@ fn route_key(route: &MobileRoute) -> String {
         MobileRoute::Membership => "Membership".into(),
         MobileRoute::SessionsList => "SessionsList".into(),
         MobileRoute::SettingsSurface => "SettingsSurface".into(),
+        MobileRoute::SettingsDetail(target) => format!(
+            "SettingsDetail|{}|{}|{}",
+            target.tab.id(),
+            terminal_page_id(target.terminal_page),
+            ai_page_id(target.ai_page),
+        ),
     }
+}
+
+fn terminal_page_id(page: TerminalSettingsPage) -> &'static str {
+    match page {
+        TerminalSettingsPage::Index => "index",
+        TerminalSettingsPage::Display => "display",
+        TerminalSettingsPage::Input => "input",
+        TerminalSettingsPage::Local => "local",
+        TerminalSettingsPage::CommandBar => "commandBar",
+        TerminalSettingsPage::Awareness => "awareness",
+        TerminalSettingsPage::Transfer => "transfer",
+        TerminalSettingsPage::Logging => "logging",
+        TerminalSettingsPage::Highlight => "highlight",
+    }
+}
+
+fn parse_terminal_page(id: &str) -> Option<TerminalSettingsPage> {
+    TerminalSettingsPage::all()
+        .iter()
+        .copied()
+        .find(|page| terminal_page_id(*page) == id)
+}
+
+fn ai_page_id(page: AiSettingsPage) -> &'static str {
+    match page {
+        AiSettingsPage::Index => "index",
+        AiSettingsPage::General => "general",
+        AiSettingsPage::Providers => "providers",
+        AiSettingsPage::Context => "context",
+        AiSettingsPage::Tools => "tools",
+    }
+}
+
+fn parse_ai_page(id: &str) -> Option<AiSettingsPage> {
+    AiSettingsPage::all()
+        .iter()
+        .copied()
+        .find(|page| ai_page_id(*page) == id)
 }
 
 fn push_escaped(out: &mut String, value: &str) {
@@ -237,6 +298,16 @@ mod tests {
             MobileRoute::Membership,
             MobileRoute::SessionsList,
             MobileRoute::SettingsSurface,
+            MobileRoute::SettingsDetail(SettingsRouteTarget {
+                tab: SettingsTab::General,
+                terminal_page: TerminalSettingsPage::Index,
+                ai_page: AiSettingsPage::Index,
+            }),
+            MobileRoute::SettingsDetail(SettingsRouteTarget {
+                tab: SettingsTab::Terminal,
+                terminal_page: TerminalSettingsPage::Logging,
+                ai_page: AiSettingsPage::Providers,
+            }),
         ];
         for (index, route) in cases.iter().enumerate() {
             // 路径串的序号是 Tab 下标（仅 0..=2），用例复用序号验证各路由往返。
@@ -246,6 +317,19 @@ mod tests {
         }
         assert_eq!(NativeRoute::parse("3/ConnectionsCatalog"), None);
         assert_eq!(NativeRoute::parse("0/Unknown"), None);
+        assert_eq!(
+            NativeRoute::parse("2/SettingsDetail|unknown|index|index"),
+            None
+        );
+        assert_eq!(
+            NativeRoute::parse("2/SettingsDetail|terminal|unknown|index"),
+            None
+        );
+        assert_eq!(
+            NativeRoute::parse("2/SettingsDetail|ai|index|unknown"),
+            None
+        );
+        assert_eq!(NativeRoute::parse("2/SettingsDetail|terminal|index"), None);
         assert_eq!(NativeRoute::parse("invalid"), None);
     }
 }

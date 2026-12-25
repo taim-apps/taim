@@ -1,6 +1,7 @@
 //! 栈上可出现的页面。
 
 use super::MobileTab;
+use oxideterm_gpui_settings_view::SettingsRouteTarget;
 
 /// 一个 Tab 的栈里只会出现属于该 Tab 的路由。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -32,9 +33,19 @@ pub enum MobileRoute {
     SessionsList,
     /// 设置主页（我的 Tab 的根页面）。
     SettingsSurface,
+    /// 设置页分组或下钻子页：只出现在「我的」Tab 栈上，目标为平台无关的完整设置路由。
+    SettingsDetail(SettingsRouteTarget),
 }
 
 impl MobileRoute {
+    /// 当前设置路由目标；根路由表示停在设置一级菜单。
+    pub fn settings_target(&self) -> Option<Option<SettingsRouteTarget>> {
+        match self {
+            Self::SettingsSurface => Some(None),
+            Self::SettingsDetail(target) => Some(Some(*target)),
+            _ => None,
+        }
+    }
     /// 每个 Tab 的根路由。
     pub fn root(tab: MobileTab) -> Self {
         match tab {
@@ -57,6 +68,7 @@ impl MobileRoute {
             Self::AppLockSettings => "settings_view.general.app_lock_title",
             Self::Membership => "settings_view.account.subscription_title",
             Self::SettingsSurface => "sidebar.panels.settings",
+            Self::SettingsDetail(target) => target.page_label_key(),
         }
     }
 }

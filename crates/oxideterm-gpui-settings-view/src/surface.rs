@@ -255,6 +255,7 @@ impl Render for SettingsSurfaceView {
             active_tab: tab,
             dispatch: self.bindings.dispatch.clone(),
             desktop_toolbar: true,
+            compact_list: false,
         }
         .render(&frame, search);
         let page = self.bindings.page.clone();
@@ -281,6 +282,7 @@ impl Render for SettingsSurfaceView {
                     window.defer(cx, move |window, cx| dispatch(request, window, cx));
                 })
             },
+            false,
             move |frame, id, cx| match id {
                 SettingsSectionId::TerminalPageSwitcher
                 | SettingsSectionId::AiPageSwitcher
@@ -469,6 +471,7 @@ fn settings_content(
     keybinding_note: impl Fn(String, u32, &mut App) -> Option<AnyElement> + 'static,
     scrolled: impl Fn(&mut App) + 'static,
     history_nav: Rc<dyn Fn(SettingsSurfaceRequest, &mut Window, &mut App)>,
+    compact_content: bool,
     mut render_section: impl FnMut(&SettingsSurfaceFrame, SettingsSectionId, &mut App) -> AnyElement
     + 'static,
 ) -> AnyElement {
@@ -484,7 +487,13 @@ fn settings_content(
                 .and_then(&section_at);
             let row = match section {
                 Some(id) => render_section(&frame, id, cx),
-                None if index == 0 => page_header(&frame, tab, &keybinding_note, &history_nav, cx),
+                None if index == 0 => {
+                    if compact_content {
+                        div().into_any_element()
+                    } else {
+                        page_header(&frame, tab, &keybinding_note, &history_nav, cx)
+                    }
+                }
                 None => div().into_any_element(),
             };
             let padding = tokens.metrics.settings_content_padding;

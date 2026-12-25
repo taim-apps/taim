@@ -32,6 +32,7 @@ use oxideterm_gpui_terminal::TerminalPaneEvent;
 use oxideterm_gpui_settings_view::surface::{
     PortableSettingsChanged, PortableSettingsSurface,
 };
+use oxideterm_gpui_settings_view::SettingsRouteTarget;
 use oxideterm_gpui_shell::{
     ContextSidebarPanel, RailElements, RailSide, RailState, ShellContent, ShellEnvironment,
     ShellFrameSlots, ShellHost, ShellRequest, SidebarSection, WorkspaceRails, WorkspaceShell,
@@ -235,8 +236,8 @@ impl RootView {
             cx.notify();
         })
         .detach();
-        // iOS 设置选项经平台无关钩子接管为系统选择器：钩子只携带预定义选项 id 与
-        // 已本地化文案，回写统一回到 handle_system_ui_callback；其余宿主不注入。
+        // 设置页选项与 Compact 栈导航经平台无关钩子接管：钩子只携带预定义选项 id、
+        // 已本地化文案与设置内部目标，回写统一经路由侧单向同步，不形成压栈环路。
         #[cfg(target_os = "ios")]
         {
             let sink_i18n = i18n.clone();
@@ -256,6 +257,20 @@ impl RootView {
                         None,
                         )
                     })),
+                    cx,
+                );
+            });
+        }
+        // Compact 列表、搜索与下钻卡片的用户导航统一从设置页回调压入「我的」Tab 栈。
+        {
+            let nav_owner = cx.weak_entity();
+            settings.update(cx, |surface, cx| {
+                surface.set_navigation_sink(
+                    move |target: SettingsRouteTarget, cx: &mut App| {
+                        let _ = nav_owner.update(cx, |root, cx| {
+                            root.push_settings_detail(target, cx);
+                        });
+                    },
                     cx,
                 );
             });
@@ -1052,12 +1067,24 @@ impl RootView {
                     cx.notify();
                     return;
                 }
+                let mut popped = false;
                 while self.shell.navigation().depth() > 1
                     && self.shell.navigation().top() != &target
                 {
                     if !self.go_back(cx) {
                         break;
                     }
+                    popped = true;
+                }
+                // 原生 pop 后用当前栈顶的路由目标同步设置内部状态，避免回写栈形成环路。
+                if let Some(settings_target) = target.settings_target() {
+                    let synced = if popped {
+                        self.shell.navigation().top().settings_target().flatten()
+                    } else {
+                        settings_target
+                    };
+                    self.settings
+                        .update(cx, |surface, cx| surface.sync_navigation_route(synced, cx));
                 }
                 cx.notify();
             }
@@ -1555,6 +1582,30 @@ impl RootView {
             .update(cx, |palette, cx| palette.handle_key(event, window, cx))
     }
 
+    /// 用户从设置列表、搜索或下钻卡片导航时压入对应分组/子页；不在渲染期写路由，避免重入。
+    fn push_settings_detail(&mut self, target: SettingsRouteTarget, cx: &mut Context<Self>) {
+        let route = MobileRoute::SettingsDetail(target);
+        if self.shell.navigation().top() == &route {
+            return;
+        }
+        self.shell.navigation_mut().push(route);
+        cx.notify();
+    }
+
+    /// 把当前栈顶的设置目标单向同步到设置页内部状态；Regular 分支直接显示该分组。
+    fn sync_settings_from_route(&self, cx: &mut App) {
+        let settings_target = self
+            .shell
+            .navigation()
+            .stack_for_tab(MobileTab::Me)
+            .top()
+            .settings_target()
+            .flatten();
+        self.settings.update(cx, |surface, cx| {
+            surface.sync_navigation_route(settings_target, cx);
+        });
+    }
+
     /// 一个路由对应的真实页面。
     fn page(
         &mut self,
@@ -1565,20 +1616,27 @@ impl RootView {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
-            MobileRoute::SettingsSurface => div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .child(self.settings.clone()),
-                )
-                .child(self.language_entry(cx))
-                .child(self.app_lock_entry(cx))
-                .child(self.membership_entry(cx))
-                .child(self.audit_entry(cx))
+            MobileRoute::SettingsSurface => {
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .child(self.settings.clone()),
+                    )
+                    .child(self.language_entry(cx))
+                    .child(self.app_lock_entry(cx))
+                    .child(self.membership_entry(cx))
+                    .child(self.audit_entry(cx))
+                    .into_any_element()
+            }
+            MobileRoute::SettingsDetail(_) => div()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(self.settings.clone())
                 .into_any_element(),
             MobileRoute::Session { connection_id, .. } => {
                 if self.pane_layout.contains_connection(connection_id) {
@@ -2385,18 +2443,31 @@ impl RootView {
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 每帧按当前可用尺寸重算：旋转、分屏与 Slide Over 都会改变它。
-        self.shell.apply_viewport(window.viewport_size());
-        // Compact 由 UINavigationController 承载转场与返回手势；Regular 恢复 GPUI 外壳。
+        let layout_changed = self.shell.apply_viewport(window.viewport_size());
+        // Compact 栈由 UINavigationController 承载转场与返回手势；Regular 恢复 GPUI 外壳。
         #[cfg(target_os = "ios")]
         self.sync_native_navigation();
         #[cfg(target_os = "ios")]
         self.present_catalog_delete_if_needed(cx);
+        // 布局模式变化时把当前栈顶设置目标同步到设置页：Regular 直接显示该分组，
+        // 切回 Compact 时按当前目标决定停在列表或分组页；三栈内容不清空。
+        if layout_changed {
+            self.sync_settings_from_route(cx);
+        }
         // 系统外观可能在两次设置事件之间变化，渲染时补一次同步。
         self.sync_keyboard_accessory(cx);
         let dark = is_dark(window.appearance());
         if dark != self.dark {
             self.sync_environment(dark, cx);
         }
+        let compact = self.shell.layout() == LayoutMode::Compact;
+        self.settings.update(cx, |surface, cx| {
+            surface.set_compact_stack_mode(compact, cx);
+            // 非设置页的路由不要把设置内部目标复位为默认分组，避免从其它 Tab 返回时丢失分组。
+            if let Some(settings_target) = self.shell.navigation().top().settings_target() {
+                surface.sync_navigation_route(settings_target, cx);
+            }
+        });
         match self.shell.layout() {
             LayoutMode::Compact => self.compact(window, cx),
             LayoutMode::Regular => self.regular(window, cx),
