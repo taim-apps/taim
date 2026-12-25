@@ -6,8 +6,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyDownEvent, Render,
-    SharedString, Subscription, Window, div, prelude::*, px, rgb, svg,
+    App, Context, Entity, Focusable, KeyDownEvent, Render, SharedString, Subscription, Window,
+    prelude::*,
 };
 use oxideterm_gpui_editor::line_edit::{FieldEvent, LineField};
 use oxideterm_gpui_shell::palette::model::{
@@ -21,7 +21,7 @@ use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
 use oxideterm_theme::ThemeTokens;
 
-use crate::navigation::{MIN_TOUCH_TARGET, MobileTab};
+use crate::navigation::MobileTab;
 
 /// 面板能触发的动作。每一项都对应壳里真实存在的页面或开关。
 #[derive(Clone)]
@@ -127,12 +127,6 @@ impl MobilePalette {
         }
     }
 
-    pub fn set_environment(&mut self, tokens: ThemeTokens, i18n: I18n, cx: &mut Context<Self>) {
-        self.tokens = tokens;
-        self.i18n = i18n;
-        cx.notify();
-    }
-
     pub fn is_open(&self, cx: &App) -> bool {
         self.model.read(cx).is_open()
     }
@@ -236,7 +230,7 @@ impl MobilePalette {
         ) else {
             return false;
         };
-        drop(model);
+        let _ = model;
         // 查询文本的编辑仍归输入字段：只把导航与确认键转成模型操作。
         match request {
             ShellPaletteRequest::QueryChanged(_) => return false,
@@ -379,9 +373,6 @@ impl MobilePalette {
         })
     }
 
-    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
-        self.query.read(cx).focus_handle(cx)
-    }
 }
 
 fn command(
@@ -411,31 +402,4 @@ impl Render for MobilePalette {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.view.clone().into_any_element()
     }
-}
-
-/// 面板入口按钮：紧凑宽度没有硬件键盘，从导航栏进入。
-pub fn palette_entry(
-    tokens: &ThemeTokens,
-    i18n: &I18n,
-    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> AnyElement {
-    let label = i18n.t("command_palette.title");
-    div()
-        .id("mobile-palette-entry")
-        .flex_none()
-        .min_w(px(MIN_TOUCH_TARGET))
-        .h(px(MIN_TOUCH_TARGET))
-        .flex()
-        .items_center()
-        .justify_center()
-        .role(gpui::Role::Button)
-        .aria_label(label)
-        .on_click(on_click)
-        .child(
-            svg()
-                .path(LucideIcon::Search.path())
-                .size(px(22.0))
-                .text_color(rgb(tokens.ui.accent)),
-        )
-        .into_any_element()
 }

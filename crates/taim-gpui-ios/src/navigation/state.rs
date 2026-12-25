@@ -57,9 +57,6 @@ impl MobileNavigation {
     }
 
     /// 压入二级页面；只有当前 Tab 的栈变化。
-    ///
-    /// 阶段 6 接入详情页后才会有真实入口压栈；当前只有测试使用。
-    #[allow(dead_code)]
     pub fn push(&mut self, route: MobileRoute) {
         self.stack_mut().push(route);
     }

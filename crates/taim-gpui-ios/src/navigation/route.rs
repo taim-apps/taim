@@ -7,9 +7,7 @@ use super::MobileTab;
 pub enum MobileRoute {
     /// 连接列表（连接 Tab 的根页面）。
     ConnectionsCatalog,
-    /// 单个已保存连接的详情，携带其存储 id。
-    ///
-    /// 详情页在阶段 6 已接入；渲染与标题分支都会消费它。
+    /// 单个已保存连接的详情，携带其存储 id；渲染与标题分支都会消费它。
     ConnectionDetail(String),
     /// 已保存连接的终端会话，携带存储 id 与连接名。
     Session {
