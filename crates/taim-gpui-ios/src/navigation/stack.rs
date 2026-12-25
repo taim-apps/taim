@@ -34,6 +34,21 @@ impl<R> NavigationStack<R> {
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &R> {
         self.routes.iter()
     }
+
+    /// 清掉连续重复的同值层，避免返回时一层层停在同一页；根层永远保留。
+    pub fn trim_consecutive_duplicates(&mut self)
+    where
+        R: PartialEq,
+    {
+        let mut index = 1;
+        while index < self.routes.len() {
+            if self.routes[index] == self.routes[index - 1] {
+                self.routes.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -53,6 +68,27 @@ mod tests {
         assert_eq!(stack.depth(), 2);
         assert_eq!(stack.pop(), Some("form"));
         assert_eq!(stack.depth(), 1);
+    }
+
+    /// 连续重复的同值层必须合并为一层，否则返回手势会逐层停在同一页；
+    /// 不连续的同值层与根层重复需保留语义：根层不被弹出，不连续层不合并。
+    #[test]
+    fn trim_consecutive_duplicates_keeps_non_consecutive_and_root() {
+        let mut stack = NavigationStack::new("catalog");
+        stack.push("catalog");
+        stack.push("form");
+        stack.push("form");
+        stack.push("form");
+        stack.push("detail");
+        stack.push("detail");
+        stack.push("form");
+        stack.trim_consecutive_duplicates();
+        assert_eq!(
+            stack.iter().copied().collect::<Vec<_>>(),
+            vec!["catalog", "form", "detail", "form"]
+        );
+        assert_eq!(stack.depth(), 4);
+        assert_eq!(*stack.top(), "form");
     }
 
     /// 多个二级页面按后进先出顺序出栈，栈顶始终是最新压入的路由。

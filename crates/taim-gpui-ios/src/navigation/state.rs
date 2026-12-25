@@ -66,6 +66,10 @@ impl MobileNavigation {
         self.stack_mut().pop().is_some()
     }
 
+    /// 清掉当前栈连续重复的同值层，避免返回时停在同一页多次。
+    pub fn trim_consecutive_duplicates(&mut self) {
+        self.stack_mut().trim_consecutive_duplicates();
+    }
 }
 
 impl Default for MobileNavigation {

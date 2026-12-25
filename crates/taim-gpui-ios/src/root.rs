@@ -1076,6 +1076,8 @@ impl RootView {
                     }
                     popped = true;
                 }
+                // 历史残留的连续同值层一并清掉，否则返回会逐层停在同一页。
+                self.shell.navigation_mut().trim_consecutive_duplicates();
                 // 原生 pop 后用当前栈顶的路由目标同步设置内部状态，避免回写栈形成环路。
                 if let Some(settings_target) = target.settings_target() {
                     let synced = if popped {
@@ -1586,6 +1588,24 @@ impl RootView {
     fn push_settings_detail(&mut self, target: SettingsRouteTarget, cx: &mut Context<Self>) {
         let route = MobileRoute::SettingsDetail(target);
         if self.shell.navigation().top() == &route {
+            return;
+        }
+        // 栈中已有同一目标时弹回那一层，不再叠一份同页副本（滚动起手重复触发时防叠栈）。
+        if self
+            .shell
+            .navigation()
+            .stack()
+            .iter()
+            .any(|item| item == &route)
+        {
+            while self.shell.navigation().depth() > 1
+                && self.shell.navigation().top() != &route
+            {
+                if !self.go_back(cx) {
+                    break;
+                }
+            }
+            cx.notify();
             return;
         }
         self.shell.navigation_mut().push(route);

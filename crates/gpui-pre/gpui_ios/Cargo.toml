@@ -197,6 +197,7 @@ features = [
     "UITraitCollection",
     "UIView",
     "UIViewController",
+    "UIViewControllerTransitionCoordinator",
     "UIWindow",
     "UIWindowScene",
     "objc2-uniform-type-identifiers",

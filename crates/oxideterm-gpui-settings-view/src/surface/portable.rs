@@ -841,12 +841,15 @@ impl PageState {
         self.select = None;
         self.slider = None;
         self.shortcuts.stop_keybinding_recording(cx);
-        // 根页菜单与搜索命中都代表一次用户导航；Compact 下即使目标与当前分组相同，
-        // 点击列表仍应压入对应分组页，因此用栈模式而非目标变化作为触发条件。
-        if self.navigation_route.is_some()
+        // 根页菜单与搜索命中都代表一次用户导航；是否压栈以宿主当前栈顶目标为准：
+        // 目标与栈顶相同（滚动起手落在行上重复触发）不再回调，避免同页副本叠栈。
+        if let Some(slot) = &self.navigation_route
             && let Some(sink) = self.navigation_sink.clone()
         {
-            sink(self.route.route_snapshot().target, cx);
+            let next = self.route.route_snapshot().target;
+            if slot.get() != Some(next) {
+                sink(next, cx);
+            }
         }
         cx.notify();
     }

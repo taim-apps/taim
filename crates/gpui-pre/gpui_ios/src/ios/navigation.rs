@@ -316,9 +316,11 @@ pub fn sync_compact_navigation(
     if !host.tab_bar.isViewLoaded() || host.tab_bar.view().and_then(|v| v.window()).is_none() {
         window.setRootViewController(Some(&host.tab_bar));
     }
-    // 切 Tab 不触发 didShow，须在同步落定后把绘制面交给当前栈顶页，否则留在上个 Tab。
-    if let Some(top) = host.stacks[active_tab].topViewController()
-        .and_then(|vc| vc.downcast_ref::<RouteViewController>().map(|r| r.retain()))
+    // 切 Tab 不触发 didShow，须在同步落定后把绘制面交给当前栈顶页，否则留在上个 Tab；
+    // 转场进行中栈顶已先切换，绘制面必须等 didShow 落定才交接，避免提前换页闪烁。
+    if !navigation_is_transitioning(&host.stacks[active_tab])
+        && let Some(top) = host.stacks[active_tab].topViewController()
+            .and_then(|vc| vc.downcast_ref::<RouteViewController>().map(|r| r.retain()))
     {
         top.attach_gpu_view();
     }
@@ -404,6 +406,13 @@ fn sync_tab_bar(
     }
 }
 
+/// 是否正处于 UIKit 转场（返回手势、返回按钮或 push 动画进行中）。
+/// 转场期间 UIKit 已先改动原生栈，Rust 状态要等 didShow 才同步；此时按 Rust 栈
+/// 同步会把正在弹出的页面装回去，打断转场并重播一次 didShow。
+fn navigation_is_transitioning(controller: &UINavigationController) -> bool {
+    controller.transitionCoordinator().is_some()
+}
+
 /// 按 Rust 路由栈同步单个原生栈；前缀相同的页面控制器直接复用，不重建其 GPUI 视图。
 fn sync_stack(
     controller: &UINavigationController,
@@ -413,6 +422,11 @@ fn sync_stack(
     let Some(mtm) = main_thread_marker() else {
         return;
     };
+    // 转场进行中跳过本次同步，等 didShow 回写 Rust 状态后下一帧再对齐；
+    // 否则刚弹出的页面会被装回去，转场被打断并重复一次 didShow。
+    if navigation_is_transitioning(controller) {
+        return;
+    }
     let current: Vec<(Retained<RouteViewController>, String)> = controller
         .viewControllers()
         .iter()
