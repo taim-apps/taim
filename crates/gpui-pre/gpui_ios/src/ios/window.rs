@@ -37,12 +37,12 @@ use gpui_apple::{
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{
-    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+    ClassType, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSArray, NSNotification, NSNotificationCenter, NSNumber, NSObjectProtocol, NSSet, NSString,
-    NSValue,
+    NSArray, NSAttributedStringKey, NSComparisonResult, NSDictionary, NSNotification,
+    NSNotificationCenter, NSNumber, NSObjectProtocol, NSRange, NSSet, NSString, NSValue,
 };
 use objc2_quartz_core::{CACurrentMediaTime, CAMetalLayer};
 use objc2_ui_kit::{
@@ -56,7 +56,12 @@ use objc2_ui_kit::{
 use objc2_ui_kit::{
     UICornerConfiguration, UICornerRadius, UIEvent, UIPanGestureRecognizer, UIPinchGestureRecognizer, UIPress,
     UIPressPhase, UIPressesEvent, UIRectCorner, UIScreen, UIScrollTypeMask,
-    UITextInteraction, UITextInteractionDelegate, UITextInteractionMode, UITouch, UITraitCollection, UITraitEnvironment,
+    UIKeyboardType, UIReturnKeyType, UITextAutocapitalizationType, UITextAutocorrectionType,
+    UITextInlinePredictionType, UITextInput, UITextInputDelegate, UITextInputStringTokenizer,
+    UITextInputTokenizer, UITextInputTraits, UITextInteraction, UITextInteractionDelegate,
+    UITextInteractionMode, UITextSpellCheckingType,
+    UITouch, UITraitCollection, UITraitEnvironment, UITextLayoutDirection, UITextRange,
+    UITextSelectionRect, UITextStorageDirection, UITextPosition, UIKeyInput, NSWritingDirection,
     UIUserInterfaceStyle, UIView, UIViewAutoresizing,
     UIViewController, UIWindow, UIWindowScene,
 };
@@ -385,12 +390,251 @@ define_class!(
             }
         }
     }
+
+    // 系统文本交互把 MetalView 当作 textInput 调用，而真正的实现在隐藏的
+    // TextInputView 上；这里逐个转发到同一窗口的隐藏视图，窗口未登记时返回
+    // 空结果（空范围退化为文档起点、几何退化为零矩形），不另建第二套文本状态。
+    unsafe impl UIKeyInput for MetalView {
+        #[unsafe(method(hasText))]
+        fn has_text(&self) -> bool {
+            self.with_text_input(|target| target.hasText()).unwrap_or(false)
+        }
+        #[unsafe(method(insertText:))]
+        fn insert_text(&self, text: &NSString) {
+            self.with_text_input(|target| target.insertText(text));
+        }
+        #[unsafe(method(deleteBackward))]
+        fn delete_backward(&self) {
+            self.with_text_input(|target| target.deleteBackward());
+        }
+    }
+
+    unsafe impl UITextInputTraits for MetalView {
+        #[unsafe(method(keyboardType))]
+        fn keyboard_type(&self) -> UIKeyboardType {
+            self.with_text_input(|target| target.keyboardType())
+                .unwrap_or(UIKeyboardType::Default)
+        }
+        #[unsafe(method(autocorrectionType))]
+        fn autocorrection_type(&self) -> UITextAutocorrectionType {
+            self.with_text_input(|target| target.autocorrectionType())
+                .unwrap_or(UITextAutocorrectionType::No)
+        }
+        #[unsafe(method(autocapitalizationType))]
+        fn autocapitalization_type(&self) -> UITextAutocapitalizationType {
+            self.with_text_input(|target| target.autocapitalizationType())
+                .unwrap_or(UITextAutocapitalizationType::None)
+        }
+        #[unsafe(method(spellCheckingType))]
+        fn spell_checking_type(&self) -> UITextSpellCheckingType {
+            self.with_text_input(|target| target.spellCheckingType())
+                .unwrap_or(UITextSpellCheckingType::No)
+        }
+        #[unsafe(method(inlinePredictionType))]
+        fn inline_prediction_type(&self) -> UITextInlinePredictionType {
+            self.with_text_input(|target| target.inlinePredictionType())
+                .unwrap_or(UITextInlinePredictionType::No)
+        }
+        #[unsafe(method(returnKeyType))]
+        fn return_key_type(&self) -> UIReturnKeyType {
+            self.with_text_input(|target| target.returnKeyType())
+                .unwrap_or(UIReturnKeyType::Default)
+        }
+    }
+
+    unsafe impl UITextInput for MetalView {
+        #[unsafe(method_id(textInRange:))]
+        fn text_in_range(&self, range: &UITextRange) -> Option<Retained<NSString>> {
+            self.with_text_input(|target| target.textInRange(range)).flatten()
+        }
+        #[unsafe(method(replaceRange:withText:))]
+        fn replace_range(&self, range: &UITextRange, text: &NSString) {
+            self.with_text_input(|target| target.replaceRange_withText(range, text));
+        }
+        #[unsafe(method_id(selectedTextRange))]
+        fn selected_text_range(&self) -> Option<Retained<UITextRange>> {
+            self.with_text_input(|target| target.selectedTextRange()).flatten()
+        }
+        #[unsafe(method(setSelectedTextRange:))]
+        fn set_selected_text_range(&self, range: Option<&UITextRange>) {
+            self.with_text_input(|target| target.setSelectedTextRange(range));
+        }
+        #[unsafe(method_id(markedTextRange))]
+        fn marked_text_range(&self) -> Option<Retained<UITextRange>> {
+            self.with_text_input(|target| target.markedTextRange()).flatten()
+        }
+        #[unsafe(method_id(markedTextStyle))]
+        fn marked_text_style(
+            &self,
+        ) -> Option<Retained<NSDictionary<NSAttributedStringKey, AnyObject>>> {
+            self.with_text_input(|target| target.markedTextStyle()).flatten()
+        }
+        #[unsafe(method(setMarkedTextStyle:))]
+        unsafe fn set_marked_text_style(
+            &self,
+            style: Option<&NSDictionary<NSAttributedStringKey, AnyObject>>,
+        ) {
+            self.with_text_input(|target| unsafe { target.setMarkedTextStyle(style) });
+        }
+        #[unsafe(method(setMarkedText:selectedRange:))]
+        fn set_marked_text(&self, text: Option<&NSString>, selection: NSRange) {
+            self.with_text_input(|target| target.setMarkedText_selectedRange(text, selection));
+        }
+        #[unsafe(method(unmarkText))]
+        fn unmark_text(&self) {
+            self.with_text_input(|target| target.unmarkText());
+        }
+        #[unsafe(method_id(beginningOfDocument))]
+        fn beginning_of_document(&self) -> Retained<UITextPosition> {
+            self.with_text_input(|target| target.beginningOfDocument())
+                .unwrap_or_else(|| UITextPosition::new(self.mtm()))
+        }
+        #[unsafe(method_id(endOfDocument))]
+        fn end_of_document(&self) -> Retained<UITextPosition> {
+            self.with_text_input(|target| target.endOfDocument())
+                .unwrap_or_else(|| UITextPosition::new(self.mtm()))
+        }
+        #[unsafe(method_id(textRangeFromPosition:toPosition:))]
+        fn text_range(
+            &self,
+            start: &UITextPosition,
+            end: &UITextPosition,
+        ) -> Option<Retained<UITextRange>> {
+            self.with_text_input(|target| target.textRangeFromPosition_toPosition(start, end)).flatten()
+        }
+        #[unsafe(method_id(positionFromPosition:offset:))]
+        fn position_offset(
+            &self,
+            position: &UITextPosition,
+            offset: isize,
+        ) -> Option<Retained<UITextPosition>> {
+            self.with_text_input(|target| target.positionFromPosition_offset(position, offset)).flatten()
+        }
+        #[unsafe(method_id(positionFromPosition:inDirection:offset:))]
+        fn position_direction(
+            &self,
+            position: &UITextPosition,
+            direction: UITextLayoutDirection,
+            offset: isize,
+        ) -> Option<Retained<UITextPosition>> {
+            self.with_text_input(|target| target.positionFromPosition_inDirection_offset(position, direction, offset))
+                .flatten()
+        }
+        #[unsafe(method(comparePosition:toPosition:))]
+        fn compare_position(
+            &self,
+            position: &UITextPosition,
+            other: &UITextPosition,
+        ) -> NSComparisonResult {
+            self.with_text_input(|target| target.comparePosition_toPosition(position, other))
+                .unwrap_or(NSComparisonResult::Same)
+        }
+        #[unsafe(method(offsetFromPosition:toPosition:))]
+        fn offset_from_position(
+            &self,
+            start: &UITextPosition,
+            end: &UITextPosition,
+        ) -> isize {
+            self.with_text_input(|target| target.offsetFromPosition_toPosition(start, end))
+                .unwrap_or(0)
+        }
+        #[unsafe(method_id(inputDelegate))]
+        fn input_delegate(
+            &self,
+        ) -> Option<Retained<ProtocolObject<dyn UITextInputDelegate>>> {
+            self.with_text_input(|target| target.inputDelegate()).flatten()
+        }
+        #[unsafe(method(setInputDelegate:))]
+        fn set_input_delegate(&self, delegate: Option<&ProtocolObject<dyn UITextInputDelegate>>) {
+            self.with_text_input(|target| target.setInputDelegate(delegate));
+        }
+        #[unsafe(method_id(tokenizer))]
+        fn input_tokenizer(&self) -> Retained<ProtocolObject<dyn UITextInputTokenizer>> {
+            // 分词器须绑定调用方（MetalView）本身，转发隐藏视图的会绑错对象。
+            let tokenizer = unsafe {
+                UITextInputStringTokenizer::initWithTextInput(
+                    UITextInputStringTokenizer::alloc(self.mtm()),
+                    self,
+                )
+            };
+            ProtocolObject::from_retained(tokenizer)
+        }
+        #[unsafe(method_id(positionWithinRange:farthestInDirection:))]
+        fn farthest_position(
+            &self,
+            range: &UITextRange,
+            direction: UITextLayoutDirection,
+        ) -> Option<Retained<UITextPosition>> {
+            self.with_text_input(|target| target.positionWithinRange_farthestInDirection(range, direction)).flatten()
+        }
+        #[unsafe(method_id(characterRangeByExtendingPosition:inDirection:))]
+        fn extending_range(
+            &self,
+            position: &UITextPosition,
+            direction: UITextLayoutDirection,
+        ) -> Option<Retained<UITextRange>> {
+            self.with_text_input(|target| target.characterRangeByExtendingPosition_inDirection(position, direction)).flatten()
+        }
+        #[unsafe(method(baseWritingDirectionForPosition:inDirection:))]
+        fn base_writing_direction(
+            &self,
+            position: &UITextPosition,
+            direction: UITextStorageDirection,
+        ) -> NSWritingDirection {
+            self.with_text_input(|target| target.baseWritingDirectionForPosition_inDirection(position, direction))
+                .unwrap_or(NSWritingDirection::Natural)
+        }
+        #[unsafe(method(setBaseWritingDirection:forRange:))]
+        fn set_base_writing_direction(&self, direction: NSWritingDirection, range: &UITextRange) {
+            self.with_text_input(|target| target.setBaseWritingDirection_forRange(direction, range));
+        }
+        #[unsafe(method(firstRectForRange:))]
+        fn first_rect(&self, range: &UITextRange) -> CGRect {
+            self.with_text_input(|target| target.firstRectForRange(range)).unwrap_or(CGRect::ZERO)
+        }
+        #[unsafe(method(caretRectForPosition:))]
+        fn caret_rect(&self, position: &UITextPosition) -> CGRect {
+            self.with_text_input(|target| target.caretRectForPosition(position)).unwrap_or(CGRect::ZERO)
+        }
+        #[unsafe(method_id(selectionRectsForRange:))]
+        fn selection_rects(&self, range: &UITextRange) -> Retained<NSArray<UITextSelectionRect>> {
+            self.with_text_input(|target| target.selectionRectsForRange(range))
+                .unwrap_or_else(|| NSArray::new())
+        }
+        #[unsafe(method_id(closestPositionToPoint:))]
+        fn closest_position(&self, point: CGPoint) -> Option<Retained<UITextPosition>> {
+            self.with_text_input(|target| target.closestPositionToPoint(point)).flatten()
+        }
+        #[unsafe(method_id(closestPositionToPoint:withinRange:))]
+        fn closest_position_within_range(
+            &self,
+            point: CGPoint,
+            range: &UITextRange,
+        ) -> Option<Retained<UITextPosition>> {
+            self.with_text_input(|target| target.closestPositionToPoint_withinRange(point, range))
+                .flatten()
+        }
+        #[unsafe(method_id(characterRangeAtPoint:))]
+        fn character_range_at_point(&self, point: CGPoint) -> Option<Retained<UITextRange>> {
+            self.with_text_input(|target| target.characterRangeAtPoint(point)).flatten()
+        }
+        #[unsafe(method_id(textInputView))]
+        fn text_input_view(&self) -> Retained<UIView> {
+            self.retain().into_super()
+        }
+    }
 );
 
 impl MetalView {
     fn new(frame: CGRect, main_thread: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(main_thread).set_ivars(WindowReference::default());
         unsafe { msg_send![super(this), initWithFrame: frame] }
+    }
+
+    /// 转发到同一窗口的隐藏文本输入视图；窗口未登记时返回 None，由各协议方法退化处理。
+    fn with_text_input<R>(&self, callback: impl FnOnce(&TextInputView) -> R) -> Option<R> {
+        self.ivars()
+            .with_window(|window| callback(&window.text_input_view))
     }
 
     fn handle_touches(&self, touches: &NSSet<UITouch>, event: Option<&UIEvent>) {
@@ -597,12 +841,12 @@ impl IosWindow {
         text_input_view.setUserInteractionEnabled(true);
         view.addSubview(&text_input_view);
 
-        // 系统选择与编辑菜单只对“被交互绑定”的文本输入生效。绑定已有的隐藏视图，
-        // 不新建第二个响应者，否则菜单动作会落到错误的对象上。
+        // 系统选择与编辑菜单只对“被交互绑定”的文本输入生效。绑定宿主视图 MetalView 本身，
+        // 它只转发到隐藏文本输入视图；绑定隐藏视图会被 UIKit 当作未实现 UITextInput 而警告。
         let text_interaction =
             UITextInteraction::textInteractionForMode(UITextInteractionMode::Editable, main_thread);
-        // SAFETY: TextInputView 实现了完整的 UITextInput 协议。
-        unsafe { text_interaction.setTextInput(Some(text_input_view.as_super().as_super())) };
+        // SAFETY: MetalView 实现了 UITextInput 转发协议。
+        unsafe { text_interaction.setTextInput(Some(&*view)) };
         text_interaction.setDelegate(Some(ProtocolObject::from_ref(&*view)));
         view.addInteraction(ProtocolObject::from_ref(&*text_interaction));
 

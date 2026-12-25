@@ -61,6 +61,8 @@ define_class!(
             _animated: bool,
         ) {
             if let Some(vc) = view_controller.downcast_ref::<RouteViewController>() {
+                // 共享绘制面只能落在转场落定后展示中的页面上，先交接再同步 Rust 路由。
+                vc.attach_gpu_view();
                 dispatch(SystemInteractionCallback::RouteChanged {
                     route: vc.ivars().route.clone(),
                 });
@@ -113,7 +115,6 @@ define_class!(
                 let _: () = msg_send![super(self), viewDidLoad];
             }
             self.ivars().apply_appearance(self);
-            self.attach_gpu_view();
         }
 
         #[unsafe(method(viewDidLayoutSubviews))]
@@ -121,13 +122,16 @@ define_class!(
             unsafe {
                 let _: () = msg_send![super(self), viewDidLayoutSubviews];
             }
-            if let (Some(gpu_controller), Some(view)) = (
-                crate::ios::platform::root_gpu_view_controller(),
-                self.view(),
-            ) {
-                if let Some(gpu_view) = gpu_controller.view() {
-                    gpu_view.setFrame(view.bounds());
+            if let Some(view) = self.view() {
+                let bounds = view.bounds();
+                if let Some(gpu_view) = self.gpu_view_if_attached() {
+                    gpu_view.setFrame(bounds);
                 }
+                super::application::current_platform().map(|platform| {
+                    platform.application.with_windows(|window| {
+                        window.handle_layout_change()
+                    })
+                });
             }
         }
 
@@ -143,7 +147,15 @@ define_class!(
 );
 
 impl RouteViewController {
-    /// 把唯一 GPUI 绘制面挂到当前展示的原生页面；转场期间由 UIKit 负责裁剪。
+    /// 共享绘制面的当前持有者：唯一挂在已展示页面上的那一份，其余页面没有绘制面。
+    fn gpu_view_if_attached(&self) -> Option<Retained<objc2_ui_kit::UIView>> {
+        let gpu_controller = crate::ios::platform::root_gpu_view_controller()?;
+        let gpu_view = gpu_controller.view()?;
+        let view = self.view()?;
+        (gpu_view.superview().as_deref() == Some(&*view)).then_some(gpu_view)
+    }
+
+    /// 把唯一 GPUI 绘制面挂到当前展示的原生页面；只在转场落定回调中调用。
     fn attach_gpu_view(&self) {
         let Some(gpu_controller) = crate::ios::platform::root_gpu_view_controller() else {
             return;
@@ -154,13 +166,21 @@ impl RouteViewController {
         let Some(view) = self.view() else {
             return;
         };
+        if gpu_view.superview().as_deref() == Some(&*view) {
+            return;
+        }
+        gpu_view.removeFromSuperview();
         gpu_view.setFrame(view.bounds());
         gpu_view.setAutoresizingMask(
             UIViewAutoresizing::FlexibleWidth | UIViewAutoresizing::FlexibleHeight,
         );
-        if gpu_view.superview().as_deref() != Some(&*view) {
-            view.addSubview(&gpu_view);
-        }
+        view.addSubview(&gpu_view);
+        // 换页后按新页面尺寸重绘，并同步 GPUI 布局尺寸。
+        super::application::current_platform().map(|platform| {
+            platform
+                .application
+                .with_windows(|window| window.handle_layout_change())
+        });
     }
 }
 
@@ -262,6 +282,12 @@ pub fn sync_compact_navigation(
     sync_tab_bar(&host.tab_bar, active_tab, content);
     if !host.tab_bar.isViewLoaded() || host.tab_bar.view().and_then(|v| v.window()).is_none() {
         window.setRootViewController(Some(&host.tab_bar));
+    }
+    // 切 Tab 不触发 didShow，须在同步落定后把绘制面交给当前栈顶页，否则留在上个 Tab。
+    if let Some(top) = host.stacks[active_tab].topViewController()
+        .and_then(|vc| vc.downcast_ref::<RouteViewController>().map(|r| r.retain()))
+    {
+        top.attach_gpu_view();
     }
     true
 }
