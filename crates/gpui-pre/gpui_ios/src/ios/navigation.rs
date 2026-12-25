@@ -15,7 +15,7 @@ use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString};
 use objc2_ui_kit::{
     UIBarButtonItem, UIBarButtonItemStyle, UINavigationBarAppearance, UINavigationController,
     UINavigationControllerDelegate, UINavigationItemBackButtonDisplayMode, UITabBarController,
-    UITabBarItem, UIColor, UIViewAutoresizing, UIViewController,
+    UITabBarControllerDelegate, UITabBarItem, UIColor, UIViewAutoresizing, UIViewController,
 };
 
 use super::presentation::SystemInteractionCallback;
@@ -62,6 +62,32 @@ define_class!(
         ) {
             if let Some(vc) = view_controller.downcast_ref::<RouteViewController>() {
                 // 共享绘制面只能落在转场落定后展示中的页面上，先交接再同步 Rust 路由。
+                vc.attach_gpu_view();
+                dispatch(SystemInteractionCallback::RouteChanged {
+                    route: vc.ivars().route.clone(),
+                });
+            }
+        }
+    }
+
+    unsafe impl UITabBarControllerDelegate for NavigationDelegate {
+        // 用户点底部 Tab 后 UIKit 只改选中项；必须回传 Rust 改当前 Tab，
+        // 否则下一帧同步会按旧 active_tab 把选中项写回，表现为切换弹回。
+        // 程序化 setSelectedIndex 不触发本回调，不会形成回环。
+        #[unsafe(method(tabBarController:didSelectViewController:))]
+        fn did_select_view_controller(
+            &self,
+            _tab_bar_controller: &UITabBarController,
+            view_controller: &UIViewController,
+        ) {
+            let Some(nav) = view_controller.downcast_ref::<UINavigationController>() else {
+                return;
+            };
+            let top = nav.topViewController();
+            let route_vc = top
+                .as_deref()
+                .and_then(|vc| vc.downcast_ref::<RouteViewController>());
+            if let Some(vc) = route_vc {
                 vc.attach_gpu_view();
                 dispatch(SystemInteractionCallback::RouteChanged {
                     route: vc.ivars().route.clone(),
@@ -261,6 +287,10 @@ pub fn sync_compact_navigation(
                 controller
             });
             let tab_bar = UITabBarController::new(mtm);
+            // SAFETY: delegate 由同一 NavigationHost 强持有，生命周期长于控制器。
+            tab_bar.setDelegate(Some(
+                objc2::runtime::ProtocolObject::from_ref(&*delegate),
+            ));
             let controllers: Vec<&UIViewController> = stacks
                 .iter()
                 .map(|stack| stack.as_ref() as &UIViewController)
