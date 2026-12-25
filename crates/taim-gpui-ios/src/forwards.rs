@@ -31,6 +31,8 @@ pub struct MobileForwardsPage {
     views: ForwardsViews,
     tokens: ThemeTokens,
     i18n: I18n,
+    /// 原生删除确认已呈现标记：渲染多帧触发时只弹一次，关闭后随待删除规则一并清除。
+    delete_sheet_presented: bool,
     /// 生命周期订阅随页面释放；本页不持有监听器或连接消费者，退后台只需清空交互态。
     _lifecycle: Subscription,
 }
@@ -74,6 +76,7 @@ impl MobileForwardsPage {
             views,
             tokens,
             i18n,
+            delete_sheet_presented: false,
             _lifecycle: lifecycle,
         }
     }
@@ -86,6 +89,72 @@ impl MobileForwardsPage {
         self.tokens = tokens;
         self.i18n = i18n;
         cx.notify();
+    }
+
+    /// 原生确认回写：只有预定义删除 id 才执行删除，取消与系统关闭一律清掉待删除规则。
+    pub fn handle_system_delete(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.delete_sheet_presented = false;
+        if value == "delete" {
+            let forward_id = self
+                .views
+                .state
+                .update(cx, |state, cx| {
+                    let id = state.take_delete();
+                    cx.notify();
+                    id
+                });
+            if let Some(forward_id) = forward_id {
+                self.dispatch(
+                    ForwardsRequest::Operation {
+                        operation: ForwardingRuntimeOperation::Delete { forward_id },
+                        message_key: "forwards.messages.deleted",
+                        sync_saved: true,
+                    },
+                    cx,
+                );
+            }
+        } else {
+            self.cancel_system_delete(cx);
+        }
+    }
+
+    /// 系统关闭（手势滑动、点遮罩）与取消共用同一取消路径，只清待删除状态。
+    pub fn cancel_system_delete(&mut self, cx: &mut Context<Self>) {
+        self.delete_sheet_presented = false;
+        if self.views.state.read(cx).delete_confirm_open() {
+            self.views.state.update(cx, |state, cx| {
+                state.clear_pending_delete();
+                cx.notify();
+            });
+        }
+    }
+
+    /// 待删除规则出现时用系统确认弹层接管确认交互，GPUI 对话框在原生呈现期间不再叠加渲染。
+    fn present_delete_sheet_if_needed(&mut self, cx: &mut Context<Self>) {
+        let pending = self.views.state.read(cx).delete_confirm_open();
+        if !pending {
+            self.delete_sheet_presented = false;
+            return;
+        }
+        if self.delete_sheet_presented {
+            return;
+        }
+        #[cfg(target_os = "ios")]
+        {
+            // 只有桥接层接受了本次呈现才标记已呈现；未接受（无 presenter / 已有弹层）时
+            // 下一帧渲染会重试，不把待删除状态永久卡在已呈现标记上。
+            self.delete_sheet_presented = gpui_ios::present_action_sheet(
+                Some(self.i18n.t("forwards.actions.confirm_delete_title")),
+                Some(self.i18n.t("forwards.actions.confirm_delete_desc")),
+                vec![gpui_ios::SystemAction {
+                    id: "delete".to_string(),
+                    label: self.i18n.t("forwards.actions.delete"),
+                    destructive: true,
+                }],
+                Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
+        }
     }
 
     /// 退后台清掉表单焦点与错误提示；规则按连接存在宿主实体中，回前台由用户重新进入页面查看。
@@ -206,14 +275,21 @@ impl MobileForwardsPage {
 }
 
 impl Render for MobileForwardsPage {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.present_delete_sheet_if_needed(cx);
+        let delete_open = self.views.state.read(cx).delete_confirm_open();
+        let root = div()
             .id("mobile-forwards-page")
             .relative()
             .size_full()
             .bg(rgb(self.tokens.ui.bg))
-            .child(self.views.body())
-            .child(self.views.dialogs())
-            .into_any_element()
+            .child(self.views.body());
+        // 原生确认呈现期间不再渲染 GPUI 删除对话框，避免两套确认叠加；编辑弹层在无待删除时照常渲染。
+        let root = if delete_open {
+            root
+        } else {
+            root.child(self.views.dialogs())
+        };
+        root.into_any_element()
     }
 }

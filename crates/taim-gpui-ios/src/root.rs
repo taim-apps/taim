@@ -377,6 +377,21 @@ impl RootView {
             gpui_ios::set_accessory_callback(Some(handler));
         }
 
+        // 系统弹层/选择器回传预定义 id：只经弱实体异步入口写回各自所属实体，
+        // 不在桥接层持有业务状态；取消与系统关闭共用 Dismissed 分发清掉待决状态。
+        #[cfg(target_os = "ios")]
+        {
+            let ui_owner = cx.weak_entity();
+            let ui_cx = RefCell::new(cx.to_async());
+            let handler: Rc<gpui_ios::SystemUiCallback> = Rc::new(move |callback| {
+                let mut ui_cx = ui_cx.borrow_mut();
+                let _ = ui_owner.update_in(&mut *ui_cx, |root, _window, cx| {
+                    root.handle_system_ui_callback(callback, cx);
+                });
+            });
+            gpui_ios::set_system_ui_callback(Some(handler));
+        }
+
         Self {
             shell: MobileShellState::new(),
             tokens,
@@ -1076,6 +1091,44 @@ impl RootView {
         }
     }
 
+    /// 系统弹层/选择器的唯一回写入口：只接受预定义 id（删除确认、语言标签），
+    /// 取消与系统关闭都走 `Dismissed` 清掉待决状态，不接受任意文本。
+    #[cfg(target_os = "ios")]
+    fn handle_system_ui_callback(
+        &mut self,
+        callback: gpui_ios::SystemInteractionCallback,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_ios::SystemInteractionCallback;
+        match callback {
+            SystemInteractionCallback::OptionSelected { value, .. } => {
+                if value == "delete" {
+                    if let Some(page) = self.forwards_page.clone() {
+                        page.update(cx, |page, cx| page.handle_system_delete(&value, cx));
+                    }
+                    return;
+                }
+                // 语言 id 即持久化标签，选项集合与设置页共用同一份语言列表。
+                let language = oxideterm_gpui_settings_view::language_options()
+                    .into_iter()
+                    .find(|language| language.as_str() == value);
+                if let Some(language) = language {
+                    self.settings.update(cx, |surface, cx| {
+                        surface.edit_preferences(cx, |prefs| {
+                            prefs.general.language = language;
+                        });
+                    });
+                }
+            }
+            SystemInteractionCallback::Dismissed => {
+                if let Some(page) = self.forwards_page.clone() {
+                    page.update(cx, |page, cx| page.cancel_system_delete(cx));
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// 原生导航栏右侧按钮只转给既有命令面板入口，不另建交互层。
     fn toggle_command_palette_from_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.toggle_command_palette(window, cx);
@@ -1293,6 +1346,7 @@ impl RootView {
                         .min_h(px(0.0))
                         .child(self.settings.clone()),
                 )
+                .child(self.language_entry(cx))
                 .child(self.app_lock_entry(cx))
                 .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))
@@ -1382,6 +1436,64 @@ impl RootView {
         }
         self.shell.navigation_mut().push(MobileRoute::Membership);
         cx.notify();
+    }
+
+    /// 语言入口：设置页下方一行触屏目标，点开系统选择器直接写回持久化语言，
+    /// 不另建语言页面；与设置页既有语言下拉写入同一字段。
+    fn language_entry(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("mobile-language-entry")
+            .w_full()
+            .min_h(px(MIN_TOUCH_TARGET))
+            .px(px(16.0))
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .border_t_1()
+            .border_color(rgb(self.tokens.ui.divider))
+            .text_color(rgb(self.tokens.ui.text))
+            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_language_picker(cx)))
+            .child(
+                svg()
+                    .path(LucideIcon::BookOpen.path())
+                    .size(px(20.0))
+                    .text_color(rgb(self.tokens.ui.accent)),
+            )
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .child(self.i18n.t("settings_view.general.language")),
+            )
+            .into_any_element()
+    }
+
+    /// 语言选择器：选项 id 为持久化语言标签，回写由 `handle_system_ui_callback` 统一处理。
+    fn open_language_picker(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let current = self.settings.read(cx).settings(cx).general.language;
+            let languages = oxideterm_gpui_settings_view::language_options();
+            let selected = languages.iter().position(|language| *language == current);
+            let options = languages
+                .iter()
+                .map(|language| gpui_ios::SystemOption {
+                    id: language.as_str().to_string(),
+                    label: oxideterm_gpui_settings_view::select_menu::language_label(*language),
+                })
+                .collect();
+            gpui_ios::present_option_picker(
+                self.i18n.t("settings_view.general.language"),
+                options,
+                selected,
+                self.i18n.t("common.actions.cancel"),
+                self.i18n.t("common.actions.confirm"),
+                None,
+            );
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = cx;
+        }
     }
 
     /// 应用锁入口：与审计入口同规格的 44pt 触屏行，压入凭证管理路由。
@@ -1533,6 +1645,7 @@ impl RootView {
                         .min_h(px(0.0))
                         .child(self.settings.clone()),
                 )
+                .child(self.language_entry(cx))
                 .child(self.app_lock_entry(cx))
                 .child(self.membership_entry(cx))
                 .child(self.audit_entry(cx))

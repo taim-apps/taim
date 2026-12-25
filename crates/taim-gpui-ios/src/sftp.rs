@@ -325,7 +325,7 @@ impl MobileSftpPage {
             };
             let _ = weak_prompt.update(cx, |page, cx| {
                 if let Some(handle) = page.handle.clone() {
-                    page.spawn_download(file, path, false, handle, cx)
+                    page.spawn_download(file, path, false, false, handle, cx)
                 }
             });
         })
@@ -345,7 +345,25 @@ impl MobileSftpPage {
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        self.spawn_download(file, path, true, handle, cx);
+        self.spawn_download(file, path, true, false, handle, cx);
+    }
+
+    /// 已下载到临时预览文件的分享入口：复用同一下载路径，完成后交给系统分享面板，
+    /// 不替换仍由 `preview` 承担的 open-in 打开方式。
+    fn share_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(file) = self.selected.clone() else {
+            return;
+        };
+        let name = format!(
+            "taim-sftp-share-{}-{}",
+            transfer_id("file"),
+            local_download_name(&file.name)
+        );
+        let path = std::env::temp_dir().join(name);
+        let Some(handle) = self.handle.clone() else {
+            return;
+        };
+        self.spawn_download(file, path, false, true, handle, cx);
     }
 
     fn spawn_download(
@@ -353,6 +371,7 @@ impl MobileSftpPage {
         file: SftpFileEntry,
         path: PathBuf,
         open_after: bool,
+        share_after: bool,
         handle: SshConnectionHandle,
         cx: &mut Context<Self>,
     ) {
@@ -380,9 +399,18 @@ impl MobileSftpPage {
         cx.spawn(async move |weak_page, cx| {
             match task.await {
                 Ok(Ok(path)) => {
-                    // 系统分享需要拥有所有权的路径，不能借用回调外的临时切片。
+                    // 系统打开/分享都需要拥有所有权的路径，不能借用回调外的临时切片。
                     if open_after {
                         cx.update(|app| app.open_with_system(&path));
+                    }
+                    if share_after {
+                        #[cfg(target_os = "ios")]
+                        {
+                            gpui_ios::present_activity_sheet(
+                                vec![path.to_string_lossy().into_owned()],
+                                None,
+                            );
+                        }
                     }
                     let _ = weak_page.update(cx, |page, cx| {
                         page.notice = None;
@@ -607,6 +635,12 @@ impl Render for MobileSftpPage {
                         self.i18n.t("sftp.context.preview"),
                         cx,
                         |page, cx| page.preview_selected(cx),
+                    ))
+                    .child(self.touch_button(
+                        "mobile-sftp-share",
+                        self.i18n.t("sidebar.host_container.actions.export"),
+                        cx,
+                        |page, cx| page.share_selected(cx),
                     )),
             );
         }

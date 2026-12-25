@@ -14,6 +14,7 @@ mod keyboard_inset;
 mod navigation;
 mod platform;
 mod presentation;
+mod system_ui;
 mod text_input;
 mod window;
 
@@ -64,6 +65,10 @@ pub use navigation::{
 };
 pub use platform::*;
 pub use presentation::{SystemInteractionCallback, verify_system_bridge};
+pub use system_ui::{
+    PopoverAnchor, SystemAction, SystemOption, SystemUiCallback, present_action_sheet,
+    present_activity_sheet, present_option_picker, set_system_ui_callback,
+};
 pub use keyboard_accessory::{
     AccessoryCallback, AccessoryItem, set_accessory_callback, sync_keyboard_accessory,
 };

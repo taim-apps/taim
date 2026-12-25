@@ -14,8 +14,10 @@ mod edit_menu;
 #[cfg(target_os = "ios")]
 pub use ios::{
     AccessoryCallback, AccessoryItem, IosPlatform, NativeNavigationContent, NativeRouteCallback,
-    SystemInteractionCallback, compact_presenter, current_platform, is_native_back_available,
-    restore_regular_navigation, set_accessory_callback, set_route_callback, sync_compact_navigation,
+    PopoverAnchor, SystemAction, SystemInteractionCallback, SystemOption, SystemUiCallback,
+    compact_presenter, current_platform, is_native_back_available, present_action_sheet,
+    present_activity_sheet, present_option_picker, restore_regular_navigation,
+    set_accessory_callback, set_route_callback, set_system_ui_callback, sync_compact_navigation,
     sync_keyboard_accessory, verify_system_bridge,
 };
 

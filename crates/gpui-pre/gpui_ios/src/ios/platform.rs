@@ -75,16 +75,6 @@ pub(crate) fn set_active_presentation(guard: Option<Rc<PresentationGuard>>) {
     ACTIVE_PRESENTATION.with_borrow_mut(|active| *active = guard);
 }
 
-pub(crate) fn active_controller(guard: &Rc<PresentationGuard>) -> Option<Retained<UIViewController>> {
-    ACTIVE_PRESENTATION.with_borrow(|active| {
-        active
-            .as_ref()
-            .is_some_and(|current| Rc::ptr_eq(current, guard))
-            .then(|| guard.controller())
-            .flatten()
-    })
-}
-
 pub(crate) fn clear_active_presentation(guard: &Rc<PresentationGuard>) {
     ACTIVE_PRESENTATION.with_borrow_mut(|active| {
         if active
