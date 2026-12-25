@@ -190,6 +190,8 @@ pub trait NativeContentAdapter {
     fn title_for(&self, route: &str) -> String;
     fn trailing_label(&self, route: &str) -> Option<String>;
     fn tab_titles(&self) -> [String; 3];
+    /// 底部 Tab 的 SF Symbol 名；原生栏无图片时只显示文字，与系统导航形态不符。
+    fn tab_symbol_names(&self) -> [String; 3];
 }
 
 #[cfg(target_os = "ios")]
@@ -207,6 +209,10 @@ impl NativeNavigationContent for ContentAdapter<'_> {
 
     fn tab_titles(&self) -> [String; 3] {
         self.0.tab_titles()
+    }
+
+    fn tab_symbol_names(&self) -> [String; 3] {
+        self.0.tab_symbol_names()
     }
 }
 

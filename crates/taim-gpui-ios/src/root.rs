@@ -2352,6 +2352,10 @@ impl NativeContentAdapter for RootView {
     fn tab_titles(&self) -> [String; 3] {
         MobileTab::ALL.map(|tab| self.i18n.t(tab.label_key()).to_string())
     }
+
+    fn tab_symbol_names(&self) -> [String; 3] {
+        MobileTab::ALL.map(|tab| tab.native_symbol_name().to_string())
+    }
 }
 
 impl RootView {

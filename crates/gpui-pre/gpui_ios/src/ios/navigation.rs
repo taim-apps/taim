@@ -13,9 +13,10 @@ use objc2::{
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString};
 use objc2_ui_kit::{
-    UIBarButtonItem, UIBarButtonItemStyle, UINavigationBarAppearance, UINavigationController,
-    UINavigationControllerDelegate, UINavigationItemBackButtonDisplayMode, UITabBarController,
-    UITabBarControllerDelegate, UITabBarItem, UIColor, UIViewAutoresizing, UIViewController,
+    UIBarButtonItem, UIBarButtonItemStyle, UIImage, UIImageRenderingMode, UINavigationBarAppearance,
+    UINavigationController, UINavigationControllerDelegate, UINavigationItemBackButtonDisplayMode,
+    UITabBarController, UITabBarControllerDelegate, UITabBarItem, UIColor, UIViewAutoresizing,
+    UIViewController,
 };
 
 use super::presentation::SystemInteractionCallback;
@@ -249,11 +250,13 @@ struct NavigationHost {
     _delegate: Retained<NavigationDelegate>,
 }
 
-/// 原生栈需要的内容回调：页面标题、右侧命令标签、GPUI 页面控制器与 Tab 标题。
+/// 原生栈需要的内容回调：页面标题、右侧命令标签、GPUI 页面控制器与 Tab 标题及图标。
 pub trait NativeNavigationContent {
     fn title_for(&self, route: &str) -> String;
     fn trailing_label(&self, route: &str) -> Option<String>;
     fn tab_titles(&self) -> [String; 3];
+    /// 底部 Tab 的 SF Symbol 名；空名由原生侧跳过，不影响标题显示。
+    fn tab_symbol_names(&self) -> [String; 3];
 }
 
 /// 在主线程建立或更新紧凑布局的原生导航，并设为窗口根控制器。
@@ -368,6 +371,7 @@ fn sync_tab_bar(
         return;
     };
     let titles = content.tab_titles();
+    let symbols = content.tab_symbol_names();
     for (index, title) in titles.iter().enumerate() {
         let Some(stack) = tab_bar.viewControllers().and_then(|controllers| {
             controllers
@@ -377,9 +381,19 @@ fn sync_tab_bar(
         }) else {
             continue;
         };
+        // UITabBarItem 无图时仅剩标题；模板渲染让系统按选中态着色，不在此固化颜色。
+        let image = (!symbols[index].is_empty()).then(|| {
+            UIImage::systemImageNamed(&NSString::from_str(&symbols[index]))
+                .map(|image| image.imageWithRenderingMode(UIImageRenderingMode::AlwaysTemplate))
+        });
+        let image = image.flatten();
         let item = UITabBarItem::alloc(mtm);
-        let item =
-            UITabBarItem::initWithTitle_image_tag(item, Some(&NSString::from_str(title)), None, 0);
+        let item = UITabBarItem::initWithTitle_image_tag(
+            item,
+            Some(&NSString::from_str(title)),
+            image.as_deref(),
+            0,
+        );
         // SAFETY: `item` 非 nil，且由同一宿主控制器强持有。
         unsafe {
             stack.setTabBarItem(Some(&item));

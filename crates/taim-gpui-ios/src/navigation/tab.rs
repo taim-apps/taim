@@ -39,4 +39,14 @@ impl MobileTab {
             Self::Me => LucideIcon::Settings,
         }
     }
+
+    /// 紧凑布局底部 Tab 由 UIKit 的 `UITabBarController` 绘制，图标必须经桥接交给原生侧；
+    /// 这里只给出与 `icon()` 语义对应的 SF Symbol 名，不在业务层引入 UIKit 类型。
+    pub fn native_symbol_name(self) -> &'static str {
+        match self {
+            Self::Connections => "server.rack",
+            Self::Sessions => "terminal",
+            Self::Me => "gearshape",
+        }
+    }
 }
