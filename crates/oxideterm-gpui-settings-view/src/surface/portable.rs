@@ -48,6 +48,19 @@ use fields::Fields;
 /// A persisted preference changed; navigation and draft-only edits do not emit this event.
 pub struct PortableSettingsChanged;
 
+/// 平台无关的设置选项呈现请求：宿主（如 iOS 系统选择器）在收到后可以接管呈现，
+/// 描述里只携带预定义的选项 id 与已本地化文案，不出现任何平台类型。
+pub struct SettingsSelectPresentation {
+    pub select: SettingsSelect,
+    pub title: String,
+    pub options: Vec<(String, String)>,
+    pub selected: Option<usize>,
+}
+
+/// 设置选项呈现钩子：返回 true 表示宿主已接管本次呈现；返回 false 表示仍走 GPUI 弹层。
+/// 钩子只在宿主侧（iOS 目标）注入系统实现，其余宿主不注入。
+pub type SettingsSelectHostSink = Rc<dyn Fn(SettingsSelectPresentation) -> bool>;
+
 /// Mount with `cx.new(|cx| PortableSettingsSurface::new(settings, action_catalog, cx))`.
 /// Subscribe to [`PortableSettingsChanged`] and read [`Self::settings`] to persist edits.
 /// The catalog defines the shortcuts the host actually implements.
@@ -295,6 +308,10 @@ struct PageState {
     focus: FocusHandle,
     fields: Fields,
     select: Option<SettingsSelect>,
+    /// 宿主注入的选项呈现钩子；None 时沿用 GPUI 弹层（桌面默认）。
+    select_sink: Option<SettingsSelectHostSink>,
+    /// 本次选项是否已被宿主接管呈现，避免渲染多帧重复弹系统选择器。
+    select_presented: Cell<bool>,
     anchors: HashMap<SelectAnchorId, OverlayAnchor>,
     slider: Option<SettingsSlider>,
     terminal_custom: bool,
@@ -408,6 +425,8 @@ impl PortableSettingsSurface {
             focus: cx.focus_handle(),
             fields: Default::default(),
             select: None,
+            select_sink: None,
+            select_presented: Cell::new(false),
             anchors: Default::default(),
             slider: None,
             terminal_custom: false,
@@ -512,6 +531,35 @@ impl PortableSettingsSurface {
         self.state.update(cx, |state, cx| {
             edit(&mut state.settings);
             state.changed(cx);
+        });
+    }
+
+    /// 宿主在 iOS 目标注入系统选择器接管：签名不含平台类型，桌面宿主不调用即保持 GPUI 弹层。
+    pub fn set_select_host_sink(&self, sink: Option<SettingsSelectHostSink>, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            state.select_sink = sink;
+            state.select_presented.set(false);
+            cx.notify();
+        });
+    }
+
+    /// 系统选择器回写：`value` 必须是呈现时给出的预定义选项 id；与 GPUI 点击走同一写回路径。
+    pub fn apply_system_select(&self, value: &str, cx: &mut App) {
+        self.state
+            .update(cx, |state, cx| state.apply_host_select(value, cx));
+    }
+
+    /// 是否有待决设置选项：统一关闭分发据此跳过无待决的页面，避免误清其它状态。
+    pub fn has_pending_select(&self, cx: &App) -> bool {
+        self.state.read(cx).select.is_some()
+    }
+
+    /// 系统选择器取消/系统关闭：只清掉待决选项，不改任何设置值。
+    pub fn cancel_system_select(&self, cx: &mut App) {
+        self.state.update(cx, |state, cx| {
+            state.select = None;
+            state.select_presented.set(false);
+            cx.notify();
         });
     }
 

@@ -225,6 +225,11 @@ impl ForwardsPageState {
         }
     }
 
+    /// 新建表单是否打开（宿主系统类型选择器的呈现条件）。
+    pub fn create_form_open(&self) -> bool {
+        self.view.show_new_form
+    }
+
     pub fn edit_form_open(&self) -> bool {
         self.view.editing_forward.is_some()
     }
@@ -339,6 +344,16 @@ impl ForwardsPageState {
             self.view.editing_forward = None;
         }
         true
+    }
+
+    /// 当前新建表单选中的转发类型（宿主系统选择器回显用）。
+    pub fn forward_type(&self) -> ForwardType {
+        self.view.forward_type
+    }
+
+    /// 系统选择器回写：与表单单选点击走同一写回路径。
+    pub fn select_forward_type_system(&mut self, forward_type: ForwardType) {
+        self.select_forward_type(forward_type);
     }
 
     pub(super) fn select_forward_type(&mut self, forward_type: ForwardType) {

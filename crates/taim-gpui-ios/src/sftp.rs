@@ -311,6 +311,56 @@ impl MobileSftpPage {
         .detach();
     }
 
+    /// 文件操作入口：iOS 用系统动作表选择下载/预览/分享，非 iOS 保持既有直接下载路径。
+    /// 动作表只回传预定义 id；桥接层未接受呈现时不执行任何动作，用户可再次点击。
+    fn open_file_actions(&mut self, cx: &mut Context<Self>) {
+        let Some(file) = self.selected.clone() else {
+            return;
+        };
+        #[cfg(target_os = "ios")]
+        {
+            let _ = cx;
+            gpui_ios::present_action_sheet(
+                Some(file.name.clone()),
+                None,
+                vec![
+                    gpui_ios::SystemAction {
+                        id: "sftp:download".to_string(),
+                        label: self.i18n.t("sftp.context.download"),
+                        destructive: false,
+                    },
+                    gpui_ios::SystemAction {
+                        id: "sftp:preview".to_string(),
+                        label: self.i18n.t("sftp.context.preview"),
+                        destructive: false,
+                    },
+                    gpui_ios::SystemAction {
+                        id: "sftp:share".to_string(),
+                        label: self.i18n.t("sidebar.host_container.actions.export"),
+                        destructive: false,
+                    },
+                ],
+                Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = file;
+            self.download_selected(cx);
+        }
+    }
+
+    /// 系统动作表回写：只接受本页呈现的预定义动作 id，操作对象仍是当前选中文件。
+    pub fn handle_system_file_action(&mut self, value: &str, cx: &mut Context<Self>) {
+        match value {
+            "sftp:download" => self.download_selected(cx),
+            "sftp:preview" => self.preview_selected(cx),
+            "sftp:share" => self.share_selected(cx),
+            _ => {}
+        }
+    }
+
     fn download_selected(&mut self, cx: &mut Context<Self>) {
         let Some(file) = self.selected.clone() else {
             return;
@@ -625,22 +675,10 @@ impl Render for MobileSftpPage {
                     .border_t_1()
                     .border_color(rgb(self.tokens.ui.divider))
                     .child(self.touch_button(
-                        "mobile-sftp-download",
-                        self.i18n.t("sftp.context.download"),
+                        "mobile-sftp-file-actions",
+                        self.i18n.t("sftp.sidebar.actions"),
                         cx,
-                        |page, cx| page.download_selected(cx),
-                    ))
-                    .child(self.touch_button(
-                        "mobile-sftp-preview",
-                        self.i18n.t("sftp.context.preview"),
-                        cx,
-                        |page, cx| page.preview_selected(cx),
-                    ))
-                    .child(self.touch_button(
-                        "mobile-sftp-share",
-                        self.i18n.t("sidebar.host_container.actions.export"),
-                        cx,
-                        |page, cx| page.share_selected(cx),
+                        |page, cx| page.open_file_actions(cx),
                     )),
             );
         }

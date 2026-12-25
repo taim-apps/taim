@@ -554,6 +554,13 @@ impl TerminalQuickCommandsState {
         self.store.highlighted_command = None;
     }
 
+    /// 待删除分类的 id 与名称（宿主系统确认弹层文案用）；只回传已暂存的分类标识，不含命令内容。
+    pub fn category_delete_prompt(&self) -> Option<(String, String)> {
+        self.pending_category_delete
+            .as_ref()
+            .map(|prompt| (prompt.id.clone(), prompt.name.clone()))
+    }
+
     pub fn category_delete_pending(&self) -> bool {
         self.pending_category_delete.is_some()
     }

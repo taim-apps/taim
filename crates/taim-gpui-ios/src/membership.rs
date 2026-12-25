@@ -24,6 +24,12 @@ use taim_pay::{
 
 use crate::navigation::MIN_TOUCH_TARGET;
 
+/// 购买/恢复的外层系统确认待决动作：回传只带预定义动作 id，不含凭据或价格。
+enum MembershipConfirm {
+    Purchase(Offering),
+    Restore,
+}
+
 /// 本页的单行操作都按触屏目标高度排布。
 const ROW_HEIGHT: f32 = 52.0;
 
@@ -46,6 +52,10 @@ pub struct MembershipPage {
     busy: bool,
     /// 最近一次操作的结果文案；成功与失败共用一处展示。
     status: Option<String>,
+    /// 待系统确认的动作：先弹外层确认，确认后才进入 StoreKit 原生面板（购买/恢复）。
+    pending_confirm: Option<MembershipConfirm>,
+    /// 外层确认已呈现标记：桥接层对重复呈现不去重，粘滞标记保证只弹一次。
+    confirm_presented: bool,
     _task: Option<Task<()>>,
 }
 
@@ -69,6 +79,8 @@ impl MembershipPage {
             catalog_loading: false,
             busy: false,
             status: None,
+            pending_confirm: None,
+            confirm_presented: false,
             _task: None,
         };
         if signed_in {
@@ -192,6 +204,82 @@ impl MembershipPage {
     }
 
     /// 恢复购买是审核必查项：逐笔上报由 `taim-pay` 负责，成功后刷新权益。
+    /// 购买入口：先弹系统确认，确认动作 id 才触发 StoreKit 面板，不改变支付流程本身。
+    fn request_purchase(&mut self, offering: Offering, cx: &mut Context<Self>) {
+        self.pending_confirm = Some(MembershipConfirm::Purchase(offering));
+        cx.notify();
+    }
+
+    fn request_restore(&mut self, cx: &mut Context<Self>) {
+        self.pending_confirm = Some(MembershipConfirm::Restore);
+        cx.notify();
+    }
+
+    /// 系统动作表回写：只接受预定义确认 id；取消与系统关闭回到根分发统一清理。
+    pub fn handle_system_confirm(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.confirm_presented = false;
+        let pending = self.pending_confirm.take();
+        cx.notify();
+        match (value, pending) {
+            ("membership:purchase", Some(MembershipConfirm::Purchase(offering))) => {
+                self.purchase(offering, cx)
+            }
+            ("membership:restore", Some(MembershipConfirm::Restore)) => self.restore(cx),
+            _ => {}
+        }
+    }
+
+    pub fn cancel_system_confirm(&mut self, cx: &mut Context<Self>) {
+        self.confirm_presented = false;
+        if self.pending_confirm.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// 外层确认呈现：与删除确认同一门禁，桥接未接受时保留待决状态等下帧重试。
+    fn present_confirm_if_needed(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let _ = cx;
+            let Some(pending) = &self.pending_confirm else {
+                self.confirm_presented = false;
+                return;
+            };
+            if self.confirm_presented {
+                return;
+            }
+            let (title, confirm_id, confirm_label) = match pending {
+                MembershipConfirm::Purchase(_) => (
+                    self.i18n.t("settings_view.account.subscription_title"),
+                    "membership:purchase",
+                    self.i18n.t("settings_view.account.subscription_subscribe"),
+                ),
+                MembershipConfirm::Restore => (
+                    self.i18n.t("settings_view.account.restore_purchases"),
+                    "membership:restore",
+                    self.i18n.t("common.actions.confirm"),
+                ),
+            };
+            let presented = gpui_ios::present_action_sheet(
+                Some(title),
+                None,
+                vec![gpui_ios::SystemAction {
+                    id: confirm_id.to_string(),
+                    label: confirm_label,
+                    destructive: false,
+                }],
+                Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
+            // 呈现已交给系统控制器；待决动作保持到回写才执行/清理，不在此清空。
+            self.confirm_presented = presented;
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            let _ = cx;
+        }
+    }
+
     fn restore(&mut self, cx: &mut Context<Self>) {
         let Some(pay) = self.pay.clone() else {
             self.status = Some(self.i18n.t("settings_view.account.restore_failed"));
@@ -345,6 +433,7 @@ impl MembershipPage {
 
 impl Render for MembershipPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.present_confirm_if_needed(cx);
         let tokens = self.tokens;
         let signed_in = self.signed_in;
         let busy = self.busy;
@@ -396,7 +485,7 @@ impl Render for MembershipPage {
                     Some(detail.into()),
                     busy,
                     cx,
-                    move |page, cx| page.purchase(offering.clone(), cx),
+                    move |page, cx| page.request_purchase(offering.clone(), cx),
                 )
             })
             .collect();
@@ -485,7 +574,7 @@ impl Render for MembershipPage {
                     None,
                     busy,
                     cx,
-                    |page, cx| page.restore(cx),
+                    |page, cx| page.request_restore(cx),
                 ))
                 .child(self.row(
                     "membership-sign-out",

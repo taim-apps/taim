@@ -10,7 +10,8 @@ use gpui::{
 };
 use oxideterm_gpui_forwards::{
     ForwardingRuntimeOperation, ForwardingRuntimeSnapshot, ForwardsFrame, ForwardsPageState,
-    ForwardsRequest, ForwardsViews, data::{ForwardRule, ForwardStatus, NodeId},
+    ForwardsRequest, ForwardsViews,
+    data::{ForwardRule, ForwardStatus, ForwardType, NodeId},
 };
 use oxideterm_i18n::I18n;
 use oxideterm_theme::ThemeTokens;
@@ -33,6 +34,8 @@ pub struct MobileForwardsPage {
     i18n: I18n,
     /// 原生删除确认已呈现标记：渲染多帧触发时只弹一次，关闭后随待删除规则一并清除。
     delete_sheet_presented: bool,
+    /// 类型系统选择器已呈现标记：表单打开期间粘滞，关闭表单才复位，避免取消后下一帧重复弹。
+    forward_type_presented: bool,
     /// 生命周期订阅随页面释放；本页不持有监听器或连接消费者，退后台只需清空交互态。
     _lifecycle: Subscription,
 }
@@ -77,6 +80,7 @@ impl MobileForwardsPage {
             tokens,
             i18n,
             delete_sheet_presented: false,
+            forward_type_presented: false,
             _lifecycle: lifecycle,
         }
     }
@@ -152,6 +156,69 @@ impl MobileForwardsPage {
                     destructive: true,
                 }],
                 Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
+        }
+    }
+
+    /// 类型系统选择器回写：只接受本页呈现的预定义类型 id，与表单单选走同一写回路径；
+    /// 已呈现标记保持到表单关闭，选完不自动重弹（表单内单选仍可用）。
+    pub fn apply_system_forward_type(&mut self, value: &str, cx: &mut Context<Self>) {
+        let forward_type = match value {
+            "forward-type:local" => ForwardType::Local,
+            "forward-type:remote" => ForwardType::Remote,
+            "forward-type:dynamic" => ForwardType::Dynamic,
+            _ => return,
+        };
+        self.views.state.update(cx, |state, cx| {
+            state.select_forward_type_system(forward_type);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// 类型选择器取消/系统关闭：不复位已呈现标记（表单仍打开时避免下一帧重弹），
+    /// 用户可继续使用表单内单选切换类型。
+    pub fn cancel_system_forward_type(&mut self, _cx: &mut Context<Self>) {}
+
+    /// 新建表单打开时用系统选择器接管类型选择；桥接层未接受时下一帧重试。
+    fn present_forward_type_if_needed(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let state = self.views.state.read(cx);
+            if !state.create_form_open() || state.edit_form_open() || state.delete_confirm_open() {
+                self.forward_type_presented = false;
+                return;
+            }
+            if self.forward_type_presented {
+                return;
+            }
+            let options = [
+                (ForwardType::Local, "forward-type:local", "forwards.form.type_local"),
+                (ForwardType::Remote, "forward-type:remote", "forwards.form.type_remote"),
+                (
+                    ForwardType::Dynamic,
+                    "forward-type:dynamic",
+                    "forwards.form.type_dynamic",
+                ),
+            ]
+            .iter()
+            .map(|(_, id, key)| gpui_ios::SystemOption {
+                id: (*id).to_string(),
+                label: self.i18n.t(key),
+            })
+            .collect::<Vec<_>>();
+            let selected = match state.forward_type() {
+                ForwardType::Local => 0,
+                ForwardType::Remote => 1,
+                ForwardType::Dynamic => 2,
+            };
+            self.forward_type_presented = gpui_ios::present_option_picker(
+                self.i18n.t("forwards.form.type"),
+                options,
+                Some(selected),
+                self.i18n.t("common.actions.cancel"),
+                self.i18n.t("common.actions.confirm"),
                 None,
             );
         }
@@ -277,6 +344,7 @@ impl MobileForwardsPage {
 impl Render for MobileForwardsPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.present_delete_sheet_if_needed(cx);
+        self.present_forward_type_if_needed(cx);
         let delete_open = self.views.state.read(cx).delete_confirm_open();
         let root = div()
             .id("mobile-forwards-page")

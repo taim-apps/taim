@@ -287,7 +287,7 @@ impl PageState {
 
     pub(super) fn menu_action(&mut self, request: SelectMenuRequest, cx: &mut Context<Self>) {
         match request {
-            SelectMenuRequest::Close => self.select = None,
+            SelectMenuRequest::Close => { self.select = None; self.select_presented.set(false); }
             SelectMenuRequest::Blur => self.fields.blur(),
             SelectMenuRequest::Focus(id) => {
                 self.select = None;
@@ -597,5 +597,267 @@ impl KeybindingOwner for PageState {
             phase: ExitPhase::Visible,
             focused_action: None,
         })
+    }
+}
+
+impl PageState {
+    /// 宿主接管用的平台无关描述：选项顺序与 GPUI 弹层完全一致（同一组 *_options 与标签函数），
+    /// 返回 None 表示该选项不支持系统接管（如移动端未挂载的桌面专属选择），仍走 GPUI 路径。
+    pub(super) fn host_options(&self, select: SettingsSelect) -> Option<SettingsSelectPresentation> {
+        let settings = &self.settings;
+        let i18n = &self.i18n;
+        let idx = |labels: Vec<String>, current: Option<usize>| SettingsSelectPresentation {
+            select,
+            title: String::new(),
+            options: labels.into_iter().enumerate().map(|(i, l)| (i.to_string(), l)).collect(),
+            selected: current,
+        };
+        let p = match select {
+            SettingsSelect::Language => {
+                let opts: Vec<(String,String)> = crate::language_options()
+                    .iter()
+                    .map(|l| (*l).as_str().to_string())
+                    .enumerate()
+                    .map(|(i, id)| (id.clone(), crate::select_menu::language_label(crate::language_options()[i])))
+                    .collect();
+                let pos = crate::language_options().iter().position(|l| *l == settings.general.language);
+                SettingsSelectPresentation { select, title: i18n.t("settings_view.general.language"), options: opts, selected: pos }
+            }
+            SettingsSelect::UpdateChannel => {
+                let vals = [oxideterm_settings::UpdateChannel::Stable, oxideterm_settings::UpdateChannel::Beta];
+                let mut q = idx(vals.iter().map(|c| crate::update_channel_label(*c, i18n)).collect(), vals.iter().position(|c| *c == settings.general.update_channel));
+                q.title = i18n.t("settings_view.general.update_channel"); q
+            }
+            SettingsSelect::UpdateProxyMode => {
+                let vals = [oxideterm_settings::UpdateProxyMode::Direct, oxideterm_settings::UpdateProxyMode::Application, oxideterm_settings::UpdateProxyMode::System, oxideterm_settings::UpdateProxyMode::Custom];
+                let mut q = idx(vals.iter().map(|m| crate::update_proxy_mode_label(*m, i18n)).collect(), vals.iter().position(|m| *m == settings.general.update_proxy.mode));
+                q.title = i18n.t("settings_view.help.update_proxy"); q
+            }
+            SettingsSelect::UpdateProxyProtocol => {
+                let vals = [oxideterm_settings::UpdateProxyProtocol::Http, oxideterm_settings::UpdateProxyProtocol::Https, oxideterm_settings::UpdateProxyProtocol::Socks5];
+                let mut q = idx(vals.iter().map(|m| crate::update_proxy_protocol_label(*m, i18n)).collect(), vals.iter().position(|m| *m == settings.general.update_proxy.protocol));
+                q.title = i18n.t("settings_view.help.update_proxy_protocol"); q
+            }
+            SettingsSelect::AppearanceTheme | SettingsSelect::AppearanceThemeLight | SettingsSelect::AppearanceThemeDark | SettingsSelect::AppearanceTerminalTheme | SettingsSelect::AppearanceTerminalThemeLight | SettingsSelect::AppearanceTerminalThemeDark => {
+                let ids = crate::theme_picker::appearance_theme_option_ids(settings);
+                let pos = ids.iter().position(|id| Some(id.as_str()) == select.selected_theme_id(settings));
+                SettingsSelectPresentation {
+                    select,
+                    title: i18n.t("settings_view.appearance.theme"),
+                    options: ids.iter().map(|id| (id.clone(), oxideterm_settings_model::custom_theme_display_name(settings, id))).collect(),
+                    selected: pos,
+                }
+            }
+            SettingsSelect::AppearanceDensity => {
+                let vals = crate::density_options();
+                let mut q = idx(vals.iter().map(|d| crate::density_label(*d, i18n)).collect(), vals.iter().position(|d| *d == settings.appearance.ui_density));
+                q.title = i18n.t("settings_view.appearance.density"); q
+            }
+            SettingsSelect::AppearanceAnimation => {
+                let vals = crate::animation_options();
+                let mut q = idx(vals.iter().map(|s| crate::animation_label(*s, i18n)).collect(), vals.iter().position(|s| *s == settings.appearance.animation_speed));
+                q.title = i18n.t("settings_view.appearance.animation"); q
+            }
+            SettingsSelect::AppearanceRenderProfile => {
+                let vals = crate::render_profile_options();
+                let mut q = idx(vals.iter().map(|pr| crate::render_profile_label(*pr, i18n)).collect(), vals.iter().position(|pr| *pr == settings.appearance.render_profile));
+                q.title = i18n.t("settings_view.appearance.render_profile"); q
+            }
+            SettingsSelect::CustomThemeDuplicate => {
+                let mut themes: Vec<_> = oxideterm_theme::BUILT_IN_THEMES.iter().collect();
+                themes.sort_by_key(|t| t.id);
+                let dup = self.duplicate_id().map(str::to_owned);
+                SettingsSelectPresentation {
+                    select,
+                    title: i18n.t("settings_view.appearance.theme"),
+                    options: themes.iter().map(|t| (t.id.to_string(), oxideterm_settings_model::theme_display_name(t.id))).collect(),
+                    selected: themes.iter().position(|t| dup.as_deref() == Some(t.id)),
+                }
+            }
+            SettingsSelect::TerminalFontFamily => {
+                let vals = crate::font_family_options();
+                let mut q = idx(vals.iter().map(|f| crate::font_family_label(*f)).collect(), vals.iter().position(|f| *f == settings.terminal.font_family));
+                q.title = i18n.t("settings_view.terminal.font_family"); q
+            }
+            SettingsSelect::TerminalCjkFontFamily => {
+                let vals = crate::terminal_cjk_font_options();
+                let cur = settings.terminal.cjk_font_family.trim();
+                let custom = self.custom_cjk(false) || crate::cjk_font_is_custom(cur);
+                let mut labels: Vec<String> = vals.iter().map(|f| crate::terminal_cjk_font_label(f, i18n)).collect();
+                labels.push(i18n.t("settings_view.terminal.cjk_font_custom"));
+                let pos = if custom { Some(vals.len()) } else { vals.iter().position(|f| *f == cur) };
+                let mut q = idx(labels, pos); q.title = i18n.t("settings_view.terminal.cjk_font_family"); q
+            }
+            SettingsSelect::TerminalEncoding => {
+                let vals = crate::terminal_encoding_options();
+                let mut q = idx(vals.iter().map(|e| crate::terminal_encoding_label(*e).to_string()).collect(), vals.iter().position(|e| *e == settings.terminal.terminal_encoding));
+                q.title = i18n.t("settings_view.terminal.encoding"); q
+            }
+            SettingsSelect::TerminalBackspaceSequence => {
+                let vals = crate::terminal_backspace_sequence_options();
+                let mut q = idx(vals.iter().map(|s| crate::terminal_backspace_sequence_label(*s).to_string()).collect(), vals.iter().position(|s| *s == settings.terminal.backspace_sequence));
+                q.title = i18n.t("settings_view.terminal.backspace_sequence"); q
+            }
+            SettingsSelect::TerminalDeleteSequence => {
+                let vals = crate::terminal_delete_sequence_options();
+                let mut q = idx(vals.iter().map(|s| crate::terminal_delete_sequence_label(*s).to_string()).collect(), vals.iter().position(|s| *s == settings.terminal.delete_sequence));
+                q.title = i18n.t("settings_view.terminal.delete_sequence"); q
+            }
+            SettingsSelect::TerminalRightClickAction => {
+                let vals = crate::TERMINAL_RIGHT_CLICK_ACTIONS;
+                let mut q = idx(vals.iter().map(|a| crate::terminal_right_click_action_label(*a, i18n)).collect(), vals.iter().position(|a| *a == settings.terminal.right_click_action()));
+                q.title = i18n.t("settings_view.terminal.right_click_paste"); q
+            }
+            SettingsSelect::TerminalCursorStyle => {
+                let vals = crate::cursor_style_options();
+                let mut q = idx(vals.iter().map(|s| crate::cursor_style_label(*s, i18n)).collect(), vals.iter().position(|s| *s == settings.terminal.cursor_style));
+                q.title = i18n.t("settings_view.terminal.cursor_style"); q
+            }
+            SettingsSelect::TerminalBellStyle => {
+                let vals = crate::terminal_bell_style_options();
+                let mut q = idx(vals.iter().map(|s| crate::terminal_bell_style_label(*s, i18n)).collect(), vals.iter().position(|s| *s == settings.terminal.bell_style));
+                q.title = i18n.t("settings_view.terminal.bell_style"); q
+            }
+            SettingsSelect::RemoteShellIntegrationMode => {
+                let vals = [oxideterm_settings::RemoteShellIntegrationMode::Ask, oxideterm_settings::RemoteShellIntegrationMode::Enabled, oxideterm_settings::RemoteShellIntegrationMode::Disabled];
+                let mut q = idx(vals.iter().map(|m| crate::remote_shell_integration_mode_label(*m, i18n)).collect(), vals.iter().position(|m| *m == settings.terminal.remote_shell_integration_mode));
+                q.title = i18n.t("terminal.command_bar.remote_shell"); q
+            }
+            SettingsSelect::XmodemBlockSize => {
+                let vals = [oxideterm_settings::XmodemBlockSize::Bytes128, oxideterm_settings::XmodemBlockSize::Bytes1024];
+                let mut q = idx(vals.iter().map(|s| crate::xmodem_block_size_label(*s, i18n)).collect(), vals.iter().position(|s| *s == settings.terminal.xmodem_block_size));
+                q.title = i18n.t("settings_view.terminal.xmodem.block_size"); q
+            }
+            SettingsSelect::TerminalSemanticScheme => {
+                let vals = crate::terminal_semantic_scheme_options();
+                let mut q = idx(vals.iter().map(|s| crate::terminal_semantic_scheme_label(*s, i18n)).collect(), vals.iter().position(|s| !settings.terminal.semantic_custom_scheme.is_some() && *s == settings.terminal.semantic_scheme));
+                q.title = i18n.t("settings_view.terminal.highlight_rules.semantic_scheme"); q
+            }
+            SettingsSelect::SshLatencyInterval => {
+                let vals: Vec<u16> = vec![5, 10, 15, 30, 60];
+                let mut q = idx(vals.iter().map(|s| s.to_string()).collect(), vals.iter().position(|s| *s == settings.terminal.command_bar.ssh_latency_interval_secs));
+                q.title = i18n.t("settings_view.terminal.ssh_latency_interval"); q
+            }
+            SettingsSelect::TerminalSessionLogFileMode => {
+                let vals = crate::terminal_session_log_file_mode_options();
+                let mut q = idx(vals.iter().map(|m| crate::terminal_session_log_file_mode_label(*m, i18n)).collect(), vals.iter().position(|m| *m == settings.terminal.session_log.file_mode));
+                q.title = i18n.t("settings_view.terminal.session_log_file_mode"); q
+            }
+            SettingsSelect::SftpPresentation => {
+                let vals = [oxideterm_settings::SftpPresentationPreference::Ask, oxideterm_settings::SftpPresentationPreference::Tab, oxideterm_settings::SftpPresentationPreference::Sidebar];
+                let mut q = idx(vals.iter().map(|pr| crate::sftp_page::sftp_presentation_label(*pr, i18n)).collect(), vals.iter().position(|pr| *pr == settings.sftp.presentation));
+                q.title = i18n.t("settings_view.sftp.presentation"); q
+            }
+            SettingsSelect::SftpProtocol => {
+                let vals = [oxideterm_settings::FileTransferProtocolPreference::Auto, oxideterm_settings::FileTransferProtocolPreference::Sftp, oxideterm_settings::FileTransferProtocolPreference::Scp];
+                let mut q = idx(vals.iter().map(|pr| crate::file_transfer_protocol_label(*pr, i18n)).collect(), vals.iter().position(|pr| *pr == settings.sftp.transfer_protocol));
+                q.title = i18n.t("settings_view.sftp.protocol"); q
+            }
+            SettingsSelect::SftpConcurrent => {
+                let vals = crate::sftp_concurrent_options();
+                let mut q = idx(vals.iter().map(|c| crate::sftp_transfer_count_label(i18n, *c)).collect(), vals.iter().position(|c| *c == settings.sftp.max_concurrent_transfers));
+                q.title = i18n.t("settings_view.sftp.concurrent"); q
+            }
+            SettingsSelect::SftpDirectoryParallelism => {
+                let vals = crate::sftp_directory_parallelism_options();
+                let mut q = idx(vals.iter().map(|c| crate::sftp_transfer_count_label(i18n, *c)).collect(), vals.iter().position(|c| *c == settings.sftp.directory_parallelism));
+                q.title = i18n.t("settings_view.sftp.directory_parallelism"); q
+            }
+            SettingsSelect::SftpConflict => {
+                let vals = [oxideterm_settings::ConflictAction::Ask, oxideterm_settings::ConflictAction::Overwrite, oxideterm_settings::ConflictAction::Skip, oxideterm_settings::ConflictAction::Rename];
+                let mut q = idx(vals.iter().map(|a| crate::conflict_label(*a, i18n)).collect(), vals.iter().position(|a| *a == settings.sftp.conflict_action));
+                q.title = i18n.t("settings_view.sftp.conflict"); q
+            }
+            SettingsSelect::NetworkProxyAuth => {
+                use crate::proxy_page::NetworkProxyAuthMode;
+                let vals = [NetworkProxyAuthMode::None, NetworkProxyAuthMode::Password];
+                let cur = settings.network.upstream_proxy.as_ref().map(|pr| match pr.auth { oxideterm_settings::SettingsUpstreamProxyAuth::None => NetworkProxyAuthMode::None, oxideterm_settings::SettingsUpstreamProxyAuth::Password { .. } => NetworkProxyAuthMode::Password }).unwrap_or(NetworkProxyAuthMode::None);
+                idx(vals.iter().map(|m| crate::proxy_page::network_proxy_auth_label(*m, i18n)).collect(), vals.iter().position(|m| *m == cur))
+            }
+            SettingsSelect::NetworkApplicationProxyMode => {
+                let vals = [oxideterm_settings::SettingsApplicationProxyMode::System, oxideterm_settings::SettingsApplicationProxyMode::Direct, oxideterm_settings::SettingsApplicationProxyMode::Shared];
+                let mut q = idx(vals.iter().map(|m| crate::select_menu::network_application_proxy_mode_label(*m, i18n)).collect(), vals.iter().position(|m| *m == settings.network.application_proxy_mode));
+                q.title = i18n.t("modals.upstream_proxy.policy"); q
+            }
+            SettingsSelect::NetworkProxyProtocol => {
+                let vals = [oxideterm_settings::SettingsUpstreamProxyProtocol::Socks5, oxideterm_settings::SettingsUpstreamProxyProtocol::HttpConnect];
+                let cur = settings.network.upstream_proxy.as_ref().map(|pr| pr.protocol).unwrap_or(oxideterm_settings::SettingsUpstreamProxyProtocol::Socks5);
+                let mut q = idx(vals.iter().map(|m| crate::select_menu::network_proxy_protocol_label(*m, i18n)).collect(), vals.iter().position(|m| *m == cur));
+                q.title = i18n.t("settings_view.help.update_proxy_protocol"); q
+            }
+            _ => return None,
+        };
+        if p.options.is_empty() { return None; }
+        Some(p)
+    }
+
+    /// 系统选择器回写：与 GPUI 点击走同一批字段赋值（SelectMenuRequest::Edit 的等价逻辑），
+    /// 只接受 host_options 给出的预定义 id（下标串或真实 id），不接受任意文本。
+    pub(super) fn apply_host_select(&mut self, value: &str, cx: &mut Context<Self>) {
+        let Some(select) = self.select else { return };
+        self.select_presented.set(false);
+        let ix: Option<usize> = value.parse().ok();
+        let at = |ix: Option<usize>| ix.and_then(|i| usize::try_from(i).ok());
+        match select {
+            SettingsSelect::Language => {
+                if let Some(l) = crate::language_options().into_iter().find(|l| l.as_str() == value) {
+                    self.settings.general.language = l;
+                } else if let Some(i) = at(ix) {
+                    if let Some(l) = crate::language_options().get(i) { self.settings.general.language = *l; }
+                }
+            }
+            SettingsSelect::UpdateChannel => if let Some(v) = [oxideterm_settings::UpdateChannel::Stable, oxideterm_settings::UpdateChannel::Beta].get(at(ix).unwrap_or(usize::MAX)) { self.settings.general.update_channel = *v; },
+            SettingsSelect::UpdateProxyMode => if let Some(v) = [oxideterm_settings::UpdateProxyMode::Direct, oxideterm_settings::UpdateProxyMode::Application, oxideterm_settings::UpdateProxyMode::System, oxideterm_settings::UpdateProxyMode::Custom].get(at(ix).unwrap_or(usize::MAX)) { self.settings.general.update_proxy.mode = *v; },
+            SettingsSelect::UpdateProxyProtocol => if let Some(v) = [oxideterm_settings::UpdateProxyProtocol::Http, oxideterm_settings::UpdateProxyProtocol::Https, oxideterm_settings::UpdateProxyProtocol::Socks5].get(at(ix).unwrap_or(usize::MAX)) { self.settings.general.update_proxy.protocol = *v; },
+            SettingsSelect::AppearanceTheme | SettingsSelect::AppearanceThemeLight | SettingsSelect::AppearanceThemeDark | SettingsSelect::AppearanceTerminalTheme | SettingsSelect::AppearanceTerminalThemeLight | SettingsSelect::AppearanceTerminalThemeDark => {
+                self.apply_theme(select, value.to_string(), cx);
+                return;
+            }
+            SettingsSelect::AppearanceDensity => if let Some(v) = crate::density_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.appearance.ui_density = *v; },
+            SettingsSelect::AppearanceAnimation => if let Some(v) = crate::animation_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.appearance.animation_speed = *v; },
+            SettingsSelect::AppearanceRenderProfile => if let Some(v) = crate::render_profile_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.appearance.render_profile = *v; },
+            SettingsSelect::CustomThemeDuplicate => { self.duplicate(value, cx); self.select = None; cx.notify(); return; }
+            SettingsSelect::TerminalFontFamily => if let Some(v) = crate::font_family_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.font_family = *v; },
+            SettingsSelect::TerminalCjkFontFamily => {
+                let vals = crate::terminal_cjk_font_options();
+                match at(ix) {
+                    Some(i) if i < vals.len() => { self.set_custom_cjk(false, false); self.settings.terminal.cjk_font_family = vals[i].to_string(); }
+                    Some(i) if i == vals.len() => { self.set_custom_cjk(false, true); self.select = None; self.focus_input(SettingsInput::TerminalCjkFontFamily); cx.notify(); return; }
+                    _ => { self.select = None; cx.notify(); return; }
+                }
+            }
+            SettingsSelect::TerminalEncoding => if let Some(v) = crate::terminal_encoding_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.terminal_encoding = *v; },
+            SettingsSelect::TerminalBackspaceSequence => if let Some(v) = crate::terminal_backspace_sequence_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.backspace_sequence = *v; },
+            SettingsSelect::TerminalDeleteSequence => if let Some(v) = crate::terminal_delete_sequence_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.delete_sequence = *v; },
+            SettingsSelect::TerminalRightClickAction => if let Some(v) = crate::TERMINAL_RIGHT_CLICK_ACTIONS.get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.set_right_click_action(*v); },
+            SettingsSelect::TerminalCursorStyle => if let Some(v) = crate::cursor_style_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.cursor_style = *v; },
+            SettingsSelect::TerminalBellStyle => if let Some(v) = crate::terminal_bell_style_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.bell_style = *v; },
+            SettingsSelect::RemoteShellIntegrationMode => if let Some(v) = [oxideterm_settings::RemoteShellIntegrationMode::Ask, oxideterm_settings::RemoteShellIntegrationMode::Enabled, oxideterm_settings::RemoteShellIntegrationMode::Disabled].get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.remote_shell_integration_mode = *v; },
+            SettingsSelect::XmodemBlockSize => if let Some(v) = [oxideterm_settings::XmodemBlockSize::Bytes128, oxideterm_settings::XmodemBlockSize::Bytes1024].get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.xmodem_block_size = *v; },
+            SettingsSelect::TerminalSemanticScheme => if let Some(v) = crate::terminal_semantic_scheme_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.semantic_scheme = *v; self.settings.terminal.semantic_custom_scheme = None; },
+            SettingsSelect::SshLatencyInterval => if let Some(v) = [5u16, 10, 15, 30, 60].get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.command_bar.ssh_latency_interval_secs = *v; },
+            SettingsSelect::TerminalSessionLogFileMode => if let Some(v) = crate::terminal_session_log_file_mode_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.terminal.session_log.file_mode = *v; },
+            SettingsSelect::SftpPresentation => if let Some(v) = [oxideterm_settings::SftpPresentationPreference::Ask, oxideterm_settings::SftpPresentationPreference::Tab, oxideterm_settings::SftpPresentationPreference::Sidebar].get(at(ix).unwrap_or(usize::MAX)) { self.settings.sftp.presentation = *v; },
+            SettingsSelect::SftpProtocol => if let Some(v) = [oxideterm_settings::FileTransferProtocolPreference::Auto, oxideterm_settings::FileTransferProtocolPreference::Sftp, oxideterm_settings::FileTransferProtocolPreference::Scp].get(at(ix).unwrap_or(usize::MAX)) { self.settings.sftp.transfer_protocol = *v; },
+            SettingsSelect::SftpConcurrent => if let Some(v) = crate::sftp_concurrent_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.sftp.max_concurrent_transfers = *v; },
+            SettingsSelect::SftpDirectoryParallelism => if let Some(v) = crate::sftp_directory_parallelism_options().get(at(ix).unwrap_or(usize::MAX)) { self.settings.sftp.directory_parallelism = *v; },
+            SettingsSelect::SftpConflict => if let Some(v) = [oxideterm_settings::ConflictAction::Ask, oxideterm_settings::ConflictAction::Overwrite, oxideterm_settings::ConflictAction::Skip, oxideterm_settings::ConflictAction::Rename].get(at(ix).unwrap_or(usize::MAX)) { self.settings.sftp.conflict_action = *v; },
+            SettingsSelect::NetworkProxyAuth => {
+                use crate::proxy_page::NetworkProxyAuthMode;
+                if let Some(v) = [NetworkProxyAuthMode::None, NetworkProxyAuthMode::Password].get(at(ix).unwrap_or(usize::MAX)) {
+                    self.proxy_action(crate::proxy_page::ProxyRequest::Auth(*v), cx);
+                    self.select = None; cx.notify(); return;
+                }
+            }
+            SettingsSelect::NetworkApplicationProxyMode => if let Some(v) = [oxideterm_settings::SettingsApplicationProxyMode::System, oxideterm_settings::SettingsApplicationProxyMode::Direct, oxideterm_settings::SettingsApplicationProxyMode::Shared].get(at(ix).unwrap_or(usize::MAX)) {
+                // 与 GPUI 弹层一致：共享代理无配置时禁用该项。
+                if !(*v == oxideterm_settings::SettingsApplicationProxyMode::Shared && self.settings.network.upstream_proxy.is_none()) { self.settings.network.application_proxy_mode = *v; }
+            },
+            SettingsSelect::NetworkProxyProtocol => if let Some(v) = [oxideterm_settings::SettingsUpstreamProxyProtocol::Socks5, oxideterm_settings::SettingsUpstreamProxyProtocol::HttpConnect].get(at(ix).unwrap_or(usize::MAX)) { if let Some(pr) = self.settings.network.upstream_proxy.as_mut() { pr.protocol = *v; } },
+            _ => { self.select = None; cx.notify(); return; }
+        }
+        self.select = None;
+        self.changed(cx);
+        cx.notify();
     }
 }

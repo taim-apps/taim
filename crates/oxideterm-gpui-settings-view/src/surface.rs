@@ -51,6 +51,7 @@ pub use section_cache::SettingsSectionList;
 mod portable;
 pub use crate::known_hosts_page::{PortableKnownHostEntry, PortableKnownHostsSnapshot};
 pub use portable::{
+    SettingsSelectHostSink, SettingsSelectPresentation,
     BrowserWallpaperGallery, PortableKnowledgeLibrary, PortableKnownHostsAction,
     PortableProxyProbe, PortableSettingsChanged, PortableSettingsSurface, WallpaperAction,
     WallpaperTile,

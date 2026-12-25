@@ -81,6 +81,8 @@ pub struct MobileAiDrawer {
     terminal_context: Rc<dyn Fn(&App) -> Option<String>>,
     /// 最近一次发送被拦下的原因；成功发送或关闭时清空。
     notice: Option<String>,
+    /// 清空对话/删除消息系统确认已呈现标记：与既有待决状态机对应，只弹一次。
+    confirm_presented: bool,
     _composer_events: Subscription,
     _edit_events: Subscription,
     _rename_events: Subscription,
@@ -381,6 +383,7 @@ impl MobileAiDrawer {
             open: false,
             terminal_context,
             notice: None,
+            confirm_presented: false,
             _composer_events: composer_events,
             _edit_events: edit_events,
             _rename_events: rename_events,
@@ -550,6 +553,12 @@ impl MobileAiDrawer {
     fn model_request(&mut self, request: AiModelPickerRequest, cx: &mut Context<Self>) {
         match request {
             AiModelPickerRequest::Toggle(scope) => {
+                let _ = scope;
+                // iOS 用两级串行系统选择器接管模型切换：先选提供方，选定后再选该提供方模型；
+                // 系统选择器未接受呈现时不打开 GPUI 菜单，用户可再次点击入口重试。
+                #[cfg(target_os = "ios")]
+                self.present_provider_picker(cx);
+                #[cfg(not(target_os = "ios"))]
                 self.state.update(cx, |ai, cx| {
                     let open = !ai.model_selector_is_open(scope);
                     ai.set_model_selector_open(scope, open);
@@ -577,6 +586,147 @@ impl MobileAiDrawer {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// 第一级：提供方扁平系统选择器；选中回写由根分发转入 `present_model_picker`。
+    #[cfg(target_os = "ios")]
+    fn present_provider_picker(&mut self, cx: &mut Context<Self>) {
+        let Some(frame) = self.picker_frame(cx) else {
+            return;
+        };
+        if frame.providers.is_empty() {
+            self.notice("ai.model_selector.no_provider".to_string(), cx);
+            return;
+        }
+        let selected = frame
+            .active_provider
+            .as_deref()
+            .and_then(|active| frame.providers.iter().position(|p| p.id == active));
+        let options = frame
+            .providers
+            .iter()
+            .map(|provider| gpui_ios::SystemOption {
+                id: format!("ai-provider:{}", provider.id),
+                label: provider.name.clone(),
+            })
+            .collect();
+        gpui_ios::present_option_picker(
+            self.i18n.t("ai.model_selector.manage_providers"),
+            options,
+            selected,
+            self.i18n.t("common.actions.cancel"),
+            self.i18n.t("common.actions.confirm"),
+            None,
+        );
+    }
+
+    /// 第二级：给定提供方的模型扁平系统选择器；模型 id 与名称同串，选中后直写活动模型。
+    #[cfg(target_os = "ios")]
+    pub fn present_model_picker(&mut self, provider_id: &str, cx: &mut Context<Self>) {
+        let Some(frame) = self.picker_frame(cx) else {
+            return;
+        };
+        let Some(provider) = frame.providers.iter().find(|p| p.id == provider_id) else {
+            return;
+        };
+        if provider.models.is_empty() {
+            return;
+        }
+        let selected = frame
+            .active_provider
+            .as_deref()
+            .filter(|active| *active == provider_id)
+            .and_then(|_| frame.active_model.as_deref())
+            .and_then(|active| provider.models.iter().position(|m| m == active));
+        let options = provider
+            .models
+            .iter()
+            .map(|model| gpui_ios::SystemOption {
+                id: format!("ai-model:{}:{}", provider.id, model),
+                label: model.clone(),
+            })
+            .collect();
+        gpui_ios::present_option_picker(
+            provider.name.clone(),
+            options,
+            selected,
+            self.i18n.t("common.actions.cancel"),
+            self.i18n.t("common.actions.confirm"),
+            None,
+        );
+    }
+
+    /// 第二级选择回写：解析 `ai-model:<provider_id>:<model>` 后由根分发同步调用，
+    /// 与 GPUI 模型菜单的 Select 走同一活动提供方/模型写回。
+    #[cfg(target_os = "ios")]
+    pub fn apply_system_model(&mut self, value: &str, cx: &mut Context<Self>) {
+        let Some(rest) = value.strip_prefix("ai-model:") else {
+            return;
+        };
+        let Some((provider_id, model_id)) = rest.split_once(':') else {
+            return;
+        };
+        self.model_request(
+            AiModelPickerRequest::Select(provider_id.to_string(), model_id.to_string()),
+            cx,
+        );
+    }
+
+    /// 清空对话/删除消息确认：系统弹层接管确认语义，确认后仍走既有 begin_chat_confirm_exit。
+    pub fn handle_system_confirm(&mut self, value: &str, cx: &mut Context<Self>) {
+        if value == "confirm" {
+            self.confirm_chat(true, cx);
+        } else {
+            self.cancel_system_confirm(cx);
+        }
+    }
+
+    pub fn cancel_system_confirm(&mut self, cx: &mut Context<Self>) {
+        // 统一 Dismissed 分发会到达所有页面：本页没有待决确认时直接返回，
+        // 不走 confirm_chat(false)，避免误触发确认退出状态机。
+        if !self.confirm_presented
+            && self.state.read(cx).chat_confirm_owner_snapshot().is_none()
+        {
+            return;
+        }
+        self.confirm_presented = false;
+        self.confirm_chat(false, cx);
+    }
+
+    fn present_confirm_if_needed(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let Some(owner) = self.state.read(cx).chat_confirm_owner_snapshot() else {
+                self.confirm_presented = false;
+                return;
+            };
+            if self.confirm_presented {
+                return;
+            }
+            let (title, message, confirm_label) = match owner.kind {
+                AiChatConfirmOwnerKind::ClearAll => (
+                    self.i18n.t("ai.chat.clear_all"),
+                    self.i18n.t("ai.chat.clear_all_confirm"),
+                    self.i18n.t("ai.chat.clear_all"),
+                ),
+                AiChatConfirmOwnerKind::DeleteMessage => (
+                    self.i18n.t("ai.message.delete"),
+                    self.i18n.t("ai.message.delete_confirm"),
+                    self.i18n.t("ai.message.delete"),
+                ),
+            };
+            self.confirm_presented = gpui_ios::present_action_sheet(
+                Some(title),
+                Some(message),
+                vec![gpui_ios::SystemAction {
+                    id: "confirm".to_string(),
+                    label: confirm_label,
+                    destructive: true,
+                }],
+                Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
         }
     }
 
@@ -841,12 +991,18 @@ impl MobileAiDrawer {
             .state
             .read(cx)
             .model_selector_is_open(AiModelSelectorScope::Sidebar);
-        let confirm = self.state.read(cx).chat_confirm_owner_snapshot().map(|owner| {
+        self.present_confirm_if_needed(cx);
+        let native_confirm = self.confirm_presented;
+        let confirm = self.state.read(cx).chat_confirm_owner_snapshot().and_then(|owner| {
+            // iOS 系统确认已接管时不再叠加 GPUI 确认层；未接管（如桥接未接受）仍走 GPUI 兜底。
+            if native_confirm {
+                return None;
+            }
             let kind = match owner.kind {
                 AiChatConfirmOwnerKind::ClearAll => AiSidebarLayerKind::ClearAllConfirm,
                 AiChatConfirmOwnerKind::DeleteMessage => AiSidebarLayerKind::DeleteMessageConfirm,
             };
-            AiSidebarLayer::new(&self.sidebar, kind).into_any_element()
+            Some(AiSidebarLayer::new(&self.sidebar, kind).into_any_element())
         });
         let menu = self.models.menu.clone().into_any_element();
         let composer = self.composer.clone().into_any_element();

@@ -102,6 +102,15 @@ fn next_theme_option<'a>(
     options.get(next).copied()
 }
 
+/// 系统选择器接管用：与 GPUI 主题选择器同一份条目顺序（自定义主题在前按 id 排序，
+/// 其后 Taim 系列与经典主题），只回传 id 列表，标签由调用方同一套命名函数生成。
+pub fn appearance_theme_option_ids(settings: &PersistedSettings) -> Vec<String> {
+    appearance_theme_entries(settings)
+        .into_iter()
+        .filter_map(|e| match e { ThemeSelectEntry::Theme { id, .. } => Some(id), _ => None })
+        .collect()
+}
+
 pub fn appearance_theme_palette(settings: &PersistedSettings, id: &str) -> TerminalTheme {
     let palette = theme_by_id(id).terminal;
     let Some(colors) = settings

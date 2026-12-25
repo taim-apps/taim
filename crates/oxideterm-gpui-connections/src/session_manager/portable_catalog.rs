@@ -225,6 +225,8 @@ pub struct PortableCatalogView {
     search: LineEdit,
     group_name: LineEdit,
     tooltip: Option<(String, String, f32, f32)>,
+    /// 宿主原生删除确认已呈现标记：原生呈现期间不渲染 GPUI 删除对话框，避免双重确认。
+    delete_native_presented: bool,
 }
 
 impl EventEmitter<PortableCatalogEvent> for PortableCatalogView {}
@@ -305,8 +307,118 @@ impl PortableCatalogView {
             search: Default::default(),
             group_name: Default::default(),
             tooltip: None,
+            delete_native_presented: false,
         }
     }
+    /// 宿主原生删除确认已呈现标记（渲染期门禁，见 `render`）。
+    pub fn delete_native_presented(&self) -> bool {
+        self.delete_native_presented
+    }
+
+    pub fn set_delete_native_presented(&mut self, presented: bool, cx: &mut Context<Self>) {
+        if self.delete_native_presented != presented {
+            self.delete_native_presented = presented;
+            cx.notify();
+        }
+    }
+
+    /// 待删除确认标题与确认按钮文案（与 GPUI 删除对话框同一套本地化映射）；
+    /// 返回 None 表示当前没有待决删除。宿主据此决定是否呈现系统确认弹层。
+    pub fn pending_catalog_delete(
+        &self,
+        cx: &App,
+    ) -> Option<(String, String)> {
+        let i18n = &self.environment.i18n;
+        let confirm = self.manager.read(cx).delete_confirm.clone()?;
+        let (title, label) = match &confirm {
+            SessionManagerDeleteConfirm::Single { name, .. } => (
+                confirm_delete_connection_label(i18n, name),
+                i18n.t("sessionManager.actions.delete"),
+            ),
+            SessionManagerDeleteConfirm::SerialProfile { name, .. } => (
+                i18n.t("sessionManager.serial_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.serial_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::ContainerProfile { name, .. } => (
+                i18n.t("sessionManager.container_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.container_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::BleProfile { name, .. } => (
+                i18n.t("sessionManager.ble_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.ble_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::LocalTerminalProfile { name, .. } => (
+                i18n.t("sessionManager.local_terminal_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.local_terminal_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::TelnetProfile { name, .. } => (
+                i18n.t("sessionManager.telnet_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.telnet_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::MoshProfile { name, .. } => (
+                i18n.t("sessionManager.mosh_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.mosh_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::StandaloneSftpProfile { name, .. } => (
+                i18n.t("sessionManager.standalone_sftp_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.standalone_sftp_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::RemoteDesktopProfile { name, .. } => (
+                i18n.t("sessionManager.remote_desktop_profiles.confirm_delete")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.remote_desktop_profiles.delete"),
+            ),
+            SessionManagerDeleteConfirm::Batch { targets } => (
+                confirm_batch_delete_label(i18n, targets.len()),
+                i18n.t("common.actions.confirm"),
+            ),
+            SessionManagerDeleteConfirm::Group { name } => (
+                i18n.t("sessionManager.folder_tree.confirm_delete_group")
+                    .replace("{{name}}", name),
+                i18n.t("sessionManager.folder_tree.delete_group"),
+            ),
+        };
+        Some((title, label))
+    }
+
+    /// 系统确认回写：取出待决删除并转成与 GPUI 确认路径相同的宿主事件，由宿主落盘。
+    /// 只经预定义动作 id 调用，标题文本从不参与业务判断。
+    pub fn take_pending_catalog_deletion(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Option<PortableCatalogEvent> {
+        match self.manager.update(cx, SessionManagerState::take_catalog_deletion) {
+            Some(CatalogDeletion::Group(name)) => {
+                self.manager.update(cx, |state, cx| {
+                    state.show_group_manager =
+                        std::mem::take(&mut state.reopen_group_manager_after_delete);
+                    cx.notify();
+                });
+                Some(PortableCatalogEvent::DeleteGroup(name))
+            }
+            Some(CatalogDeletion::Single(target)) => {
+                Some(PortableCatalogEvent::Delete(vec![target]))
+            }
+            Some(CatalogDeletion::Batch(targets)) => {
+                Some(PortableCatalogEvent::Delete(targets))
+            }
+            None => None,
+        }
+    }
+
+    /// 系统关闭/取消共用同一取消路径，只清掉待决状态并恢复分组管理器（如适用）。
+    pub fn cancel_pending_catalog_delete(&mut self, cx: &mut Context<Self>) {
+        self.manager.update(cx, SessionManagerState::cancel_delete);
+        self.refresh(cx);
+    }
+
     pub fn set_catalog_data(&mut self, data: PortableCatalogData, cx: &mut Context<Self>) {
         self.data = data.into();
         self.manager.update(cx, |s, cx| {
@@ -584,6 +696,11 @@ impl PortableCatalogView {
 
 impl Render for PortableCatalogView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 原生删除确认已接管时不再渲染 GPUI 对话框层；待决清除后标记随之复位。
+        if self.manager.read(cx).delete_confirm.is_none() {
+            self.delete_native_presented = false;
+        }
+        let show_dialogs = !self.delete_native_presented;
         let focus = self.focus.clone();
         let owner = cx.entity();
         div()
@@ -597,7 +714,7 @@ impl Render for PortableCatalogView {
             }))
             .on_key_down(cx.listener(Self::key))
             .child(self.body.clone())
-            .child(self.dialogs.clone())
+            .when(show_dialogs, |this| this.child(self.dialogs.clone()))
             .children(self.tooltip.as_ref().map(|(_, label, x, y)| {
                 gpui::deferred(
                     gpui::anchored()

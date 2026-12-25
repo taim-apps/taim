@@ -19,7 +19,9 @@ use oxideterm_gpui_connections::{
     SshConnectionIntent, configuration,
     entity::ConnectionFlowEntity,
     form_state::{NewConnectionSubmitAction, NewConnectionTransport},
-    session_manager::{SessionManagerOpenTarget, saved_session_manager_items},
+    session_manager::{
+        SessionManagerOpenTarget, SessionManagerSelectionTarget, saved_session_manager_items,
+    },
     submission::ConnectionSubmissionEffect,
     views::{
         ConnectionFormEnvironment, ConnectionsEnvironment, PortableConnectionFormEnvironment,
@@ -233,6 +235,31 @@ impl RootView {
             cx.notify();
         })
         .detach();
+        // iOS 设置选项经平台无关钩子接管为系统选择器：钩子只携带预定义选项 id 与
+        // 已本地化文案，回写统一回到 handle_system_ui_callback；其余宿主不注入。
+        #[cfg(target_os = "ios")]
+        {
+            let sink_i18n = i18n.clone();
+            settings.update(cx, |surface, cx| {
+                surface.set_select_host_sink(
+                    Some(Rc::new(move |presentation| {
+                    gpui_ios::present_option_picker(
+                        presentation.title,
+                        presentation
+                            .options
+                            .into_iter()
+                            .map(|(id, label)| gpui_ios::SystemOption { id, label })
+                            .collect(),
+                        presentation.selected,
+                        sink_i18n.t("common.actions.cancel"),
+                        sink_i18n.t("common.actions.confirm"),
+                        None,
+                        )
+                    })),
+                    cx,
+                );
+            });
+        }
         // 连接行的 Connect 事件直接打开真实 SSH 会话，不另建连接存取路径。
         cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
             if let PortableCatalogEvent::Connect { target, open_sftp } = event {
@@ -268,6 +295,12 @@ impl RootView {
                 }
                 PortableCatalogEvent::CreateConnection { group } => {
                     root.open_new_detail(group.clone(), window, cx);
+                }
+                PortableCatalogEvent::Delete(targets) => {
+                    root.apply_catalog_delete_targets(targets.clone(), cx);
+                }
+                PortableCatalogEvent::DeleteGroup(name) => {
+                    root.apply_catalog_delete_group(name.clone(), cx);
                 }
                 _ => {}
             }
@@ -1091,8 +1124,95 @@ impl RootView {
         }
     }
 
-    /// 系统弹层/选择器的唯一回写入口：只接受预定义 id（删除确认、语言标签），
-    /// 取消与系统关闭都走 `Dismissed` 清掉待决状态，不接受任意文本。
+    /// 连接目录删除落盘：目标只来自既有待决状态取出事件，逐项走连接存储的删除路径后
+    /// 保存并重建目录快照，与桌面端消费同一事件的合同一致；隧道行来自转发规则而非
+    /// 连接存储条目，移动端无独立落盘删除路径，只清待决状态后刷新快照。
+    fn apply_catalog_delete_targets(
+        &mut self,
+        targets: Vec<SessionManagerSelectionTarget>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for target in &targets {
+            let deleted = match target {
+                SessionManagerSelectionTarget::Connection(id) => {
+                    self.connection_store.delete(id)
+                }
+                SessionManagerSelectionTarget::Serial(id) => {
+                    self.connection_store.delete_serial_profile(id)
+                }
+                SessionManagerSelectionTarget::Container(id) => {
+                    self.connection_store.delete_container_profile(id)
+                }
+                SessionManagerSelectionTarget::Ble(id) => {
+                    self.connection_store.delete_ble_profile(id)
+                }
+                SessionManagerSelectionTarget::LocalTerminal(id) => {
+                    self.connection_store.delete_local_terminal_profile(id)
+                }
+                SessionManagerSelectionTarget::Telnet(id) => {
+                    self.connection_store.delete_telnet_profile(id)
+                }
+                SessionManagerSelectionTarget::Ftp(id) => {
+                    self.connection_store.delete_ftp_profile(id)
+                }
+                SessionManagerSelectionTarget::Mosh(id) => {
+                    self.connection_store.delete_mosh_profile(id)
+                }
+                SessionManagerSelectionTarget::StandaloneSftp(id) => {
+                    self.connection_store.delete_standalone_sftp_profile(id)
+                }
+                SessionManagerSelectionTarget::RemoteDesktop(id) => {
+                    self.connection_store.delete_remote_desktop_profile(id)
+                }
+                SessionManagerSelectionTarget::Plugin(id) => {
+                    self.connection_store.delete_plugin_profile(id)
+                }
+                SessionManagerSelectionTarget::Tunnel(_) => Ok(false),
+            };
+            changed |= deleted.unwrap_or(false);
+        }
+        if changed {
+            let _ = self.connection_store.save();
+        }
+        self.refresh_catalog(cx);
+    }
+
+    fn apply_catalog_delete_group(&mut self, name: String, cx: &mut Context<Self>) {
+        let _ = self.connection_store.delete_group(&name);
+        let _ = self.connection_store.save();
+        self.refresh_catalog(cx);
+    }
+
+    /// 连接目录待删确认：宿主在渲染期桥接系统动作表，呈现期间目录页不再渲染 GPUI
+    /// 对话框；桥接层未接受时不置标记，下帧重试，待删状态不丢失。
+    #[cfg(target_os = "ios")]
+    fn present_catalog_delete_if_needed(&mut self, cx: &mut Context<Self>) {
+        let Some((title, label)) = self.catalog.read(cx).pending_catalog_delete(cx) else {
+            return;
+        };
+        if self.catalog.read(cx).delete_native_presented() {
+            return;
+        }
+        let presented = gpui_ios::present_action_sheet(
+            Some(title),
+            None,
+            vec![gpui_ios::SystemAction {
+                id: "catalog-delete".to_string(),
+                label,
+                destructive: true,
+            }],
+            Some(self.i18n.t("common.actions.cancel")),
+            None,
+        );
+        if presented {
+            self.catalog
+                .update(cx, |catalog, cx| catalog.set_delete_native_presented(true, cx));
+        }
+    }
+
+    /// 系统弹层/选择器的唯一回写入口：只接受各页呈现时给出的预定义 id，
+    /// 取消与系统关闭都走 `Dismissed` 清掉全部待决状态，不接受任意文本。
     #[cfg(target_os = "ios")]
     fn handle_system_ui_callback(
         &mut self,
@@ -1102,27 +1222,136 @@ impl RootView {
         use gpui_ios::SystemInteractionCallback;
         match callback {
             SystemInteractionCallback::OptionSelected { value, .. } => {
-                if value == "delete" {
-                    if let Some(page) = self.forwards_page.clone() {
-                        page.update(cx, |page, cx| page.handle_system_delete(&value, cx));
+                match value.as_str() {
+                    // 转发规则删除确认（阶段 4 合同，保持不变）。
+                    "delete" => {
+                        if let Some(page) = self.forwards_page.clone() {
+                            page.update(cx, |page, cx| page.handle_system_delete(&value, cx));
+                        }
                     }
-                    return;
-                }
-                // 语言 id 即持久化标签，选项集合与设置页共用同一份语言列表。
-                let language = oxideterm_gpui_settings_view::language_options()
-                    .into_iter()
-                    .find(|language| language.as_str() == value);
-                if let Some(language) = language {
-                    self.settings.update(cx, |surface, cx| {
-                        surface.edit_preferences(cx, |prefs| {
-                            prefs.general.language = language;
+                    // 连接目录删除确认：取出待决事件后与 GPUI 确认路径同一落盘。
+                    "catalog-delete" => {
+                        let event = self.catalog.update(cx, |catalog, cx| {
+                            catalog.set_delete_native_presented(false, cx);
+                            catalog.take_pending_catalog_deletion(cx)
                         });
-                    });
+                        match event {
+                            Some(PortableCatalogEvent::Delete(targets)) => {
+                                self.apply_catalog_delete_targets(targets, cx);
+                            }
+                            Some(PortableCatalogEvent::DeleteGroup(name)) => {
+                                self.apply_catalog_delete_group(name, cx);
+                            }
+                            _ => {}
+                        }
+                    }
+                    "quick-category-delete" => {
+                        if let Some(page) = self.quick_commands_page.clone() {
+                            page.update(cx, |page, cx| {
+                                page.handle_system_category_delete(&value, cx)
+                            });
+                        }
+                    }
+                    "membership:purchase" | "membership:restore" => {
+                        if let Some(page) = self.membership_page.clone() {
+                            page.update(cx, |page, cx| page.handle_system_confirm(&value, cx));
+                        }
+                    }
+                    // AI 清空对话/删除消息确认。
+                    "confirm" => {
+                        if let Some(drawer) = self.ai_drawer.clone() {
+                            drawer.update(cx, |drawer, cx| {
+                                drawer.handle_system_confirm(&value, cx)
+                            });
+                        }
+                    }
+                    "forward-type:local" | "forward-type:remote" | "forward-type:dynamic" => {
+                        if let Some(page) = self.forwards_page.clone() {
+                            page.update(cx, |page, cx| {
+                                page.apply_system_forward_type(&value, cx)
+                            });
+                        }
+                    }
+                    // AI 两级串行选择第一级：提供方选定后立即呈现该提供方模型选择器；
+                    // 基座在回传前已释放本次呈现，串行呈现不冲突。
+                    s if s.starts_with("ai-provider:") => {
+                        if let Some(drawer) = self.ai_drawer.clone() {
+                            let provider_id = s.strip_prefix("ai-provider:").unwrap_or_default();
+                            drawer.update(cx, |drawer, cx| {
+                                drawer.present_model_picker(provider_id, cx)
+                            });
+                        }
+                    }
+                    s if s.starts_with("ai-model:") => {
+                        if let Some(drawer) = self.ai_drawer.clone() {
+                            drawer.update(cx, |drawer, cx| {
+                                drawer.apply_system_model(&value, cx)
+                            });
+                        }
+                    }
+                    s if s.starts_with("sftp:") => {
+                        if let Some(page) = self.sftp_page.clone() {
+                            page.update(cx, |page, cx| {
+                                page.handle_system_file_action(&value, cx)
+                            });
+                        }
+                    }
+                    _ => {
+                        // 设置页选项回写：有待决设置选项时由设置页按预定义 id 写回；
+                        // 无待决时 apply_host_select 直接返回，再走语言标签回退——
+                        // 「我的」Tab 语言行仍经 open_language_picker 直弹系统选择器，
+                        // 其 id 即持久化语言标签，与设置页语言选项共用同一集合。
+                        self.settings
+                            .update(cx, |surface, cx| surface.apply_system_select(&value, cx));
+                        let language = oxideterm_gpui_settings_view::language_options()
+                            .into_iter()
+                            .find(|language| language.as_str() == value);
+                        if let Some(language) = language {
+                            self.settings.update(cx, |surface, cx| {
+                                surface.edit_preferences(cx, |prefs| {
+                                    prefs.general.language = language;
+                                });
+                            });
+                        }
+                    }
                 }
             }
             SystemInteractionCallback::Dismissed => {
+                // 系统关闭与取消共用同一分发：到各页只清各自待决状态；
+                // 单次呈现只属于一页，其余页面的清理均为无待决时的无操作。
+                if self.settings.read(cx).has_pending_select(cx) {
+                    self.settings
+                        .update(cx, |surface, cx| surface.cancel_system_select(cx));
+                }
+                // 目录取消只在确有待删确认时走取消路径；无待决时不触碰目录状态，
+                // 避免统一关闭分发顺带恢复分组管理器等无关状态。
+                let catalog_pending = self
+                    .catalog
+                    .read(cx)
+                    .pending_catalog_delete(cx)
+                    .is_some();
+                if catalog_pending {
+                    self.catalog.update(cx, |catalog, cx| {
+                        catalog.set_delete_native_presented(false, cx);
+                        catalog.cancel_pending_catalog_delete(cx);
+                    });
+                }
                 if let Some(page) = self.forwards_page.clone() {
-                    page.update(cx, |page, cx| page.cancel_system_delete(cx));
+                    page.update(cx, |page, cx| {
+                        page.cancel_system_delete(cx);
+                        page.cancel_system_forward_type(cx);
+                    });
+                }
+                if let Some(page) = self.quick_commands_page.clone()
+                    && page.read(cx).has_pending_category_delete(cx)
+                {
+                    page.update(cx, |page, cx| page.cancel_system_category_delete(cx));
+                }
+                if let Some(page) = self.membership_page.clone() {
+                    page.update(cx, |page, cx| page.cancel_system_confirm(cx));
+                }
+                if let Some(drawer) = self.ai_drawer.clone() {
+                    drawer.update(cx, |drawer, cx| drawer.cancel_system_confirm(cx));
                 }
             }
             _ => {}
@@ -2156,6 +2385,8 @@ impl Render for RootView {
         // Compact 由 UINavigationController 承载转场与返回手势；Regular 恢复 GPUI 外壳。
         #[cfg(target_os = "ios")]
         self.sync_native_navigation();
+        #[cfg(target_os = "ios")]
+        self.present_catalog_delete_if_needed(cx);
         // 系统外观可能在两次设置事件之间变化，渲染时补一次同步。
         self.sync_keyboard_accessory(cx);
         let dark = is_dark(window.appearance());

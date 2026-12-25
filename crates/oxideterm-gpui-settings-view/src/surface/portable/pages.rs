@@ -1174,7 +1174,18 @@ impl PortableSettingsSurface {
             layers.extend(body.render_modal(&editor, ExitPhase::Visible, cx));
         }
         let state = self.state.read(cx);
+        // 宿主已接管（如 iOS 系统选择器）时只在渲染期触发一次呈现，不再叠加 GPUI 弹层；
+        // 桥接层未接受时 select_presented 保持未置位，下一帧重试，与阶段 4 删除确认同一模式。
         if let Some(select) = state.select
+            && !state.select_presented.get()
+            && let Some(sink) = &state.select_sink
+            && let Some(presentation) = state.host_options(select)
+            && sink(presentation)
+        {
+            state.select_presented.set(true);
+        }
+        if let Some(select) = state.select
+            && !state.select_presented.get()
             && let Some(&anchor) = state.anchors.get(&select.anchor_id())
         {
             let owner = self.state.downgrade();

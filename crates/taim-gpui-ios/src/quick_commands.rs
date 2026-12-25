@@ -6,7 +6,7 @@
 use std::{collections::BTreeMap, rc::Rc};
 
 use gpui::{
-    Context, Entity, FocusHandle, Render, SharedString, Window, div, prelude::*, rgb,
+    App, Context, Entity, FocusHandle, Render, SharedString, Window, div, prelude::*, rgb,
 };
 use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_quick_commands::{
@@ -16,7 +16,8 @@ use oxideterm_gpui_quick_commands::{
 use oxideterm_gpui_terminal::TerminalPane;
 use oxideterm_i18n::I18n;
 use oxideterm_quick_commands::{
-    QuickCommand, QuickCommandContextValues, QuickCommandTargetContext, QuickCommandTargetProtocol,
+    FALLBACK_QUICK_COMMAND_CATEGORY_ID, QuickCommand, QuickCommandContextValues,
+    QuickCommandTargetContext, QuickCommandTargetProtocol, default_quick_command_categories,
     prepare_quick_command,
 };
 use oxideterm_settings::PersistedSettings;
@@ -36,6 +37,8 @@ pub struct MobileQuickCommandsPage {
     confirm_before_run: bool,
     /// 快捷命令总开关；关闭时工具栏入口不出现，与桌面命令栏一致。
     enabled: bool,
+    /// 原生分类删除确认已呈现标记：渲染多帧只弹一次，关闭后随待删分类一并清除。
+    category_delete_presented: bool,
 }
 
 impl MobileQuickCommandsPage {
@@ -87,6 +90,7 @@ impl MobileQuickCommandsPage {
             pane,
             confirm_before_run,
             enabled,
+            category_delete_presented: false,
         }
     }
 
@@ -109,6 +113,77 @@ impl MobileQuickCommandsPage {
     pub fn is_open(&self, cx: &gpui::App) -> bool {
         let state = self.access.read(cx);
         state.is_open() || state.has_open_or_pending() || state.manager_open()
+    }
+
+    /// 原生确认回写：确认删除走既有分类删除路径，取消与系统关闭只清待删状态。
+    pub fn handle_system_category_delete(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.category_delete_presented = false;
+        if value == "quick-category-delete" {
+            self.access
+                .update(cx, |state, _| {
+                    state.confirm_category_delete();
+                });
+        } else {
+            self.cancel_system_category_delete(cx);
+            return;
+        }
+        cx.notify();
+    }
+
+    /// 系统关闭与取消共用同一路径，只清待删状态，不动命令集。
+    /// 是否有待删分类待决：统一关闭分发据此跳过无待决页面。
+    pub fn has_pending_category_delete(&self, cx: &App) -> bool {
+        self.category_delete_presented
+            || self.access.read(cx).category_delete_prompt().is_some()
+    }
+
+    pub fn cancel_system_category_delete(&mut self, cx: &mut Context<Self>) {
+        self.category_delete_presented = false;
+        self.access.update(cx, |state, _| {
+            state.cancel_category_delete();
+        });
+        cx.notify();
+    }
+
+    /// 待删分类出现时用系统确认弹层接管；文案与桌面删除分组对话框同一套键，
+    /// 分类名与去向名只用于展示，不参与删除判断（删除按既有暂存 id 执行）。
+    fn present_category_delete_if_needed(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        {
+            let state = self.access.read(cx);
+            let Some((_, name)) = state.category_delete_prompt() else {
+                self.category_delete_presented = false;
+                return;
+            };
+            if self.category_delete_presented {
+                return;
+            }
+            let defaults = default_quick_command_categories();
+            let destination = state
+                .store
+                .categories
+                .iter()
+                .chain(defaults.iter())
+                .find(|category| category.id == FALLBACK_QUICK_COMMAND_CATEGORY_ID)
+                .map(|category| category.name.clone())
+                .unwrap_or_default();
+            let description = self
+                .i18n
+                .t("terminal.quick_commands.delete_group_description")
+                .replace("{{name}}", &name)
+                .replace("{{destination}}", &destination);
+            self.category_delete_presented = gpui_ios::present_action_sheet(
+                Some(self.i18n.t("terminal.quick_commands.delete_group")),
+                Some(description),
+                vec![gpui_ios::SystemAction {
+                    id: "quick-category-delete".to_string(),
+                    label: self.i18n.t("terminal.quick_commands.delete_group"),
+                    destructive: true,
+                }],
+                Some(self.i18n.t("common.actions.cancel")),
+                None,
+            );
+        }
     }
 
     fn frame(&self) -> Option<QuickCommandsFrame> {
@@ -310,13 +385,15 @@ fn quick_commands_frame(
 }
 
 impl Render for MobileQuickCommandsPage {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.present_category_delete_if_needed(cx);
+        let category_delete_presented = self.category_delete_presented;
         // 面板高度按窗口可用高度收敛；移动端没有工具栏与命令栏占位，只扣掉触摸工具栏。
         let available = f32::from(window.viewport_size().height)
             - crate::navigation::MIN_TOUCH_TARGET
             - f32::from(window.insets().safe_area.top);
         self.access
-            .read(_cx)
+            .read(cx)
             .panel
             .available_height
             .set(available.max(0.0));
@@ -328,7 +405,10 @@ impl Render for MobileQuickCommandsPage {
             .flex_col()
             .bg(rgb(self.tokens.ui.bg))
             .child(self.views.dock.clone())
-            .child(self.views.manager.clone())
+            // 原生分类删除确认呈现期间不再渲染 GPUI 管理弹层，避免两套确认叠加。
+            .when(!category_delete_presented, |this| {
+                this.child(self.views.manager.clone())
+            })
             .into_any_element()
     }
 }
