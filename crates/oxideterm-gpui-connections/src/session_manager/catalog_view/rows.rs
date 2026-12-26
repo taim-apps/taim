@@ -29,6 +29,31 @@ const MANAGER_ROW_ACTION_MENU_SSH_CONFIG_HEIGHT: f32 = 76.0;
 const MANAGER_ROW_ACTION_MENU_GROUP_HEIGHT: f32 = 156.0;
 
 impl CatalogView {
+    fn ios_grouped(has_background: bool) -> bool {
+        oxideterm_gpui_ui::is_ios_grouped_cards() && !has_background
+    }
+
+    fn ios_card_row(&self, has_background: bool) -> Div {
+        let theme = self.tokens.ui;
+        div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .bg(if Self::ios_grouped(has_background) {
+                rgb(theme.bg_card)
+            } else if has_background {
+                rgba(0x00000000)
+            } else {
+                rgb(theme.bg)
+            })
+            .px(if Self::ios_grouped(has_background) {
+                px(16.0)
+            } else {
+                px(0.0)
+            })
+    }
+
     fn catalog_name(&self, label: Div, item: &CatalogRow) -> Div {
         use oxideterm_gpui_ui::badge::{StatusPillOptions, StatusTone, status_pill};
         let label = label.child(item.name.clone());
@@ -292,7 +317,6 @@ impl CatalogView {
         has_background: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = self.tokens.ui;
         let (card_columns, recent_columns) = self.session_manager_grid_columns(window, cx);
         let (roots, _) = self.session_group_tree();
         let rows = Arc::<[SessionManagerGridRow]>::from(session_manager_grid_rows(
@@ -336,15 +360,7 @@ impl CatalogView {
         )
         // Virtual rows own their horizontal gutters so full-width rows stay symmetric.
         .pt(px(self.tokens.spacing.three));
-        let content = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(if has_background {
-                rgba(0x00000000)
-            } else {
-                rgb(theme.bg)
-            })
+        let content = self.ios_card_row(has_background)
             .child(self.render_session_manager_view_actions(false, has_background, cx));
 
         content
@@ -725,15 +741,7 @@ impl CatalogView {
                 })
             },
         );
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(if has_background {
-                rgba(0x00000000)
-            } else {
-                rgb(theme.bg)
-            })
+        self.ios_card_row(has_background)
             .child(self.render_session_manager_view_actions(false, has_background, cx))
             .child(
                 div()
@@ -842,15 +850,7 @@ impl CatalogView {
             },
         );
 
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(if has_background {
-                rgba(0x00000000)
-            } else {
-                rgb(theme.bg)
-            })
+        self.ios_card_row(has_background)
             .child(self.render_session_manager_view_actions(true, has_background, cx))
             .child(
                 div()
@@ -1622,21 +1622,39 @@ impl CatalogView {
             })
             .when(!sidebar, |row| {
                 row.border_b_1()
-                    .border_color(self.workspace_chrome_divider())
+                    .border_color(if Self::ios_grouped(has_background) {
+                        rgb(theme.divider)
+                    } else {
+                        self.workspace_chrome_divider()
+                    })
                     .px_3()
                     .py_2()
-                    .pl(px(depth as f32 * 24.0 + 12.0))
+                    .pl(if Self::ios_grouped(has_background) {
+                        px(56.0)
+                    } else {
+                        px(depth as f32 * 24.0 + 12.0)
+                    })
                     .gap(px(self.tokens.spacing.three))
+                    .when(Self::ios_grouped(has_background), |row| {
+                        row.bg(rgb(theme.bg_card))
+                    })
                     .when(is_selected, |row| {
-                        row.bg(rgba((theme.accent << 8) | 0x12)).child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(2.0))
-                                .bg(rgb(theme.accent)),
-                        )
+                        row.bg(if Self::ios_grouped(has_background) {
+                            rgb(theme.bg_active)
+                        } else {
+                            rgba((theme.accent << 8) | 0x12)
+                        })
+                        .when(!Self::ios_grouped(has_background), |row| {
+                            row.child(
+                                div()
+                                    .absolute()
+                                    .left_0()
+                                    .top_0()
+                                    .bottom_0()
+                                    .w(px(2.0))
+                                    .bg(rgb(theme.accent)),
+                            )
+                        })
                     })
                     .hover(|row| row.bg(theme_row_hover_bg(theme.bg_hover, has_background)))
             })

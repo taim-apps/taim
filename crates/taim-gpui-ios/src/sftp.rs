@@ -19,6 +19,7 @@ use oxideterm_gpui_sftp::{
 use oxideterm_gpui_ui::button::{
     ButtonOptions, ButtonRadius, ButtonSize, ButtonVariant, ToolbarButtonOptions, toolbar_button,
 };
+use oxideterm_gpui_ui::icons::LucideIcon;
 use oxideterm_i18n::I18n;
 use oxideterm_sftp::{SftpFileEntry, SftpFileType, join_remote_path, load_sftp_listing, local_download_name};
 use oxideterm_ssh::{ConnectionConsumer, ConnectionConsumerLease, SshConnectionHandle, SshConnectionRegistry};
@@ -588,13 +589,37 @@ impl Render for MobileSftpPage {
             );
         }
 
+        let mut card_rows = oxideterm_gpui_ui::ios_group_card(&self.tokens);
+        let file_count = files.len();
+        for (index, file) in files.into_iter().enumerate() {
+            let name = file.name.clone();
+            let is_dir = file.file_type == SftpFileType::Directory;
+            let is_selected = selected.as_deref() == Some(file.path.as_str());
+            if index > 0 {
+                card_rows = card_rows.child(oxideterm_gpui_ui::ios_group_row_separator(&self.tokens));
+            }
+            card_rows = card_rows.child(
+                oxideterm_gpui_ui::ios_group_nav_row(
+                    &self.tokens,
+                    if is_dir {
+                        LucideIcon::Folder.path()
+                    } else {
+                        LucideIcon::File.path()
+                    },
+                    SharedString::from(name.clone()),
+                    is_selected,
+                    None,
+                )
+                .id(("mobile-sftp-row", index as u64))
+                .aria_label(SharedString::from(name))
+                .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
+                    page.activate_file(file.clone(), cx)
+                })),
+            );
+        }
         body = body.child(
-            div()
+            oxideterm_gpui_ui::ios_grouped_list(&self.tokens)
                 .id("mobile-sftp-list")
-                .flex_1()
-                .min_h(px(0.0))
-                .w_full()
-                .overflow_y_scroll()
                 .when(loading, |list| {
                     list.child(
                         div()
@@ -607,7 +632,7 @@ impl Render for MobileSftpPage {
                             .child(self.i18n.t("sftp.file_list.loading")),
                     )
                 })
-                .when(!loading && files.is_empty(), |list| {
+                .when(!loading && file_count == 0, |list| {
                     list.child(
                         div()
                             .w_full()
@@ -618,45 +643,9 @@ impl Render for MobileSftpPage {
                             .text_color(rgb(self.tokens.ui.text_muted))
                             .child(self.i18n.t("sftp.file_list.empty")),
                     )
-                }),
+                })
+                .when(file_count > 0, |list| list.child(card_rows)),
         );
-        for (index, file) in files.into_iter().enumerate() {
-            let name = file.name.clone();
-            let is_dir = file.file_type == SftpFileType::Directory;
-            let is_selected = selected.as_deref() == Some(file.path.as_str());
-            body = body.child(
-                div()
-                    .id(("mobile-sftp-row", index as u64))
-                    .w_full()
-                    .h(px(MIN_TOUCH_TARGET))
-                    .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .px(px(12.0))
-                    .border_b_1()
-                    .border_color(rgb(self.tokens.ui.divider))
-                    .bg(rgb(if is_selected {
-                        self.tokens.ui.bg_active
-                    } else {
-                        self.tokens.ui.bg
-                    }))
-                    .text_size(px(15.0))
-                    .text_color(rgb(self.tokens.ui.text))
-                    .aria_label(SharedString::from(name.clone()))
-                    .on_click(cx.listener(move |page, _: &ClickEvent, _, cx| {
-                        page.activate_file(file.clone(), cx)
-                    }))
-                    .child(
-                        div()
-                            .w(px(20.0))
-                            .flex_none()
-                            .text_color(rgb(self.tokens.ui.accent))
-                            .child(if is_dir { "/" } else { "·" }),
-                    )
-                    .child(div().flex_1().min_w(px(0.0)).truncate().child(name)),
-            );
-        }
 
         if selected.is_some() {
             body = body.child(

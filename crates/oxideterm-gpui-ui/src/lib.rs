@@ -22,6 +22,7 @@ pub mod font_size_hud;
 pub mod form_field;
 pub mod icons;
 pub mod input;
+pub mod ios_grouped_list;
 pub mod label;
 pub mod menu;
 pub mod modal;
@@ -74,6 +75,10 @@ pub use menu::{estimate_menu_width, estimate_menu_width_with_shortcuts, estimate
 pub use modal::{modal_body, modal_container, modal_footer, modal_header, modal_overlay};
 pub use scroll::{Scrollable, ScrollableElement, Scrollbar, ScrollbarAxis};
 pub use section::{SectionHeaderOptions, page_header, section_header};
+pub use ios_grouped_list::{
+    is_ios_grouped_cards, ios_group_card, ios_group_chevron, ios_group_icon, ios_group_nav_row,
+    ios_group_row, ios_group_row_separator, ios_group_separator, ios_grouped_list,
+};
 pub use segmented_control::{
     SegmentedControlLayout, SegmentedControlMotion, SegmentedControlOptions,
     estimate_segmented_control_width, segmented_control, segmented_control_item,

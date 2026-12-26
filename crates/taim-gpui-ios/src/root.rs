@@ -6,7 +6,7 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity,
+    AnyElement, App, AppContext, ClickEvent, Context, Entity, InteractiveElement,
     FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render,
     SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
     svg,
@@ -44,7 +44,7 @@ use oxideterm_gpui_shell::{
         strip::{MeasuredTabStrip, ShellTabRequest, TabStripFrame, TabVisual},
     },
 };
-use oxideterm_gpui_ui::icons::LucideIcon;
+use oxideterm_gpui_ui::{icons::LucideIcon, scroll::ScrollableElement};
 use oxideterm_i18n::I18n;
 use oxideterm_ssh::{ConnectionPoolConfig, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
@@ -1643,68 +1643,30 @@ impl RootView {
         let ui = self.tokens.ui;
         let spacing = self.tokens.spacing;
         let entries = [
-            ("sidebar.panels.settings", LucideIcon::Settings, MobileRoute::SettingsSurface),
-            ("sidebar.panels.knowledge", LucideIcon::BookOpen, MobileRoute::Knowledge),
-            ("sidebar.panels.notifications", LucideIcon::Bell, MobileRoute::Notifications),
+            ("sidebar.panels.settings", LucideIcon::Settings.path(), MobileRoute::SettingsSurface),
+            ("sidebar.panels.knowledge", LucideIcon::BookOpen.path(), MobileRoute::Knowledge),
+            ("sidebar.panels.notifications", LucideIcon::Bell.path(), MobileRoute::Notifications),
         ];
-        let mut rows = div()
-            .flex()
-            .flex_col()
-            .bg(rgb(ui.bg_card))
-            .rounded(px(12.0))
-            .overflow_hidden();
+        let mut rows = oxideterm_gpui_ui::ios_group_card(&self.tokens);
         for (index, (label_key, icon, route)) in entries.iter().enumerate() {
             if index > 0 {
-                rows = rows.child(
-                    div()
-                        .h(px(1.0))
-                        .ml(px(56.0))
-                        .bg(rgb(ui.divider)),
-                );
+                rows = rows.child(oxideterm_gpui_ui::ios_group_row_separator(&self.tokens));
             }
             let target = route.clone();
             let label = self.i18n.t(label_key).to_string();
             rows = rows.child(
-                div()
+                oxideterm_gpui_ui::ios_group_nav_row(
+                    &self.tokens,
+                    icon,
+                    SharedString::from(label),
+                    false,
+                    None,
+                )
                     .id(gpui::ElementId::Name(format!("mobile-profile-route-{index}").into()))
-                    .w_full()
-                    .min_h(px(MIN_TOUCH_TARGET))
-                    .px(px(16.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
+                    .cursor_pointer()
                     .on_click(cx.listener(move |root, _: &ClickEvent, _, cx| {
                         root.push_profile_route(target.clone(), cx);
-                    }))
-                    .child(
-                        div()
-                            .w(px(28.0))
-                            .h(px(28.0))
-                            .rounded(px(7.0))
-                            .bg(rgb(ui.accent))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                svg()
-                                    .path(icon.path())
-                                    .size(px(16.0))
-                                    .text_color(rgb(ui.bg_card)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(15.0))
-                            .text_color(rgb(ui.text))
-                            .child(label),
-                    )
-                    .child(
-                        svg()
-                            .path(LucideIcon::ChevronRight.path())
-                            .size(px(16.0))
-                            .text_color(rgb(ui.text_muted)),
-                    ),
+                    })),
             );
         }
         div()
@@ -1713,75 +1675,77 @@ impl RootView {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .gap(px(spacing.three))
-            .px(px(16.0))
-            .pt(px(16.0))
             .bg(rgb(ui.bg))
             .child(
                 div()
+                    .px(px(spacing.three))
+                    .pt(px(spacing.three))
+                    .pb(px(spacing.two))
                     .text_size(px(28.0))
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(ui.text_heading))
                     .child(self.i18n.t("sidebar.panels.profile")),
             )
-            .child(rows)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.0))
+                            .px(px(16.0))
+                            .pb(px(16.0))
+                            .child(rows),
+                    ),
+            )
             .into_any_element()
     }
 
     /// 运行时概览：直接读取共享 SSH 连接池的统计与连接摘要，复用桌面运行时的语义。
     fn runtime_overview(&self, _cx: &Context<Self>) -> AnyElement {
         let ui = self.tokens.ui;
+        let spacing = self.tokens.spacing;
         let stats = self.ssh_registry.stats();
         let summaries = self.ssh_registry.list_connection_summaries();
-        let mut rows = div()
-            .flex()
-            .flex_col()
-            .bg(rgb(ui.bg_card))
-            .rounded(px(12.0))
-            .overflow_hidden()
-            .child(
-                div()
-                    .px(px(16.0))
-                    .py(px(12.0))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(15.0))
-                            .text_color(rgb(ui.text))
-                            .child(self.i18n.t("sidebar.panels.connection_pool")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(rgb(ui.text_muted))
-                            .child(format!("{}", stats.total)),
-                    ),
-            );
+        let mut rows = oxideterm_gpui_ui::ios_group_card(&self.tokens);
+        rows = rows.child(
+            oxideterm_gpui_ui::ios_group_row(&self.tokens, Some(44.0))
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(15.0))
+                        .text_color(rgb(ui.text))
+                        .child(self.i18n.t("sidebar.panels.connection_pool")),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(rgb(ui.text_muted))
+                        .child(format!("{}", stats.total)),
+                ),
+        );
         for summary in summaries {
-            rows = rows.child(
-                div()
-                    .px(px(16.0))
-                    .py(px(10.0))
-                    .border_t_1()
-                    .border_color(rgb(ui.divider))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(14.0))
-                            .text_color(rgb(ui.text))
-                            .child(summary.id),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .text_color(rgb(ui.text_muted))
-                            .child(format!("{:?}", summary.state)),
-                    ),
-            );
+            rows = rows
+                .child(oxideterm_gpui_ui::ios_group_row_separator(&self.tokens))
+                .child(
+                    oxideterm_gpui_ui::ios_group_row(&self.tokens, Some(44.0))
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .text_color(rgb(ui.text))
+                                .child(summary.id),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .text_color(rgb(ui.text_muted))
+                                .child(format!("{:?}", summary.state)),
+                        ),
+                );
         }
         div()
             .size_full()
@@ -1789,18 +1753,32 @@ impl RootView {
             .min_h(px(0.0))
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .px(px(16.0))
-            .pt(px(16.0))
             .bg(rgb(ui.bg))
             .child(
                 div()
+                    .px(px(spacing.three))
+                    .pt(px(spacing.three))
+                    .pb(px(spacing.two))
                     .text_size(px(28.0))
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(ui.text_heading))
                     .child(self.i18n.t("sidebar.panels.runtime")),
             )
-            .child(rows)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scrollbar()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.0))
+                            .px(px(16.0))
+                            .pb(px(16.0))
+                            .child(rows),
+                    ),
+            )
             .into_any_element()
     }
 
@@ -2232,49 +2210,31 @@ impl RootView {
 
     /// 常规布局侧栏中的导航列表：四行 44pt 触屏目标，对应紧凑布局的四个 Tab。
     fn section_list(&self, cx: &Context<Self>) -> AnyElement {
-        let mut list = div()
-            .id("mobile-regular-sections")
-            .w_full()
-            .flex()
-            .flex_col()
-            .py(px(8.0));
-        for tab in MobileTab::ALL {
-            let selected = self.shell.navigation().active_tab() == tab;
-            let color = if selected {
-                self.tokens.ui.accent
-            } else {
-                self.tokens.ui.text_muted
-            };
-            list = list.child(
-                div()
-                    .id(gpui::ElementId::Name(
-                        format!("mobile-section-{:?}", tab).into(),
-                    ))
-                    .w_full()
-                    .min_h(px(MIN_TOUCH_TARGET))
-                    .px(px(12.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.0))
-                    .when(selected, |row| row.bg(rgb(self.tokens.ui.nav_selected)))
-                    .text_color(rgb(color))
-                    .on_click(cx.listener(move |root, _: &ClickEvent, _, cx| {
-                        root.activate_tab(tab, cx)
-                    }))
-                    .child(
-                        svg()
-                            .path(tab.icon().path())
-                            .size(px(20.0))
-                            .text_color(rgb(color)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(15.0))
-                            .child(self.i18n.t(tab.label_key())),
-                    ),
+        let mut rows = oxideterm_gpui_ui::ios_group_card(&self.tokens);
+        for (index, tab) in MobileTab::ALL.iter().enumerate() {
+            if index > 0 {
+                rows = rows.child(oxideterm_gpui_ui::ios_group_row_separator(&self.tokens));
+            }
+            let selected = self.shell.navigation().active_tab() == *tab;
+            rows = rows.child(
+                oxideterm_gpui_ui::ios_group_nav_row(
+                    &self.tokens,
+                    tab.icon().path(),
+                    self.i18n.t(tab.label_key()).into(),
+                    selected,
+                    None,
+                )
+                .id(gpui::ElementId::Name(
+                    format!("mobile-section-{:?}", tab).into(),
+                ))
+                .on_click(cx.listener(move |root, _: &ClickEvent, _, cx| {
+                    root.activate_tab(*tab, cx)
+                })),
             );
         }
-        list.into_any_element()
+        oxideterm_gpui_ui::ios_grouped_list(&self.tokens)
+            .child(rows)
+            .into_any_element()
     }
 
     /// 活动栏里的主导航按钮：只有按下即触发，不设置悬停或指针样式。

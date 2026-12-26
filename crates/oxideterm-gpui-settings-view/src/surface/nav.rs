@@ -72,6 +72,8 @@ pub(super) struct Sidebar<'a, T> {
     pub desktop_toolbar: bool,
     /// Compact 单列列表模式：行高与宽度按触控目标展开，不显示桌面搜索面板。
     pub compact_list: bool,
+    /// iOS 分组卡片呈现：保持同一分组顺序与选中状态，只改变列表容器与行样式。
+    pub ios_grouped: bool,
 }
 
 impl<T: SettingsRouteOwner> Sidebar<'_, T> {
@@ -193,6 +195,31 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
         let show_results = search.show_results;
         let search_field = self.render_settings_search_field(frame, &mut search);
 
+        if self.ios_grouped && self.compact_list {
+            // iOS 设置一级菜单按系统分组卡片呈现；搜索输入仍复用 macOS 既有实现。
+            let mut list = oxideterm_gpui_ui::ios_group_card(&frame.tokens);
+            for (group_index, group) in navigation_groups.iter().enumerate() {
+                if group_index > 0 {
+                    list = list.child(oxideterm_gpui_ui::ios_group_separator(
+                        &frame.tokens,
+                        0.0,
+                    ));
+                }
+                for tab in group {
+                    list = list.child(self.render_settings_nav_item(
+                        frame,
+                        *tab,
+                        navigation_groups,
+                        &settings_nav_scroll,
+                    ));
+                }
+            }
+            return oxideterm_gpui_ui::ios_grouped_list(&frame.tokens)
+                .child(search_field)
+                .child(list)
+                .into_any_element();
+        }
+
         let mut list = div()
             .id("settings-nav-scroll")
             .size_full()
@@ -282,7 +309,10 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
         let transition_scroll_handle = settings_nav_scroll.clone();
         let tokens = frame.tokens;
         let owner = self.owner.clone();
-        let selection_surface = active.then(|| {
+        let ios_nav = self.ios_grouped && self.compact_list;
+        // iOS 单列栈的一级菜单只承担入口职责，没有同时显示的右侧分组，
+        // 因此不复用 macOS 双栏侧栏的选中高亮；Regular 双栏保持原选中态。
+        let selection_surface = (!ios_nav).then(|| {
             let surface = div()
                 .absolute()
                 .inset_0()
@@ -306,6 +336,7 @@ impl<T: SettingsRouteOwner> Sidebar<'_, T> {
             active,
             selection_surface,
             self.compact_list,
+            ios_nav,
         )
             .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 let _ = owner.update(cx, |this, cx| {
@@ -544,6 +575,7 @@ pub(super) fn nav_row(
     active: bool,
     selection_surface: Option<AnyElement>,
     compact_list: bool,
+    ios_grouped: bool,
 ) -> gpui::Div {
     let theme = tokens.ui;
     let row_height = if compact_list {
@@ -554,6 +586,29 @@ pub(super) fn nav_row(
     } else {
         tokens.metrics.settings_nav_entry_height
     };
+    // iOS 分组行复用既有徽标、文案与右箭头；单列栈首屏不显示选中高亮（见 render_settings_nav_item）。
+    if ios_grouped {
+        let badge = render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE);
+        return oxideterm_gpui_ui::ios_group_nav_row(
+            tokens,
+            "",
+            gpui::SharedString::from(i18n.t(tab.label_key())),
+            false,
+            Some(oxideterm_gpui_ui::ios_group_chevron(tokens)),
+        )
+        .h(px(row_height))
+        .when_some(selection_surface, |item, surface| item.child(surface))
+        .child(
+            div()
+                .absolute()
+                .left(px(16.0))
+                .top_0()
+                .bottom_0()
+                .flex()
+                .items_center()
+                .child(badge),
+        );
+    }
     div()
         // Focus/hover surfaces slide with the active tab, so keep the fixed row
         // height free of padding that would stretch the 24px badge identity.

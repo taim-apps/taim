@@ -72,6 +72,8 @@ pub struct PortableSettingsSurface {
     ai_providers: Entity<crate::ai::providers::AiProviderSettingsView>,
     /// Compact 单列栈模式开关，由宿主在 Compact 分支驱动；桌面与 Regular 路径恒为 None。
     compact_root: std::cell::RefCell<Option<WeakEntity<PageState>>>,
+    /// iOS 分组卡片呈现开关，由移动端宿主在 iOS 目标注入；其余宿主恒为 false。
+    ios_grouped: bool,
     _observe: Subscription,
     _edits: Subscription,
 }
@@ -534,6 +536,7 @@ impl PortableSettingsSurface {
             picker,
             ai_providers,
             compact_root: std::cell::RefCell::new(None),
+            ios_grouped: oxideterm_gpui_ui::is_ios_grouped_cards(),
         }
     }
 
@@ -1189,6 +1192,7 @@ impl Render for PortableSettingsSurface {
             active_tab: tab,
             desktop_toolbar: false,
             compact_list: compact_stack && nav_target.is_none(),
+            ios_grouped: self.ios_grouped,
             dispatch: Rc::new(move |request, _, cx| {
                 let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
             }),
@@ -1310,19 +1314,28 @@ impl Render for PortableSettingsSurface {
                 state.update(cx, |s, _| s.slider = None)
             }
         };
-        let root: gpui::Stateful<gpui::Div> = if compact_stack && nav_target.is_some() {
+        let root: gpui::Stateful<gpui::Div> = if compact_stack {
+            let body = if nav_target.is_some() {
+                div()
+                    .size_full()
+                    .min_h(px(0.0))
+                    .flex()
+                    .flex_col()
+                    .bg(if has_background {
+                        rgb(0x00000000)
+                    } else {
+                        rgb(tokens.ui.bg)
+                    })
+                    .text_color(rgb(tokens.ui.text))
+                    .child(content)
+                    .into_any_element()
+            } else {
+                nav
+            };
             div()
                 .size_full()
                 .min_h(px(0.0))
-                .flex()
-                .flex_col()
-                .bg(if has_background {
-                    rgb(0x00000000)
-                } else {
-                    rgb(tokens.ui.bg)
-                })
-                .text_color(rgb(tokens.ui.text))
-                .child(content)
+                .child(body)
                 .id("portable-settings")
                 .min_h_0()
                 .font_family(ui_font)

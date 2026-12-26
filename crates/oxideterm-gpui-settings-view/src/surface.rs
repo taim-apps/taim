@@ -256,6 +256,7 @@ impl Render for SettingsSurfaceView {
             dispatch: self.bindings.dispatch.clone(),
             desktop_toolbar: true,
             compact_list: false,
+            ios_grouped: false,
         }
         .render(&frame, search);
         let page = self.bindings.page.clone();
@@ -376,6 +377,41 @@ fn drilldown_card(
     dispatch: impl Fn(SettingsSurfaceRequest, &mut Window, &mut App) + 'static,
     frame: &SettingsSurfaceFrame,
 ) -> AnyElement {
+    if oxideterm_gpui_ui::is_ios_grouped_cards() {
+        let mut card = oxideterm_gpui_ui::ios_group_card(&frame.tokens);
+        let dispatch = Rc::new(dispatch);
+        for (index, (label, badge, request)) in pages.into_iter().enumerate() {
+            if index > 0 {
+                card = card.child(oxideterm_gpui_ui::ios_group_row_separator(&frame.tokens));
+            }
+            let dispatch = dispatch.clone();
+            card = card.child(
+                oxideterm_gpui_ui::ios_group_row(&frame.tokens, Some(44.0))
+                    .gap(px(10.0))
+                    .debug_selector(move || label.into())
+                    .cursor_pointer()
+                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        dispatch(request.clone(), window, cx);
+                        cx.stop_propagation();
+                    })
+                    .child(div().flex_none().child(render_settings_badge(
+                        badge,
+                        SETTINGS_BADGE_SIZE,
+                    )))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(frame.tokens.metrics.ui_text_base))
+                            .text_color(rgb(frame.tokens.ui.text))
+                            .child(frame.i18n.t(label)),
+                    )
+                    .child(oxideterm_gpui_ui::ios_group_chevron(&frame.tokens)),
+            );
+        }
+        return card.into_any_element();
+    }
     let tokens = frame.tokens;
     let chrome = surface_chrome(
         &tokens,
@@ -496,17 +532,22 @@ fn settings_content(
                 }
                 None => div().into_any_element(),
             };
-            let padding = tokens.metrics.settings_content_padding;
+            let padding = if oxideterm_gpui_ui::is_ios_grouped_cards() && section.is_some() {
+                16.0
+            } else {
+                tokens.metrics.settings_content_padding
+            };
+            let gap = if oxideterm_gpui_ui::is_ios_grouped_cards() && section.is_some() {
+                12.0
+            } else {
+                tokens.metrics.settings_page_gap
+            };
             div()
                 .w_full()
                 .min_w(px(0.0))
                 .debug_selector(move || format!("{section:?}"))
                 .px(px(padding))
-                .pb(px(if index + 1 == count {
-                    padding
-                } else {
-                    tokens.metrics.settings_page_gap
-                }))
+                .pb(px(if index + 1 == count { padding } else { gap }))
                 .when(index == 0, |item| item.pt(px(padding)))
                 .child(row)
                 .into_any_element()
