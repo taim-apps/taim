@@ -187,8 +187,6 @@ fn unescape(value: &str) -> Option<String> {
 pub enum NativeBridgeEvent {
     /// 原生栈已完成 push / pop，携带最新页面路径。
     RouteChanged(String),
-    /// 原生导航栏右侧命令按钮被点击。
-    OpenPalette,
 }
 
 /// 原生导航与 `RootView` 之间的窄桥：只传递路径栈、标题与回调事件。
@@ -211,11 +209,6 @@ impl NativeNavigationBridge {
                     SystemInteractionCallback::RouteChanged { route } => {
                         on_route(NativeBridgeEvent::RouteChanged(route));
                     }
-                    SystemInteractionCallback::OptionSelected { value, .. }
-                        if value == "palette" =>
-                    {
-                        on_route(NativeBridgeEvent::OpenPalette);
-                    }
                     _ => {}
                 }
             });
@@ -223,7 +216,7 @@ impl NativeNavigationBridge {
         }
     }
 
-    /// 把 Rust 侧三栈同步到原生导航；返回 `false` 表示当前不在 iOS 或缺少窗口。
+    /// 把 Rust 侧四栈同步到原生导航；返回 `false` 表示当前不在 iOS 或缺少窗口。
     pub fn sync(
         &self,
         routes: [&[String]; 4],
@@ -241,7 +234,7 @@ impl NativeNavigationBridge {
         }
     }
 
-    /// 切回常规布局时把 GPUI 根控制器放回窗口，原生三栈继续保活。
+    /// 切回常规布局时把 GPUI 根控制器放回窗口，原生四栈继续保活。
     pub fn restore_regular(&self) -> bool {
         #[cfg(target_os = "ios")]
         {
@@ -257,7 +250,6 @@ impl NativeNavigationBridge {
 /// 原生导航所需内容的最小适配口，由 `RootView` 提供真实标题与页面构造。
 pub trait NativeContentAdapter {
     fn title_for(&self, route: &str) -> String;
-    fn trailing_label(&self, route: &str) -> Option<String>;
     fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；原生栏无图片时只显示文字，与系统导航形态不符。
     fn tab_symbol_names(&self) -> [String; 4];
@@ -270,10 +262,6 @@ struct ContentAdapter<'a>(&'a dyn NativeContentAdapter);
 impl NativeNavigationContent for ContentAdapter<'_> {
     fn title_for(&self, route: &str) -> String {
         self.0.title_for(route)
-    }
-
-    fn trailing_label(&self, route: &str) -> Option<String> {
-        self.0.trailing_label(route)
     }
 
     fn tab_titles(&self) -> [String; 4] {

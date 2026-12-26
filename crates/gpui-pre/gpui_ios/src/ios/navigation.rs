@@ -1,8 +1,9 @@
 //! 紧凑布局的原生导航承载：由 `UINavigationController` 拥有 push / pop 转场与边缘返回手势。
 //!
-//! 三个 Tab 各持一个原生栈，外层由 `UITabBarController` 切换；GPUI 只提供页面标题与内容，
-//! 不再自绘顶部返回按钮或处理返回手势。Compact / Regular 互切时保留三栈实例，
+//! 四个 Tab 各持一个原生栈，外层由 `UITabBarController` 切换；GPUI 只提供页面内容，
+//! 二级页的返回入口由 GPUI 自绘。Compact / Regular 互切时保留四栈实例，
 //! 使旋转、分屏和 Slide Over 不会丢失当前 Tab 与各栈深度。
+//! 导航栏整体隐藏，边缘返回手势与 `interactivePopGestureRecognizer` 仍由 UIKit 承载。
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -13,10 +14,9 @@ use objc2::{
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString};
 use objc2_ui_kit::{
-    UIBarButtonItem, UIBarButtonItemStyle, UIImage, UIImageRenderingMode, UINavigationBarAppearance,
-    UINavigationController, UINavigationControllerDelegate, UINavigationItemBackButtonDisplayMode,
-    UITabBarController, UITabBarControllerDelegate, UITabBarItem, UIColor, UIViewAutoresizing,
-    UIViewController,
+    UIImage, UIImageRenderingMode, UINavigationBarAppearance, UINavigationController,
+    UINavigationControllerDelegate, UINavigationItemBackButtonDisplayMode, UITabBarController,
+    UITabBarControllerDelegate, UITabBarItem, UIColor, UIViewAutoresizing, UIViewController,
 };
 
 use super::presentation::SystemInteractionCallback;
@@ -161,15 +161,6 @@ define_class!(
                 });
             }
         }
-
-        /// 右侧按钮只向 Rust 发窄回调，不在 UIKit 侧执行业务。
-        #[unsafe(method(openPalette:))]
-        fn open_palette(&self, _sender: &UIBarButtonItem) {
-            dispatch(SystemInteractionCallback::OptionSelected {
-                index: 0,
-                value: "palette".into(),
-            });
-        }
     }
 );
 
@@ -212,33 +203,15 @@ impl RouteViewController {
 }
 
 impl RouteViewController {
-    fn new(
-        mtm: MainThreadMarker,
-        route: String,
-        title: &str,
-        trailing: Option<&str>,
-    ) -> Retained<Self> {
+    fn new(mtm: MainThreadMarker, route: String, title: &str) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(RouteIvars { route });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.setTitle(Some(&NSString::from_str(title)));
         if let Some(view) = this.view() {
             view.setBackgroundColor(Some(&UIColor::systemBackgroundColor()));
         }
-        let item = this.navigationItem();
-        item.setBackButtonTitle(Some(&NSString::from_str(title)));
-        if let Some(label) = trailing {
-            // SAFETY: `target` 为自定义控制器，`action` 由同一控制器实现。
-            let button = unsafe {
-                UIBarButtonItem::initWithTitle_style_target_action(
-                    UIBarButtonItem::alloc(mtm),
-                    Some(&NSString::from_str(label)),
-                    UIBarButtonItemStyle::Plain,
-                    Some(this.as_ref()),
-                    Some(sel!(openPalette:)),
-                )
-            };
-            item.setRightBarButtonItem_animated(Some(&button), false);
-        }
+        this.navigationItem()
+            .setBackButtonTitle(Some(&NSString::from_str(title)));
         this
     }
 }
@@ -250,10 +223,9 @@ struct NavigationHost {
     _delegate: Retained<NavigationDelegate>,
 }
 
-/// 原生栈需要的内容回调：页面标题、右侧命令标签、GPUI 页面控制器与 Tab 标题及图标。
+/// 原生栈需要的内容回调：页面标题与 Tab 标题及图标。
 pub trait NativeNavigationContent {
     fn title_for(&self, route: &str) -> String;
-    fn trailing_label(&self, route: &str) -> Option<String>;
     fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；空名由原生侧跳过，不影响标题显示。
     fn tab_symbol_names(&self) -> [String; 4];
@@ -282,6 +254,7 @@ pub fn sync_compact_navigation(
             let stacks: Vec<Retained<UINavigationController>> = (0..routes.len())
                 .map(|_| {
                     let controller = UINavigationController::new(mtm);
+                    controller.setNavigationBarHidden(true);
                     // SAFETY: delegate 由同一 NavigationHost 强持有，生命周期长于控制器。
                     unsafe {
                         controller.setDelegate(Some(
@@ -446,13 +419,7 @@ fn sync_stack(
         current.iter().take(common).map(|(vc, _)| vc.clone()).collect();
     for route in &routes[common..] {
         let title = content.title_for(route);
-        let trailing = content.trailing_label(route);
-        built.push(RouteViewController::new(
-            mtm,
-            route.clone(),
-            &title,
-            trailing.as_deref(),
-        ));
+        built.push(RouteViewController::new(mtm, route.clone(), &title));
     }
     if built.len() == current.len()
         && built

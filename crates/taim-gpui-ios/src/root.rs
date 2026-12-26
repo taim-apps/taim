@@ -196,6 +196,8 @@ pub struct RootView {
     notification_async_cx: RefCell<gpui::AsyncApp>,
     /// 紧凑布局的原生 `UINavigationController` 桥：只同步路径与标题，不持有业务状态。
     native_navigation: NativeNavigationBridge,
+    /// 隐藏原生导航栏后，二级页自绘返回条的标题；根页为 `None`。
+    compact_back_title: Option<String>,
 }
 
 impl RootView {
@@ -491,6 +493,7 @@ impl RootView {
             frame_content,
             notification_async_cx: RefCell::new(cx.to_async()),
             native_navigation,
+            compact_back_title: None,
         }
     }
 
@@ -1069,11 +1072,10 @@ impl RootView {
     fn handle_native_event(
         &mut self,
         event: NativeBridgeEvent,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            NativeBridgeEvent::OpenPalette => self.toggle_command_palette_from_native(window, cx),
             NativeBridgeEvent::RouteChanged(route) => {
                 let Some((tab, target)) = NativeRoute::parse(&route) else {
                     return;
@@ -1419,11 +1421,6 @@ impl RootView {
             }
             _ => {}
         }
-    }
-
-    /// 原生导航栏右侧按钮只转给既有命令面板入口，不另建交互层。
-    fn toggle_command_palette_from_native(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.toggle_command_palette(window, cx);
     }
 
     /// 从终端工具栏进入远端文件页：页面自己登记 SFTP 消费者，不另建 SSH 连接。
@@ -2317,6 +2314,9 @@ impl RootView {
             .flex_col()
             .pl(px(f32::from(window.insets().safe_area.left)))
             .pr(px(f32::from(window.insets().safe_area.right)))
+            .when(self.compact_back_title.is_none(), |page| {
+                page.pt(px(f32::from(window.insets().safe_area.top)))
+            })
             .on_key_down(cx.listener(|root, event: &KeyDownEvent, window, cx| {
                 // 外接键盘在 iPhone 上同样可用：面板按键统一在这里先认领。
                 if root.handle_palette_key(event, window, cx) {
@@ -2325,7 +2325,65 @@ impl RootView {
             }))
             .child({
                 let route = self.shell.navigation().top().clone();
-                self.page(&route, window, cx)
+                let page = self.page(&route, window, cx);
+                #[cfg(target_os = "ios")]
+                if let Some(title) = self.compact_back_title.clone() {
+                    let ui = self.tokens.ui;
+                    let back_label = self.i18n.t("modals.import.back").to_string();
+                    return div()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .flex()
+                        .flex_col()
+                        .pt(px(f32::from(window.insets().safe_area.top)))
+                        .child(
+                            div()
+                                .h(px(44.0))
+                                .px(px(16.0))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .border_b_1()
+                                .border_color(rgb(ui.divider))
+                                .child(
+                                    div()
+                                        .id("mobile-compact-back")
+                                        .min_h(px(MIN_TOUCH_TARGET))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .on_click(cx.listener(|root, _: &ClickEvent, _, cx| {
+                                            root.go_back(cx);
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            svg()
+                                                .path(LucideIcon::ChevronLeft.path())
+                                                .size(px(18.0))
+                                                .text_color(rgb(ui.accent)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(15.0))
+                                                .text_color(rgb(ui.accent))
+                                                .child(back_label),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_align(gpui::TextAlign::Center)
+                                        .pr(px(64.0))
+                                        .text_size(px(16.0))
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(rgb(ui.text_heading))
+                                        .child(title),
+                                ),
+                        )
+                        .child(page)
+                        .into_any_element();
+                }
+                page
             });
         // 触屏工具栏已改为系统 input accessory：随键盘升起，不再占 GPUI 内容区，
         // 底部仍按安全区加键盘高度让位，不对工具栏重复让位。
@@ -2723,13 +2781,6 @@ impl NativeContentAdapter for RootView {
             .unwrap_or_default()
     }
 
-    fn trailing_label(&self, route: &str) -> Option<String> {
-        NativeRoute::parse(route)
-            .map(|(_, route)| !matches!(route, MobileRoute::Session { .. }))
-            .unwrap_or(false)
-            .then(|| self.i18n.t("command_palette.title").to_string())
-    }
-
     fn tab_titles(&self) -> [String; 4] {
         MobileTab::ALL.map(|tab| self.i18n.t(tab.label_key()).to_string())
     }
@@ -2784,6 +2835,14 @@ impl Render for RootView {
             self.sync_environment(dark, cx);
         }
         let compact = self.shell.layout() == LayoutMode::Compact;
+        // 导航栏隐藏后二级页的返回入口由 GPUI 自绘；按当前栈深度决定是否显示。
+        #[cfg(target_os = "ios")]
+        if compact && self.shell.navigation().depth() > 1 {
+            let title = self.route_title_for(self.shell.navigation().top());
+            self.compact_back_title = Some(title);
+        } else {
+            self.compact_back_title = None;
+        }
         self.settings.update(cx, |surface, cx| {
             surface.set_compact_stack_mode(compact, cx);
             // 非设置页的路由不要把设置内部目标复位为默认分组，避免从其它 Tab 返回时丢失分组。
