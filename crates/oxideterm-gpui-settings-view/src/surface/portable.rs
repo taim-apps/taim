@@ -236,25 +236,10 @@ fn browser_section(tab: SettingsTab, section: SettingsSectionId) -> bool {
         )
 }
 
-/// 移动端只保留远程终端客户端相关分组；以浏览器裁剪结果为基线，再去掉
-/// 键盘绑定、IDE 与 AI 页面配置等桌面专属分组。
+/// 移动端复用浏览器裁剪：触屏不具备物理键盘/快捷键映射与本地系统能力，
+/// 其余远程客户端设置（连接、网络、AI 与知识库等）与 macOS 同构呈现。
 fn mobile_section(tab: SettingsTab, section: SettingsSectionId) -> bool {
     browser_section(tab, section)
-        && !matches!(
-            section,
-            SettingsSectionId::KeybindingsToolbar
-                | SettingsSectionId::KeybindingsScope(_)
-                | SettingsSectionId::IdeEditing
-                | SettingsSectionId::IdeTypography
-                | SettingsSectionId::AiPageSwitcher
-                | SettingsSectionId::AiGeneralSettings
-                | SettingsSectionId::AiGeneralPrivacy
-                | SettingsSectionId::AiProvidersSettings
-                | SettingsSectionId::AiContextControls
-                | SettingsSectionId::AiContextSystemPrompt
-                | SettingsSectionId::AiContextMemory
-                | SettingsSectionId::AiContextModelWindows
-        )
 }
 
 #[derive(Default, PartialEq, Eq, Hash)]
