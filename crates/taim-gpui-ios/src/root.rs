@@ -1961,6 +1961,7 @@ impl RootView {
                 .child(self.settings.clone())
                 .into_any_element(),
             MobileRoute::SettingsDetail(_) => div()
+                .size_full()
                 .flex_1()
                 .min_h(px(0.0))
                 .child(self.settings.clone())
@@ -2330,8 +2331,13 @@ impl RootView {
                 if let Some(title) = self.compact_back_title.clone() {
                     let ui = self.tokens.ui;
                     let back_label = self.i18n.t("modals.import.back").to_string();
+                    // 二级页高度链全程为 flex_1（0% basis）时在不定高父级上解析为 0，
+                    // 内容行永不预绘制；显式给出根容器按底部让位扣除后的可用高度。
+                    let back_wrapper_height =
+                        f32::from(window.viewport_size().height) - safe_bottom - ime_bottom;
                     return div()
                         .flex_1()
+                        .h(px(back_wrapper_height))
                         .min_h(px(0.0))
                         .flex()
                         .flex_col()
