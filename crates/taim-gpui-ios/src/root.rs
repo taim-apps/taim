@@ -130,7 +130,7 @@ fn regular_tab_kinds() -> [(TabKind, &'static str); 4] {
         (TabKind::Workspace, "sidebar.panels.sessions_header"),
         (TabKind::SessionManager, "sidebar.tab_scope.connections"),
         (TabKind::Runtime, "sidebar.panels.runtime"),
-        (TabKind::Settings, "sidebar.panels.settings"),
+        (TabKind::Settings, "sidebar.panels.profile"),
     ]
 }
 
@@ -1754,7 +1754,7 @@ impl RootView {
                     .text_size(px(28.0))
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(rgb(ui.text_heading))
-                    .child(self.i18n.t("sidebar.panels.settings")),
+                    .child(self.i18n.t("sidebar.panels.profile")),
             )
             .child(rows)
             .into_any_element()

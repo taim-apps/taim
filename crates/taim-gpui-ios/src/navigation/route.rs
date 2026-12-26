@@ -74,7 +74,7 @@ impl MobileRoute {
             Self::SftpFiles(_) => "sidebar.panels.sftp",
             Self::Forwards(_) => "sidebar.panels.forwards",
             Self::RuntimeOverview => "sidebar.panels.runtime",
-            Self::Profile => "sidebar.panels.settings",
+            Self::Profile => "sidebar.panels.profile",
             Self::Knowledge => "sidebar.panels.knowledge",
             Self::Notifications => "sidebar.panels.notifications",
             Self::Audit => "event_log.audit.title",

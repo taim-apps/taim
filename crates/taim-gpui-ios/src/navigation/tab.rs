@@ -32,7 +32,7 @@ impl MobileTab {
             Self::Sessions => "sidebar.panels.sessions_header",
             Self::Connections => "sidebar.tab_scope.connections",
             Self::Runtime => "sidebar.panels.runtime",
-            Self::Profile => "sidebar.panels.settings",
+            Self::Profile => "sidebar.panels.profile",
         }
     }
 
