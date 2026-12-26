@@ -31,10 +31,18 @@ pub enum MobileRoute {
     Membership,
     /// 会话列表（会话 Tab 的根页面）。
     SessionsList,
-    /// 设置主页（我的 Tab 的根页面）。
+    /// 运行时概览（运行时 Tab 的根页面），复用 macOS 的连接池运行态视图。
+    RuntimeOverview,
+    /// Profile 入口列表（Profile Tab 的根页面）。
+    Profile,
+    /// 设置主页：从 Profile 的 Settings 入口压栈后进入。
     SettingsSurface,
-    /// 设置页分组或下钻子页：只出现在「我的」Tab 栈上，目标为平台无关的完整设置路由。
+    /// 设置页分组或下钻子页：只出现在「Profile」Tab 栈上，目标为平台无关的完整设置路由。
     SettingsDetail(SettingsRouteTarget),
+    /// 知识库页面：复用设置视图的知识库分组结构。
+    Knowledge,
+    /// 通知与审计页面：复用系统通知中心与只读审计标签页。
+    Notifications,
 }
 
 impl MobileRoute {
@@ -49,9 +57,10 @@ impl MobileRoute {
     /// 每个 Tab 的根路由。
     pub fn root(tab: MobileTab) -> Self {
         match tab {
-            MobileTab::Connections => Self::ConnectionsCatalog,
             MobileTab::Sessions => Self::SessionsList,
-            MobileTab::Me => Self::SettingsSurface,
+            MobileTab::Connections => Self::ConnectionsCatalog,
+            MobileTab::Runtime => Self::RuntimeOverview,
+            MobileTab::Profile => Self::Profile,
         }
     }
 
@@ -64,6 +73,10 @@ impl MobileRoute {
             Self::Session { .. } => "sidebar.panels.sessions",
             Self::SftpFiles(_) => "sidebar.panels.sftp",
             Self::Forwards(_) => "sidebar.panels.forwards",
+            Self::RuntimeOverview => "sidebar.panels.runtime",
+            Self::Profile => "sidebar.panels.settings",
+            Self::Knowledge => "sidebar.panels.knowledge",
+            Self::Notifications => "sidebar.panels.notifications",
             Self::Audit => "event_log.audit.title",
             Self::AppLockSettings => "settings_view.general.app_lock_title",
             Self::Membership => "settings_view.account.subscription_title",

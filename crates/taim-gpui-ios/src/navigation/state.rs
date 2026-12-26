@@ -3,13 +3,13 @@
 use crate::layout::LayoutMode;
 use super::{MobileRoute, MobileTab, NavigationStack};
 
-/// 三个 Tab 各自的导航栈与当前 Tab。
+/// 四个 Tab 各自的导航栈与当前 Tab。
 ///
 /// 状态与布局模式无关，因此旋转、分屏或 Slide Over 造成的 Compact / Regular
 /// 互切不会重建它，用户正在看的页面与栈深都不变。
 pub struct MobileNavigation {
     active_tab: MobileTab,
-    stacks: [NavigationStack<MobileRoute>; 3],
+    stacks: [NavigationStack<MobileRoute>; 4],
 }
 
 impl MobileNavigation {
@@ -42,7 +42,7 @@ impl MobileNavigation {
         self.stack().top()
     }
 
-    /// 按 Tab 下标读取该 Tab 的栈，用于同步原生三栈而不改变当前选择。
+    /// 按 Tab 下标读取该 Tab 的栈，用于同步原生四栈而不改变当前选择。
     pub fn stack_for_tab(&self, tab: MobileTab) -> &NavigationStack<MobileRoute> {
         &self.stacks[tab.index()]
     }
@@ -212,9 +212,9 @@ mod tests {
                 "{scenario}: 会话 Tab 仍是根页面"
             );
             assert_eq!(
-                shell.navigation().stacks[MobileTab::Me.index()].top(),
-                &MobileRoute::SettingsSurface,
-                "{scenario}: 我的 Tab 仍是根页面"
+                shell.navigation().stacks[MobileTab::Profile.index()].top(),
+                &MobileRoute::Profile,
+                "{scenario}: Profile Tab 仍是根页面"
             );
         }
     }
@@ -223,12 +223,13 @@ mod tests {
     #[test]
     fn tabs_keep_independent_stacks() {
         let mut nav = MobileNavigation::new();
+        nav.select(MobileTab::Connections);
         nav.push(MobileRoute::ConnectionDetail("cfg-1".into()));
         assert_eq!(nav.depth(), 2);
 
-        nav.select(MobileTab::Sessions);
+        nav.select(MobileTab::Profile);
         assert_eq!(nav.depth(), 1, "另一个 Tab 仍是自己的根页面");
-        assert_eq!(nav.top(), &MobileRoute::SessionsList);
+        assert_eq!(nav.top(), &MobileRoute::Profile);
 
         nav.select(MobileTab::Connections);
         assert_eq!(nav.top(), &MobileRoute::ConnectionDetail("cfg-1".into()));
@@ -236,5 +237,43 @@ mod tests {
         assert!(nav.go_back());
         assert!(!nav.go_back(), "根页面不应被弹出");
         assert_eq!(nav.top(), &MobileRoute::ConnectionsCatalog);
+    }
+
+    /// 底部四入口顺序、根路由及 Profile 三项入口对应路由必须与文档一致，
+    /// 否则 iPhone / iPadOS 的 Tab 栏与 Profile 列表会错位。
+    #[test]
+    fn four_tabs_and_profile_routes_follow_documented_order() {
+        assert_eq!(
+            MobileTab::ALL,
+            [
+                MobileTab::Sessions,
+                MobileTab::Connections,
+                MobileTab::Runtime,
+                MobileTab::Profile,
+            ]
+        );
+        for (index, tab) in MobileTab::ALL.iter().enumerate() {
+            assert_eq!(tab.index(), index, "Tab 下标须等于底部栏位置");
+        }
+        assert_eq!(MobileRoute::root(MobileTab::Sessions), MobileRoute::SessionsList);
+        assert_eq!(
+            MobileRoute::root(MobileTab::Connections),
+            MobileRoute::ConnectionsCatalog
+        );
+        assert_eq!(MobileRoute::root(MobileTab::Runtime), MobileRoute::RuntimeOverview);
+        assert_eq!(MobileRoute::root(MobileTab::Profile), MobileRoute::Profile);
+
+        let mut nav = MobileNavigation::new();
+        nav.select(MobileTab::Profile);
+        for route in [
+            MobileRoute::SettingsSurface,
+            MobileRoute::Knowledge,
+            MobileRoute::Notifications,
+        ] {
+            nav.push(route.clone());
+            assert_eq!(nav.top(), &route, "Profile 入口 push 应到达对应既有页面");
+            assert!(nav.go_back(), "Profile 入口应能返回列表");
+        }
+        assert_eq!(nav.top(), &MobileRoute::Profile);
     }
 }

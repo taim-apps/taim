@@ -41,6 +41,7 @@ oxideterm-audit = { path = "../oxideterm-audit" }
 oxideterm-quick-commands = { path = "../oxideterm-quick-commands" }
 oxideterm-gpui-settings-view = { path = "../oxideterm-gpui-settings-view", default-features = false }
 oxideterm-gpui-shell = { path = "../oxideterm-gpui-shell" }
+oxideterm-notification-center = { path = "../oxideterm-notification-center" }
 oxideterm-gpui-terminal = { path = "../oxideterm-gpui-terminal", default-features = false }
 oxideterm-gpui-ui = { path = "../oxideterm-gpui-ui" }
 oxideterm-i18n = { path = "../oxideterm-i18n" }

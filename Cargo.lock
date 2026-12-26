@@ -13140,6 +13140,7 @@ dependencies = [
  "oxideterm-gpui-terminal",
  "oxideterm-gpui-ui",
  "oxideterm-i18n",
+ "oxideterm-notification-center",
  "oxideterm-quick-commands",
  "oxideterm-session-adapter",
  "oxideterm-settings",

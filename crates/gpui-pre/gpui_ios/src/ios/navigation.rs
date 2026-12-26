@@ -243,10 +243,10 @@ impl RouteViewController {
     }
 }
 
-/// 三个 Tab 的原生栈与外层 Tab 控制器，形态切换时整体复用。
+/// 四个 Tab 的原生栈与外层 Tab 控制器，形态切换时整体复用。
 struct NavigationHost {
     tab_bar: Retained<UITabBarController>,
-    stacks: [Retained<UINavigationController>; 3],
+    stacks: Vec<Retained<UINavigationController>>,
     _delegate: Retained<NavigationDelegate>,
 }
 
@@ -254,17 +254,17 @@ struct NavigationHost {
 pub trait NativeNavigationContent {
     fn title_for(&self, route: &str) -> String;
     fn trailing_label(&self, route: &str) -> Option<String>;
-    fn tab_titles(&self) -> [String; 3];
+    fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；空名由原生侧跳过，不影响标题显示。
-    fn tab_symbol_names(&self) -> [String; 3];
+    fn tab_symbol_names(&self) -> [String; 4];
 }
 
 /// 在主线程建立或更新紧凑布局的原生导航，并设为窗口根控制器。
 ///
-/// `routes` 是三个 Tab 各自的页面路径栈，`active_tab` 为当前 Tab 下标。
+/// `routes` 是四个 Tab 各自的页面路径栈，`active_tab` 为当前 Tab 下标。
 /// 原生栈只在路径变化时同步，已存在的页面控制器按路径复用，不重建 GPUI 状态。
 pub fn sync_compact_navigation(
-    routes: [&[String]; 3],
+    routes: [&[String]; 4],
     active_tab: usize,
     content: &dyn NativeNavigationContent,
 ) -> bool {
@@ -279,16 +279,18 @@ pub fn sync_compact_navigation(
         Some(host) => host,
         None => {
             let delegate = NavigationDelegate::new(mtm);
-            let stacks = std::array::from_fn(|_| {
-                let controller = UINavigationController::new(mtm);
-                // SAFETY: delegate 由同一 NavigationHost 强持有，生命周期长于控制器。
-                unsafe {
-                    controller.setDelegate(Some(
-                        objc2::runtime::ProtocolObject::from_ref(&*delegate),
-                    ));
-                }
-                controller
-            });
+            let stacks: Vec<Retained<UINavigationController>> = (0..routes.len())
+                .map(|_| {
+                    let controller = UINavigationController::new(mtm);
+                    // SAFETY: delegate 由同一 NavigationHost 强持有，生命周期长于控制器。
+                    unsafe {
+                        controller.setDelegate(Some(
+                            objc2::runtime::ProtocolObject::from_ref(&*delegate),
+                        ));
+                    }
+                    controller
+                })
+                .collect();
             let tab_bar = UITabBarController::new(mtm);
             // SAFETY: delegate 由同一 NavigationHost 强持有，生命周期长于控制器。
             tab_bar.setDelegate(Some(
@@ -327,7 +329,7 @@ pub fn sync_compact_navigation(
     true
 }
 
-/// 切回常规布局时把 GPUI 根控制器放回窗口；原生三栈继续保活，等待下次 Compact。
+/// 切回常规布局时把 GPUI 根控制器放回窗口；原生四栈继续保活，等待下次 Compact。
 pub fn restore_regular_navigation() -> bool {
     let Some(window) = crate::ios::platform::key_window() else {
         return false;

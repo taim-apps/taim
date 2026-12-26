@@ -67,6 +67,10 @@ impl NativeRoute {
             None => match decoded.as_str() {
                 "ConnectionsCatalog" => MobileRoute::ConnectionsCatalog,
                 "SessionsList" => MobileRoute::SessionsList,
+                "RuntimeOverview" => MobileRoute::RuntimeOverview,
+                "Profile" => MobileRoute::Profile,
+                "Knowledge" => MobileRoute::Knowledge,
+                "Notifications" => MobileRoute::Notifications,
                 "SettingsSurface" => MobileRoute::SettingsSurface,
                 "Audit" => MobileRoute::Audit,
                 "AppLockSettings" => MobileRoute::AppLockSettings,
@@ -75,7 +79,7 @@ impl NativeRoute {
             },
             _ => return None,
         };
-        (tab < 3).then_some((tab, route))
+        (tab < 4).then_some((tab, route))
     }
 }
 
@@ -93,6 +97,10 @@ fn route_key(route: &MobileRoute) -> String {
         MobileRoute::AppLockSettings => "AppLockSettings".into(),
         MobileRoute::Membership => "Membership".into(),
         MobileRoute::SessionsList => "SessionsList".into(),
+        MobileRoute::RuntimeOverview => "RuntimeOverview".into(),
+        MobileRoute::Profile => "Profile".into(),
+        MobileRoute::Knowledge => "Knowledge".into(),
+        MobileRoute::Notifications => "Notifications".into(),
         MobileRoute::SettingsSurface => "SettingsSurface".into(),
         MobileRoute::SettingsDetail(target) => format!(
             "SettingsDetail|{}|{}|{}",
@@ -218,7 +226,7 @@ impl NativeNavigationBridge {
     /// 把 Rust 侧三栈同步到原生导航；返回 `false` 表示当前不在 iOS 或缺少窗口。
     pub fn sync(
         &self,
-        routes: [&[String]; 3],
+        routes: [&[String]; 4],
         active_tab: usize,
         content: &dyn NativeContentAdapter,
     ) -> bool {
@@ -250,9 +258,9 @@ impl NativeNavigationBridge {
 pub trait NativeContentAdapter {
     fn title_for(&self, route: &str) -> String;
     fn trailing_label(&self, route: &str) -> Option<String>;
-    fn tab_titles(&self) -> [String; 3];
+    fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；原生栏无图片时只显示文字，与系统导航形态不符。
-    fn tab_symbol_names(&self) -> [String; 3];
+    fn tab_symbol_names(&self) -> [String; 4];
 }
 
 #[cfg(target_os = "ios")]
@@ -268,11 +276,11 @@ impl NativeNavigationContent for ContentAdapter<'_> {
         self.0.trailing_label(route)
     }
 
-    fn tab_titles(&self) -> [String; 3] {
+    fn tab_titles(&self) -> [String; 4] {
         self.0.tab_titles()
     }
 
-    fn tab_symbol_names(&self) -> [String; 3] {
+    fn tab_symbol_names(&self) -> [String; 4] {
         self.0.tab_symbol_names()
     }
 }
@@ -296,6 +304,10 @@ mod tests {
             MobileRoute::Audit,
             MobileRoute::AppLockSettings,
             MobileRoute::Membership,
+            MobileRoute::RuntimeOverview,
+            MobileRoute::Profile,
+            MobileRoute::Knowledge,
+            MobileRoute::Notifications,
             MobileRoute::SessionsList,
             MobileRoute::SettingsSurface,
             MobileRoute::SettingsDetail(SettingsRouteTarget {
@@ -310,12 +322,12 @@ mod tests {
             }),
         ];
         for (index, route) in cases.iter().enumerate() {
-            // 路径串的序号是 Tab 下标（仅 0..=2），用例复用序号验证各路由往返。
-            let tab = index % 3;
+            // 路径串的序号是 Tab 下标（仅 0..=3），用例复用序号验证各路由往返。
+            let tab = index % 4;
             let encoded = NativeRoute::new(tab, route);
             assert_eq!(NativeRoute::parse(encoded.as_str()), Some((tab, route.clone())));
         }
-        assert_eq!(NativeRoute::parse("3/ConnectionsCatalog"), None);
+        assert_eq!(NativeRoute::parse("4/ConnectionsCatalog"), None);
         assert_eq!(NativeRoute::parse("0/Unknown"), None);
         assert_eq!(
             NativeRoute::parse("2/SettingsDetail|unknown|index|index"),

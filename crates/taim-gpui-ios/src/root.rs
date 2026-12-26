@@ -32,7 +32,8 @@ use oxideterm_gpui_terminal::TerminalPaneEvent;
 use oxideterm_gpui_settings_view::surface::{
     PortableSettingsChanged, PortableSettingsSurface,
 };
-use oxideterm_gpui_settings_view::SettingsRouteTarget;
+use oxideterm_gpui_settings_view::{SettingsRouteTarget, SettingsTab};
+use oxideterm_notification_center::{ActivityView, NotificationState};
 use oxideterm_gpui_shell::{
     ContextSidebarPanel, RailElements, RailSide, RailState, ShellContent, ShellEnvironment,
     ShellFrameSlots, ShellHost, ShellRequest, SidebarSection, WorkspaceRails, WorkspaceShell,
@@ -88,41 +89,47 @@ pub(crate) fn is_dark(appearance: WindowAppearance) -> bool {
 
 fn section_for_tab(tab: MobileTab) -> SidebarSection {
     match tab {
-        MobileTab::Connections => SidebarSection::Connections,
         MobileTab::Sessions => SidebarSection::Sessions,
-        MobileTab::Me => SidebarSection::Settings,
+        MobileTab::Connections => SidebarSection::Connections,
+        MobileTab::Runtime => SidebarSection::Runtime,
+        MobileTab::Profile => SidebarSection::Settings,
     }
 }
 
 fn tab_for_section(section: SidebarSection) -> MobileTab {
     match section {
+        SidebarSection::Sessions => MobileTab::Sessions,
         SidebarSection::Connections => MobileTab::Connections,
-        SidebarSection::Settings => MobileTab::Me,
+        SidebarSection::Runtime => MobileTab::Runtime,
+        SidebarSection::Settings => MobileTab::Profile,
         _ => MobileTab::Sessions,
     }
 }
 
-/// 常规布局标签页对应的主页面种类，与紧凑布局的三个 Tab 一一对应。
+/// 常规布局标签页对应的主页面种类，与紧凑布局的四个 Tab 一一对应。
 fn kind_for_tab(tab: MobileTab) -> TabKind {
     match tab {
-        MobileTab::Connections => TabKind::SessionManager,
         MobileTab::Sessions => TabKind::Workspace,
-        MobileTab::Me => TabKind::Settings,
+        MobileTab::Connections => TabKind::SessionManager,
+        MobileTab::Runtime => TabKind::Runtime,
+        MobileTab::Profile => TabKind::Settings,
     }
 }
 
 fn tab_for_kind(kind: &TabKind) -> MobileTab {
     match kind {
         TabKind::SessionManager => MobileTab::Connections,
-        TabKind::Settings => MobileTab::Me,
+        TabKind::Runtime => MobileTab::Runtime,
+        TabKind::Settings => MobileTab::Profile,
         _ => MobileTab::Sessions,
     }
 }
 
-fn regular_tab_kinds() -> [(TabKind, &'static str); 3] {
+fn regular_tab_kinds() -> [(TabKind, &'static str); 4] {
     [
+        (TabKind::Workspace, "sidebar.panels.sessions_header"),
         (TabKind::SessionManager, "sidebar.tab_scope.connections"),
-        (TabKind::Workspace, "sidebar.panels.sessions"),
+        (TabKind::Runtime, "sidebar.panels.runtime"),
         (TabKind::Settings, "sidebar.panels.settings"),
     ]
 }
@@ -156,7 +163,14 @@ pub struct RootView {
     forwards_page: Option<Entity<crate::forwards::MobileForwardsPage>>,
     /// 当前打开的快捷命令页；随会话存在，离开会话路由时释放。
     quick_commands_page: Option<Entity<crate::quick_commands::MobileQuickCommandsPage>>,
-    /// 只读审计页：入口在「我的」Tab 的设置页下方，页面本身不提供写操作。
+    /// 通知与审计页：复用桌面通知中心与只读审计标签页，页面本身不提供写操作。
+    notification_center: Option<Entity<oxideterm_gpui_shell::notifications::NotificationCenter>>,
+    /// 通知列表状态与当前标签，跨页面返回后保持已读与筛选结果。
+    notifications: NotificationState,
+    notification_view: ActivityView,
+    /// 通知中心的只读审计页在首次进入通知与审计页时构造并复用。
+    notification_audit_view: Option<Entity<oxideterm_gpui_audit::AuditView>>,
+    /// 只读审计页：作为通知与审计页的审计标签页，页面本身不提供写操作。
     audit_page: Option<Entity<oxideterm_gpui_audit::AuditView>>,
     /// 应用锁设置页：与审计入口并列在「我的」Tab 下，锁状态由壳共享的实体持有。
     app_lock: Entity<crate::app_lock::AppLockEntity>,
@@ -178,6 +192,8 @@ pub struct RootView {
     /// 框架内容槽：`WorkspaceShell` 的渲染闭包无法拿到 `Context<RootView>`，
     /// 因此在 `RootView::render` 里构建好 `ShellContent` 后放入，由框架取出消费。
     frame_content: Rc<RefCell<Option<ShellContent>>>,
+    /// 通知中心的分段控件回调来自 GPUI 的 `&mut App`，需经异步上下文回到本视图。
+    notification_async_cx: RefCell<gpui::AsyncApp>,
     /// 紧凑布局的原生 `UINavigationController` 桥：只同步路径与标题，不持有业务状态。
     native_navigation: NativeNavigationBridge,
 }
@@ -457,6 +473,10 @@ impl RootView {
             forward_rules,
             forwards_page: None,
             quick_commands_page: None,
+            notification_center: None,
+            notifications: NotificationState::default(),
+            notification_view: ActivityView::Notifications,
+            notification_audit_view: None,
             audit_page: None,
             app_lock,
             app_lock_page: None,
@@ -469,6 +489,7 @@ impl RootView {
             strip,
             frame,
             frame_content,
+            notification_async_cx: RefCell::new(cx.to_async()),
             native_navigation,
         }
     }
@@ -1079,11 +1100,24 @@ impl RootView {
                 // 历史残留的连续同值层一并清掉，否则返回会逐层停在同一页。
                 self.shell.navigation_mut().trim_consecutive_duplicates();
                 // 原生 pop 后用当前栈顶的路由目标同步设置内部状态，避免回写栈形成环路。
-                if let Some(settings_target) = target.settings_target() {
+                if matches!(target, MobileRoute::Knowledge)
+                    || target.settings_target().is_some()
+                {
+                    let top = self.shell.navigation().top();
                     let synced = if popped {
-                        self.shell.navigation().top().settings_target().flatten()
+                        match top {
+                            MobileRoute::Knowledge => Some(
+                                SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge),
+                            ),
+                            _ => top.settings_target().flatten(),
+                        }
                     } else {
-                        settings_target
+                        match target {
+                            MobileRoute::Knowledge => Some(
+                                SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge),
+                            ),
+                            _ => target.settings_target().flatten(),
+                        }
                     };
                     self.settings
                         .update(cx, |surface, cx| surface.sync_navigation_route(synced, cx));
@@ -1584,6 +1618,15 @@ impl RootView {
             .update(cx, |palette, cx| palette.handle_key(event, window, cx))
     }
 
+    /// 从 Profile 入口列表压入既有页面；已在栈顶或栈中存在时直接回到该层。
+    fn push_profile_route(&mut self, route: MobileRoute, cx: &mut Context<Self>) {
+        if self.shell.navigation().top() == &route {
+            return;
+        }
+        self.shell.navigation_mut().push(route);
+        cx.notify();
+    }
+
     /// 用户从设置列表、搜索或下钻卡片导航时压入对应分组/子页；不在渲染期写路由，避免重入。
     fn push_settings_detail(&mut self, target: SettingsRouteTarget, cx: &mut Context<Self>) {
         let route = MobileRoute::SettingsDetail(target);
@@ -1614,16 +1657,292 @@ impl RootView {
 
     /// 把当前栈顶的设置目标单向同步到设置页内部状态；Regular 分支直接显示该分组。
     fn sync_settings_from_route(&self, cx: &mut App) {
-        let settings_target = self
-            .shell
-            .navigation()
-            .stack_for_tab(MobileTab::Me)
-            .top()
-            .settings_target()
-            .flatten();
+        let top = self.shell.navigation().stack_for_tab(MobileTab::Profile).top();
+        let settings_target = match top {
+            MobileRoute::Knowledge => {
+                Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge))
+            }
+            _ => top.settings_target().flatten(),
+        };
         self.settings.update(cx, |surface, cx| {
             surface.sync_navigation_route(settings_target, cx);
         });
+    }
+
+    /// Profile 入口列表：卡片式呈现 Settings / Knowledge / Notifications，
+    /// 只分发到既有页面，不直接铺 macOS 设置分组。
+    fn profile_page(&self, cx: &mut Context<Self>) -> AnyElement {
+        let ui = self.tokens.ui;
+        let spacing = self.tokens.spacing;
+        let entries = [
+            ("sidebar.panels.settings", LucideIcon::Settings, MobileRoute::SettingsSurface),
+            ("sidebar.panels.knowledge", LucideIcon::BookOpen, MobileRoute::Knowledge),
+            ("sidebar.panels.notifications", LucideIcon::Bell, MobileRoute::Notifications),
+        ];
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .bg(rgb(ui.bg_card))
+            .rounded(px(12.0))
+            .overflow_hidden();
+        for (index, (label_key, icon, route)) in entries.iter().enumerate() {
+            if index > 0 {
+                rows = rows.child(
+                    div()
+                        .h(px(1.0))
+                        .ml(px(56.0))
+                        .bg(rgb(ui.divider)),
+                );
+            }
+            let target = route.clone();
+            let label = self.i18n.t(label_key).to_string();
+            rows = rows.child(
+                div()
+                    .id(gpui::ElementId::Name(format!("mobile-profile-route-{index}").into()))
+                    .w_full()
+                    .min_h(px(MIN_TOUCH_TARGET))
+                    .px(px(16.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.0))
+                    .on_click(cx.listener(move |root, _: &ClickEvent, _, cx| {
+                        root.push_profile_route(target.clone(), cx);
+                    }))
+                    .child(
+                        div()
+                            .w(px(28.0))
+                            .h(px(28.0))
+                            .rounded(px(7.0))
+                            .bg(rgb(ui.accent))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(
+                                svg()
+                                    .path(icon.path())
+                                    .size(px(16.0))
+                                    .text_color(rgb(ui.bg_card)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(15.0))
+                            .text_color(rgb(ui.text))
+                            .child(label),
+                    )
+                    .child(
+                        svg()
+                            .path(LucideIcon::ChevronRight.path())
+                            .size(px(16.0))
+                            .text_color(rgb(ui.text_muted)),
+                    ),
+            );
+        }
+        div()
+            .size_full()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(spacing.three))
+            .px(px(16.0))
+            .pt(px(16.0))
+            .bg(rgb(ui.bg))
+            .child(
+                div()
+                    .text_size(px(28.0))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(ui.text_heading))
+                    .child(self.i18n.t("sidebar.panels.settings")),
+            )
+            .child(rows)
+            .into_any_element()
+    }
+
+    /// 运行时概览：直接读取共享 SSH 连接池的统计与连接摘要，复用桌面运行时的语义。
+    fn runtime_overview(&self, _cx: &Context<Self>) -> AnyElement {
+        let ui = self.tokens.ui;
+        let stats = self.ssh_registry.stats();
+        let summaries = self.ssh_registry.list_connection_summaries();
+        let mut rows = div()
+            .flex()
+            .flex_col()
+            .bg(rgb(ui.bg_card))
+            .rounded(px(12.0))
+            .overflow_hidden()
+            .child(
+                div()
+                    .px(px(16.0))
+                    .py(px(12.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .text_color(rgb(ui.text))
+                            .child(self.i18n.t("sidebar.panels.connection_pool")),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(rgb(ui.text_muted))
+                            .child(format!("{}", stats.total)),
+                    ),
+            );
+        for summary in summaries {
+            rows = rows.child(
+                div()
+                    .px(px(16.0))
+                    .py(px(10.0))
+                    .border_t_1()
+                    .border_color(rgb(ui.divider))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .text_color(rgb(ui.text))
+                            .child(summary.id),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(rgb(ui.text_muted))
+                            .child(format!("{:?}", summary.state)),
+                    ),
+            );
+        }
+        div()
+            .size_full()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .px(px(16.0))
+            .pt(px(16.0))
+            .bg(rgb(ui.bg))
+            .child(
+                div()
+                    .text_size(px(28.0))
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(rgb(ui.text_heading))
+                    .child(self.i18n.t("sidebar.panels.runtime")),
+            )
+            .child(rows)
+            .into_any_element()
+    }
+
+    /// 通知与审计页：复用桌面 `NotificationCenter`，含通知与审计标签页；
+    /// 通知状态与活动标签由本视图持有，切换标签与筛选都走桌面同一套请求分发。
+    fn notifications_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        use oxideterm_gpui_shell::notifications::{NotificationActions, NotificationFrame};
+
+        let host = cx.weak_entity();
+        let async_cx = self.notification_async_cx.clone();
+        let frame = NotificationFrame {
+            tokens: self.tokens,
+            i18n: self.i18n.clone(),
+            notifications: self.notifications.clone(),
+            active_view: self.notification_view,
+            has_background: false,
+            transition: false,
+            actions: NotificationActions::Audit,
+            request: Rc::new(move |request, _window, _| {
+                let mut async_cx = async_cx.borrow_mut();
+                let _ = host.update_in(&mut *async_cx, |root, window, cx| {
+                    root.notification_request(request, window, cx)
+                });
+            }),
+        };
+        if self.notification_audit_view.is_none() {
+            let service = oxideterm_audit::AuditService::start(
+                oxideterm_settings::default_settings_path().with_file_name("audit.sqlite3"),
+            );
+            let state = oxideterm_gpui_audit::AuditState::new(service);
+            let tokens = self.tokens;
+            let i18n = self.i18n.clone();
+            let audit = cx.new(|cx| {
+                let frame_i18n = i18n.clone();
+                let bindings = oxideterm_gpui_audit::AuditBindings {
+                    frame: Rc::new(move |_| {
+                        Some(oxideterm_gpui_audit::AuditFrame {
+                            tokens,
+                            i18n: frame_i18n.clone(),
+                            has_background: false,
+                        })
+                    }),
+                    is_showing: Rc::new(|_| true),
+                    dispatch: Rc::new(|_, _| {}),
+                    // 只读宿主既不提供导出落盘，也不提供回放终端。
+                    save_export: Rc::new(|_, cx| cx.background_executor().spawn(async { None })),
+                    playback: Rc::new(|_, _| None),
+                    read_only: true,
+                };
+                oxideterm_gpui_audit::AuditView::new(
+                    state,
+                    bindings,
+                    oxideterm_gpui_audit::AuditFrame {
+                        tokens,
+                        i18n,
+                        has_background: false,
+                    },
+                    cx,
+                )
+            });
+            self.notification_audit_view = Some(audit);
+        }
+        if let Some(page) = self.notification_center.as_ref() {
+            page.update(cx, |center, cx| center.update_frame(frame, cx));
+            return page.clone().into_any_element();
+        }
+        let page = cx.new(|_| {
+            oxideterm_gpui_shell::notifications::NotificationCenter::new(
+                frame,
+                self.notification_audit_view
+                    .clone()
+                    .map(|audit| audit.into()),
+            )
+        });
+        self.notification_center = Some(page.clone());
+        page.into_any_element()
+    }
+
+    fn notification_request(
+        &mut self,
+        request: oxideterm_gpui_shell::notifications::NotificationRequest,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use oxideterm_gpui_shell::notifications::NotificationRequest;
+
+        match request {
+            NotificationRequest::SelectView(view) => {
+                if self.notification_view != view {
+                    self.notification_view = view;
+                    if view == ActivityView::EventLog
+                        && let Some(page) = self.notification_audit_view.clone()
+                    {
+                        page.update(cx, |audit, cx| audit.show_page(cx));
+                    }
+                    cx.notify();
+                }
+                return;
+            }
+            NotificationRequest::MarkRead(id) => self.notifications.mark_read(id),
+            NotificationRequest::MarkAllRead => self.notifications.mark_all_read(),
+            NotificationRequest::ToggleDnd => self.notifications.toggle_dnd(),
+            NotificationRequest::CycleStatus => self.notifications.cycle_status_filter(),
+            NotificationRequest::CycleSeverity => self.notifications.cycle_severity_filter(),
+            NotificationRequest::CycleKind => self.notifications.cycle_kind_filter(),
+            NotificationRequest::Clear => self.notifications.clear(),
+            NotificationRequest::Dismiss(id) => self.notifications.remove(id),
+            NotificationRequest::InvokeAction(_) => {}
+        }
+        cx.notify();
     }
 
     /// 一个路由对应的真实页面。
@@ -1636,28 +1955,26 @@ impl RootView {
         match route {
             MobileRoute::ConnectionsCatalog => self.catalog.clone().into_any_element(),
             MobileRoute::SessionsList => self.sessions_empty(),
-            MobileRoute::SettingsSurface => {
-                div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .child(self.settings.clone()),
-                    )
-                    .child(self.language_entry(cx))
-                    .child(self.app_lock_entry(cx))
-                    .child(self.membership_entry(cx))
-                    .child(self.audit_entry(cx))
-                    .into_any_element()
-            }
+            MobileRoute::RuntimeOverview => self.runtime_overview(cx),
+            MobileRoute::Profile => self.profile_page(cx),
+            MobileRoute::SettingsSurface => div()
+                .size_full()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(self.settings.clone())
+                .into_any_element(),
             MobileRoute::SettingsDetail(_) => div()
                 .flex_1()
                 .min_h(px(0.0))
                 .child(self.settings.clone())
                 .into_any_element(),
+            MobileRoute::Knowledge => div()
+                .size_full()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(self.settings.clone())
+                .into_any_element(),
+            MobileRoute::Notifications => self.notifications_page(cx),
             MobileRoute::Session { connection_id, .. } => {
                 if self.pane_layout.contains_connection(connection_id) {
                     self.session_page(window, cx)
@@ -1941,22 +2258,8 @@ impl RootView {
     ) -> AnyElement {
         match kind {
             TabKind::SessionManager => self.catalog.clone().into_any_element(),
-            // 审计入口在设置页下方，紧凑与常规布局共用同一个只读页面。
-            TabKind::Settings => div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h(px(0.0))
-                        .child(self.settings.clone()),
-                )
-                .child(self.language_entry(cx))
-                .child(self.app_lock_entry(cx))
-                .child(self.membership_entry(cx))
-                .child(self.audit_entry(cx))
-                .into_any_element(),
+            TabKind::Runtime => self.runtime_overview(cx),
+            TabKind::Settings => self.profile_page(cx),
             TabKind::Workspace => {
                 let route = self.shell.navigation().top().clone();
                 self.page(&route, window, cx)
@@ -2123,7 +2426,7 @@ impl RootView {
             .unwrap_or(TabKind::Workspace)
     }
 
-    /// 常规布局侧栏中的导航列表：三行 44pt 触屏目标，对应紧凑布局的三个 Tab。
+    /// 常规布局侧栏中的导航列表：四行 44pt 触屏目标，对应紧凑布局的四个 Tab。
     fn section_list(&self, cx: &Context<Self>) -> AnyElement {
         let mut list = div()
             .id("mobile-regular-sections")
@@ -2279,7 +2582,7 @@ impl RootView {
     }
 
     fn tab_request(&mut self, request: ShellTabRequest, cx: &mut Context<Self>) {
-        // 本阶段标签页就是三个移动端主页，不提供新建、关闭与拖拽。
+        // 本阶段标签页就是四个移动端主页，不提供新建、关闭与拖拽。
         if let ShellTabRequest::Select(id) = request {
             let _ = self.tabs.select_main_tab(Some(id));
             let tab = tab_for_kind(&self.active_kind());
@@ -2300,7 +2603,7 @@ impl ShellHost for RootView {
                     .set_collapsed(collapsed, &self.tokens);
             }
             ShellRequest::Select(section) => {
-                // 侧栏选中的页面决定主导航；移动端只有三个主页面，其余分区归入会话。
+                // 侧栏选中的页面决定主导航；移动端有四个主页面，其余分区归入会话。
                 self.activate_tab(tab_for_section(section), cx);
                 return;
             }
@@ -2427,24 +2730,24 @@ impl NativeContentAdapter for RootView {
             .then(|| self.i18n.t("command_palette.title").to_string())
     }
 
-    fn tab_titles(&self) -> [String; 3] {
+    fn tab_titles(&self) -> [String; 4] {
         MobileTab::ALL.map(|tab| self.i18n.t(tab.label_key()).to_string())
     }
 
-    fn tab_symbol_names(&self) -> [String; 3] {
+    fn tab_symbol_names(&self) -> [String; 4] {
         MobileTab::ALL.map(|tab| tab.native_symbol_name().to_string())
     }
 }
 
 impl RootView {
-    /// 每帧把三栈的路径与当前 Tab 同步给原生导航；原生侧会复用已存在的页面控制器。
+    /// 每帧把四栈的路径与当前 Tab 同步给原生导航；原生侧会复用已存在的页面控制器。
     #[cfg(target_os = "ios")]
     fn sync_native_navigation(&self) {
         if self.shell.layout() == LayoutMode::Regular {
             self.native_navigation.restore_regular();
             return;
         }
-        let stacks: [Vec<String>; 3] = std::array::from_fn(|index| {
+        let stacks: [Vec<String>; 4] = std::array::from_fn(|index| {
             let tab = MobileTab::ALL[index];
             self.shell
                 .navigation()
@@ -2454,7 +2757,7 @@ impl RootView {
                 .collect::<Vec<_>>()
         });
         let refs = stacks.iter().map(Vec::as_slice).collect::<Vec<_>>();
-        let routes: [&[String]; 3] = [refs[0], refs[1], refs[2]];
+        let routes: [&[String]; 4] = [refs[0], refs[1], refs[2], refs[3]];
         self.native_navigation
             .sync(routes, self.shell.navigation().active_tab().index(), self);
     }
@@ -2484,7 +2787,13 @@ impl Render for RootView {
         self.settings.update(cx, |surface, cx| {
             surface.set_compact_stack_mode(compact, cx);
             // 非设置页的路由不要把设置内部目标复位为默认分组，避免从其它 Tab 返回时丢失分组。
-            if let Some(settings_target) = self.shell.navigation().top().settings_target() {
+            let top = self.shell.navigation().top();
+            if matches!(top, MobileRoute::Knowledge) {
+                surface.sync_navigation_route(
+                    Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge)),
+                    cx,
+                );
+            } else if let Some(settings_target) = top.settings_target() {
                 surface.sync_navigation_route(settings_target, cx);
             }
         });

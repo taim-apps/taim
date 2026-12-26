@@ -268,7 +268,7 @@ impl MobilePalette {
                 &self.i18n,
                 "sidebar.panels.settings",
                 LucideIcon::Settings,
-                MobilePaletteAction::OpenTab(MobileTab::Me),
+                MobilePaletteAction::OpenTab(MobileTab::Profile),
             ),
             command(
                 "mobile:app-lock",
