@@ -131,13 +131,14 @@ impl SettingsRouteState {
 
     /// 搜索与外部跳入点共用的完整目标跳转。
     pub fn go_to_target(&mut self, target: SettingsRouteTarget) -> bool {
-        if self.history_index + 1 < self.history.len()
-            && self.history[self.history_index + 1] == target
-        {
-            self.history_index += 1;
-            return true;
-        }
         self.navigate(target)
+    }
+
+    /// Compact 下只替换当前目标，不追加历史记录也不移动历史游标。
+    pub fn replace_target(&mut self, target: SettingsRouteTarget) -> bool {
+        let changed = self.history[self.history_index] != target;
+        self.history[self.history_index] = target;
+        changed
     }
 
     pub fn go_back(&mut self) -> bool {

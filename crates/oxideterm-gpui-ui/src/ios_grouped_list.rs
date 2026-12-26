@@ -113,13 +113,34 @@ pub fn ios_group_nav_row(
     selected: bool,
     trailing: Option<AnyElement>,
 ) -> Div {
+    ios_group_nav_row_with_leading(tokens, icon, None, label, selected, trailing)
+}
+
+/// 左侧图标为自带配色的徽标资源（如设置分组徽标）时走此入口，保持行内正常占位。
+pub fn ios_group_nav_row_with_leading(
+    tokens: &ThemeTokens,
+    icon: &'static str,
+    leading_badge: Option<AnyElement>,
+    label: gpui::SharedString,
+    selected: bool,
+    trailing: Option<AnyElement>,
+) -> Div {
     let row = ios_group_row(tokens, Some(tokens.metrics.settings_nav_entry_height.max(44.0)));
     let row = if selected {
         row.bg(rgb(tokens.ui.nav_selected))
     } else {
         row
     };
-    let mut row = row.child(if icon.is_empty() {
+    let mut row = row.child(if let Some(badge) = leading_badge {
+        div()
+            .w(px(ROW_ICON_SIZE))
+            .h(px(ROW_ICON_SIZE))
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .child(badge)
+            .into_any_element()
+    } else if icon.is_empty() {
         div()
             .w(px(ROW_ICON_SIZE))
             .h(px(ROW_ICON_SIZE))

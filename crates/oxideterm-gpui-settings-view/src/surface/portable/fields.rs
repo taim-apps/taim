@@ -327,7 +327,7 @@ impl PageState {
                     if key == "enter"
                         && let Some(first) = self.search.results(&self.i18n).first()
                     {
-                        self.navigate(first.tab, Some(first), cx);
+                        self.navigate(first, cx);
                         return true;
                     }
                     self.search_open = false;

@@ -588,26 +588,16 @@ pub(super) fn nav_row(
     };
     // iOS 分组行复用既有徽标、文案与右箭头；单列栈首屏不显示选中高亮（见 render_settings_nav_item）。
     if ios_grouped {
-        let badge = render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE);
-        return oxideterm_gpui_ui::ios_group_nav_row(
+        return oxideterm_gpui_ui::ios_group_nav_row_with_leading(
             tokens,
             "",
+            Some(render_settings_badge(tab.settings_badge(), SETTINGS_BADGE_SIZE)),
             gpui::SharedString::from(i18n.t(tab.label_key())),
             false,
             Some(oxideterm_gpui_ui::ios_group_chevron(tokens)),
         )
         .h(px(row_height))
-        .when_some(selection_surface, |item, surface| item.child(surface))
-        .child(
-            div()
-                .absolute()
-                .left(px(16.0))
-                .top_0()
-                .bottom_0()
-                .flex()
-                .items_center()
-                .child(badge),
-        );
+        .when_some(selection_surface, |item, surface| item.child(surface));
     }
     div()
         // Focus/hover surfaces slide with the active tab, so keep the fixed row

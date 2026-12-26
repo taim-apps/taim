@@ -10,7 +10,7 @@ use std::{
 
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseUpEvent, Render, ScrollHandle, Subscription, WeakEntity, Window,
+    MouseDownEvent, MouseUpEvent, Render, ScrollHandle, Subscription, Window,
     WindowAppearance, div, prelude::*, px, rgb,
 };
 use oxideterm_gpui_ui::select::{OverlayAnchor, SelectAnchorId};
@@ -70,8 +70,8 @@ pub struct PortableSettingsSurface {
     state: Entity<PageState>,
     picker: Entity<SettingsThemePicker>,
     ai_providers: Entity<crate::ai::providers::AiProviderSettingsView>,
-    /// Compact 单列栈模式开关，由宿主在 Compact 分支驱动；桌面与 Regular 路径恒为 None。
-    compact_root: std::cell::RefCell<Option<WeakEntity<PageState>>>,
+    /// Compact 单列栈模式开关，由宿主在 Compact 分支驱动；桌面与 Regular 路径恒为 false。
+    compact_stack: Cell<bool>,
     /// iOS 分组卡片呈现开关，由移动端宿主在 iOS 目标注入；其余宿主恒为 false。
     ios_grouped: bool,
     _observe: Subscription,
@@ -293,6 +293,8 @@ struct PageState {
     tokens_cache: ThemeTokens,
     catalog: Vec<ActionDefinition>,
     route: SettingsRouteState,
+    /// Compact 单列栈模式；该模式下层级历史只由外层 Profile 栈持有。
+    compact: bool,
     navigation: NavigationState,
     list: SettingsSectionList,
     target: Cell<Option<SettingsSectionId>>,
@@ -301,10 +303,8 @@ struct PageState {
     search_open: bool,
     focus: FocusHandle,
     fields: Fields,
-    /// 设置内部目标变化时由本视图通知宿主，只在 Compact 栈模式下生效。
+    /// 用户手势触发回调由宿主按当前布局模式接入对应历史，设置侧不回写外层栈。
     navigation_sink: Option<Rc<dyn Fn(SettingsRouteTarget, &mut App)>>,
-    /// Compact 栈模式下由宿主注入的当前路由目标，根页为 None。
-    navigation_route: Option<Cell<Option<SettingsRouteTarget>>>,
     select: Option<SettingsSelect>,
     /// 宿主注入的选项呈现钩子；None 时沿用 GPUI 弹层（桌面默认）。
     select_sink: Option<SettingsSelectHostSink>,
@@ -365,8 +365,7 @@ impl PortableSettingsSurface {
         Self::with_sections(settings, actions, SettingsHost::Mobile, None, cx)
     }
 
-    /// 设置 Compact 单列栈模式；`on_navigate` 仅在注册时写入，渲染期切模式不覆盖它。
-    /// 用户手势触发回调由宿主压栈，路由侧再通过 `sync_navigation_route` 回写，不产生二次压栈。
+    /// 用户手势的统一出口；Compact 下宿主压入 Profile 栈，Regular 下走设置内部历史。
     pub fn set_navigation_sink(
         &self,
         on_navigate: impl Fn(SettingsRouteTarget, &mut App) + 'static,
@@ -378,25 +377,20 @@ impl PortableSettingsSurface {
         });
     }
 
+    /// 切换 Compact 单列栈模式；该模式只隐藏内部历史头，历史归外层 Profile 栈。
     pub fn set_compact_stack_mode(&self, enabled: bool, cx: &mut Context<Self>) {
-        self.state.update(cx, |state, cx| {
-            let changed = if enabled {
-                if state.navigation_route.is_none() {
-                    state.navigation_route = Some(Cell::new(None));
-                    true
-                } else {
-                    false
-                }
-            } else {
-                state.navigation_route.take().is_some()
-            };
-            if changed {
-                cx.notify();
+        let mut changed = false;
+        self.state.update(cx, |state, _| {
+            if state.compact != enabled {
+                state.compact = enabled;
+                changed = true;
             }
         });
-        let next = enabled.then(|| self.state.downgrade());
-        if self.compact_root.borrow().is_some() != enabled {
-            self.compact_root.replace(next);
+        if self.compact_stack.get() != enabled {
+            self.compact_stack.set(enabled);
+            changed = true;
+        }
+        if changed {
             cx.notify();
         }
     }
@@ -406,22 +400,14 @@ impl PortableSettingsSurface {
         self.state.read(cx).route.route_snapshot().target
     }
 
-    /// 宿主按当前路由单向同步设置内部目标，不回写路由栈，避免形成压栈环路。
-    pub fn sync_navigation_route(
+    /// Compact 下由外层栈顶单向替换当前目标，不追加设置内部历史、不回写外层栈。
+    pub fn set_route_target(
         &self,
-        target: Option<SettingsRouteTarget>,
+        target: SettingsRouteTarget,
         cx: &mut App,
     ) {
         self.state.update(cx, |state, cx| {
-            if let Some(slot) = &state.navigation_route {
-                if slot.get() != target {
-                    slot.set(target);
-                    cx.notify();
-                }
-            }
-            let desired = target.unwrap_or_default();
-            if state.route.route_snapshot().target != desired {
-                state.route.go_to_target(desired);
+            if state.route.replace_target(target) {
                 state.target.set(None);
                 state.search_open = false;
                 state.fields.blur();
@@ -477,6 +463,7 @@ impl PortableSettingsSurface {
             settings,
             catalog: actions,
             route: SettingsRouteState::default(),
+            compact: false,
             navigation: Default::default(),
             list: Default::default(),
             target: Cell::new(None),
@@ -491,7 +478,6 @@ impl PortableSettingsSurface {
             select_sink: None,
             select_presented: Cell::new(false),
             navigation_sink: None,
-            navigation_route: None,
             anchors: Default::default(),
             slider: None,
             terminal_custom: false,
@@ -535,16 +521,9 @@ impl PortableSettingsSurface {
             state,
             picker,
             ai_providers,
-            compact_root: std::cell::RefCell::new(None),
+            compact_stack: Cell::new(false),
             ios_grouped: oxideterm_gpui_ui::is_ios_grouped_cards(),
         }
-    }
-
-    /// Compact 栈模式下只渲染宿主压入的分组目标；栈回到根页时返回 None，渲染一级菜单。
-    fn compact_nav_target(&self, cx: &App) -> Option<SettingsRouteTarget> {
-        let route = self.compact_root.borrow().as_ref()?.upgrade()?;
-        let state = route.read(cx);
-        state.navigation_route.as_ref()?.get()
     }
 
     pub fn captures_workspace_shortcuts(&self, cx: &App) -> bool {
@@ -640,7 +619,7 @@ impl PortableSettingsSurface {
     pub fn open_ai_providers(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| {
             let target = s.route.route_snapshot().target.with_ai_page(AiSettingsPage::Providers);
-            s.go_to_target(target, cx);
+            s.go_to_target(target, None, cx);
         });
     }
 
@@ -648,16 +627,14 @@ impl PortableSettingsSurface {
     pub fn open_ai_tools(&self, cx: &mut App) {
         self.state.update(cx, |s, cx| {
             let target = s.route.route_snapshot().target.with_ai_page(AiSettingsPage::Tools);
-            s.go_to_target(target, cx);
             // 复用搜索跳转的目标机制，渲染时滚到工具调用卡片。
-            s.target.set(Some(SettingsSectionId::AiToolsToolUse));
-            cx.notify();
+            s.go_to_target(target, Some(SettingsSectionId::AiToolsToolUse), cx);
         });
     }
 
     pub fn open_section(&self, tab: SettingsTab, cx: &mut App) {
         self.state
-            .update(cx, |state, cx| state.navigate(tab, None, cx));
+            .update(cx, |state, cx| state.navigate_for_tab(tab, cx));
     }
 
     pub fn knowledge_dialog(
@@ -758,30 +735,41 @@ impl PageState {
         cx.notify();
     }
 
-    /// 用户手势写入设置目标后通知宿主压栈；外部同步写目标不走此处，避免环路。
-    fn go_to_target(&mut self, target: crate::SettingsRouteTarget, cx: &mut Context<Self>) -> bool {
-        if !self.route.go_to_target(target) {
-            return false;
+    /// 用户手势的唯一导航入口；Compact 下只通知宿主压栈，Regular 下追加内部历史。
+    fn go_to_target(
+        &mut self,
+        target: crate::SettingsRouteTarget,
+        scroll_to: Option<SettingsSectionId>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.compact {
+            let changed = self.route.go_to_target(target);
+            if changed {
+                self.target.set(scroll_to);
+                cx.notify();
+            }
+            return changed;
         }
-        self.target.set(None);
-        self.search_open = false;
-        self.fields.blur();
-        if self.navigation_route.is_some()
-            && let Some(sink) = self.navigation_sink.clone()
-        {
+        self.clear_navigation_transient();
+        if let Some(sink) = self.navigation_sink.clone() {
             sink(target, cx);
         }
         cx.notify();
         true
     }
 
+    /// 外层返回与设置内部返回共用的瞬时状态清理，不产生历史写入。
+    fn clear_navigation_transient(&mut self) {
+        self.target.set(None);
+        self.search_open = false;
+        self.fields.blur();
+    }
+
     fn go_back(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.route.go_back() {
             return false;
         }
-        self.target.set(None);
-        self.search_open = false;
-        self.fields.blur();
+        self.clear_navigation_transient();
         cx.notify();
         true
     }
@@ -790,38 +778,45 @@ impl PageState {
         if !self.route.go_forward() {
             return false;
         }
-        self.target.set(None);
-        self.search_open = false;
-        self.fields.blur();
+        self.clear_navigation_transient();
         cx.notify();
         true
     }
 
-    fn navigate(
-        &mut self,
-        tab: SettingsTab,
-        result: Option<&SettingsSearchResult>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(result) = result {
-            if !(self.section_filter)(tab, result.section) {
-                return;
-            }
-        } else if self.sections_for(tab, self.section_counts()).is_empty() {
+    fn navigate(&mut self, result: &SettingsSearchResult, cx: &mut Context<Self>) {
+        if !(self.section_filter)(result.tab, result.section) {
             return;
         }
+        let mut target = self.route.route_snapshot().target.with_tab(result.tab);
+        if let Some(page) = result.terminal_page {
+            target = target.with_terminal_page(page);
+        }
+        if let Some(page) = result.ai_page {
+            target = target.with_ai_page(page);
+        }
+        self.commit_navigation(result.tab, target, Some(result.section), cx);
+    }
+
+    fn navigate_for_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
+        if self.sections_for(tab, self.section_counts()).is_empty() {
+            return;
+        }
+        let target = self.route.route_snapshot().target.with_tab(tab);
+        self.commit_navigation(tab, target, None, cx);
+    }
+
+    /// 菜单与搜索命中共用的用户导航准备；目标写入统一交给 `go_to_target`。
+    fn commit_navigation(
+        &mut self,
+        tab: SettingsTab,
+        target: crate::SettingsRouteTarget,
+        scroll_to: Option<SettingsSectionId>,
+        cx: &mut Context<Self>,
+    ) {
         if tab != SettingsTab::Network {
             self.clear_proxy_password();
         }
-        let mut target = self.route.route_snapshot().target.with_tab(tab);
-        if let Some(page) = result.and_then(|r| r.terminal_page) {
-            target = target.with_terminal_page(page);
-        }
-        if let Some(page) = result.and_then(|r| r.ai_page) {
-            target = target.with_ai_page(page);
-        }
-        self.route.go_to_target(target);
-        self.target.set(result.map(|r| r.section));
+        let navigated = self.go_to_target(target, scroll_to, cx);
         self.search_open = false;
         self.query.clear();
         self.search.apply(String::new());
@@ -829,17 +824,9 @@ impl PageState {
         self.select = None;
         self.slider = None;
         self.shortcuts.stop_keybinding_recording(cx);
-        // 根页菜单与搜索命中都代表一次用户导航；是否压栈以宿主当前栈顶目标为准：
-        // 目标与栈顶相同（滚动起手落在行上重复触发）不再回调，避免同页副本叠栈。
-        if let Some(slot) = &self.navigation_route
-            && let Some(sink) = self.navigation_sink.clone()
-        {
-            let next = self.route.route_snapshot().target;
-            if slot.get() != Some(next) {
-                sink(next, cx);
-            }
+        if navigated {
+            cx.notify();
         }
-        cx.notify();
     }
 
     fn has_wallpaper(&self) -> bool {
@@ -1073,8 +1060,9 @@ impl PageState {
                 ),
                 groups,
                 route: route.target,
-                can_go_back: route.can_go_back,
-                can_go_forward: route.can_go_forward,
+                // Compact 的历史归外层 Profile 栈，内部不提供 `< >` 能力。
+                can_go_back: !self.compact && route.can_go_back,
+                can_go_forward: !self.compact && route.can_go_forward,
             },
             sections,
         )
@@ -1091,7 +1079,7 @@ impl SettingsRouteOwner for PageState {
     }
 
     fn select_tab(&mut self, tab: SettingsTab, _: &mut Window, cx: &mut Context<Self>) {
-        self.navigate(tab, None, cx);
+        self.navigate_for_tab(tab, cx);
     }
 }
 
@@ -1110,20 +1098,22 @@ impl PageState {
                 }
             }
             SettingsSurfaceRequest::SearchResult(result) => {
-                return self.navigate(result.tab, Some(&result), cx);
+                return self.navigate(&result, cx);
             }
             SettingsSurfaceRequest::SelectSearchResult(index) => {
                 self.navigation.search_selected_index = Some(index);
             }
-            SettingsSurfaceRequest::SelectedTab(tab) => return self.navigate(tab, None, cx),
+            SettingsSurfaceRequest::SelectedTab(tab) => {
+                return self.navigate_for_tab(tab, cx);
+            }
             SettingsSurfaceRequest::SelectTerminalPage(page) => {
                 let target = self.route.route_snapshot().target.with_terminal_page(page);
-                self.go_to_target(target, cx);
+                self.go_to_target(target, None, cx);
                 return;
             }
             SettingsSurfaceRequest::SelectAiPage(page) => {
                 let target = self.route.route_snapshot().target.with_ai_page(page);
-                self.go_to_target(target, cx);
+                self.go_to_target(target, None, cx);
                 return;
             }
             SettingsSurfaceRequest::NavigateBack => {
@@ -1161,14 +1151,7 @@ impl Render for PortableSettingsSurface {
                 offset_in_item: px(0.0),
             });
         }
-        let compact_stack = self.compact_root.borrow().is_some();
-        let mut nav_target = None;
-        if compact_stack {
-            nav_target = self.compact_nav_target(cx);
-            if nav_target.is_none() {
-                state.target.set(None);
-            }
-        }
+        let compact_stack = self.compact_stack.get();
         let tokens = frame.tokens;
         let dispatch = actions::window_dispatch(self.state.downgrade(), self.picker.downgrade());
         let cached;
@@ -1191,7 +1174,7 @@ impl Render for PortableSettingsSurface {
             owner: owner.clone(),
             active_tab: tab,
             desktop_toolbar: false,
-            compact_list: compact_stack && nav_target.is_none(),
+            compact_list: compact_stack,
             ios_grouped: self.ios_grouped,
             dispatch: Rc::new(move |request, _, cx| {
                 let _ = owner.update(cx, |s, cx| s.navigation_request(request, cx));
@@ -1230,7 +1213,6 @@ impl Render for PortableSettingsSurface {
                     });
                 })
             },
-            compact_stack && nav_target.is_none(),
             move |frame, section, cx| {
                 // 便携模式沿用桌面端下钻卡片，子页请求走同一个导航分发入口。
                 if section == SettingsSectionId::TerminalPageSwitcher {
@@ -1315,27 +1297,10 @@ impl Render for PortableSettingsSurface {
             }
         };
         let root: gpui::Stateful<gpui::Div> = if compact_stack {
-            let body = if nav_target.is_some() {
-                div()
-                    .size_full()
-                    .min_h(px(0.0))
-                    .flex()
-                    .flex_col()
-                    .bg(if has_background {
-                        rgb(0x00000000)
-                    } else {
-                        rgb(tokens.ui.bg)
-                    })
-                    .text_color(rgb(tokens.ui.text))
-                    .child(content)
-                    .into_any_element()
-            } else {
-                nav
-            };
             div()
                 .size_full()
                 .min_h(px(0.0))
-                .child(body)
+                .child(content)
                 .id("portable-settings")
                 .min_h_0()
                 .font_family(ui_font)
