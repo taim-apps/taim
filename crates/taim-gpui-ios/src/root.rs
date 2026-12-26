@@ -170,13 +170,6 @@ pub struct RootView {
     notification_view: ActivityView,
     /// 通知中心的只读审计页在首次进入通知与审计页时构造并复用。
     notification_audit_view: Option<Entity<oxideterm_gpui_audit::AuditView>>,
-    /// 只读审计页：作为通知与审计页的审计标签页，页面本身不提供写操作。
-    audit_page: Option<Entity<oxideterm_gpui_audit::AuditView>>,
-    /// 应用锁设置页：与审计入口并列在「我的」Tab 下，锁状态由壳共享的实体持有。
-    app_lock: Entity<crate::app_lock::AppLockEntity>,
-    app_lock_page: Option<Entity<crate::app_lock::AppLockSettingsPage>>,
-    /// 会员与支付页：与审计、应用锁入口并列在「我的」Tab 下，权益只展示服务端结果。
-    membership_page: Option<Entity<crate::membership::MembershipPage>>,
     /// 命令面板：iPad 由快捷键与覆盖层承载，iPhone 从顶部工具栏进入。
     palette: Entity<crate::command_palette::MobilePalette>,
     /// AI 抽屉：首次打开时才构造，其后保留会话与草稿；关闭只隐藏，不销毁。
@@ -201,13 +194,12 @@ pub struct RootView {
 }
 
 impl RootView {
-    /// 用调用方已构造的设置页面与应用锁实体装配壳。
+    /// 用调用方已构造的设置页面装配壳。
     ///
-    /// 应用锁拦截页在壳之前就要取主题、语言与锁状态，由拦截层持有这些实体并交给这里，
-    /// 保证锁定页、设置页与壳使用同一份状态，而不是各自解析一次。
+    /// 应用锁拦截页在壳之前就要取主题、语言与锁状态，由拦截层独立持有这些实体，
+    /// 保证锁定页与设置页使用同一份状态，而不是各自解析一次。
     pub fn new_with_settings(
         settings: Entity<PortableSettingsSurface>,
-        app_lock: Entity<crate::app_lock::AppLockEntity>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -479,10 +471,6 @@ impl RootView {
             notifications: NotificationState::default(),
             notification_view: ActivityView::Notifications,
             notification_audit_view: None,
-            audit_page: None,
-            app_lock,
-            app_lock_page: None,
-            membership_page: None,
             palette,
             ai_drawer: None,
             settings,
@@ -521,12 +509,6 @@ impl RootView {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
         if let Some(page) = &self.quick_commands_page {
-            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
-        }
-        if let Some(page) = &self.app_lock_page {
-            page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
-        }
-        if let Some(page) = &self.membership_page {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
         if let Some(drawer) = &self.ai_drawer {
@@ -1058,13 +1040,6 @@ impl RootView {
             self.quick_commands_page = None;
             self.pane_layout.clear();
         }
-        // 凭证页的口令流程随页面释放而零化，返回后不得残留。
-        if !matches!(
-            self.shell.navigation().top(),
-            MobileRoute::AppLockSettings
-        ) {
-            self.app_lock_page = None;
-        }
         popped
     }
 
@@ -1317,11 +1292,6 @@ impl RootView {
                             });
                         }
                     }
-                    "membership:purchase" | "membership:restore" => {
-                        if let Some(page) = self.membership_page.clone() {
-                            page.update(cx, |page, cx| page.handle_system_confirm(&value, cx));
-                        }
-                    }
                     // AI 清空对话/删除消息确认。
                     "confirm" => {
                         if let Some(drawer) = self.ai_drawer.clone() {
@@ -1362,22 +1332,10 @@ impl RootView {
                         }
                     }
                     _ => {
-                        // 设置页选项回写：有待决设置选项时由设置页按预定义 id 写回；
-                        // 无待决时 apply_host_select 直接返回，再走语言标签回退——
-                        // 「我的」Tab 语言行仍经 open_language_picker 直弹系统选择器，
-                        // 其 id 即持久化语言标签，与设置页语言选项共用同一集合。
+                        // 设置页选项回写：系统选择器选项 id 对应设置页预定义选项，
+                        // 由设置页同一写回路径消费。
                         self.settings
                             .update(cx, |surface, cx| surface.apply_system_select(&value, cx));
-                        let language = oxideterm_gpui_settings_view::language_options()
-                            .into_iter()
-                            .find(|language| language.as_str() == value);
-                        if let Some(language) = language {
-                            self.settings.update(cx, |surface, cx| {
-                                surface.edit_preferences(cx, |prefs| {
-                                    prefs.general.language = language;
-                                });
-                            });
-                        }
                     }
                 }
             }
@@ -1411,9 +1369,6 @@ impl RootView {
                     && page.read(cx).has_pending_category_delete(cx)
                 {
                     page.update(cx, |page, cx| page.cancel_system_category_delete(cx));
-                }
-                if let Some(page) = self.membership_page.clone() {
-                    page.update(cx, |page, cx| page.cancel_system_confirm(cx));
                 }
                 if let Some(drawer) = self.ai_drawer.clone() {
                     drawer.update(cx, |drawer, cx| drawer.cancel_system_confirm(cx));
@@ -1525,8 +1480,24 @@ impl RootView {
                 self.activate_tab(tab, cx);
                 cx.notify();
             }
-            MobilePaletteAction::OpenAppLock => self.open_app_lock_settings(cx),
-            MobilePaletteAction::OpenAudit => self.open_audit(cx),
+            MobilePaletteAction::OpenAppLock => {
+                self.open_settings_target(
+                    SettingsRouteTarget::default().with_tab(SettingsTab::General),
+                    cx,
+                );
+            }
+            MobilePaletteAction::OpenAudit => {
+                self.activate_tab(MobileTab::Profile, cx);
+                self.push_profile_route(MobileRoute::Notifications, cx);
+                self.notification_request(
+                    oxideterm_gpui_shell::notifications::NotificationRequest::SelectView(
+                        oxideterm_notification_center::ActivityView::EventLog,
+                    ),
+                    window,
+                    cx,
+                );
+                cx.notify();
+            }
             MobilePaletteAction::ToggleAi => self.toggle_ai_drawer(window, cx),
             MobilePaletteAction::OpenSftp => self.open_sftp(cx),
             MobilePaletteAction::OpenForwards => self.open_forwards(cx),
@@ -1998,253 +1969,22 @@ impl RootView {
                 .filter(|page| page.read(cx).connection_id() == connection_id)
                 .map(|page| page.clone().into_any_element())
                 .unwrap_or_else(|| self.sessions_empty()),
-            MobileRoute::Audit => self
-                .audit_page
-                .as_ref()
-                .map(|page| page.clone().into_any_element())
-                .unwrap_or_else(|| self.audit_entry(cx)),
-            MobileRoute::AppLockSettings => self
-                .app_lock_page
-                .as_ref()
-                .map(|page| page.clone().into_any_element())
-                .unwrap_or_else(|| self.app_lock_entry(cx)),
-            MobileRoute::Membership => self
-                .membership_page
-                .as_ref()
-                .map(|page| page.clone().into_any_element())
-                .unwrap_or_else(|| self.membership_entry(cx)),
+            MobileRoute::Audit => self.sessions_empty(),
+            MobileRoute::AppLockSettings => self.sessions_empty(),
+            MobileRoute::Membership => self.sessions_empty(),
         }
     }
 
-    /// 会员入口：「我的」Tab 设置页下方一行触屏目标，压入会员与支付路由。
-    fn membership_entry(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("mobile-membership-entry")
-            .w_full()
-            .min_h(px(MIN_TOUCH_TARGET))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .border_t_1()
-            .border_color(rgb(self.tokens.ui.divider))
-            .text_color(rgb(self.tokens.ui.text))
-            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_membership(cx)))
-            .child(
-                svg()
-                    .path(LucideIcon::Sparkles.path())
-                    .size(px(20.0))
-                    .text_color(rgb(self.tokens.ui.accent)),
-            )
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .child(self.i18n.t("settings_view.account.subscription_title")),
-            )
-            .into_any_element()
-    }
-
-    /// 会员页首次进入时构造：部署配置与登录态都在页面内部解析，
-    /// 本视图只持有实体，离开路由后仍保留最近一次的服务端权益结果。
-    pub(crate) fn open_membership(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.shell.navigation().top(), MobileRoute::Membership) {
+    /// 审计在「通知与审计」，语言与应用锁在「设置 → 常规」，订阅在「设置 → 账号」。
+    fn open_settings_target(&mut self, target: SettingsRouteTarget, cx: &mut Context<Self>) {
+        self.activate_tab(MobileTab::Profile, cx);
+        let route = MobileRoute::SettingsDetail(target);
+        if self.shell.navigation().top() == &route {
+            cx.notify();
             return;
         }
-        if self.membership_page.is_none() {
-            let tokens = self.tokens;
-            let i18n = self.i18n.clone();
-            let page = cx.new(|cx| crate::membership::MembershipPage::new(tokens, i18n, cx));
-            self.membership_page = Some(page);
-        }
-        self.shell.navigation_mut().push(MobileRoute::Membership);
-        cx.notify();
-    }
-
-    /// 语言入口：设置页下方一行触屏目标，点开系统选择器直接写回持久化语言，
-    /// 不另建语言页面；与设置页既有语言下拉写入同一字段。
-    fn language_entry(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("mobile-language-entry")
-            .w_full()
-            .min_h(px(MIN_TOUCH_TARGET))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .border_t_1()
-            .border_color(rgb(self.tokens.ui.divider))
-            .text_color(rgb(self.tokens.ui.text))
-            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_language_picker(cx)))
-            .child(
-                svg()
-                    .path(LucideIcon::BookOpen.path())
-                    .size(px(20.0))
-                    .text_color(rgb(self.tokens.ui.accent)),
-            )
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .child(self.i18n.t("settings_view.general.language")),
-            )
-            .into_any_element()
-    }
-
-    /// 语言选择器：选项 id 为持久化语言标签，回写由 `handle_system_ui_callback` 统一处理。
-    fn open_language_picker(&mut self, cx: &mut Context<Self>) {
-        #[cfg(target_os = "ios")]
-        {
-            let current = self.settings.read(cx).settings(cx).general.language;
-            let languages = oxideterm_gpui_settings_view::language_options();
-            let selected = languages.iter().position(|language| *language == current);
-            let options = languages
-                .iter()
-                .map(|language| gpui_ios::SystemOption {
-                    id: language.as_str().to_string(),
-                    label: oxideterm_gpui_settings_view::select_menu::language_label(*language),
-                })
-                .collect();
-            gpui_ios::present_option_picker(
-                self.i18n.t("settings_view.general.language"),
-                options,
-                selected,
-                self.i18n.t("common.actions.cancel"),
-                self.i18n.t("common.actions.confirm"),
-                None,
-            );
-        }
-        #[cfg(not(target_os = "ios"))]
-        {
-            let _ = cx;
-        }
-    }
-
-    /// 应用锁入口：与审计入口同规格的 44pt 触屏行，压入凭证管理路由。
-    fn app_lock_entry(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("mobile-app-lock-entry")
-            .w_full()
-            .min_h(px(MIN_TOUCH_TARGET))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .border_t_1()
-            .border_color(rgb(self.tokens.ui.divider))
-            .text_color(rgb(self.tokens.ui.text))
-            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_app_lock_settings(cx)))
-            .child(
-                svg()
-                    .path(LucideIcon::Lock.path())
-                    .size(px(20.0))
-                    .text_color(rgb(self.tokens.ui.accent)),
-            )
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .child(self.i18n.t("settings_view.general.app_lock_title")),
-            )
-            .into_any_element()
-    }
-
-    /// 应用锁设置页复用壳自持的锁实体：设置页改动后启动拦截立即读到新状态。
-    pub(crate) fn open_app_lock_settings(&mut self, cx: &mut Context<Self>) {
-        if matches!(
-            self.shell.navigation().top(),
-            MobileRoute::AppLockSettings
-        ) {
-            return;
-        }
-        if self.app_lock_page.is_none() {
-            let lock = self.app_lock.clone();
-            let tokens = self.tokens;
-            let i18n = self.i18n.clone();
-            let page = cx.new(|cx| {
-                crate::app_lock::AppLockSettingsPage::new(lock, tokens, i18n, cx)
-            });
-            self.app_lock_page = Some(page);
-        }
-        self.shell
-            .navigation_mut()
-            .push(MobileRoute::AppLockSettings);
-        cx.notify()
-    }
-
-    /// 审计入口：「我的」Tab 的设置页下方一行 44pt 触屏目标，压入只读审计路由。
-    fn audit_entry(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("mobile-audit-entry")
-            .w_full()
-            .min_h(px(MIN_TOUCH_TARGET))
-            .px(px(16.0))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .border_t_1()
-            .border_color(rgb(self.tokens.ui.divider))
-            .text_color(rgb(self.tokens.ui.text))
-            .on_click(cx.listener(|root, _: &ClickEvent, _, cx| root.open_audit(cx)))
-            .child(
-                svg()
-                    .path(LucideIcon::History.path())
-                    .size(px(20.0))
-                    .text_color(rgb(self.tokens.ui.accent)),
-            )
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .child(self.i18n.t("event_log.audit.title")),
-            )
-            .into_any_element()
-    }
-
-    /// 只读审计页复用桌面 `AuditView`：只读能力由 `AuditBindings::read_only` 声明，
-    /// 不另建移动端审计模型，也不新增上报路径。
-    pub(crate) fn open_audit(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.shell.navigation().top(), MobileRoute::Audit) {
-            return;
-        }
-        if self.audit_page.is_none() {
-            let service = oxideterm_audit::AuditService::start(
-                oxideterm_settings::default_settings_path().with_file_name("audit.sqlite3"),
-            );
-            let state = oxideterm_gpui_audit::AuditState::new(service);
-            let tokens = self.tokens;
-            let i18n = self.i18n.clone();
-            let page = cx.new(|cx| {
-                let frame_i18n = i18n.clone();
-                let bindings = oxideterm_gpui_audit::AuditBindings {
-                    frame: Rc::new(move |_| {
-                        Some(oxideterm_gpui_audit::AuditFrame {
-                            tokens,
-                            i18n: frame_i18n.clone(),
-                            has_background: false,
-                        })
-                    }),
-                    is_showing: Rc::new(|_| true),
-                    dispatch: Rc::new(|_, _| {}),
-                    // 只读宿主既不提供导出落盘，也不提供回放终端。
-                    save_export: Rc::new(|_, cx| cx.background_executor().spawn(async { None })),
-                    playback: Rc::new(|_, _| None),
-                    read_only: true,
-                };
-                oxideterm_gpui_audit::AuditView::new(
-                    state,
-                    bindings,
-                    oxideterm_gpui_audit::AuditFrame {
-                        tokens,
-                        i18n,
-                        has_background: false,
-                    },
-                    cx,
-                )
-            });
-            self.audit_page = Some(page);
-        }
-        // 每次进入都重新查询本地数据库，保证看到的是最新记录。
-        if let Some(page) = self.audit_page.clone() {
-            page.update(cx, |page, cx| page.show_page(cx));
-        }
-        self.shell.navigation_mut().push(MobileRoute::Audit);
+        self.shell.navigation_mut().push(route);
+        self.sync_settings_from_route(cx);
         cx.notify();
     }
 

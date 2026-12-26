@@ -144,8 +144,7 @@ impl AppLockGate {
             return;
         }
         let settings = self.settings.clone();
-        let lock = self.lock.clone();
-        self.root = Some(cx.new(|cx| RootView::new_with_settings(settings, lock, window, cx)));
+        self.root = Some(cx.new(|cx| RootView::new_with_settings(settings, window, cx)));
     }
 
     fn ensure_lock_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
