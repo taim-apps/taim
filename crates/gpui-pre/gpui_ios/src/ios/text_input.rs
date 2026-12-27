@@ -117,9 +117,9 @@ pub(super) struct TextInputIvars {
     configuration: RefCell<TextInputConfiguration>,
     delegate: RefCell<Weak<ProtocolObject<dyn UITextInputDelegate>>>,
     marked_style: RefCell<Option<Retained<NSDictionary<NSAttributedStringKey, AnyObject>>>>,
-    keyboard_desired: Cell<bool>,
-    keyboard_eligible: Cell<bool>,
-    reconciling_responder: Cell<bool>,
+    pub(super) keyboard_desired: Cell<bool>,
+    pub(super) keyboard_eligible: Cell<bool>,
+    pub(super) reconciling_responder: Cell<bool>,
     update_pending: Cell<bool>,
     configuration_changed: Cell<bool>,
     selection_changed: Cell<bool>,
@@ -259,16 +259,23 @@ define_class!(
                         .is_some_and(|selection| contains_range(&document, &selection.range))
                 }).unwrap_or(false);
             self.ivars().keyboard_eligible.set(eligible);
-            if self.canBecomeFirstResponder() {
-                if !self.isFirstResponder() { self.becomeFirstResponder(); }
-            } else if self.isFirstResponder() {
-                let previous = self.ivars().reconciling_responder.replace(true);
-                self.resignFirstResponder();
-                self.ivars().reconciling_responder.set(previous);
-            }
-            if self.ivars().configuration_changed.replace(false) && self.isFirstResponder() {
-                self.reloadInputViews();
-            }
+            self.ivars().window.with_window(|window| {
+                let view = &window.view;
+                if self.canBecomeFirstResponder() {
+                    if !view.isFirstResponder() {
+                        view.becomeFirstResponder();
+                    } else if self.ivars().configuration_changed.replace(false) {
+                        view.reloadInputViews();
+                    }
+                } else if view.isFirstResponder() {
+                    let previous = self.ivars().reconciling_responder.replace(true);
+                    view.resignFirstResponder();
+                    self.ivars().reconciling_responder.set(previous);
+                    self.ivars().configuration_changed.set(false);
+                } else {
+                    self.ivars().configuration_changed.set(false);
+                }
+            });
             let content_changed = self.ivars().content_changed.replace(false);
             let selection_changed = self.ivars().selection_changed.replace(false);
             if content_changed || selection_changed {

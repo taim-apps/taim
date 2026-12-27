@@ -292,7 +292,7 @@ define_class!(
     #[thread_kind = MainThreadOnly]
     #[name = "GPUIMetalView"]
     #[ivars = WindowReference]
-    struct MetalView;
+    pub(super) struct MetalView;
 
     unsafe impl NSObjectProtocol for MetalView {}
 
@@ -315,6 +315,35 @@ define_class!(
                         .with_window(IosWindowState::notify_appearance_changed);
                 }
             }
+        }
+
+        // 第一响应者是 MetalView，键盘工具栏须由它提供 inputAccessoryView。
+        #[unsafe(method_id(inputAccessoryView))]
+        fn input_accessory_view(&self) -> Option<Retained<UIView>> {
+            super::keyboard_accessory::current_accessory_view()
+        }
+
+        #[unsafe(method(canBecomeFirstResponder))]
+        fn can_become_first_responder(&self) -> bool {
+            self.with_text_input(|target| target.canBecomeFirstResponder())
+                .unwrap_or(false)
+        }
+
+        #[unsafe(method(resignFirstResponder))]
+        fn resign_first_responder(&self) -> bool {
+            let was_first_responder = self.isFirstResponder();
+            let resigned: bool = unsafe { msg_send![super(self), resignFirstResponder] };
+            if resigned && was_first_responder {
+                self.with_text_input(|target| {
+                    if !target.ivars().reconciling_responder.get() {
+                        // UIKit 自行结束编辑或转交响应者时，清掉待升起键盘的请求，
+                        // 避免后续重绘立刻把第一响应者抢回。
+                        target.ivars().keyboard_desired.set(false);
+                        target.ivars().keyboard_eligible.set(false);
+                    }
+                });
+            }
+            resigned
         }
 
         #[unsafe(method(touchesBegan:withEvent:))]
@@ -351,7 +380,9 @@ define_class!(
     }
 
     unsafe impl UITextInteractionDelegate for MetalView {
-        // 只有焦点元素既接受文本输入、触点又落在它的边界内，系统才应启动选择交互。
+        // 只接管光标所在输入行的矩形：表单的 ElementInputHandler 挂在全窗口画布上，
+        // 若按它的边界放行，UITextInteraction 的轻点手势会吞掉其它输入框与选择框的点击，
+        // 导致焦点永远无法切换。
         #[unsafe(method(interactionShouldBegin:atPoint:))]
         fn interaction_should_begin_at_point(
             &self,
@@ -363,14 +394,15 @@ define_class!(
                 .ivars()
                 .with_window(|window| {
                     window.with_input_handler(|handler| {
-                        (
+                        let selection = handler.selected_text_range(false)?.range;
+                        Some((
                             handler.query_accepts_focused_text_input(),
-                            handler.element_bounds(),
-                        )
+                            handler.bounds_for_range(selection),
+                        ))
                     })
                 })
                 .flatten();
-            let (focused, bounds) = state.unwrap_or((false, None));
+            let (focused, bounds) = state.flatten().unwrap_or((false, None));
             focused && bounds.is_some_and(|bounds| bounds.contains(&point))
         }
 
@@ -667,9 +699,9 @@ pub(crate) struct IosWindowState {
     /// The UIViewController
     view_controller: Retained<ViewController>,
     /// The Metal-backed UIView
-    view: Retained<MetalView>,
-    /// The hidden text input view for keyboard input
-    text_input_view: Retained<TextInputView>,
+    pub(super) view: Retained<MetalView>,
+    /// 隐藏文本输入视图：仅承载 GPUI 的文本状态，不作为第一响应者
+    pub(super) text_input_view: Retained<TextInputView>,
     /// 挂在金属视图上的系统文本交互（长按 / 双击选择与编辑菜单），
     /// 由它把菜单动作转发到隐藏的文本输入视图。
     text_interaction: Retained<UITextInteraction>,
@@ -851,10 +883,11 @@ impl IosWindow {
         view.addInteraction(ProtocolObject::from_ref(&*text_interaction));
 
         // 键盘工具栏挂在文本输入视图的 inputAccessoryView 上（keyboard_accessory.rs）：
-        // 响应者由本窗口的文本输入视图充当，窗口创建后登记到工具栏宿主。
-        // SAFETY: TextInputView 的超类是 UIView，向上转 UIResponder 不改变对象身份。
+        // 响应者由宿主 MetalView 充当，它已转发全部 UIKeyInput/UITextInput 协议，
+        // 与 UITextInteraction 绑定的 textInput 为同一对象，避免键盘候选系统找不到容器。
+        // SAFETY: MetalView 的超类是 UIView，向上转 UIResponder 不改变对象身份。
         let accessory_responder: Retained<UIResponder> = unsafe {
-            Retained::cast_unchecked(Retained::<AnyObject>::from(text_input_view.clone()))
+            Retained::cast_unchecked(Retained::<AnyObject>::from(view.clone()))
         };
         super::keyboard_accessory::register_responder(accessory_responder);
 
