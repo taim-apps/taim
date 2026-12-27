@@ -37,6 +37,7 @@ impl CatalogView {
         let theme = self.tokens.ui;
         div()
             .w_full()
+            .h_full()
             .min_w_0()
             .flex()
             .flex_col()
