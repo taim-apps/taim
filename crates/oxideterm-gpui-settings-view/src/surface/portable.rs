@@ -11,7 +11,7 @@ use std::{
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent, MouseButton,
     MouseDownEvent, MouseUpEvent, Render, ScrollHandle, Subscription, Window,
-    WindowAppearance, div, prelude::*, px, rgb,
+    WindowAppearance, div, prelude::*, px, rgba, rgb,
 };
 use oxideterm_gpui_ui::select::{OverlayAnchor, SelectAnchorId};
 use oxideterm_i18n::{I18n, Locale};
@@ -1297,9 +1297,18 @@ impl Render for PortableSettingsSurface {
             }
         };
         let root: gpui::Stateful<gpui::Div> = if compact_stack {
+            // Compact 下设置内容由 flex_1 撑满；父级必须提供 flex 纵向链，否则虚拟列表解析为 0 高。
             div()
                 .size_full()
                 .min_h(px(0.0))
+                .flex()
+                .flex_col()
+                .bg(if has_background {
+                    rgba(0x00000000)
+                } else {
+                    rgb(tokens.ui.bg)
+                })
+                .text_color(rgb(tokens.ui.text))
                 .child(content)
                 .id("portable-settings")
                 .min_h_0()
