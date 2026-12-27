@@ -614,6 +614,7 @@ impl RootView {
     ) {
         let owner = cx.weak_entity();
         let async_app = cx.to_async();
+        let foreground_executor = cx.foreground_executor().clone();
         let cancel_label = self.i18n.t("common.actions.cancel").to_string();
         let confirm_label = self.i18n.t("common.actions.confirm").to_string();
         let sink: oxideterm_gpui_connections::views::portable_form::SelectHostSink =
@@ -631,11 +632,18 @@ impl RootView {
                     None,
                 );
                 if presented {
-                    let _ = owner.update(&mut async_app.clone(), |root, _| {
-                        if let Some(detail) = root.detail_form.as_ref() {
-                            *detail.pending_select.borrow_mut() = Some(callback);
-                        }
-                    });
+                    let mut async_app = async_app.clone();
+                    // 点击触发本 sink 时 GPUI 仍持有 AppCell 可变借用做事件分派；
+                    // 回写延后到主线程下一次调度，避免与调用栈形成双重借用。
+                    foreground_executor
+                        .spawn(async move {
+                            let _ = owner.update(&mut async_app, |root, _| {
+                                if let Some(detail) = root.detail_form.as_ref() {
+                                    *detail.pending_select.borrow_mut() = Some(callback);
+                                }
+                            });
+                        })
+                        .detach();
                 }
                 presented
             });

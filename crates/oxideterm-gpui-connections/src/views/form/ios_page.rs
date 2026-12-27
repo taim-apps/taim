@@ -393,11 +393,20 @@ impl ConnectionFormView {
                     this.request(FormAction::ClearComposition, None, cx);
                     if let Some(sink) = this.select_host_sink.as_ref() {
                         let async_app = cx.to_async();
+                        let foreground_executor = cx.foreground_executor().clone();
                         let owner = owner.clone();
+                        // 主线程的 UIKit 事件回调可能仍在 GPUI 事件分派栈内；
+                        // 回写经主线程调度延后，避免重入同一 `AppCell` 可变借用。
                         let callback = Rc::new(move |selected: String| {
-                            let _ = owner.update(&mut async_app.clone(), |view, cx| {
-                                view.set_new_connection_group(selected, cx);
-                            });
+                            let owner = owner.clone();
+                            let mut async_app = async_app.clone();
+                            foreground_executor
+                                .spawn(async move {
+                                    let _ = owner.update(&mut async_app, |view, cx| {
+                                        view.set_new_connection_group(selected, cx);
+                                    });
+                                })
+                                .detach();
                         });
                         sink(sink_label.clone(), options.clone(), selected, callback);
                     }
@@ -439,18 +448,27 @@ impl ConnectionFormView {
                 MouseButton::Left,
                 cx.listener(move |this, _event, window, cx| {
                     if let Some(sink) = this.select_host_sink.as_ref() {
+                        // 与分组选择器同理：回写延后到当前分派结束后，避免 `AppCell` 重入借用。
                         let async_app = cx.to_async();
+                        let foreground_executor = cx.foreground_executor().clone();
                         let owner = owner.clone();
                         let callback = Rc::new(move |value: String| {
-                            let family = choices[value.parse::<usize>().unwrap_or(0)].0;
-                            let _ = owner.update(&mut async_app.clone(), |view, cx| {
-                                view.set_new_connection_auth_family(
-                                    family,
-                                    AuthSelectorContext::Standard,
-                                    false,
-                                    cx,
-                                );
-                            });
+                            let owner = owner.clone();
+                            let mut async_app = async_app.clone();
+                            foreground_executor
+                                .spawn(async move {
+                                    let _ = owner.update(&mut async_app, |view, cx| {
+                                        let family =
+                                            choices[value.parse::<usize>().unwrap_or(0)].0;
+                                        view.set_new_connection_auth_family(
+                                            family,
+                                            AuthSelectorContext::Standard,
+                                            false,
+                                            cx,
+                                        );
+                                    });
+                                })
+                                .detach();
                         });
                         sink(sink_label.clone(), options.clone(), Some(selected), callback);
                     }
