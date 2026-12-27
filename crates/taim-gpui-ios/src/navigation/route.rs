@@ -8,9 +8,7 @@ use oxideterm_gpui_settings_view::SettingsRouteTarget;
 pub enum MobileRoute {
     /// 连接列表（连接 Tab 的根页面）。
     ConnectionsCatalog,
-    /// 单个已保存连接的详情，携带其存储 id；渲染与标题分支都会消费它。
-    ConnectionDetail(String),
-    /// 已保存连接的终端会话，携带存储 id 与连接名。
+    /// 单个已保存连接的终端会话，携带存储 id 与连接名。
     Session {
         connection_id: String,
         title: String,
@@ -64,11 +62,10 @@ impl MobileRoute {
         }
     }
 
-    /// 顶部标题栏的兜底文案键；详情页优先显示连接名。
+    /// 顶部标题栏的兜底文案键。
     pub fn title_key(&self) -> &'static str {
         match self {
             Self::ConnectionsCatalog => "sidebar.tab_scope.connections",
-            Self::ConnectionDetail(_) => "sidebar.panels.connections_header",
             Self::SessionsList => "sidebar.panels.sessions",
             Self::Session { .. } => "sidebar.panels.sessions",
             Self::SftpFiles(_) => "sidebar.panels.sftp",

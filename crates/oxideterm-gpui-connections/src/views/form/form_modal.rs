@@ -709,28 +709,7 @@ impl ConnectionFormView {
         // A long scrolling form uses an opaque theme surface: underlying text
         // must not bleed through, and live backdrop blur would add GPU work
         // to every scroll frame.
-        oxideterm_gpui_ui::modal::staged_overlay_root()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _event, window, cx| {
-                    // Tauri NewConnectionModal is a Radix Dialog; overlay
-                    // pointer-down calls onOpenChange(false), which closes and
-                    // restores focus to the active pane in native.
-                    this.close_new_connection_form(window, cx);
-                    cx.stop_propagation();
-                }),
-            )
-            .child(oxideterm_gpui_ui::modal::staged_overlay_scrim(
-                &self.tokens,
-                "new-connection-form-scrim",
-                oxideterm_gpui_ui::modal::TauriBackdropRole::Dialog,
-                true,
-            ))
-            .child(
-                oxideterm_gpui_ui::motion::form_transition(
-                    &self.tokens,
-                    "new-connection-form-enter",
-                    modal_container(&self.tokens)
+        let content = modal_container(&self.tokens)
                 .bg(rgb(theme.bg_elevated))
                 .shadow(modal_shadows)
                 .overflow_hidden()
@@ -2204,28 +2183,21 @@ impl ConnectionFormView {
                         .gap(px(12.0))
                         .when_some(left_cluster, |footer, left| footer.child(left))
                         .child(right_cluster)
-                }),
-                    form_visible,
-                ),
+                });
+        oxideterm_gpui_ui::modal::dismissible_modal_overlay(
+            &self.tokens,
+            window,
+            "new-connection-form-enter",
+            cx.listener(|this, _event, window, cx| {
+                // Tauri NewConnectionModal is a Radix Dialog; overlay
+                // pointer-down calls onOpenChange(false), which closes and
+                // restores focus to the active pane in native.
+                this.close_new_connection_form(window, cx);
+                cx.stop_propagation();
+            }),
+            content,
+            form_visible,
         )
-        .when(!form_visible, |backdrop| {
-            // The exiting payload remains mounted only for painting; this top
-            // event shield prevents stale form actions during delayed cleanup.
-            backdrop.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom_0()
-                    .occlude()
-                    .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
-                        cx.stop_propagation();
-                    })
-                    .on_scroll(|_event, _window, cx| cx.stop_propagation()),
-            )
-        })
-        .into_any_element()
     }
 
     #[cfg(target_family = "wasm")]

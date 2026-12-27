@@ -61,13 +61,9 @@ use crate::{
 };
 
 /// 常规布局的左栏宽度：移动端没有持久化的侧栏宽度，取足以放下连接树与设置列表的中间值。
-/// 详情页表单与事件订阅必须同生共死；释放表单时一并取消订阅。
+/// 连接表单事件的生命周期与 sheet 同生共死；关闭 sheet 时一并释放表单实体。
 struct DetailForm {
     view: Entity<PortableConnectionFormView>,
-    /// 路由 id 与表单一一对应；空 id 表示新建，避免切 Tab 后误渲染旧草稿。
-    route_id: String,
-    /// 详情页待决的系统选择器回写闭包；与表单同生命周期，取消时一并清除。
-    pending_select: RefCell<Option<Rc<dyn Fn(String)>>>,
     _events: Subscription,
 }
 
@@ -145,7 +141,7 @@ pub struct RootView {
     focus: FocusHandle,
     /// 连接列表页面：从默认位置的连接存储读取真实数据，不另建存取路径。
     catalog: Entity<PortableCatalogView>,
-    /// 当前详情表单：由路由 id 构造，保存或退出时由宿主释放，不跨页面复用敏感草稿。
+    /// 当前打开的连接表单 sheet：由列表新建或编辑事件构造，取消与提交后释放，不跨页面复用敏感草稿。
     detail_form: Option<DetailForm>,
     /// SSH 表单提交共用提交实体，只承载一次提交的状态机，不持有长期草稿。
     submit_flow: Entity<ConnectionFlowEntity>,
@@ -316,7 +312,7 @@ impl RootView {
             }
         })
         .detach();
-        // 编辑与新建都压入同一详情路由；SFTP 入口属于后续任务，不在本任务接线。
+        // 连接表单改由标准 sheet 呈现，不再进入原生导航栈。
         cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
             match event {
                 PortableCatalogEvent::Edit(SessionManagerOpenTarget::Connection(id)) => {
@@ -520,7 +516,7 @@ impl RootView {
         }
     }
 
-    /// 构造详情表单并压栈；id 为空表示新建，编辑时由存储恢复真实草稿与身份。
+    /// 构造连接表单并以标准 sheet 呈现；id 为空表示新建，编辑时由存储恢复真实草稿与身份。
     fn open_detail(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if id.is_empty() {
             self.open_new_detail(None, window, cx);
@@ -544,27 +540,16 @@ impl RootView {
         form.saved_identity = self.connection_store.saved_ssh_identity(&id);
         configuration::restore_legacy_jump_host_in_form(&mut form, &connection, &self.connection_store);
         let view = cx.new(|cx| {
-            PortableConnectionFormView::edit_saved_ssh_with_presentation(
-                id.clone(), form, env, true, cx,
-            )
+            PortableConnectionFormView::edit_saved_ssh(id.clone(), form, env, cx)
         });
         let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
             root.handle_detail_event(view.clone(), event, window, cx);
         });
-        self.install_detail_select_sink(&view, cx);
-        self.detail_form = Some(DetailForm {
-            view,
-            route_id: id.clone(),
-            pending_select: RefCell::new(None),
-            _events: events,
-        });
-            self.shell
-                .navigation_mut()
-                .push(MobileRoute::ConnectionDetail(id));
+        self.detail_form = Some(DetailForm { view, _events: events });
         cx.notify();
     }
 
-    /// 新建表单也使用同一详情路由；空 id 作为路由标识，不对应任何存储记录。
+    /// 新建表单同样以标准 sheet 呈现；空 id 不对应任何存储记录。
     fn open_new_detail(
         &mut self,
         group: Option<String>,
@@ -587,75 +572,13 @@ impl RootView {
             if let Some(group) = group {
                 form.group = group;
             }
-            PortableConnectionFormView::from_form_with_presentation(form, env, true, cx)
+            PortableConnectionFormView::from_form(form, env, cx)
         });
         let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
             root.handle_detail_event(view.clone(), event, window, cx);
         });
-        self.install_detail_select_sink(&view, cx);
-        self.detail_form = Some(DetailForm {
-            view,
-            route_id: String::new(),
-            pending_select: RefCell::new(None),
-            _events: events,
-        });
-        self.shell
-            .navigation_mut()
-            .push(MobileRoute::ConnectionDetail(String::new()));
+        self.detail_form = Some(DetailForm { view, _events: events });
         cx.notify();
-    }
-
-    /// 详情页分组与认证方式复用系统选择器：选项 id 作为预定义前缀回传，避免凭据进入原生侧。
-    #[cfg(target_os = "ios")]
-    fn install_detail_select_sink(
-        &self,
-        view: &Entity<PortableConnectionFormView>,
-        cx: &mut Context<Self>,
-    ) {
-        let owner = cx.weak_entity();
-        let async_app = cx.to_async();
-        let foreground_executor = cx.foreground_executor().clone();
-        let cancel_label = self.i18n.t("common.actions.cancel").to_string();
-        let confirm_label = self.i18n.t("common.actions.confirm").to_string();
-        let sink: oxideterm_gpui_connections::views::portable_form::SelectHostSink =
-            Rc::new(move |title, options, selected, callback| {
-                let owner = owner.clone();
-                let presented = gpui_ios::present_option_picker(
-                    title,
-                    options
-                        .into_iter()
-                        .map(|(id, label)| gpui_ios::SystemOption { id, label })
-                        .collect(),
-                    selected,
-                    cancel_label.clone(),
-                    confirm_label.clone(),
-                    None,
-                );
-                if presented {
-                    let mut async_app = async_app.clone();
-                    // 点击触发本 sink 时 GPUI 仍持有 AppCell 可变借用做事件分派；
-                    // 回写延后到主线程下一次调度，避免与调用栈形成双重借用。
-                    foreground_executor
-                        .spawn(async move {
-                            let _ = owner.update(&mut async_app, |root, _| {
-                                if let Some(detail) = root.detail_form.as_ref() {
-                                    *detail.pending_select.borrow_mut() = Some(callback);
-                                }
-                            });
-                        })
-                        .detach();
-                }
-                presented
-            });
-        view.update(cx, |view, cx| view.set_select_host_sink(sink, cx));
-    }
-
-    #[cfg(not(target_os = "ios"))]
-    fn install_detail_select_sink(
-        &self,
-        _view: &Entity<PortableConnectionFormView>,
-        _cx: &mut Context<Self>,
-    ) {
     }
 
     /// 详情表单不持有存储与注册表；提交与会话启动都由本视图统一装配。
@@ -828,12 +751,9 @@ impl RootView {
         self.catalog.update(cx, |catalog, cx| catalog.set_catalog_data(data, cx));
     }
 
-    /// 详情页只有退出和保存成功两种释放路径；此时表单中的草稿已由提交实体消费或零化。
+    /// 关闭 sheet 并释放表单实体；其中的草稿已由提交实体消费或零化。
     fn close_detail(&mut self, cx: &mut Context<Self>) {
         self.detail_form = None;
-        if matches!(self.shell.navigation().top(), MobileRoute::ConnectionDetail(_)) {
-            self.shell.navigation_mut().go_back();
-        }
         cx.notify();
     }
 
@@ -1375,14 +1295,6 @@ impl RootView {
                             });
                         }
                     }
-                    s if s.starts_with("detail-select:") => {
-                        let value = s.trim_start_matches("detail-select:").to_owned();
-                        if let Some(detail) = self.detail_form.as_ref() {
-                            if let Some(callback) = detail.pending_select.borrow_mut().take() {
-                                callback(value);
-                            }
-                        }
-                    }
                     _ => {
                         // 设置页选项回写：系统选择器选项 id 对应设置页预定义选项，
                         // 由设置页同一写回路径消费。
@@ -1424,9 +1336,6 @@ impl RootView {
                 }
                 if let Some(drawer) = self.ai_drawer.clone() {
                     drawer.update(cx, |drawer, cx| drawer.cancel_system_confirm(cx));
-                }
-                if let Some(detail) = self.detail_form.as_ref() {
-                    detail.pending_select.borrow_mut().take();
                 }
             }
             _ => {}
@@ -2015,12 +1924,6 @@ impl RootView {
                     self.sessions_empty()
                 }
             }
-            MobileRoute::ConnectionDetail(id) => self
-                .detail_form
-                .as_ref()
-                .filter(|detail| detail.route_id == *id)
-                .map(|detail| detail.view.clone().into_any_element())
-                .unwrap_or_else(|| self.catalog.clone().into_any_element()),
             MobileRoute::SftpFiles(connection_id) => self
                 .sftp_page
                 .as_ref()
@@ -2073,14 +1976,6 @@ impl RootView {
     /// 原生导航栏的页面标题：复用紧凑壳的标题文案规则，不新增文案键。
     fn route_title_for(&self, route: &MobileRoute) -> String {
         match route {
-            MobileRoute::ConnectionDetail(id) if id.is_empty() => {
-                self.i18n.t("sessionManager.toolbar.new_connection").to_string()
-            }
-            MobileRoute::ConnectionDetail(id) => self
-                .connection_store
-                .get(id)
-                .map(|connection| connection.name.clone())
-                .unwrap_or_else(|| self.i18n.t(route.title_key()).to_string()),
             MobileRoute::SftpFiles(connection_id) | MobileRoute::Forwards(connection_id) => self
                 .connection_store
                 .get(connection_id)
@@ -2214,6 +2109,11 @@ impl RootView {
                     .as_ref()
                     .filter(|drawer| drawer.read(cx).is_open())
                     .map(|drawer| drawer.clone()),
+            )
+            .children(
+                self.detail_form
+                    .as_ref()
+                    .map(|detail| detail.view.clone()),
             )
             .into_any_element()
     }
@@ -2573,9 +2473,8 @@ impl NativeContentAdapter for RootView {
             .unwrap_or_default()
     }
 
-    fn hides_tab_bar(&self, route: &str) -> bool {
-        NativeRoute::parse(route)
-            .is_some_and(|(_, route)| matches!(route, MobileRoute::ConnectionDetail(_)))
+    fn hides_tab_bar(&self, _route: &str) -> bool {
+        false
     }
 
     fn tab_titles(&self) -> [String; 4] {

@@ -76,9 +76,9 @@ pub use modal::{modal_body, modal_container, modal_footer, modal_header, modal_o
 pub use scroll::{Scrollable, ScrollableElement, Scrollbar, ScrollbarAxis};
 pub use section::{SectionHeaderOptions, page_header, section_header};
 pub use ios_grouped_list::{
-    is_ios_grouped_cards, ios_group_card, ios_group_chevron, ios_group_icon, ios_group_nav_row,
-    ios_group_nav_row_with_leading, ios_group_row, ios_group_row_separator, ios_group_separator,
-    ios_grouped_list,
+    is_ios_compact_sheet, is_ios_grouped_cards, ios_group_card, ios_group_chevron, ios_group_icon,
+    ios_group_nav_row, ios_group_nav_row_with_leading, ios_group_row, ios_group_row_separator,
+    ios_group_separator, ios_grouped_list,
 };
 pub use segmented_control::{
     SegmentedControlLayout, SegmentedControlMotion, SegmentedControlOptions,

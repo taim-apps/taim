@@ -18,6 +18,11 @@ const ROW_ICON_RADIUS: f32 = 7.0;
 const ROW_ICON_GLYPH_SIZE: f32 = 16.0;
 
 #[inline]
+pub const fn is_ios_compact_sheet() -> bool {
+    cfg!(target_os = "ios")
+}
+
+#[inline]
 pub const fn is_ios_grouped_cards() -> bool {
     cfg!(target_os = "ios")
 }

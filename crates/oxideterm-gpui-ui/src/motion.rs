@@ -35,6 +35,7 @@ pub enum ExitPhase {
 }
 
 const FORM_ENTER_OFFSET_Y: f32 = 12.0;
+const IOS_SHEET_ENTER_OFFSET_Y: f32 = 144.0;
 // Six time constants distribute acceleration and deceleration cleanly over the tier window.
 const SETTLE_RESPONSE: f32 = 6.0;
 
@@ -505,6 +506,26 @@ fn zoom_slide_fade_axis(
         },
     )
     .into_any_element()
+}
+
+/// iOS sheet 专用的自底部上滑淡入：只做位移与透明度，不做桌面弹窗的居中缩放。
+pub fn sheet_slide_fade_y(
+    tokens: &ThemeTokens,
+    id: impl Into<ElementId>,
+    element: Div,
+    tier: MotionDuration,
+    visible: bool,
+) -> AnyElement {
+    zoom_slide_fade_axis(
+        tokens,
+        id,
+        element,
+        point(0.0, IOS_SHEET_ENTER_OFFSET_Y),
+        1.0,
+        point(0.5, 0.5),
+        tier,
+        visible,
+    )
 }
 
 pub fn slide_fade_in_y(

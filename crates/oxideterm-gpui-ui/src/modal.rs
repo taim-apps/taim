@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Rgba, Styled,
-    div, px, rgb, rgba,
+    AnyElement, App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Rgba,
+    Styled, Window, div, prelude::FluentBuilder, px, rgb, rgba,
 };
 use oxideterm_theme::ThemeTokens;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +12,10 @@ const QUICKLOOK_BACKDROP_ALPHA: u32 = 0xcc; // Tauri QuickLook bg-black/80.
 const TRANSPARENT_BACKDROP_ALPHA: u32 = 0x00; // Radix popover outside-hit-test layer.
 const GPUI_BORDER_1_WIDTH: f32 = 1.0; // GPUI border_1() occupies one logical pixel inside rounded shells.
 const GPUI_EDGE_CHILD_OVERDRAW_PX: f32 = 1.0; // Covers GPUI's rectangular overflow mask edge.
+const IOS_SHEET_RADIUS: f32 = 22.0;
+const IOS_SHEET_GRABBER_WIDTH: f32 = 40.0;
+const IOS_SHEET_GRABBER_HEIGHT: f32 = 5.0;
+const IOS_SHEET_GRABBER_SLOT_HEIGHT: f32 = 22.0;
 static TAURI_BACKDROP_BLUR_ALLOWED: AtomicBool = AtomicBool::new(true);
 
 // Tauri/Radix portals use z-50 for dialog/select/popover surfaces; GPUI uses
@@ -122,6 +126,7 @@ pub fn quicklook_backdrop_color() -> Rgba {
     backdrop_color(TauriBackdropRole::QuickLook)
 }
 
+/// 无背景关闭动作的模态遮罩；有遮罩点击关闭需求的调用方使用 `dismissible_modal_overlay`。
 pub fn modal_overlay(tokens: &ThemeTokens, dialog: impl IntoElement) -> AnyElement {
     dialog_overlay(tokens, dialog)
 }
@@ -403,4 +408,103 @@ pub fn dialog_footer(tokens: &ThemeTokens) -> Div {
         // edge of shared DialogContent surfaces.
         .rounded_b(px(rounded_shell_child_radius(tokens.radii.lg)))
         .bg(rgba((theme.bg_panel << 8) | 0x26))
+}
+
+/// 贴底铺满宽度的 iOS sheet 外壳：仅处理圆角、拖拽把手、安全区避让与事件隔离，
+/// 内部字段、按钮与交互完全沿用调用方原有内容。
+fn ios_sheet_container(tokens: &ThemeTokens, window: &Window) -> Div {
+    let insets = window.insets().effective();
+    let theme = tokens.ui;
+    let content = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .rounded_t(px(IOS_SHEET_RADIUS))
+        .overflow_hidden()
+        .border_1()
+        .border_color(rgba((theme.border << 8) | 0x80))
+        .bg(rgb(theme.bg_panel))
+        .child(
+            div()
+                .flex_none()
+                .h(px(IOS_SHEET_GRABBER_SLOT_HEIGHT))
+                .w_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .w(px(IOS_SHEET_GRABBER_WIDTH))
+                        .h(px(IOS_SHEET_GRABBER_HEIGHT))
+                        .rounded_full()
+                        .bg(rgba((theme.text_muted << 8) | 0x80)),
+                ),
+        );
+    overlay_content_boundary(
+        crate::surface::theme_overlay_surface_shadow(content, tokens)
+            .max_h(px(
+                f32::from(window.viewport_size().height) - f32::from(insets.top),
+            ))
+            .pb(px(f32::from(insets.bottom))),
+    )
+}
+
+/// 统一模态遮罩：iOS 下组装标准 sheet 外壳与上滑淡入，其它平台保持桌面弹窗的居中缩放；
+/// 背景点击回调与退出期事件屏蔽由遮罩统一持有，调用方只负责内容树。
+pub fn dismissible_modal_overlay(
+    tokens: &ThemeTokens,
+    window: &Window,
+    id: impl Into<gpui::ElementId>,
+    on_background_mouse_down: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
+    content: Div,
+    visible: bool,
+) -> AnyElement {
+    let id = id.into();
+    let scrim_id = (id.clone(), "scrim");
+    let card_id = (id, "content");
+    let backdrop = staged_overlay_root()
+        .on_mouse_down(MouseButton::Left, on_background_mouse_down)
+        .child(staged_overlay_scrim(
+            tokens,
+            scrim_id,
+            TauriBackdropRole::Dialog,
+            visible,
+        ))
+        .when(!visible, |root| {
+            // 退出期仍挂载表单用于绘制，顶层屏蔽避免延迟清理期间误触。
+            root.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .occlude()
+                    .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+                        cx.stop_propagation();
+                    })
+                    .on_scroll(|_event, _window, cx| cx.stop_propagation()),
+            )
+        });
+    let card = if crate::is_ios_compact_sheet() {
+        crate::motion::sheet_slide_fade_y(
+            tokens,
+            card_id,
+            ios_sheet_container(tokens, window).child(content),
+            crate::motion::MotionDuration::Overlay,
+            visible,
+        )
+    } else {
+        crate::motion::zoom_fade_y(
+            tokens,
+            card_id,
+            content,
+            8.0,
+            0.955,
+            gpui::point(0.5, 0.5),
+            crate::motion::MotionDuration::Control,
+            visible,
+        )
+    };
+    backdrop.child(card).into_any_element()
 }

@@ -176,12 +176,10 @@ mod tests {
             // 非默认 Tab 为当前 Tab，且在非活动 Tab 上压两层：
             // 重建导航时会同时暴露「当前 Tab 丢失」与「各栈内容丢失」。
             shell.navigation_mut().select(MobileTab::Connections);
+            shell.navigation_mut().push(MobileRoute::SftpFiles("cfg-1".into()));
             shell
                 .navigation_mut()
-                .push(MobileRoute::ConnectionDetail("cfg-1".into()));
-            shell
-                .navigation_mut()
-                .push(MobileRoute::ConnectionDetail("cfg-2".into()));
+                .push(MobileRoute::Forwards("cfg-2".into()));
             shell.navigation_mut().select(MobileTab::Sessions);
 
             // 起始尺寸与默认的 Compact 可能相同，这一步的返回值不是断言目标。
@@ -203,7 +201,7 @@ mod tests {
             );
             assert_eq!(
                 shell.navigation().stacks[MobileTab::Connections.index()].top(),
-                &MobileRoute::ConnectionDetail("cfg-2".into()),
+                &MobileRoute::Forwards("cfg-2".into()),
                 "{scenario}: 连接 Tab 的栈顶"
             );
             assert_eq!(
@@ -224,7 +222,7 @@ mod tests {
     fn tabs_keep_independent_stacks() {
         let mut nav = MobileNavigation::new();
         nav.select(MobileTab::Connections);
-        nav.push(MobileRoute::ConnectionDetail("cfg-1".into()));
+        nav.push(MobileRoute::SftpFiles("cfg-1".into()));
         assert_eq!(nav.depth(), 2);
 
         nav.select(MobileTab::Profile);
@@ -232,7 +230,7 @@ mod tests {
         assert_eq!(nav.top(), &MobileRoute::Profile);
 
         nav.select(MobileTab::Connections);
-        assert_eq!(nav.top(), &MobileRoute::ConnectionDetail("cfg-1".into()));
+        assert_eq!(nav.top(), &MobileRoute::SftpFiles("cfg-1".into()));
 
         assert!(nav.go_back());
         assert!(!nav.go_back(), "根页面不应被弹出");

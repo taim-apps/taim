@@ -40,7 +40,6 @@ impl NativeRoute {
         let tab = tab.parse::<usize>().ok()?;
         let decoded = unescape(rest)?;
         let route = match decoded.split_once('|') {
-            Some(("ConnectionDetail", id)) => MobileRoute::ConnectionDetail(id.to_owned()),
             Some(("Session", rest)) => {
                 let (connection_id, title) = rest.split_once('|')?;
                 MobileRoute::Session {
@@ -86,7 +85,6 @@ impl NativeRoute {
 fn route_key(route: &MobileRoute) -> String {
     match route {
         MobileRoute::ConnectionsCatalog => "ConnectionsCatalog".into(),
-        MobileRoute::ConnectionDetail(id) => format!("ConnectionDetail|{id}"),
         MobileRoute::Session {
             connection_id,
             title,
@@ -288,7 +286,6 @@ mod tests {
     fn native_route_round_trips_and_rejects_invalid() {
         let cases = [
             MobileRoute::ConnectionsCatalog,
-            MobileRoute::ConnectionDetail("cfg/1%2".into()),
             MobileRoute::Session {
                 connection_id: "cfg-1".into(),
                 title: "生产/测试 服务器".into(),
