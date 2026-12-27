@@ -72,6 +72,8 @@ pub struct PortableSettingsSurface {
     ai_providers: Entity<crate::ai::providers::AiProviderSettingsView>,
     /// Compact 单列栈模式开关，由宿主在 Compact 分支驱动；桌面与 Regular 路径恒为 false。
     compact_stack: Cell<bool>,
+    /// 是否停在设置一级菜单；与「常规」目标相同，必须由外层栈顶单独区分。
+    compact_nav: Cell<bool>,
     /// iOS 分组卡片呈现开关，由移动端宿主在 iOS 目标注入；其余宿主恒为 false。
     ios_grouped: bool,
     _observe: Subscription,
@@ -395,6 +397,14 @@ impl PortableSettingsSurface {
         }
     }
 
+    /// 按外层 Profile 栈顶同步是否显示设置一级菜单；非 `SettingsSurface` 传 false。
+    pub fn set_compact_nav(&self, enabled: bool, cx: &mut Context<Self>) {
+        if self.compact_nav.get() != enabled {
+            self.compact_nav.set(enabled);
+            cx.notify();
+        }
+    }
+
     /// 当前设置内部目标；Compact 栈与 Regular 双栏共用这一份状态。
     pub fn route_target(&self, cx: &App) -> SettingsRouteTarget {
         self.state.read(cx).route.route_snapshot().target
@@ -522,6 +532,7 @@ impl PortableSettingsSurface {
             picker,
             ai_providers,
             compact_stack: Cell::new(false),
+            compact_nav: Cell::new(false),
             ios_grouped: oxideterm_gpui_ui::is_ios_grouped_cards(),
         }
     }
@@ -1152,6 +1163,8 @@ impl Render for PortableSettingsSurface {
             });
         }
         let compact_stack = self.compact_stack.get();
+        // 设置主页与「常规」分组共用默认目标，只有外层栈顶为 SettingsSurface 时呈现一级菜单。
+        let show_nav = compact_stack && self.compact_nav.get();
         let tokens = frame.tokens;
         let dispatch = actions::window_dispatch(self.state.downgrade(), self.picker.downgrade());
         let cached;
@@ -1297,7 +1310,7 @@ impl Render for PortableSettingsSurface {
             }
         };
         let root: gpui::Stateful<gpui::Div> = if compact_stack {
-            // Compact 下设置内容由 flex_1 撑满；父级必须提供 flex 纵向链，否则虚拟列表解析为 0 高。
+            // Compact 下保持纵向 flex 链，否则虚拟列表解析为 0 高；主页与内容页只切换子节点。
             div()
                 .size_full()
                 .min_h(px(0.0))
@@ -1309,7 +1322,7 @@ impl Render for PortableSettingsSurface {
                     rgb(tokens.ui.bg)
                 })
                 .text_color(rgb(tokens.ui.text))
-                .child(content)
+                .child(if show_nav { nav } else { content })
                 .id("portable-settings")
                 .min_h_0()
                 .font_family(ui_font)

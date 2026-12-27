@@ -1078,23 +1078,9 @@ impl RootView {
                 }
                 // 历史残留的连续同值层一并清掉，否则返回会逐层停在同一页。
                 self.shell.navigation_mut().trim_consecutive_duplicates();
-                // 原生 pop 后按当前 Profile 栈顶单向回写目标；只在 Compact 下生效。
+                // 原生 pop 后按当前栈顶单向回写目标；只在 Compact 下生效。
                 if self.shell.layout() == LayoutMode::Compact && popped {
-                    let top = self
-                        .shell
-                        .navigation()
-                        .stack_for_tab(MobileTab::Profile)
-                        .top();
-                    let synced = match top {
-                        MobileRoute::Knowledge => {
-                            Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge))
-                        }
-                        _ => top.settings_target().flatten(),
-                    };
-                    if let Some(synced) = synced {
-                        self.settings
-                            .update(cx, |surface, cx| surface.set_route_target(synced, cx));
-                    }
+                    self.sync_settings_from_route(cx);
                 }
                 cx.notify();
             }
@@ -1608,14 +1594,19 @@ impl RootView {
             .position(|item| item == &route);
         if let Some(index) = index {
             self.rewind_profile_to(index);
-            self.settings
-                .update(cx, |surface, cx| surface.set_route_target(target, cx));
-            cx.notify();
-            return;
+        } else {
+            self.shell.navigation_mut().push(route);
         }
-        self.shell.navigation_mut().push(route);
-        self.settings
-            .update(cx, |surface, cx| surface.set_route_target(target, cx));
+        // 用户手势发生在 PageState 更新期间，目标回写必须延后到当前 effect 结束，
+        // 否则会与调用栈上的 PageState 租约形成 double lease panic。
+        // 本次导航压入的是 `SettingsDetail`，一级菜单随之隐藏。
+        let settings = self.settings.clone();
+        cx.defer(move |cx| {
+            settings.update(cx, |surface, cx| {
+                surface.set_compact_nav(false, cx);
+                surface.set_route_target(target, cx);
+            });
+        });
         cx.notify();
     }
 
@@ -1629,20 +1620,32 @@ impl RootView {
         }
     }
 
-    /// 把当前栈顶的设置目标单向同步到设置页内部状态；只对 Compact 生效。
+    /// 从当前导航栈顶解析设置页应呈现的目标；`SettingsSurface` 与「常规」分组目标相同，
+    /// 仍需显式映射到默认目标，不能依赖 `settings_target()`（见 `13-Compact设置页单一导航历史.md §3`）。
+    fn settings_target_for_top(&self) -> Option<SettingsRouteTarget> {
+        let top = self.shell.navigation().top();
+        match top {
+            MobileRoute::SettingsSurface => Some(SettingsRouteTarget::default()),
+            MobileRoute::SettingsDetail(target) => Some(*target),
+            MobileRoute::Knowledge => {
+                Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge))
+            }
+            _ => None,
+        }
+    }
+
+    /// 把外层栈顶的当前目标与一级菜单显隐单向同步到设置页；只对 Compact 生效。
+    /// `SettingsSurface` 与「常规」分组目标相同，仍需显式映射到默认目标；
     /// Regular 下 `< >` 由 `SettingsRouteState.history` 独占，不被外层栈顶覆盖。
     fn sync_settings_from_route(&self, cx: &mut App) {
         if self.shell.layout() != LayoutMode::Compact {
             return;
         }
-        let top = self.shell.navigation().stack_for_tab(MobileTab::Profile).top();
-        let settings_target = match top {
-            MobileRoute::Knowledge => {
-                Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge))
-            }
-            _ => top.settings_target().flatten(),
-        };
-        if let Some(settings_target) = settings_target {
+        let top = self.shell.navigation().top();
+        self.settings.update(cx, |surface, cx| {
+            surface.set_compact_nav(top == &MobileRoute::SettingsSurface, cx);
+        });
+        if let Some(settings_target) = self.settings_target_for_top() {
             self.settings
                 .update(cx, |surface, cx| surface.set_route_target(settings_target, cx));
         }
@@ -2534,16 +2537,12 @@ impl RootView {
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 每帧按当前可用尺寸重算：旋转、分屏与 Slide Over 都会改变它。
-        let layout_changed = self.shell.apply_viewport(window.viewport_size());
+        let _layout_changed = self.shell.apply_viewport(window.viewport_size());
         // Compact 栈由 UINavigationController 承载转场与返回手势；Regular 恢复 GPUI 外壳。
         #[cfg(target_os = "ios")]
         self.sync_native_navigation();
         #[cfg(target_os = "ios")]
         self.present_catalog_delete_if_needed(cx);
-        // 布局模式切回 Compact 时按 Profile 栈顶目标单向同步设置页；三栈内容不清空。
-        if layout_changed {
-            self.sync_settings_from_route(cx);
-        }
         // 系统外观可能在两次设置事件之间变化，渲染时补一次同步。
         self.sync_keyboard_accessory(cx);
         let dark = is_dark(window.appearance());
@@ -2562,24 +2561,7 @@ impl Render for RootView {
         self.settings.update(cx, |surface, cx| {
             surface.set_compact_stack_mode(compact, cx);
         });
-        // 仅 Compact 下把当前栈顶目标单向同步到设置页；非设置、非知识库路由不复位目标。
-        if compact {
-            let top = self
-                .shell
-                .navigation()
-                .stack_for_tab(MobileTab::Profile)
-                .top();
-            let settings_target = match top {
-                MobileRoute::Knowledge => {
-                    Some(SettingsRouteTarget::default().with_tab(SettingsTab::Knowledge))
-                }
-                _ => top.settings_target().flatten(),
-            };
-            if let Some(settings_target) = settings_target {
-                self.settings
-                    .update(cx, |surface, cx| surface.set_route_target(settings_target, cx));
-            }
-        }
+        self.sync_settings_from_route(cx);
         match self.shell.layout() {
             LayoutMode::Compact => self.compact(window, cx),
             LayoutMode::Regular => self.regular(window, cx),
