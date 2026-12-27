@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui_apple::main_thread_marker;
 use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel,
+    DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
     rc::Retained,
 };
 use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString};
@@ -226,6 +226,8 @@ struct NavigationHost {
 /// 原生栈需要的内容回调：页面标题与 Tab 标题及图标。
 pub trait NativeNavigationContent {
     fn title_for(&self, route: &str) -> String;
+    /// 二级表单页隐藏底部 Tab，避免操作栏被 Tab 遮挡；根页面保持 Tab 可见。
+    fn hides_tab_bar(&self, route: &str) -> bool;
     fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；空名由原生侧跳过，不影响标题显示。
     fn tab_symbol_names(&self) -> [String; 4];
@@ -287,7 +289,7 @@ pub fn sync_compact_navigation(
     for (tab, tab_routes) in routes.iter().enumerate() {
         sync_stack(&host.stacks[tab], tab_routes, content);
     }
-    sync_tab_bar(&host.tab_bar, active_tab, content);
+    sync_tab_bar(&host, active_tab, content);
     if !host.tab_bar.isViewLoaded() || host.tab_bar.view().and_then(|v| v.window()).is_none() {
         window.setRootViewController(Some(&host.tab_bar));
     }
@@ -340,10 +342,11 @@ pub fn compact_presenter() -> Option<Retained<UIViewController>> {
 }
 
 fn sync_tab_bar(
-    tab_bar: &UITabBarController,
+    host: &NavigationHost,
     active_tab: usize,
     content: &dyn NativeNavigationContent,
 ) {
+    let tab_bar = &host.tab_bar;
     let Some(mtm) = main_thread_marker() else {
         return;
     };
@@ -378,6 +381,17 @@ fn sync_tab_bar(
     }
     if tab_bar.selectedIndex() != active_tab {
         tab_bar.setSelectedIndex(active_tab);
+    }
+    // 连接详情等二级表单页需要整页高度；Tab 隐藏状态按当前选中 Tab 的栈顶路由决定，
+    // 避免返回根页后继续被隐藏的 TabBar 遮挡底部内容。
+    let hide_tab_bar = host
+        .stacks
+        .get(active_tab)
+        .and_then(|stack| stack.topViewController())
+        .and_then(|vc| vc.downcast_ref::<RouteViewController>().map(|r| r.retain()))
+        .is_some_and(|top| content.hides_tab_bar(&top.ivars().route));
+    if tab_bar.isTabBarHidden() != hide_tab_bar {
+        tab_bar.setTabBarHidden(hide_tab_bar);
     }
 }
 

@@ -250,6 +250,8 @@ impl NativeNavigationBridge {
 /// 原生导航所需内容的最小适配口，由 `RootView` 提供真实标题与页面构造。
 pub trait NativeContentAdapter {
     fn title_for(&self, route: &str) -> String;
+    /// 二级表单页隐藏底部 Tab，避免操作栏被 Tab 遮挡；根页面保持 Tab 可见。
+    fn hides_tab_bar(&self, route: &str) -> bool;
     fn tab_titles(&self) -> [String; 4];
     /// 底部 Tab 的 SF Symbol 名；原生栏无图片时只显示文字，与系统导航形态不符。
     fn tab_symbol_names(&self) -> [String; 4];
@@ -262,6 +264,10 @@ struct ContentAdapter<'a>(&'a dyn NativeContentAdapter);
 impl NativeNavigationContent for ContentAdapter<'_> {
     fn title_for(&self, route: &str) -> String {
         self.0.title_for(route)
+    }
+
+    fn hides_tab_bar(&self, route: &str) -> bool {
+        self.0.hides_tab_bar(route)
     }
 
     fn tab_titles(&self) -> [String; 4] {

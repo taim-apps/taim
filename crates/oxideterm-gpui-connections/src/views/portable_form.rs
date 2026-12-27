@@ -23,6 +23,11 @@ mod input;
 pub use draft::*;
 use input::FormInput;
 
+/// 平台无关的系统选择呈现请求；由 iOS 宿主注入 `present_option_picker` 实现。
+/// 回传闭包由调用方持有，宿主呈现关闭后只触发一次。
+pub type SelectHostSink =
+    Rc<dyn Fn(String, Vec<(String, String)>, Option<usize>, Rc<dyn Fn(String)>) -> bool>;
+
 /// Host-supplied presentation, saved-profile metadata, and available connection capabilities.
 pub struct PortableConnectionFormEnvironment {
     pub theme: ConnectionsEnvironment,
@@ -90,8 +95,18 @@ impl PortableConnectionFormView {
         Self::from_form(NewConnectionForm::for_transport(transport), env, cx)
     }
     pub fn from_form(
+        form: NewConnectionForm,
+        env: PortableConnectionFormEnvironment,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::from_form_with_presentation(form, env, false, cx)
+    }
+
+    /// iOS Compact 下连接表单以独立页面呈现，跳过桌面弹窗壳与协议侧栏。
+    pub fn from_form_with_presentation(
         mut form: NewConnectionForm,
         env: PortableConnectionFormEnvironment,
+        ios_page: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         form.agent_available = env.agent_available;
@@ -127,7 +142,7 @@ impl PortableConnectionFormView {
         let mut mount = |kind| {
             let owner = cx.weak_entity();
             cx.new(|cx| {
-                ConnectionFormView::portable(
+                let mut view = ConnectionFormView::portable(
                     state.clone(),
                     anchors.clone(),
                     kind,
@@ -140,7 +155,9 @@ impl PortableConnectionFormView {
                     dispatch.clone(),
                     picker.clone(),
                     cx,
-                )
+                );
+                view.set_ios_page(ios_page);
+                view
             })
         };
         let body = mount(FormMount::Body);
@@ -170,6 +187,13 @@ impl PortableConnectionFormView {
 
     pub fn set_environment(&mut self, env: ConnectionsEnvironment, cx: &mut Context<Self>) {
         self.theme = env;
+        self.refresh(cx);
+    }
+
+    /// 由 iOS 宿主注入系统选项选择器；不注入时保持原有 GPUI 选择弹层。
+    pub fn set_select_host_sink(&mut self, sink: SelectHostSink, cx: &mut Context<Self>) {
+        let body = self.body.clone();
+        cx.update_entity(&body, |body, cx| body.set_select_host_sink(Some(sink), cx));
         self.refresh(cx);
     }
 
@@ -244,7 +268,18 @@ impl PortableConnectionFormView {
         env: PortableConnectionFormEnvironment,
         cx: &mut Context<Self>,
     ) -> Self {
-        let view = Self::from_form(form, env, cx);
+        Self::edit_saved_ssh_with_presentation(id, form, env, false, cx)
+    }
+
+    /// 编辑已保存连接时同样支持 iOS 独立页面形态。
+    pub fn edit_saved_ssh_with_presentation(
+        id: String,
+        form: NewConnectionForm,
+        env: PortableConnectionFormEnvironment,
+        ios_page: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let view = Self::from_form_with_presentation(form, env, ios_page, cx);
         view.state.update(cx, |state, cx| {
             state.editing_saved_connection_id = Some(id);
             cx.notify();

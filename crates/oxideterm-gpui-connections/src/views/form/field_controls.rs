@@ -461,7 +461,7 @@ impl ConnectionFormView {
         crate::views::select_anchor_id(select)
     }
 
-    fn new_connection_select_trigger(
+    pub(super) fn new_connection_select_trigger(
         &self,
         select: NewConnectionSelect,
         value: String,
@@ -2370,7 +2370,7 @@ impl ConnectionFormView {
             .into_any_element()
     }
 
-    fn auth_family_choices(
+    pub(super) fn auth_family_choices(
         context: AuthSelectorContext,
     ) -> &'static [(SshAuthFamily, &'static str)] {
         match context {
@@ -2524,7 +2524,7 @@ impl ConnectionFormView {
         .into_any_element()
     }
 
-    fn set_new_connection_auth_family(
+    pub(super) fn set_new_connection_auth_family(
         &mut self,
         family: SshAuthFamily,
         context: AuthSelectorContext,

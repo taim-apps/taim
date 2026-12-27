@@ -66,6 +66,8 @@ struct DetailForm {
     view: Entity<PortableConnectionFormView>,
     /// 路由 id 与表单一一对应；空 id 表示新建，避免切 Tab 后误渲染旧草稿。
     route_id: String,
+    /// 详情页待决的系统选择器回写闭包；与表单同生命周期，取消时一并清除。
+    pending_select: RefCell<Option<Rc<dyn Fn(String)>>>,
     _events: Subscription,
 }
 
@@ -542,14 +544,18 @@ impl RootView {
         form.saved_identity = self.connection_store.saved_ssh_identity(&id);
         configuration::restore_legacy_jump_host_in_form(&mut form, &connection, &self.connection_store);
         let view = cx.new(|cx| {
-            PortableConnectionFormView::edit_saved_ssh(id.clone(), form, env, cx)
+            PortableConnectionFormView::edit_saved_ssh_with_presentation(
+                id.clone(), form, env, true, cx,
+            )
         });
         let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
             root.handle_detail_event(view.clone(), event, window, cx);
         });
+        self.install_detail_select_sink(&view, cx);
         self.detail_form = Some(DetailForm {
             view,
             route_id: id.clone(),
+            pending_select: RefCell::new(None),
             _events: events,
         });
             self.shell
@@ -581,20 +587,67 @@ impl RootView {
             if let Some(group) = group {
                 form.group = group;
             }
-            PortableConnectionFormView::from_form(form, env, cx)
+            PortableConnectionFormView::from_form_with_presentation(form, env, true, cx)
         });
         let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
             root.handle_detail_event(view.clone(), event, window, cx);
         });
+        self.install_detail_select_sink(&view, cx);
         self.detail_form = Some(DetailForm {
             view,
             route_id: String::new(),
+            pending_select: RefCell::new(None),
             _events: events,
         });
         self.shell
             .navigation_mut()
             .push(MobileRoute::ConnectionDetail(String::new()));
         cx.notify();
+    }
+
+    /// 详情页分组与认证方式复用系统选择器：选项 id 作为预定义前缀回传，避免凭据进入原生侧。
+    #[cfg(target_os = "ios")]
+    fn install_detail_select_sink(
+        &self,
+        view: &Entity<PortableConnectionFormView>,
+        cx: &mut Context<Self>,
+    ) {
+        let owner = cx.weak_entity();
+        let async_app = cx.to_async();
+        let cancel_label = self.i18n.t("common.actions.cancel").to_string();
+        let confirm_label = self.i18n.t("common.actions.confirm").to_string();
+        let sink: oxideterm_gpui_connections::views::portable_form::SelectHostSink =
+            Rc::new(move |title, options, selected, callback| {
+                let owner = owner.clone();
+                let presented = gpui_ios::present_option_picker(
+                    title,
+                    options
+                        .into_iter()
+                        .map(|(id, label)| gpui_ios::SystemOption { id, label })
+                        .collect(),
+                    selected,
+                    cancel_label.clone(),
+                    confirm_label.clone(),
+                    None,
+                );
+                if presented {
+                    let _ = owner.update(&mut async_app.clone(), |root, _| {
+                        if let Some(detail) = root.detail_form.as_ref() {
+                            *detail.pending_select.borrow_mut() = Some(callback);
+                        }
+                    });
+                }
+                presented
+            });
+        view.update(cx, |view, cx| view.set_select_host_sink(sink, cx));
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn install_detail_select_sink(
+        &self,
+        _view: &Entity<PortableConnectionFormView>,
+        _cx: &mut Context<Self>,
+    ) {
     }
 
     /// 详情表单不持有存储与注册表；提交与会话启动都由本视图统一装配。
@@ -1314,6 +1367,14 @@ impl RootView {
                             });
                         }
                     }
+                    s if s.starts_with("detail-select:") => {
+                        let value = s.trim_start_matches("detail-select:").to_owned();
+                        if let Some(detail) = self.detail_form.as_ref() {
+                            if let Some(callback) = detail.pending_select.borrow_mut().take() {
+                                callback(value);
+                            }
+                        }
+                    }
                     _ => {
                         // 设置页选项回写：系统选择器选项 id 对应设置页预定义选项，
                         // 由设置页同一写回路径消费。
@@ -1355,6 +1416,9 @@ impl RootView {
                 }
                 if let Some(drawer) = self.ai_drawer.clone() {
                     drawer.update(cx, |drawer, cx| drawer.cancel_system_confirm(cx));
+                }
+                if let Some(detail) = self.detail_form.as_ref() {
+                    detail.pending_select.borrow_mut().take();
                 }
             }
             _ => {}
@@ -2499,6 +2563,11 @@ impl NativeContentAdapter for RootView {
         NativeRoute::parse(route)
             .map(|(_, route)| self.route_title_for(&route))
             .unwrap_or_default()
+    }
+
+    fn hides_tab_bar(&self, route: &str) -> bool {
+        NativeRoute::parse(route)
+            .is_some_and(|(_, route)| matches!(route, MobileRoute::ConnectionDetail(_)))
     }
 
     fn tab_titles(&self) -> [String; 4] {

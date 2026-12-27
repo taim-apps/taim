@@ -94,6 +94,7 @@ pub(super) use owner::FormOwner;
 mod composer;
 mod field_controls;
 mod form_modal;
+mod ios_page;
 mod ftp;
 mod proxy_chain_view;
 mod standalone_sftp_modal;
@@ -266,6 +267,10 @@ pub(super) struct ConnectionFormView {
     serial_ports: Rc<dyn Fn() -> Result<Vec<crate::form_model::SerialPortInfo>, String>>,
     scroll_handles: RefCell<HashMap<String, ScrollHandle>>,
     user_motion: oxideterm_gpui_ui::motion::UserSegmentedControlMotionState,
+    /// 仅 iOS Compact 连接详情页启用：复用表单字段与控制，跳过桌面弹窗壳。
+    ios_page: bool,
+    /// 宿主注入的系统选择器：选中值原样回传，不引入 UIKit 类型。
+    select_host_sink: Option<Rc<dyn Fn(String, Vec<(String, String)>, Option<usize>, Rc<dyn Fn(String)>) -> bool>>,
 }
 
 impl ConnectionFormView {
@@ -303,6 +308,8 @@ impl ConnectionFormView {
             selectable_text: bindings.form_selectable_text.clone(),
             scroll_handles: RefCell::new(HashMap::new()),
             user_motion: Default::default(),
+            ios_page: false,
+            select_host_sink: None,
         }
     }
 
@@ -344,7 +351,22 @@ impl ConnectionFormView {
             }),
             scroll_handles: Default::default(),
             user_motion: Default::default(),
+            ios_page: false,
+            select_host_sink: None,
         }
+    }
+
+    pub(super) fn set_ios_page(&mut self, ios_page: bool) {
+        self.ios_page = ios_page;
+    }
+
+    pub(super) fn set_select_host_sink(
+        &mut self,
+        sink: Option<Rc<dyn Fn(String, Vec<(String, String)>, Option<usize>, Rc<dyn Fn(String)>) -> bool>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_host_sink = sink;
+        cx.notify();
     }
 
     fn request(&self, request: FormAction, window: Option<&mut Window>, cx: &mut App) {
@@ -509,7 +531,9 @@ impl Render for ConnectionFormView {
             FormMount::Body => div()
                 .absolute()
                 .inset_0()
-                .child(if self.environment.tunnel.is_none() {
+                .child(if self.ios_page {
+                    self.render_ios_connection_page(cx)
+                } else if self.environment.tunnel.is_none() {
                     self.render_new_connection_modal(window, cx)
                 } else {
                     self.render_ssh_tunnel_form(window, cx)
@@ -517,6 +541,9 @@ impl Render for ConnectionFormView {
                 })
                 .into_any_element(),
             FormMount::Overlays => {
+                if self.ios_page {
+                    return div().into_any_element();
+                }
                 let jump_open = self
                     .connection_form_state(cx)
                     .form
