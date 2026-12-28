@@ -20,7 +20,6 @@ const IOS_SHEET_RADIUS: f32 = 22.0;
 const IOS_SHEET_CLOSE_TARGET: f32 = 44.0;
 const IOS_SHEET_CLOSE_BUTTON: f32 = 34.0;
 const IOS_SHEET_CLOSE_ICON: f32 = 18.0;
-const IOS_SHEET_DECK_HEIGHT_RATIO: f32 = 0.68;
 static TAURI_BACKDROP_BLUR_ALLOWED: AtomicBool = AtomicBool::new(true);
 
 // Tauri/Radix portals use z-50 for dialog/select/popover surfaces; GPUI uses
@@ -535,16 +534,15 @@ pub fn dismissible_modal_overlay(
             .flex_1()
             .min_h(px(0.0))
             .bg(rgb(tokens.ui.bg_panel));
-        // 固定 deck 高度并贴底对齐：内容区填满 deck，避免自然高度偏小在底部留空，
-        // 或内容过高时把整张 sheet 顶出屏幕。
+        // deck 从状态栏下方一直贴到屏幕底边，与 Termius 等原生大 detent sheet 一致；
+        // 顶部让位与 ios_sheet_container 的 max_h 同源，内容超长时由表单内部滚动承载。
+        let top_inset = f32::from(window.insets().effective().top);
         let deck = div()
             .absolute()
             .bottom_0()
             .left_0()
             .right_0()
-            .h(px(
-                f32::from(window.viewport_size().height) * IOS_SHEET_DECK_HEIGHT_RATIO,
-            ))
+            .h(px(f32::from(window.viewport_size().height) - top_inset))
             .flex()
             .flex_col()
             .child(ios_sheet_container(tokens, window, dismiss).child(flat_content));
