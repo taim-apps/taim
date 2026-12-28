@@ -2091,13 +2091,19 @@ impl RootView {
                 page
             });
         // 触屏工具栏已改为系统 input accessory：随键盘升起，不再占 GPUI 内容区，
-        // 底部仍按安全区加键盘高度让位，不对工具栏重复让位。
+        // 底部仍按安全区加键盘高度让位，不对工具栏重复让位；sheet 自带底部让位，
+        // 打开时去掉外层 padding，避免 sheet 下方露出根背景色条。
+        let bottom_inset = if self.detail_form.is_some() {
+            0.0
+        } else {
+            safe_bottom + ime_bottom
+        };
         div()
             .size_full()
             .relative()
             .flex()
             .flex_col()
-            .pb(px(safe_bottom + ime_bottom))
+            .pb(px(bottom_inset))
             .bg(rgb(self.tokens.ui.bg))
             .text_color(rgb(self.tokens.ui.text))
             .child(page)
