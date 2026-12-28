@@ -13,7 +13,7 @@ use oxideterm_session_adapter::{
     managed_key_resolver_from_store, ssh_config_from_saved_connection,
 };
 use oxideterm_settings::PersistedSettings;
-use oxideterm_ssh::{ConnectionConsumer, SshConnectionRegistry};
+use oxideterm_ssh::{ConnectionConsumer, SshConnectionRegistry, SshPromptHandler};
 use oxideterm_terminal::SshSessionConfig;
 use oxideterm_theme::ThemeTokens;
 
@@ -41,6 +41,7 @@ impl MobileSession {
         settings: &PersistedSettings,
         registry: &SshConnectionRegistry,
         runtime: Arc<tokio::runtime::Runtime>,
+        prompt_handler: Arc<dyn SshPromptHandler>,
         tokens: ThemeTokens,
         window: &mut gpui::Window,
         cx: &mut gpui::App,
@@ -53,6 +54,7 @@ impl MobileSession {
                 registry.clone(),
                 ConnectionConsumer::Terminal(next_consumer_id(connection_id)),
             )
+            .with_prompt_handler(prompt_handler)
             .with_managed_key_resolver(managed_key_resolver_from_store(store))
             .with_deferred_pty(true)
             .with_runtime(runtime);

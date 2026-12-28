@@ -6,9 +6,8 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, App, AppContext, ClickEvent, Context, Entity, InteractiveElement,
-    FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions, Render,
-    SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
+    AnyElement, AnyWindowHandle, App, AppContext, ClickEvent, Context, Entity, InteractiveElement, FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
+    Render, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
     svg,
 };
 use oxideterm_connections::ConnectionStore;
@@ -24,7 +23,8 @@ use oxideterm_gpui_connections::{
     },
     submission::ConnectionSubmissionEffect,
     views::{
-        ConnectionFormEnvironment, ConnectionsEnvironment, PortableConnectionFormEnvironment,
+        ConnectionFormEnvironment, ConnectionsEnvironment, HostKeyDecision,
+        KeyboardInteractiveDecision, PortableConnectionFormEnvironment,
         PortableConnectionFormEvent, PortableConnectionFormView,
     },
 };
@@ -46,12 +46,14 @@ use oxideterm_gpui_shell::{
 };
 use oxideterm_gpui_ui::{icons::LucideIcon, scroll::ScrollableElement};
 use oxideterm_i18n::I18n;
-use oxideterm_ssh::{ConnectionPoolConfig, SshConnectionRegistry};
+use oxideterm_ssh::{ConnectionPoolConfig, HostKeyRouteStatus, HostKeyStatus, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
 use oxideterm_workspace::{PaneId, SplitDirection, Tab, TabKind, TabTitleSource};
 
 use crate::{
+    auth_gate::MobileAuthGate,
     fonts,
+    host_key_gate::{HostKeyContinue, MobileHostKeyGate},
     layout::LayoutMode,
     navigation::{
         MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, NativeBridgeEvent,
@@ -145,6 +147,12 @@ pub struct RootView {
     detail_form: Option<DetailForm>,
     /// SSH 表单提交共用提交实体，只承载一次提交的状态机，不持有长期草稿。
     submit_flow: Entity<ConnectionFlowEntity>,
+    /// 底部 CONNECT 列表点击后的主机密钥预检弹层；与桌面端共用信任存储与确认界面。
+    host_key_gate: MobileHostKeyGate,
+    /// SSH 密码与键盘交互认证提示；与桌面端共用同一提示处理器与弹层。
+    auth_gate: MobileAuthGate,
+    /// 会话已建好但仍在等待认证提示；认证结束后再压入终端页，避免原生导航遮住弹层。
+    pending_session: Option<(String, String, MobileSession)>,
     /// SSH 会话持有的已保存连接；连接页面与会话构造共用这一份。
     connection_store: ConnectionStore,
     /// 连接的物理生命周期由注册表持有，页面只登记终端消费者。
@@ -236,6 +244,8 @@ impl RootView {
             )
         });
         let submit_flow = cx.new(|cx| ConnectionFlowEntity::new(cx));
+        let host_key_gate = MobileHostKeyGate::new();
+        let auth_gate = MobileAuthGate::new(tokens, i18n.clone(), window, cx);
         let forward_rules = cx.new(|_| std::collections::HashMap::new());
         // 设置被修改时同步主题与语言，并刷新连接页的环境，避免两页显示不同主题。
         cx.subscribe(&settings, |root, _, _: &PortableSettingsChanged, cx| {
@@ -285,7 +295,7 @@ impl RootView {
                 );
             });
         }
-        // 连接行的 Connect 事件直接打开真实 SSH 会话，不另建连接存取路径。
+        // 连接行的 Connect 事件先做与桌面端相同的主机密钥预检，再打开真实 SSH 会话。
         cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
             if let PortableCatalogEvent::Connect { target, open_sftp } = event {
                 if *open_sftp {
@@ -294,21 +304,71 @@ impl RootView {
                 let SessionManagerOpenTarget::Connection(id) = target else {
                     return;
                 };
+                let Some(connection) = root.connection_store.get(id).cloned() else {
+                    return;
+                };
                 let settings = root.settings.read(cx).settings(cx).clone();
-                let session = MobileSession::try_open(
-                    id,
-                    &root.connection_store,
-                    &settings,
-                    &root.ssh_registry,
+                let Some(config) =
+                    oxideterm_session_adapter::ssh_config_from_saved_connection(
+                        &root.connection_store,
+                        &settings,
+                        &connection,
+                    )
+                else {
+                    return;
+                };
+                let title = connection.name.clone();
+                let store = root.connection_store.clone();
+                let registry = root.ssh_registry.clone();
+                let runtime = root.runtime.clone();
+                let tokens = root.tokens;
+                let id = id.clone();
+                let root_owner = cx.weak_entity();
+                let on_continue: HostKeyContinue = Rc::new(move |window_handle, cx| {
+                    // 弹层决策仍在窗口更新栈内，延后一个 effect 再创建会话并更新根视图。
+                    let settings = settings.clone();
+                    let id = id.clone();
+                    let title = title.clone();
+                    let store = store.clone();
+                    let registry = registry.clone();
+                    let runtime = runtime.clone();
+                    let root_owner = root_owner.clone();
+                    cx.defer(move |cx| {
+                        match window_handle.update(cx, |_, window, cx| {
+                            let _ = root_owner.update(cx, |root, cx| {
+                                let prompt_handler = root.auth_gate.handler();
+                                let Some(session) = MobileSession::try_open(
+                                    &id,
+                                    &store,
+                                    &settings,
+                                    &registry,
+                                    runtime,
+                                    prompt_handler,
+                                    tokens,
+                                    window,
+                                    cx,
+                                ) else {
+                                    return;
+                                };
+                                // 会话先在连接页建立，认证提示完成后再压入终端页；
+                                // 否则原生导航转场会把 GPUI 画布挪走，遮住认证弹层。
+                                root.pending_session = Some((id.to_string(), title.clone(), session));
+                            });
+                        }) {
+                            Ok(()) => {}
+                            Err(_) => {}
+                        }
+                    });
+                });
+                root.host_key_gate.open(
+                    config,
                     root.runtime.clone(),
                     root.tokens,
+                    root.i18n.clone(),
+                    on_continue,
                     window,
                     cx,
                 );
-                if let Some(session) = session {
-                    let title = session.title.clone();
-                    root.open_session_pane(id.clone(), title, session, window, cx);
-                }
             }
         })
         .detach();
@@ -459,6 +519,9 @@ impl RootView {
             catalog,
             detail_form: None,
             submit_flow,
+            host_key_gate,
+            auth_gate,
+            pending_session: None,
             connection_store,
             ssh_registry,
             runtime,
@@ -512,8 +575,9 @@ impl RootView {
             page.update(cx, |page, cx| page.set_environment(tokens, i18n.clone(), cx));
         }
         if let Some(drawer) = &self.ai_drawer {
-            drawer.update(cx, |drawer, cx| drawer.set_environment(tokens, i18n, cx));
+            drawer.update(cx, |drawer, cx| drawer.set_environment(tokens, i18n.clone(), cx));
         }
+        self.auth_gate.set_tokens(tokens);
     }
 
     /// 构造连接表单并以标准 sheet 呈现；id 为空表示新建，编辑时由存储恢复真实草稿与身份。
@@ -707,12 +771,14 @@ impl RootView {
         }
         if let (Some(title), Some(id)) = (title, saved_id) {
             self.close_detail(cx);
+            let prompt_handler = self.auth_gate.handler();
             if let Some(session) = MobileSession::try_open(
                 &id,
                 &self.connection_store,
                 &settings,
                 &self.ssh_registry,
                 self.runtime.clone(),
+                prompt_handler,
                 self.tokens,
                 window,
                 cx,
@@ -735,6 +801,139 @@ impl RootView {
                 _ => None,
             };
             view.update(cx, |view, cx| view.set_feedback(error, cx));
+        }
+    }
+
+    /// 主机密钥预检结束：Verified 直接放行，未知或变更则显示确认弹层，错误则不打开终端。
+    pub(super) fn finish_host_key_preflight(
+        &mut self,
+        result: HostKeyRouteStatus,
+        tokens: ThemeTokens,
+        i18n: I18n,
+        on_continue: HostKeyContinue,
+        window_handle: AnyWindowHandle,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if result.status == HostKeyStatus::Verified {
+            self.host_key_gate.close(cx);
+            on_continue(window_handle, cx);
+            return;
+        }
+        self.host_key_gate
+            .show_dialog(result, tokens, i18n, on_continue, window_handle, _window, cx);
+    }
+
+    pub(super) fn tokens(&self) -> ThemeTokens {
+        self.tokens
+    }
+
+    pub(super) fn auth_gate_mut(&mut self) -> &mut MobileAuthGate {
+        &mut self.auth_gate
+    }
+
+    /// 认证输入框按回车或系统键盘「继续」时提交密码。
+    pub(super) fn handle_auth_field_submit(
+        &mut self,
+        _index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = window;
+        if self.auth_gate.submit_fields(cx) {
+            self.auth_gate.finish(cx);
+            self.flush_pending_session(window, cx);
+        }
+    }
+
+    /// 处理一次 SSH 认证弹层的用户选择，并把答案交给对应的后台 SSH 等待者。
+    pub(super) fn handle_auth_decision(
+        &mut self,
+        decision: KeyboardInteractiveDecision,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.auth_gate.respond(decision);
+        self.auth_gate.finish(cx);
+        self.flush_pending_session(window, cx);
+    }
+
+    /// 认证提示结束后把已建立的会话压入终端页。
+    fn flush_pending_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((id, title, session)) = self.pending_session.take() {
+            self.open_session_pane(id, title, session, window, cx);
+        }
+    }
+
+    /// 按桌面端信任策略处理用户选择：未知键可持久化或仅本次，变更键按替换流程处理。
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn handle_host_key_decision(
+        &mut self,
+        decision: HostKeyDecision,
+        host: String,
+        port: u16,
+        status: HostKeyStatus,
+        on_continue: HostKeyContinue,
+        window_handle: AnyWindowHandle,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let persist = match decision {
+            HostKeyDecision::Cancel => {
+                self.host_key_gate.close(cx);
+                return;
+            }
+            HostKeyDecision::AcceptOnce => false,
+            HostKeyDecision::AcceptAndPersist => true,
+        };
+        let result = match &status {
+            HostKeyStatus::Unknown {
+                fingerprint,
+                key_type,
+            } => {
+                let Some(key) = self.host_key_gate.key() else {
+                    return;
+                };
+                if oxideterm_ssh::public_key_fingerprint(&key) != *fingerprint
+                    || oxideterm_ssh::public_key_type(&key) != *key_type
+                {
+                    return;
+                }
+                if persist {
+                    oxideterm_ssh::learn_host_key(&host, port, &key)
+                } else {
+                    oxideterm_ssh::accept_host_key_for_session(
+                        &host,
+                        port,
+                        fingerprint.clone(),
+                    );
+                    Ok(())
+                }
+            }
+            HostKeyStatus::Changed {
+                expected_fingerprint,
+                actual_fingerprint,
+                key_type,
+            } => {
+                let Some(key) = self.host_key_gate.key() else {
+                    return;
+                };
+                let replacement = oxideterm_ssh::HostKeyReplacement {
+                    host,
+                    port,
+                    key_type: key_type.clone(),
+                    previous_fingerprint: expected_fingerprint.clone(),
+                    fingerprint: actual_fingerprint.clone(),
+                };
+                replacement.apply_host_key_replacement(&key)
+            }
+            _ => {
+                return;
+            }
+        };
+        self.host_key_gate.close(cx);
+        if result.is_ok() {
+            on_continue(window_handle, cx);
         }
     }
 
@@ -874,7 +1073,7 @@ impl RootView {
     }
 
     /// 打开会话页：整页布局重置为单窗格，并订阅每个窗格的退出事件。
-    fn open_session_pane(
+    pub(super) fn open_session_pane(
         &mut self,
         connection_id: String,
         title: String,
@@ -2121,6 +2320,8 @@ impl RootView {
                     .as_ref()
                     .map(|detail| detail.view.clone()),
             )
+            .children(self.host_key_gate.element())
+            .children(self.auth_gate.element())
             .into_any_element()
     }
 
@@ -2154,6 +2355,12 @@ impl RootView {
             .filter(|drawer| drawer.read(cx).is_open())
         {
             overlays.extend([drawer.clone().into_any_element()]);
+        }
+        if let Some(host_key) = self.host_key_gate.element() {
+            overlays.extend([host_key]);
+        }
+        if let Some(auth) = self.auth_gate.element() {
+            overlays.extend([auth]);
         }
         let content = ShellFrameSlots {
             environment,
@@ -2482,7 +2689,7 @@ impl NativeContentAdapter for RootView {
     /// 表单 sheet 由 GPUI 绘制并贴底铺满，打开时隐藏原生 Tab 栏让出整屏高度；
     /// 关闭时随表单实体释放自动恢复。
     fn hides_tab_bar(&self, _route: &str) -> bool {
-        self.detail_form.is_some()
+        self.detail_form.is_some() || self.host_key_gate.is_open() || self.auth_gate.is_open()
     }
 
     fn tab_titles(&self) -> [String; 4] {

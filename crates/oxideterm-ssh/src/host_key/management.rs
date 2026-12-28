@@ -246,6 +246,11 @@ pub(super) fn rewrite_key(
 }
 
 impl HostKeyReplacement {
+    /// 用户已确认变更后的新公钥，按端点与指纹替换 known_hosts 中的旧记录。
+    pub fn apply_host_key_replacement(&self, key: &PublicKey) -> Result<(), SshTransportError> {
+        self.apply(key)
+    }
+
     pub(crate) fn apply(&self, key: &PublicKey) -> Result<(), SshTransportError> {
         if public_key_fingerprint(key) != self.fingerprint || public_key_type(key) != self.key_type
         {

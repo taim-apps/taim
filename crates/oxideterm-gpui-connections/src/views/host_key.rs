@@ -334,7 +334,9 @@ impl DialogRenderer<'_, HostKeyDecision> {
                     .p(px(8.0))
                     .text_size(px(self.tokens.metrics.form_text_font_size))
                     .text_color(rgb(self.tokens.ui.text))
-                    .font_family(SharedString::from("SF Mono"))
+                    .font_family(SharedString::from(
+                        self.tokens.metrics.markdown_code_font_family,
+                    ))
                     .child((selectable_text)(
                         &label,
                         &value,

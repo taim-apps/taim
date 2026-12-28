@@ -401,7 +401,7 @@ pub fn verify_host_key(
     Ok(KnownHostsStore::new()?.verify(host, port, server_public_key))
 }
 
-pub(crate) fn accept_host_key_for_session(host: &str, port: u16, fingerprint: String) {
+pub fn accept_host_key_for_session(host: &str, port: u16, fingerprint: String) {
     HOST_KEY_CACHE.set_verified(host, port, fingerprint);
 }
 
@@ -461,7 +461,16 @@ fn default_known_hosts_path() -> Result<PathBuf, SshTransportError> {
 struct PreflightHandler {
     host: String,
     port: u16,
-    status: Arc<Mutex<Option<HostKeyStatus>>>,
+    status: Arc<Mutex<Option<HostKeyRouteStatus>>>,
+}
+
+/// 预检结果与捕获的服务器公钥一起返回，供调用方按同一指纹写入信任存储。
+#[derive(Clone, Debug)]
+pub struct HostKeyRouteStatus {
+    pub host: String,
+    pub port: u16,
+    pub status: HostKeyStatus,
+    pub key: Option<PublicKey>,
 }
 
 impl PreflightHandler {
@@ -510,7 +519,12 @@ impl client::Handler for PreflightHandler {
                 key_type,
             },
         };
-        *self.status.lock().await = Some(status);
+        *self.status.lock().await = Some(HostKeyRouteStatus {
+            host: self.host.clone(),
+            port: self.port,
+            status,
+            key: Some(server_public_key.clone()),
+        });
         Err(SshTransportError::PreflightComplete)
     }
 }
@@ -570,6 +584,29 @@ pub async fn check_host_key_with_route(
     legacy_compatibility: bool,
     algorithms: &SshAlgorithmPreferences,
 ) -> HostKeyStatus {
+    check_host_key_route_with_key(
+        host,
+        port,
+        timeout_secs,
+        upstream_proxy,
+        proxy_command,
+        legacy_compatibility,
+        algorithms,
+    )
+    .await
+    .status
+}
+
+/// 与 [`check_host_key_with_route`] 相同，但额外带回握手捕获的服务器公钥，供用户确认后写入信任存储。
+pub async fn check_host_key_route_with_key(
+    host: &str,
+    port: u16,
+    timeout_secs: u64,
+    upstream_proxy: Option<&UpstreamProxyConfig>,
+    proxy_command: Option<&ProxyCommandConfig>,
+    legacy_compatibility: bool,
+    algorithms: &SshAlgorithmPreferences,
+) -> HostKeyRouteStatus {
     let stream: Result<BoxedSshForwardStream, SshTransportError> = match proxy_command {
         Some(_) if upstream_proxy.is_some() => Err(SshTransportError::ConnectionFailed(
             "ProxyCommand cannot be combined with an upstream proxy".to_string(),
@@ -584,8 +621,13 @@ pub async fn check_host_key_with_route(
     let stream = match stream {
         Ok(stream) => stream,
         Err(error) => {
-            return HostKeyStatus::Error {
-                message: error.to_string(),
+            return HostKeyRouteStatus {
+                host: host.to_string(),
+                port,
+                status: HostKeyStatus::Error {
+                    message: error.to_string(),
+                },
+                key: None,
             };
         }
     };
@@ -595,8 +637,13 @@ pub async fn check_host_key_with_route(
     let config = match preflight_client_config(timeout_secs, legacy_compatibility, algorithms) {
         Ok(config) => config,
         Err(error) => {
-            return HostKeyStatus::Error {
-                message: error.to_string(),
+            return HostKeyRouteStatus {
+                host: host.to_string(),
+                port,
+                status: HostKeyStatus::Error {
+                    message: error.to_string(),
+                },
+                key: None,
             };
         }
     };
@@ -607,22 +654,42 @@ pub async fn check_host_key_with_route(
     )
     .await;
 
-    if let Some(status) = status.lock().await.take() {
-        return status;
+    if let Some(result) = status.lock().await.take() {
+        return result;
     }
 
     match result {
-        Ok(Ok(_)) => HostKeyStatus::Error {
-            message: "Unexpectedly completed SSH preflight".to_string(),
+        Ok(Ok(_)) => HostKeyRouteStatus {
+            host: host.to_string(),
+            port,
+            status: HostKeyStatus::Error {
+                message: "Unexpectedly completed SSH preflight".to_string(),
+            },
+            key: None,
         },
-        Ok(Err(SshTransportError::PreflightComplete)) => HostKeyStatus::Error {
-            message: "SSH preflight completed without a captured host key".to_string(),
+        Ok(Err(SshTransportError::PreflightComplete)) => HostKeyRouteStatus {
+            host: host.to_string(),
+            port,
+            status: HostKeyStatus::Error {
+                message: "SSH preflight completed without a captured host key".to_string(),
+            },
+            key: None,
         },
-        Ok(Err(error)) => HostKeyStatus::Error {
-            message: error.to_string(),
+        Ok(Err(error)) => HostKeyRouteStatus {
+            host: host.to_string(),
+            port,
+            status: HostKeyStatus::Error {
+                message: error.to_string(),
+            },
+            key: None,
         },
-        Err(_) => HostKeyStatus::Error {
-            message: format!("Connection timeout after {timeout_secs}s"),
+        Err(_) => HostKeyRouteStatus {
+            host: host.to_string(),
+            port,
+            status: HostKeyStatus::Error {
+                message: format!("Connection timeout after {timeout_secs}s"),
+            },
+            key: None,
         },
     }
 }
@@ -653,7 +720,7 @@ pub async fn check_host_key_via_stream(
     .await;
 
     if let Some(status) = status.lock().await.take() {
-        return status;
+        return status.status;
     }
 
     match result {

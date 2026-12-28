@@ -50,9 +50,11 @@ pub use connection_trace::{
     parse_algorithm_negotiation_error, server_offers_legacy_cipher, server_only_offers_ssh_rsa,
 };
 pub use host_key::{
-    HostKeyReplacement, HostKeyStatus, KnownHostEntry, KnownHostsSnapshot, check_host_key,
-    check_host_key_with_route, check_host_key_with_upstream_proxy, list_known_hosts,
-    remove_host_key,
+    HostKeyReplacement, HostKeyRouteStatus, HostKeyStatus, HostKeyVerification, KnownHostEntry,
+    KnownHostsSnapshot, accept_host_key_for_session, check_host_key,
+    check_host_key_route_with_key, check_host_key_with_route, check_host_key_with_upstream_proxy,
+    learn_host_key, list_known_hosts, public_key_fingerprint, public_key_type, remove_host_key,
+    verify_host_key,
 };
 pub use monitor::DedicatedNodeResourceSampler;
 pub use oxideterm_connection_monitor::ConnectionPoolMonitorStats;
@@ -80,6 +82,7 @@ pub use router::{
     NodeTreePersistenceSnapshot, NodeTreeSnapshot, NodeTreeSnapshotNode, ResolvedConnection,
     RouteError, RoutedSftpSession, SessionTreeSummary, TerminalEndpoint,
 };
+pub use russh::keys::PublicKey;
 pub use session_tree_plan::{
     NativeSessionTreeConnectAction, NativeSessionTreeConnectChallenge,
     NativeSessionTreeConnectEndpoint, NativeSessionTreeConnectPlan, NativeSessionTreeConnectStep,
