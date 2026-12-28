@@ -2473,8 +2473,10 @@ impl NativeContentAdapter for RootView {
             .unwrap_or_default()
     }
 
+    /// 表单 sheet 由 GPUI 绘制并贴底铺满，打开时隐藏原生 Tab 栏让出整屏高度；
+    /// 关闭时随表单实体释放自动恢复。
     fn hides_tab_bar(&self, _route: &str) -> bool {
-        false
+        self.detail_form.is_some()
     }
 
     fn tab_titles(&self) -> [String; 4] {
