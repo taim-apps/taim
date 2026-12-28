@@ -503,7 +503,20 @@ impl ConnectionFormView {
         let form_visible = self.connection_form_state(cx).presence.phase()
             == oxideterm_gpui_ui::motion::ExitPhase::Visible;
         let viewport_margin = composer::studio_viewport_margin(window);
-        let (modal_width, studio_fixed_height) = if drill_down_mode {
+        let (modal_width, studio_fixed_height) = if oxideterm_gpui_ui::is_ios_compact_sheet() {
+            let max_w = (f32::from(window.viewport_size().width) - viewport_margin * 2.0).max(0.0);
+            (
+                composer::studio_modal_size(
+                    window,
+                    &self.tokens,
+                    shows_transport_selector,
+                    modal_max_height,
+                )
+                .0
+                .min(max_w),
+                None,
+            )
+        } else if drill_down_mode {
             let max_w = (f32::from(window.viewport_size().width) - viewport_margin * 2.0).max(0.0);
             // Drill-down renders 4 footer actions (Cancel, Save, Connect,
             // Save & Connect); 640px fits verbose European labels on one row.
@@ -714,8 +727,9 @@ impl ConnectionFormView {
                 .shadow(modal_shadows)
                 .overflow_hidden()
                 .w(px(modal_width))
-                .when_some(studio_fixed_height, |container, h| container.h(px(h)))
-                .max_h(px(modal_max_height))
+                .when_some(studio_fixed_height, |container, h| {
+                    container.h(px(h)).max_h(px(modal_max_height))
+                })
                 .flex()
                 .flex_col()
                 .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
@@ -2184,6 +2198,8 @@ impl ConnectionFormView {
                         .when_some(left_cluster, |footer, left| footer.child(left))
                         .child(right_cluster)
                 });
+        // 手机 sheet 的高度由 dismissible_modal_overlay 统一约束，表单沿用原有高度链；
+        // 表单自身的顶部栏在 sheet 下继续沿用桌面样式，不重复放关闭入口。
         oxideterm_gpui_ui::modal::dismissible_modal_overlay(
             &self.tokens,
             window,

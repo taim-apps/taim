@@ -1,9 +1,13 @@
+use crate::icons::LucideIcon;
 use gpui::{
     AnyElement, App, Div, InteractiveElement, IntoElement, MouseButton, ParentElement, Rgba,
-    Styled, Window, div, prelude::FluentBuilder, px, rgb, rgba,
+    Styled, Window, div, prelude::FluentBuilder, px, rgb, rgba, svg,
 };
 use oxideterm_theme::ThemeTokens;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 const TW_BLACK: u32 = 0x000000;
 const DIALOG_BACKDROP_ALPHA: u32 = 0x59; // Softened modal scrim (~35% black) so underlying workspace stays legible.
@@ -13,9 +17,10 @@ const TRANSPARENT_BACKDROP_ALPHA: u32 = 0x00; // Radix popover outside-hit-test 
 const GPUI_BORDER_1_WIDTH: f32 = 1.0; // GPUI border_1() occupies one logical pixel inside rounded shells.
 const GPUI_EDGE_CHILD_OVERDRAW_PX: f32 = 1.0; // Covers GPUI's rectangular overflow mask edge.
 const IOS_SHEET_RADIUS: f32 = 22.0;
-const IOS_SHEET_GRABBER_WIDTH: f32 = 40.0;
-const IOS_SHEET_GRABBER_HEIGHT: f32 = 5.0;
-const IOS_SHEET_GRABBER_SLOT_HEIGHT: f32 = 22.0;
+const IOS_SHEET_CLOSE_TARGET: f32 = 44.0;
+const IOS_SHEET_CLOSE_BUTTON: f32 = 34.0;
+const IOS_SHEET_CLOSE_ICON: f32 = 18.0;
+const IOS_SHEET_DECK_HEIGHT_RATIO: f32 = 0.68;
 static TAURI_BACKDROP_BLUR_ALLOWED: AtomicBool = AtomicBool::new(true);
 
 // Tauri/Radix portals use z-50 for dialog/select/popover surfaces; GPUI uses
@@ -410,13 +415,50 @@ pub fn dialog_footer(tokens: &ThemeTokens) -> Div {
         .bg(rgba((theme.bg_panel << 8) | 0x26))
 }
 
-/// 贴底铺满宽度的 iOS sheet 外壳：仅处理圆角、拖拽把手、安全区避让与事件隔离，
+/// 贴底铺满宽度的 iOS sheet 外壳：顶部圆角、明确的关闭按钮、安全区避让与事件隔离，
 /// 内部字段、按钮与交互完全沿用调用方原有内容。
-fn ios_sheet_container(tokens: &ThemeTokens, window: &Window) -> Div {
+fn ios_sheet_container(
+    tokens: &ThemeTokens,
+    window: &Window,
+    dismiss: Rc<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)>,
+) -> Div {
     let insets = window.insets().effective();
     let theme = tokens.ui;
+    // 顶部关闭按钮直接复用遮罩的关闭回调；内部字段树与表单动作完全不动。
+    let close = div()
+        .id("ios-sheet-close")
+        .flex_none()
+        .w(px(IOS_SHEET_CLOSE_TARGET))
+        .h(px(IOS_SHEET_CLOSE_TARGET))
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            dismiss(event, window, cx);
+            cx.stop_propagation();
+        })
+        .child(
+            div()
+                .w(px(IOS_SHEET_CLOSE_BUTTON))
+                .h(px(IOS_SHEET_CLOSE_BUTTON))
+                .rounded_full()
+                .border_1()
+                .border_color(rgba((theme.border << 8) | 0x80))
+                .bg(rgb(theme.bg_elevated))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path(LucideIcon::X.path())
+                        .size(px(IOS_SHEET_CLOSE_ICON))
+                        .text_color(rgb(theme.text)),
+                ),
+        );
+    // 底部安全区留在 sheet 自身背景内，避免 Home Indicator 区域露出遮罩形成断层。
     let content = div()
         .w_full()
+        .h_full()
         .flex()
         .flex_col()
         .rounded_t(px(IOS_SHEET_RADIUS))
@@ -424,28 +466,13 @@ fn ios_sheet_container(tokens: &ThemeTokens, window: &Window) -> Div {
         .border_1()
         .border_color(rgba((theme.border << 8) | 0x80))
         .bg(rgb(theme.bg_panel))
-        .child(
-            div()
-                .flex_none()
-                .h(px(IOS_SHEET_GRABBER_SLOT_HEIGHT))
-                .w_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .w(px(IOS_SHEET_GRABBER_WIDTH))
-                        .h(px(IOS_SHEET_GRABBER_HEIGHT))
-                        .rounded_full()
-                        .bg(rgba((theme.text_muted << 8) | 0x80)),
-                ),
-        );
+        .pb(px(f32::from(insets.bottom)))
+        .child(div().flex_none().px(px(12.0)).child(close));
     overlay_content_boundary(
         crate::surface::theme_overlay_surface_shadow(content, tokens)
             .max_h(px(
                 f32::from(window.viewport_size().height) - f32::from(insets.top),
-            ))
-            .pb(px(f32::from(insets.bottom))),
+            )),
     )
 }
 
@@ -462,8 +489,19 @@ pub fn dismissible_modal_overlay(
     let id = id.into();
     let scrim_id = (id.clone(), "scrim");
     let card_id = (id, "content");
-    let backdrop = staged_overlay_root()
-        .on_mouse_down(MouseButton::Left, on_background_mouse_down)
+    let dismiss: Rc<dyn Fn(&gpui::MouseDownEvent, &mut Window, &mut App)> =
+        Rc::new(on_background_mouse_down);
+    // sheet 贴底对齐；桌面弹窗仍需遮罩的 items_center 居中。
+    let backdrop = if crate::is_ios_compact_sheet() {
+        staged_overlay_root().items_end()
+    } else {
+        staged_overlay_root()
+    };
+    let backdrop = backdrop
+        .on_mouse_down(MouseButton::Left, {
+            let dismiss = dismiss.clone();
+            move |event, window, cx| dismiss(event, window, cx)
+        })
         .child(staged_overlay_scrim(
             tokens,
             scrim_id,
@@ -487,10 +525,33 @@ pub fn dismissible_modal_overlay(
             )
         });
     let card = if crate::is_ios_compact_sheet() {
+        // sheet 自身即顶层连续表面，抹平调用方桌面卡片的阴影、边框与圆角；
+        // 只改最外层容器，内部子卡片与字段样式不受影响。
+        let flat_content = content
+            .shadow_none()
+            .border_0()
+            .rounded_none()
+            .w_full()
+            .flex_1()
+            .min_h(px(0.0))
+            .bg(rgb(tokens.ui.bg_panel));
+        // 固定 deck 高度并贴底对齐：内容区填满 deck，避免自然高度偏小在底部留空，
+        // 或内容过高时把整张 sheet 顶出屏幕。
+        let deck = div()
+            .absolute()
+            .bottom_0()
+            .left_0()
+            .right_0()
+            .h(px(
+                f32::from(window.viewport_size().height) * IOS_SHEET_DECK_HEIGHT_RATIO,
+            ))
+            .flex()
+            .flex_col()
+            .child(ios_sheet_container(tokens, window, dismiss).child(flat_content));
         crate::motion::sheet_slide_fade_y(
             tokens,
             card_id,
-            ios_sheet_container(tokens, window).child(content),
+            deck,
             crate::motion::MotionDuration::Overlay,
             visible,
         )
