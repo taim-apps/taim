@@ -734,6 +734,14 @@ fn input_history_action(keystroke: &Keystroke, target: Option<WorkspaceImeTarget
 }
 
 impl InputHandler for WorkspaceInputHandler {
+    fn text_length_utf16(&mut self, _window: &mut Window, cx: &mut App) -> Option<usize> {
+        // UIKit 需要文档长度来判定第一响应者资格并校验原生编辑范围；
+        // 与 selected_text_range 共用包含 composition 的虚拟文本口径。
+        let target = self.active_ime_target(cx)?;
+        self.view.read(cx).ime_text_with_marked_text_for_target(target, cx)
+            .map(|text| text.encode_utf16().count())
+    }
+
     fn selected_text_range(
         &mut self,
         _ignore_disabled_input: bool,

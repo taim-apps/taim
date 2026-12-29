@@ -91,6 +91,17 @@ pub(crate) struct TerminalInputHandler {
 }
 
 impl InputHandler for TerminalInputHandler {
+    fn text_length_utf16(&mut self, _window: &mut Window, cx: &mut App) -> Option<usize> {
+        // 终端不把屏幕文本镜像给 UIKit，文档范围只需覆盖当前 composition；
+        // 空 composition 也必须返回 0..0，否则第一响应者资格判定会失败。
+        Some(
+            self.view
+                .read(cx)
+                .marked_text_range()
+                .map_or(0, |range| range.end),
+        )
+    }
+
     fn selected_text_range(
         &mut self,
         ignore_disabled_input: bool,
