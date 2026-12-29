@@ -24,5 +24,7 @@ mod session;
 mod sftp;
 
 fn main() {
+    // 可行性验证：确认桌面业务宿主可作为库编入 iOS 目标。
+    let _ = oxideterm_gpui_app::WorkspaceApp::new_for_mobile;
     app::run();
 }

@@ -13129,6 +13129,7 @@ dependencies = [
  "oxideterm-audit",
  "oxideterm-connections",
  "oxideterm-gpui-ai",
+ "oxideterm-gpui-app",
  "oxideterm-gpui-audit",
  "oxideterm-gpui-connections",
  "oxideterm-gpui-editor",

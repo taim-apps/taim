@@ -50,6 +50,10 @@ app-store-distribution = [
 name = "taim-native"
 path = "src/main.rs"
 
+[lib]
+name = "oxideterm_gpui_app"
+path = "src/lib.rs"
+
 [dependencies]
 app-store-distribution = { path = "../app-store-distribution" }
 oxideterm-background-media = { path = "../oxideterm-background-media" }

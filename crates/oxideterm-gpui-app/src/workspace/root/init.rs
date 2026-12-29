@@ -4,6 +4,11 @@ use oxideterm_terminal::TerminalSessionKind;
 impl WorkspaceApp {
     const WORKSPACE_ASYNC_RUNTIME_WORKER_THREADS: usize = 2;
 
+    // 移动外壳只复用状态宿主，不接入桌面单实例与桌面在场通道。
+    pub fn new_for_mobile(window: &mut Window, cx: &mut Context<Self>) -> Result<Self> {
+        Self::new(window, cx, None, None)
+    }
+
     pub(crate) fn new(
         window: &mut Window,
         cx: &mut Context<Self>,

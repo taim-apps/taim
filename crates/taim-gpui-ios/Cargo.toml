@@ -29,6 +29,7 @@ gpui-pre-ios = { path = "../gpui-pre/gpui_ios" }
 
 [dependencies]
 gpui.workspace = true
+oxideterm-gpui-app = { path = "../oxideterm-gpui-app" }
 gpui_platform = { workspace = true, features = ["font-kit"] }
 oxideterm-gpui-connections = { path = "../oxideterm-gpui-connections", default-features = false }
 oxideterm-gpui-ai = { path = "../oxideterm-gpui-ai" }
