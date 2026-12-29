@@ -6,7 +6,7 @@
 use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 use gpui::{
-    AnyElement, AnyWindowHandle, App, AppContext, ClickEvent, Context, Entity, InteractiveElement, FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
+    AnyElement, App, AppContext, ClickEvent, Context, Entity, InteractiveElement, FocusHandle, IntoElement, KeyDownEvent, ParentElement, PathPromptOptions,
     Render, SharedString, Styled, Subscription, Window, WindowAppearance, div, prelude::*, px, rgb,
     svg,
 };
@@ -14,10 +14,11 @@ use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_ai::conversation::context::build_single_terminal_context;
 use oxideterm_gpui_connections::{
     NewConnectionField, NewConnectionForm, PortableCatalogData, PortableCatalogEvent,
-    PortableCatalogView,
-    SshConnectionIntent, configuration,
+    PortableCatalogView, SavedConnectionPromptAction, configuration,
     entity::ConnectionFlowEntity,
     form_state::{NewConnectionSubmitAction, NewConnectionTransport},
+    prompts::NativeSshPromptSender,
+    saved_auth::SavedAuthSaveTarget,
     session_manager::{
         SessionManagerOpenTarget, SessionManagerSelectionTarget, saved_session_manager_items,
     },
@@ -46,14 +47,17 @@ use oxideterm_gpui_shell::{
 };
 use oxideterm_gpui_ui::{icons::LucideIcon, scroll::ScrollableElement};
 use oxideterm_i18n::I18n;
-use oxideterm_ssh::{ConnectionPoolConfig, HostKeyRouteStatus, HostKeyStatus, SshConnectionRegistry};
+use oxideterm_settings::PersistedSettings;
+use oxideterm_ssh::{ConnectionPoolConfig, NodeRouter, SshConnectionRegistry};
 use oxideterm_theme::ThemeTokens;
 use oxideterm_workspace::{PaneId, SplitDirection, Tab, TabKind, TabTitleSource};
 
 use crate::{
     auth_gate::MobileAuthGate,
+    connection_flow::{FlowHost, native_prompt_handler, shared_saved_node_id},
+    connection_progress::MobileConnectionProgress,
     fonts,
-    host_key_gate::{HostKeyContinue, MobileHostKeyGate},
+    host_key_gate::{self, MobileHostKeyGate},
     layout::LayoutMode,
     navigation::{
         MIN_TOUCH_TARGET, MobileRoute, MobileShellState, MobileTab, NativeBridgeEvent,
@@ -140,17 +144,26 @@ pub struct RootView {
     i18n: I18n,
     /// 当前配色对应的系统外观；外观切换不会经过设置页事件，渲染时据此比对。
     dark: bool,
+    /// 连接流程的运行时设置，均由共享连接流程消费。
+    flow_settings: PersistedSettings,
+    next_terminal_seq: u64,
     focus: FocusHandle,
     /// 连接列表页面：从默认位置的连接存储读取真实数据，不另建存取路径。
     catalog: Entity<PortableCatalogView>,
     /// 当前打开的连接表单 sheet：由列表新建或编辑事件构造，取消与提交后释放，不跨页面复用敏感草稿。
     detail_form: Option<DetailForm>,
-    /// SSH 表单提交共用提交实体，只承载一次提交的状态机，不持有长期草稿。
+    /// 补齐保存连接凭据时确认要写入钥匙串的节点授权；与桌面 `pending_auth_save_target` 同职责。
+    pending_auth_save_target: Option<SavedAuthSaveTarget>,
+    /// SSH 表单提交与已保存连接打开共用同一连接流程实体；预检、挑战、凭据与结果全部由其持有。
     submit_flow: Entity<ConnectionFlowEntity>,
-    /// 底部 CONNECT 列表点击后的主机密钥预检弹层；与桌面端共用信任存储与确认界面。
+    /// 节点路由与注册表共同持有连接的物理生命周期，取代移动端自造的消费者身份。
+    node_router: NodeRouter,
+    /// 底部 CONNECT 列表点击后的主机密钥预检弹层；只呈现共享 `HostKeyDialogSnapshot`。
     host_key_gate: MobileHostKeyGate,
-    /// SSH 密码与键盘交互认证提示；与桌面端共用同一提示处理器与弹层。
+    /// SSH 密码与键盘交互认证提示；只呈现共享 `KeyboardInteractiveChallenge`。
     auth_gate: MobileAuthGate,
+    /// 共享连接进度阶段的轻量浮层，文案沿用 `connections.trace.stage.*`。
+    progress: MobileConnectionProgress,
     /// 会话已建好但仍在等待认证提示；认证结束后再压入终端页，避免原生导航遮住弹层。
     pending_session: Option<(String, String, MobileSession)>,
     /// SSH 会话持有的已保存连接；连接页面与会话构造共用这一份。
@@ -244,8 +257,38 @@ impl RootView {
             )
         });
         let submit_flow = cx.new(|cx| ConnectionFlowEntity::new(cx));
+        let node_router = NodeRouter::new(ssh_registry.clone());
         let host_key_gate = MobileHostKeyGate::new();
-        let auth_gate = MobileAuthGate::new(tokens, i18n.clone(), window, cx);
+        let auth_gate = MobileAuthGate::new(submit_flow.clone(), tokens, window, cx);
+        let progress = MobileConnectionProgress::new(tokens, i18n.clone());
+        // 共享流程结果只在根视图事件循环里消费；事件回调携带 `Window` 与 `Context<Self>`，
+        // 避免凭据结果滞留在 worker 队列中或把窗口对象传给后台任务。
+        cx.subscribe_in(&submit_flow, window, |root, flow, event, window, cx| {
+            if matches!(event, oxideterm_gpui_connections::entity::ConnectionFlowEvent::WorkerResultsReady) {
+                root.flush_worker_results(flow.clone(), window, cx);
+            }
+        })
+        .detach();
+        // 进度阶段由共享上报器投递到标准通道；主线程投递泵按现有唤醒模型消费并更新浮层。
+        {
+            let wake = progress.wake();
+            let release_wake = wake.clone();
+            cx.on_release(move |_, _| release_wake.stop()).detach();
+            cx.spawn(async move |entity, cx| loop {
+                wake.wait().await;
+                let should_drain = wake.take();
+                let stopped = wake.is_stopped();
+                if should_drain {
+                    entity
+                        .update(cx, |root, cx| root.progress.drain(cx))
+                        .ok();
+                }
+                if stopped {
+                    break;
+                }
+            })
+            .detach();
+        }
         let forward_rules = cx.new(|_| std::collections::HashMap::new());
         // 设置被修改时同步主题与语言，并刷新连接页的环境，避免两页显示不同主题。
         cx.subscribe(&settings, |root, _, _: &PortableSettingsChanged, cx| {
@@ -295,7 +338,6 @@ impl RootView {
                 );
             });
         }
-        // 连接行的 Connect 事件先做与桌面端相同的主机密钥预检，再打开真实 SSH 会话。
         cx.subscribe_in(&catalog, window, |root, _, event, window, cx| {
             if let PortableCatalogEvent::Connect { target, open_sftp } = event {
                 if *open_sftp {
@@ -304,71 +346,7 @@ impl RootView {
                 let SessionManagerOpenTarget::Connection(id) = target else {
                     return;
                 };
-                let Some(connection) = root.connection_store.get(id).cloned() else {
-                    return;
-                };
-                let settings = root.settings.read(cx).settings(cx).clone();
-                let Some(config) =
-                    oxideterm_session_adapter::ssh_config_from_saved_connection(
-                        &root.connection_store,
-                        &settings,
-                        &connection,
-                    )
-                else {
-                    return;
-                };
-                let title = connection.name.clone();
-                let store = root.connection_store.clone();
-                let registry = root.ssh_registry.clone();
-                let runtime = root.runtime.clone();
-                let tokens = root.tokens;
-                let id = id.clone();
-                let root_owner = cx.weak_entity();
-                let on_continue: HostKeyContinue = Rc::new(move |window_handle, cx| {
-                    // 弹层决策仍在窗口更新栈内，延后一个 effect 再创建会话并更新根视图。
-                    let settings = settings.clone();
-                    let id = id.clone();
-                    let title = title.clone();
-                    let store = store.clone();
-                    let registry = registry.clone();
-                    let runtime = runtime.clone();
-                    let root_owner = root_owner.clone();
-                    cx.defer(move |cx| {
-                        match window_handle.update(cx, |_, window, cx| {
-                            let _ = root_owner.update(cx, |root, cx| {
-                                let prompt_handler = root.auth_gate.handler();
-                                let Some(session) = MobileSession::try_open(
-                                    &id,
-                                    &store,
-                                    &settings,
-                                    &registry,
-                                    runtime,
-                                    prompt_handler,
-                                    tokens,
-                                    window,
-                                    cx,
-                                ) else {
-                                    return;
-                                };
-                                // 会话先在连接页建立，认证提示完成后再压入终端页；
-                                // 否则原生导航转场会把 GPUI 画布挪走，遮住认证弹层。
-                                root.pending_session = Some((id.to_string(), title.clone(), session));
-                            });
-                        }) {
-                            Ok(()) => {}
-                            Err(_) => {}
-                        }
-                    });
-                });
-                root.host_key_gate.open(
-                    config,
-                    root.runtime.clone(),
-                    root.tokens,
-                    root.i18n.clone(),
-                    on_continue,
-                    window,
-                    cx,
-                );
+                root.open_saved_connection(id, window, cx);
             }
         })
         .detach();
@@ -515,12 +493,17 @@ impl RootView {
             tokens,
             i18n,
             dark,
+            flow_settings: settings.read(cx).settings(cx).clone(),
+            next_terminal_seq: 0,
             focus,
             catalog,
             detail_form: None,
+            pending_auth_save_target: None,
             submit_flow,
+            node_router,
             host_key_gate,
             auth_gate,
+            progress,
             pending_session: None,
             connection_store,
             ssh_registry,
@@ -578,6 +561,7 @@ impl RootView {
             drawer.update(cx, |drawer, cx| drawer.set_environment(tokens, i18n.clone(), cx));
         }
         self.auth_gate.set_tokens(tokens);
+        self.progress.set_tokens(tokens, i18n);
     }
 
     /// 构造连接表单并以标准 sheet 呈现；id 为空表示新建，编辑时由存储恢复真实草稿与身份。
@@ -718,10 +702,13 @@ impl RootView {
         let Some(form) = view.update(cx, |view, cx| view.take_form(cx)) else {
             return;
         };
+        let (editing_id, prompt_action) = view.read(cx).saved_form_identity(cx);
         let settings = self.settings.read(cx).settings(cx).clone();
         let i18n = self.i18n.clone();
         let result = self.submit_flow.update(cx, |flow, cx| {
             flow.replace_form(form, cx);
+            flow.form.editing_saved_connection_id = editing_id;
+            flow.form.saved_connection_prompt_action = prompt_action;
             flow.submit_form(
                 action,
                 &mut self.connection_store,
@@ -750,191 +737,194 @@ impl RootView {
             }
             return;
         };
-        let (title, saved_id) = match &result.effect {
-            Some(ConnectionSubmissionEffect::Preflight((_, title, intent))) => {
-                let id = match intent {
-                    SshConnectionIntent::ConnectSaved { id, .. } => Some(id.clone()),
-                    SshConnectionIntent::DrillDown {
-                        saved_connection_id: Some(id),
-                        ..
-                    } => Some(id.clone()),
-                    _ => None,
-                };
-                (Some(title.clone()), id)
+        let (config, title, intent) = match &result.effect {
+            Some(ConnectionSubmissionEffect::Preflight(open)) => open.clone(),
+            Some(ConnectionSubmissionEffect::SavedAuthentication(launch))
+                if launch.action == SavedConnectionPromptAction::Connect =>
+            {
+                let auth_save_target = launch.auth_to_save.clone();
+                self.pending_auth_save_target = auth_save_target.clone();
+                let (config, title, intent) = (
+                    launch.config.clone(),
+                    launch.title.clone(),
+                    oxideterm_gpui_connections::SshConnectionIntent::ConnectSaved {
+                        id: launch.id.clone(),
+                        auth_save_target,
+                        open_sftp_on_connect: launch.open_sftp,
+                    },
+                );
+                self.submit_flow.update(cx, |flow, cx| {
+                    flow.form.clear();
+                    cx.notify();
+                });
+                self.refresh_catalog(cx);
+                self.close_detail(cx);
+                self.start_connection_preflight_plan(config, title, intent, window, cx);
+                cx.notify();
+                return;
             }
-            Some(ConnectionSubmissionEffect::SavedEdit { id, .. }) => (None, Some(id.clone())),
-            _ => (None, None),
+            Some(ConnectionSubmissionEffect::SavedEdit { id, .. }) => {
+                self.refresh_catalog(cx);
+                self.close_detail(cx);
+                let _ = id;
+                cx.notify();
+                return;
+            }
+            _ => {
+                if result.persisted {
+                    self.refresh_catalog(cx);
+                }
+                if matches!(
+                    result.effect,
+                    Some(ConnectionSubmissionEffect::CloseForm)
+                        | Some(ConnectionSubmissionEffect::Duplicate { .. })
+                ) {
+                    self.refresh_catalog(cx);
+                    self.close_detail(cx);
+                } else {
+                    let error = match &result.effect {
+                        Some(ConnectionSubmissionEffect::ReportSaveError(error)) => Some(error.clone()),
+                        _ => None,
+                    };
+                    view.update(cx, |view, cx| view.set_feedback(error, cx));
+                }
+                return;
+            }
         };
-        let persisted = result.persisted || saved_id.is_some();
-        if persisted {
-            self.refresh_catalog(cx);
-        }
-        if let (Some(title), Some(id)) = (title, saved_id) {
-            self.close_detail(cx);
-            let prompt_handler = self.auth_gate.handler();
-            if let Some(session) = MobileSession::try_open(
-                &id,
-                &self.connection_store,
-                &settings,
-                &self.ssh_registry,
-                self.runtime.clone(),
-                prompt_handler,
-                self.tokens,
-                window,
-                cx,
-            ) {
-                self.open_session_pane(id, title, session, window, cx);
-            }
-            cx.notify();
-            return;
-        }
-        if matches!(
-            result.effect,
-            Some(ConnectionSubmissionEffect::CloseForm)
-                | Some(ConnectionSubmissionEffect::Duplicate { .. })
-        ) {
-            self.refresh_catalog(cx);
-            self.close_detail(cx);
-        } else {
-            let error = match &result.effect {
-                Some(ConnectionSubmissionEffect::ReportSaveError(error)) => Some(error.clone()),
-                _ => None,
-            };
-            view.update(cx, |view, cx| view.set_feedback(error, cx));
-        }
+        self.refresh_catalog(cx);
+        self.close_detail(cx);
+        self.start_connection_preflight_plan(config, title, intent, window, cx);
+        cx.notify();
     }
 
-    /// 主机密钥预检结束：Verified 直接放行，未知或变更则显示确认弹层，错误则不打开终端。
-    pub(super) fn finish_host_key_preflight(
+    /// 消费共享 `ConnectionFlowEntity` 的 worker 结果并驱动预检弹层、认证提示与会话装配。
+    fn flush_worker_results(
         &mut self,
-        result: HostKeyRouteStatus,
-        tokens: ThemeTokens,
-        i18n: I18n,
-        on_continue: HostKeyContinue,
-        window_handle: AnyWindowHandle,
-        _window: &mut Window,
+        flow: Entity<ConnectionFlowEntity>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if result.status == HostKeyStatus::Verified {
-            self.host_key_gate.close(cx);
-            on_continue(window_handle, cx);
+        let results = flow.update(cx, |flow, _cx| flow.take_worker_results());
+        if results.is_empty() {
             return;
         }
-        self.host_key_gate
-            .show_dialog(result, tokens, i18n, on_continue, window_handle, _window, cx);
+        self.dispatch_worker_results(results, window, cx);
+        // 结果队列已清空，但新的主机密钥或认证挑战可能刚入队，优先呈现挑战。
+        self.show_pending_challenges(window, cx);
+        cx.notify();
     }
 
-    pub(super) fn tokens(&self) -> ThemeTokens {
-        self.tokens
+    /// 按共享挑战快照显示或关闭主机密钥弹层，并管理认证弹层的生命周期。
+    fn show_pending_challenges(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let snapshot = crate::host_key_gate::snapshot(&self.submit_flow, cx);
+        if let Some(snapshot) = snapshot {
+            if self.host_key_gate.is_snapshot_open(&snapshot) {
+                self.host_key_gate.show(
+                    snapshot,
+                    self.tokens,
+                    self.i18n.clone(),
+                    window,
+                    cx,
+                );
+            }
+        } else if self.host_key_gate.is_open() {
+            self.host_key_gate.close(cx);
+        }
+        if let Some(challenge) = self.submit_flow.read(cx).keyboard_interactive_challenge() {
+            if !self.auth_gate.is_open() {
+                let (title, instructions, prompts) =
+                    crate::auth_gate::challenge_presentation(&challenge.request, &self.i18n);
+                let remember_eligible = challenge
+                    .response_tx
+                    .as_ref()
+                    .is_some_and(NativeSshPromptSender::can_remember);
+                self.auth_gate.open(
+                    title,
+                    instructions,
+                    prompts,
+                    remember_eligible,
+                    challenge.remember_password,
+                    self.tokens,
+                    self.i18n.clone(),
+                    window,
+                    cx,
+                );
+            }
+        } else if self.auth_gate.is_open() {
+            self.auth_gate.finish(cx);
+        }
     }
 
-    pub(super) fn auth_gate_mut(&mut self) -> &mut MobileAuthGate {
-        &mut self.auth_gate
+    /// 主机密钥弹层决策：只把用户选择映射为共享 `accept_host_key` 的持久化布尔值。
+    pub(super) fn handle_host_key_decision(
+        &mut self,
+        decision: HostKeyDecision,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(persist) = host_key_gate::decision_persist(decision) else {
+            self.host_key_gate.close(cx);
+            self.cancel_host_key(cx);
+            self.show_pending_challenges(window, cx);
+            return;
+        };
+        self.host_key_gate.close(cx);
+        self.accept_host_key(persist, window, cx);
+        self.show_pending_challenges(window, cx);
     }
 
     /// 认证输入框按回车或系统键盘「继续」时提交密码。
     pub(super) fn handle_auth_field_submit(
         &mut self,
         _index: usize,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let _ = window;
-        if self.auth_gate.submit_fields(cx) {
-            self.auth_gate.finish(cx);
-            self.flush_pending_session(window, cx);
-        }
+        let save_password = self
+            .submit_flow
+            .read(cx)
+            .keyboard_interactive_challenge()
+            .is_some_and(|challenge| {
+                challenge.remember_password
+                    && challenge
+                        .response_tx
+                        .as_ref()
+                        .is_some_and(NativeSshPromptSender::can_remember)
+            });
+        self.auth_gate.submit_fields(save_password, cx);
     }
 
-    /// 处理一次 SSH 认证弹层的用户选择，并把答案交给对应的后台 SSH 等待者。
+    /// 处理一次 SSH 认证弹层的用户选择，并把答案交给共享挑战状态机。
     pub(super) fn handle_auth_decision(
         &mut self,
         decision: KeyboardInteractiveDecision,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.auth_gate.respond(decision);
-        self.auth_gate.finish(cx);
-        self.flush_pending_session(window, cx);
-    }
-
-    /// 认证提示结束后把已建立的会话压入终端页。
-    fn flush_pending_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((id, title, session)) = self.pending_session.take() {
-            self.open_session_pane(id, title, session, window, cx);
-        }
-    }
-
-    /// 按桌面端信任策略处理用户选择：未知键可持久化或仅本次，变更键按替换流程处理。
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn handle_host_key_decision(
-        &mut self,
-        decision: HostKeyDecision,
-        host: String,
-        port: u16,
-        status: HostKeyStatus,
-        on_continue: HostKeyContinue,
-        window_handle: AnyWindowHandle,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let persist = match decision {
-            HostKeyDecision::Cancel => {
-                self.host_key_gate.close(cx);
-                return;
-            }
-            HostKeyDecision::AcceptOnce => false,
-            HostKeyDecision::AcceptAndPersist => true,
-        };
-        let result = match &status {
-            HostKeyStatus::Unknown {
-                fingerprint,
-                key_type,
-            } => {
-                let Some(key) = self.host_key_gate.key() else {
-                    return;
-                };
-                if oxideterm_ssh::public_key_fingerprint(&key) != *fingerprint
-                    || oxideterm_ssh::public_key_type(&key) != *key_type
-                {
-                    return;
+        match decision {
+            KeyboardInteractiveDecision::Cancel => self.auth_gate.respond_cancel(cx),
+            KeyboardInteractiveDecision::Submit(answers, save_password) => {
+                for (index, answer) in answers.iter().enumerate() {
+                    let text = answer.to_string();
+                    self.submit_flow.update(cx, |flow, cx| {
+                        flow.replace_keyboard_interactive_response(index, None, &text, cx);
+                    });
                 }
-                if persist {
-                    oxideterm_ssh::learn_host_key(&host, port, &key)
-                } else {
-                    oxideterm_ssh::accept_host_key_for_session(
-                        &host,
-                        port,
-                        fingerprint.clone(),
-                    );
-                    Ok(())
+                let mut gate = std::mem::replace(
+                    &mut self.auth_gate,
+                    MobileAuthGate::new(
+                        self.submit_flow.clone(),
+                        self.tokens,
+                        window,
+                        cx,
+                    ),
+                );
+                if gate.submit_fields(save_password, cx) {
+                    self.auth_gate = gate;
                 }
             }
-            HostKeyStatus::Changed {
-                expected_fingerprint,
-                actual_fingerprint,
-                key_type,
-            } => {
-                let Some(key) = self.host_key_gate.key() else {
-                    return;
-                };
-                let replacement = oxideterm_ssh::HostKeyReplacement {
-                    host,
-                    port,
-                    key_type: key_type.clone(),
-                    previous_fingerprint: expected_fingerprint.clone(),
-                    fingerprint: actual_fingerprint.clone(),
-                };
-                replacement.apply_host_key_replacement(&key)
-            }
-            _ => {
-                return;
-            }
-        };
-        self.host_key_gate.close(cx);
-        if result.is_ok() {
-            on_continue(window_handle, cx);
         }
+        self.show_pending_challenges(window, cx);
     }
 
     /// 保存成功后由同一份存储重建目录快照，避免详情页与列表页显示不同数据。
@@ -1129,10 +1119,13 @@ impl RootView {
         let Some(handle) = handle else {
             return;
         };
-        // 先取出闭包要用的字段，避免在 `read_with` 内再次借用 `self`。
+        // 先分配新窗格与终端会话身份，再按同一身份登记租约，避免重复的消费者计数。
+        let pane_id = self.pane_layout.alloc_pane_id();
+        let session_id = self.pane_layout.alloc_session_id();
         let Some(session) = MobileSession::try_split(
             handle,
             &connection_id,
+            session_id.0.to_string(),
             &self.connection_store,
             &self.ssh_registry,
             self.runtime.clone(),
@@ -1142,8 +1135,6 @@ impl RootView {
         ) else {
             return;
         };
-        let pane_id = self.pane_layout.alloc_pane_id();
-        let session_id = self.pane_layout.alloc_session_id();
         // 先让树接受新叶子再登记会话：树拒绝（已达上限）时直接丢弃新会话，
         // 终端实体随之释放，不会留下没有消费者的窗格。
         if self
@@ -2320,6 +2311,7 @@ impl RootView {
                     .as_ref()
                     .map(|detail| detail.view.clone()),
             )
+            .children(self.progress.element())
             .children(self.host_key_gate.element())
             .children(self.auth_gate.element())
             .into_any_element()
@@ -2348,6 +2340,9 @@ impl RootView {
         overlays.at(1);
         if self.palette.read(cx).is_open(cx) {
             overlays.extend([self.palette.clone().into_any_element()]);
+        }
+        if let Some(progress) = self.progress.element() {
+            overlays.extend([progress]);
         }
         if let Some(drawer) = self
             .ai_drawer
@@ -2722,6 +2717,182 @@ impl RootView {
         let routes: [&[String]; 4] = [refs[0], refs[1], refs[2], refs[3]];
         self.native_navigation
             .sync(routes, self.shell.navigation().active_tab().index(), self);
+    }
+}
+
+impl RootView {
+    /// 共享 `ConnectionProgressReporter` 上报阶段后更新浮层。
+    pub(super) fn push_connection_progress(
+        &mut self,
+        stage: oxideterm_ssh::ConnectionTraceStage,
+        cx: &mut Context<Self>,
+    ) {
+        self.progress.update_stage(stage, cx);
+    }
+
+    /// 共享流程的失败与提示消息直接写入 progress 浮层文案，不另建一套提示状态。
+    pub(super) fn show_status_message(&mut self, message: String, cx: &mut Context<Self>) {
+        self.progress.show_message(message, cx);
+    }
+
+    /// 从已验证的已保存连接构造共享会话配置并压入终端页。
+    fn open_verified_session(
+        &mut self,
+        id: String,
+        title: String,
+        config: oxideterm_ssh::SshConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let reporter = self.progress.reporter();
+        let session_id = format!("saved:{}:{}", id, self.next_session_id());
+        let Some(session_config) =
+            self.ssh_terminal_session_config(&id, config, session_id, reporter, cx)
+        else {
+            let message = self.i18n.t("sessionManager.toast.connection_not_found");
+            self.show_status_message(message, cx);
+            return;
+        };
+        let Some(session) =
+            MobileSession::try_open(title.clone(), session_config, self.tokens, window, cx)
+        else {
+            return;
+        };
+        self.open_session_pane(id, title, session, window, cx);
+    }
+
+    fn next_session_id(&mut self) -> u64 {
+        self.next_terminal_seq = self.next_terminal_seq.wrapping_add(1);
+        self.next_terminal_seq
+    }
+
+    /// 共享 `open_saved_form` 补齐凭据后用同一表单视图呈现补齐页。
+    fn present_saved_auth_form(
+        &mut self,
+        editing_id: Option<String>,
+        draft: Option<(String, oxideterm_gpui_connections::NewConnectionForm)>,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((draft_id, form)) = draft else {
+            return;
+        };
+        let id = editing_id.unwrap_or(draft_id);
+        let settings = self.settings.read(cx).settings(cx).clone();
+        let mut env = PortableConnectionFormEnvironment::new(ConnectionsEnvironment {
+            tokens: self.tokens,
+            i18n: self.i18n.clone(),
+        });
+        env.form = ConnectionFormEnvironment::from_store(&self.connection_store, &settings);
+        let (groups, _) = oxideterm_gpui_connections::session_manager::session_group_tree(
+            &self.connection_store,
+            &[],
+        );
+        env.form.groups = groups;
+        let view = cx.new(|cx| {
+            PortableConnectionFormView::prompt_saved_ssh(
+                id,
+                form,
+                SavedConnectionPromptAction::Connect,
+                env,
+                cx,
+            )
+        });
+        view.update(cx, |view, cx| view.set_feedback(Some(prompt), cx));
+        let events = cx.subscribe_in(&view, window, |root, view, event, window, cx| {
+            root.handle_detail_event(view.clone(), event, window, cx);
+        });
+        self.detail_form = Some(DetailForm { view, _events: events });
+        cx.notify();
+    }
+}
+
+impl FlowHost for RootView {
+    fn flow(&self, _cx: &App) -> &Entity<ConnectionFlowEntity> {
+        &self.submit_flow
+    }
+
+    fn connection_store(&self) -> &ConnectionStore {
+        &self.connection_store
+    }
+
+    fn settings(&self) -> &PersistedSettings {
+        &self.flow_settings
+    }
+
+    fn i18n(&self) -> &I18n {
+        &self.i18n
+    }
+
+    fn ssh_registry(&self) -> &SshConnectionRegistry {
+        &self.ssh_registry
+    }
+
+    fn task_runtime(&self) -> Arc<tokio::runtime::Runtime> {
+        self.runtime.clone()
+    }
+
+    fn prompt_handler(&self, cx: &App) -> Arc<dyn oxideterm_ssh::SshPromptHandler> {
+        let mut handler = native_prompt_handler(self.flow(cx).read(cx).ssh_worker_sender());
+        if let Some(connection_id) = self.pending_auth_save_connection_id() {
+            handler = handler
+                .for_node(shared_saved_node_id(connection_id))
+                .for_connection(connection_id.to_string());
+        }
+        Arc::new(handler)
+    }
+
+    fn open_verified_saved_connection(
+        &mut self,
+        id: String,
+        config: oxideterm_ssh::SshConfig,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_verified_session(id, title, config, window, cx);
+    }
+
+    fn report_flow_message(&mut self, message: String, cx: &mut Context<Self>) {
+        self.show_status_message(message, cx);
+    }
+
+    fn node_router(&self) -> &NodeRouter {
+        &self.node_router
+    }
+
+    fn take_pending_auth_save_target(&mut self) -> Option<SavedAuthSaveTarget> {
+        self.pending_auth_save_target.take()
+    }
+
+    fn pending_auth_save_connection_id(&self) -> Option<&str> {
+        self.pending_auth_save_target
+            .as_ref()
+            .map(|target| target.connection_id())
+    }
+
+    fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
+    fn connection_store_mut(&mut self) -> &mut ConnectionStore {
+        &mut self.connection_store
+    }
+
+    fn present_saved_auth_form(
+        &mut self,
+        editing_id: Option<String>,
+        draft: Option<(String, oxideterm_gpui_connections::NewConnectionForm)>,
+        prompt: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.present_saved_auth_form(editing_id, draft, prompt, window, cx);
+    }
+
+    fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        self.refresh_catalog(cx);
     }
 }
 

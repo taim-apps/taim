@@ -1,192 +1,67 @@
-//! 移动端 SSH 认证提示：与桌面端共用原生提示处理器和交互弹层。
-
-use std::sync::Arc;
+//! 移动端 SSH 认证提示弹层：挑战状态、响应缓冲与超时由 `ConnectionFlowEntity` 持有，
+//! 本模块只呈现移动布局并把输入提交或取消映射回共享挑战状态机。
 
 use gpui::{
-    App, AppContext, AnyElement, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, InteractiveElement, IntoElement, ParentElement, Render, Styled, Subscription,
-    Window, div, px, rgb, rgba, prelude::*,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Window, div, prelude::*, px, rgb, rgba,
 };
-use oxideterm_gpui_editor::line_edit::{FieldEvent, LineField};
 use oxideterm_gpui_connections::{
-    SshConnectionWorkerResult,
-    entity::{ConnectionFlowEntity, ConnectionFlowEvent},
-    launch::NativeSshPromptHandler,
+    entity::ConnectionFlowEntity,
     views::KeyboardInteractiveDecision,
 };
+use oxideterm_gpui_editor::line_edit::{FieldEvent, LineField};
 use oxideterm_i18n::I18n;
-use oxideterm_ssh::{
-    KeyboardInteractivePromptRequest, KeyboardInteractiveResponses, SshPasswordResponse,
-    SshPromptError, SshPromptHandler,
-};
+use oxideterm_ssh::KeyboardInteractivePromptRequest;
 use oxideterm_theme::ThemeTokens;
-use tokio::sync::oneshot;
 
 use crate::root::RootView;
 
-struct PromptRequest {
-    request: KeyboardInteractivePromptRequest,
-    response_tx: PromptResponseTx,
-}
-
-enum PromptResponseTx {
-    Interactive(oneshot::Sender<Result<KeyboardInteractiveResponses, SshPromptError>>),
-    Password(oneshot::Sender<Result<SshPasswordResponse, SshPromptError>>),
-}
-
-impl PromptResponseTx {
-    fn cancel(self) {
-        match self {
-            Self::Interactive(tx) => {
-                let _ = tx.send(Err(SshPromptError::Cancelled));
-            }
-            Self::Password(tx) => {
-                let _ = tx.send(Err(SshPromptError::Cancelled));
-            }
-        }
-    }
-
-    fn respond(self, answers: Vec<zeroize::Zeroizing<String>>) {
-        match self {
-            Self::Interactive(tx) => {
-                let answers: Vec<String> = answers
-                    .into_iter()
-                    .map(|answer| answer.to_string())
-                    .collect();
-                let _ = tx.send(Ok(KeyboardInteractiveResponses::new(answers)));
-            }
-            Self::Password(tx) => {
-                let password = answers.into_iter().next().unwrap_or_default();
-                let _ = tx.send(Ok(SshPasswordResponse {
-                    password,
-                    on_authenticated: None,
-                }));
-            }
-        }
-    }
-}
-
 pub(super) struct MobileAuthGate {
     flow: Entity<ConnectionFlowEntity>,
-    sender: oxideterm_workspace::delivery::ActiveDeliverySender<SshConnectionWorkerResult>,
-    _events: Subscription,
     dialog: Option<Entity<MobileAuthPrompt>>,
-    field_subscriptions: Vec<Subscription>,
-    pending: Option<PromptRequest>,
+    field_subscriptions: Vec<gpui::Subscription>,
     tokens: ThemeTokens,
 }
 
 impl MobileAuthGate {
     pub(super) fn new(
+        flow: Entity<ConnectionFlowEntity>,
         tokens: ThemeTokens,
-        i18n: I18n,
-        window: &mut Window,
-        cx: &mut Context<RootView>,
+        _window: &mut Window,
+        _cx: &mut Context<RootView>,
     ) -> Self {
-        let flow = cx.new(ConnectionFlowEntity::new);
-        let sender = flow.read(cx).ssh_worker_sender();
-        let events = cx.subscribe_in(
-            &flow,
-            window,
-            move |root: &mut RootView, _, event: &ConnectionFlowEvent, window, cx| {
-                if *event != ConnectionFlowEvent::WorkerResultsReady {
-                    return;
-                }
-                    let tokens = root.tokens();
-                let mut requests = Vec::new();
-                while let Some(request) = root.auth_gate_mut().take_request(cx) {
-                    requests.push(request);
-                }
-                for request in requests {
-                    root.auth_gate_mut()
-                        .open(request, tokens, i18n.clone(), window, cx);
-                }
-                cx.notify();
-            },
-        );
         Self {
             flow,
-            sender,
-            _events: events,
             dialog: None,
             field_subscriptions: Vec::new(),
-            pending: None,
             tokens,
         }
-    }
-
-    /// 只给后台 SSH 任务提供发送端；提示请求由 `WorkerResultsReady` 事件统一消费。
-    pub(super) fn handler(&self) -> Arc<dyn SshPromptHandler> {
-        Arc::new(NativeSshPromptHandler::new(self.sender.clone()))
     }
 
     pub(super) fn is_open(&self) -> bool {
         self.dialog.is_some()
     }
 
-    /// 从 `ConnectionFlowEntity` 的 worker 结果队列中取出下一条认证提示。
-    fn take_request(&mut self, cx: &mut App) -> Option<PromptRequest> {
-        let results = self.flow.update(cx, |flow: &mut ConnectionFlowEntity, _| {
-            flow.take_worker_results()
-        });
-        results.into_iter().find_map(|item| match item {
-            SshConnectionWorkerResult::KeyboardInteractivePrompt {
-                request,
-                response_tx,
-            } => Some(PromptRequest {
-                request,
-                response_tx: PromptResponseTx::Interactive(response_tx),
-            }),
-            SshConnectionWorkerResult::PasswordPrompt {
-                prompt,
-                response_tx,
-                ..
-            } => Some(PromptRequest {
-                request: prompt.challenge(),
-                response_tx: PromptResponseTx::Password(response_tx),
-            }),
-            _ => None,
-        })
-    }
-
-    /// 打开移动端密码弹层；每一步都带日志，先确认哪一步在 iOS 上失败。
-    fn open(
+    /// 只读取共享 `KeyboardInteractiveChallenge` 的挑战描述，不复制响应状态。
+    pub(super) fn open(
         &mut self,
-        request: PromptRequest,
+        title: String,
+        instructions: String,
+        prompts: Vec<(String, bool)>,
+        remember_eligible: bool,
+        remember: bool,
         tokens: ThemeTokens,
         i18n: I18n,
         window: &mut Window,
         cx: &mut Context<RootView>,
     ) {
-        if let Some(previous) = self.pending.take() {
-            previous.response_tx.cancel();
-        }
-        let title = if request.request.name.trim().is_empty() {
-            i18n.t("ssh.kbi.title").to_string()
-        } else {
-            request.request.name.clone()
-        };
-        let instructions = request.request.instructions.clone();
-        let labels: Vec<String> = request
-            .request
-            .prompts
+        let labels: Vec<String> = prompts.iter().map(|(label, _)| label.clone()).collect();
+        let fields: Vec<Entity<LineField>> = prompts
             .iter()
-            .map(|prompt| {
-                if prompt.prompt == "ssh.form.password" {
-                    i18n.t("ssh.form.password").to_string()
-                } else {
-                    prompt.prompt.clone()
-                }
-            })
-            .collect();
-        let fields: Vec<Entity<LineField>> = labels
-            .iter()
-            .map(|label| {
+            .map(|(label, echo)| {
                 cx.new(|cx| {
                     let mut field = LineField::new(tokens, label.clone(), false, cx);
-                    if request.request.prompts.iter().any(|prompt| {
-                        prompt.prompt == *label && !prompt.echo
-                    }) {
+                    if !echo {
                         field = field.masked();
                     }
                     field
@@ -218,6 +93,8 @@ impl MobileAuthGate {
                 instructions,
                 labels,
                 fields,
+                remember_eligible,
+                remember,
                 tokens,
                 i18n,
                 move |decision, cx| {
@@ -229,17 +106,12 @@ impl MobileAuthGate {
                 cx,
             )
         });
-        self.pending = Some(request);
         self.dialog = Some(view);
         cx.notify();
     }
 
-    pub(super) fn element(&self) -> Option<AnyElement> {
-        Some(self.dialog.as_ref()?.clone().into_any_element())
-    }
-
-    /// 从当前输入框收集答案并交给后台 SSH 等待者。
-    pub(super) fn submit_fields(&mut self, cx: &mut App) -> bool {
+    /// 从当前移动输入框收集答案，通过共享响应缓冲写回并提交状态机。
+    pub(super) fn submit_fields(&mut self, save_password: bool, cx: &mut Context<RootView>) -> bool {
         let Some(dialog) = &self.dialog else {
             return false;
         };
@@ -247,11 +119,33 @@ impl MobileAuthGate {
         if answers.iter().any(|answer| answer.is_empty()) {
             return false;
         }
-        self.respond(KeyboardInteractiveDecision::Submit(
-            answers.into_iter().map(zeroize::Zeroizing::new).collect(),
-            false,
-        ));
-        true
+        for (index, answer) in answers.iter().enumerate() {
+            self.flow.update(cx, |flow, cx| {
+                flow.replace_keyboard_interactive_response(
+                    index,
+                    None,
+                    answer,
+                    cx,
+                );
+            });
+        }
+        if save_password {
+            self.flow.update(cx, |flow, cx| flow.toggle_prompt_password_remember(cx));
+        }
+        let submitted = self.flow.update(cx, |flow, cx| {
+            matches!(
+                flow.submit_keyboard_interactive_challenge(cx),
+                oxideterm_gpui_connections::entity::KeyboardInteractiveSubmitResult::Submitted
+            )
+        });
+        if submitted {
+            self.finish(cx);
+        }
+        submitted
+    }
+
+    pub(super) fn element(&self) -> Option<AnyElement> {
+        Some(self.dialog.as_ref()?.clone().into_any_element())
     }
 
     pub(super) fn set_tokens(&mut self, tokens: ThemeTokens) {
@@ -259,27 +153,44 @@ impl MobileAuthGate {
     }
 
     pub(super) fn finish(&mut self, cx: &mut Context<RootView>) {
-        self.pending = None;
         self.field_subscriptions.clear();
         if self.dialog.take().is_some() {
             cx.notify();
         }
     }
 
-    /// 把用户答案送回对应的 SSH 等待者。
-    pub(super) fn respond(&mut self, decision: KeyboardInteractiveDecision) {
-        let Some(request) = self.pending.take() else {
-            return;
-        };
-        match decision {
-            KeyboardInteractiveDecision::Submit(answers, _) => {
-                request.response_tx.respond(answers);
-            }
-            KeyboardInteractiveDecision::Cancel => {
-                request.response_tx.cancel();
-            }
-        }
+    /// 取消时直接调用共享取消路径；对应 oneshot 等待者由状态机统一关闭。
+    pub(super) fn respond_cancel(&mut self, cx: &mut Context<RootView>) {
+        self.flow.update(cx, |flow, cx| {
+            flow.cancel_keyboard_interactive_challenge(Default::default(), cx);
+        });
+        self.finish(cx);
     }
+}
+
+/// 挑战展示文案沿用现有 11 个语言包，不新增文案键。
+pub(super) fn challenge_presentation(
+    request: &KeyboardInteractivePromptRequest,
+    i18n: &I18n,
+) -> (String, String, Vec<(String, bool)>) {
+    let title = if request.name.trim().is_empty() {
+        i18n.t("ssh.kbi.title").to_string()
+    } else {
+        request.name.clone()
+    };
+    let prompts = request
+        .prompts
+        .iter()
+        .map(|prompt| {
+            let label = if prompt.prompt == "ssh.form.password" {
+                i18n.t("ssh.form.password").to_string()
+            } else {
+                prompt.prompt.clone()
+            };
+            (label, prompt.echo)
+        })
+        .collect();
+    (title, request.instructions.clone(), prompts)
 }
 
 struct MobileAuthPrompt {
@@ -287,6 +198,8 @@ struct MobileAuthPrompt {
     instructions: String,
     labels: Vec<String>,
     fields: Vec<Entity<LineField>>,
+    remember_eligible: bool,
+    remember: bool,
     tokens: ThemeTokens,
     i18n: I18n,
     respond: Option<Box<dyn FnOnce(KeyboardInteractiveDecision, &mut App)>>,
@@ -299,6 +212,8 @@ impl MobileAuthPrompt {
         instructions: String,
         labels: Vec<String>,
         fields: Vec<Entity<LineField>>,
+        remember_eligible: bool,
+        remember: bool,
         tokens: ThemeTokens,
         i18n: I18n,
         respond: impl FnOnce(KeyboardInteractiveDecision, &mut App) + 'static,
@@ -312,6 +227,8 @@ impl MobileAuthPrompt {
             instructions,
             labels,
             fields,
+            remember_eligible,
+            remember,
             tokens,
             i18n,
             respond: Some(Box::new(respond)),
@@ -333,7 +250,7 @@ impl MobileAuthPrompt {
     }
 }
 
-impl EventEmitter<()> for MobileAuthPrompt {}
+impl gpui::EventEmitter<()> for MobileAuthPrompt {}
 
 impl Render for MobileAuthPrompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -387,6 +304,20 @@ impl Render for MobileAuthPrompt {
                         )
                     })
                     .children(self.fields.clone())
+                    .when(self.remember_eligible, |body| {
+                        body.child(oxideterm_gpui_ui::checkbox_with(
+                            &self.tokens,
+                            "ssh-prompt-save-password",
+                            self.i18n.t("ssh.kbi.save_password_after_login").to_string(),
+                            self.remember,
+                            oxideterm_gpui_ui::CheckboxOptions::default(),
+                        )
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|view, _: &gpui::MouseDownEvent, _, cx| {
+                            view.remember = !view.remember;
+                            cx.notify();
+                        }))
+                        .id("ssh-prompt-save-password"))
+                })
                     .child(
                         div()
                             .flex()
@@ -422,7 +353,10 @@ impl Render for MobileAuthPrompt {
                                             .map(|field| zeroize::Zeroizing::new(field.read(cx).text().to_string()))
                                             .collect();
                                         view.finish(
-                                            KeyboardInteractiveDecision::Submit(answers, false),
+                                            KeyboardInteractiveDecision::Submit(
+                                                answers,
+                                                view.remember_eligible && view.remember,
+                                            ),
                                             cx,
                                         );
                                     }))
@@ -432,4 +366,3 @@ impl Render for MobileAuthPrompt {
             )
     }
 }
-

@@ -170,6 +170,7 @@ impl SshPtyCore {
             let consumer = config.consumer.take();
             let prompt_handler = config.prompt_handler.take();
             let managed_key_resolver = config.managed_key_resolver.take();
+            let connection_progress = config.connection_progress.take();
             let (cols, rows) = if config.defer_pty_until_resize() {
                 (0, 0)
             } else {
@@ -201,6 +202,9 @@ impl SshPtyCore {
                         }
                         if let Some(resolver) = managed_key_resolver {
                             client = client.with_managed_key_resolver(resolver);
+                        }
+                        if let Some(reporter) = connection_progress.clone() {
+                            client = client.with_connection_progress(reporter);
                         }
                         match (registry, consumer) {
                             (Some(registry), Some(consumer)) => {
@@ -245,6 +249,9 @@ impl SshPtyCore {
                         }
                         if let Some(resolver) = managed_key_resolver {
                             client = client.with_managed_key_resolver(resolver);
+                        }
+                        if let Some(reporter) = connection_progress {
+                            client = client.with_connection_progress(reporter);
                         }
                         match (registry, consumer) {
                             (Some(registry), Some(consumer)) => {

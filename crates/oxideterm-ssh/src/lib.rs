@@ -47,7 +47,8 @@ pub use connection_trace::{
     ConnectionChainProgress, ConnectionProgressReporter, ConnectionTraceEvent, ConnectionTraceMode,
     ConnectionTracePlan, ConnectionTraceStage, ConnectionTraceState, ConnectionTraceStatus,
     SshAlgorithmDiagnosticKind, SshAlgorithmNegotiationDiagnostic, connection_trace_failure_stage,
-    parse_algorithm_negotiation_error, server_offers_legacy_cipher, server_only_offers_ssh_rsa,
+    connection_trace_stage_key, parse_algorithm_negotiation_error, server_offers_legacy_cipher,
+    server_only_offers_ssh_rsa,
 };
 pub use host_key::{
     HostKeyReplacement, HostKeyRouteStatus, HostKeyStatus, HostKeyVerification, KnownHostEntry,

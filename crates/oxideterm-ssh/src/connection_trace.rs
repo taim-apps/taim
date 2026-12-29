@@ -30,6 +30,34 @@ pub enum ConnectionTraceStage {
     BleReady,
 }
 
+/// 连接阶段的国际化键唯一来源；桌面进度卡与移动端浮层共用同一组键。
+pub fn connection_trace_stage_key(stage: ConnectionTraceStage) -> &'static str {
+    match stage {
+        ConnectionTraceStage::Queued => "connections.trace.stage.queued",
+        ConnectionTraceStage::Preparing => "connections.trace.stage.preparing",
+        ConnectionTraceStage::OpeningTransport => "connections.trace.stage.opening_transport",
+        ConnectionTraceStage::SshHandshake => "connections.trace.stage.ssh_handshake",
+        ConnectionTraceStage::HostKey => "connections.trace.stage.host_key",
+        ConnectionTraceStage::Authentication => "connections.trace.stage.authentication",
+        ConnectionTraceStage::KerberosCredentials => "connections.trace.stage.kerberos_credentials",
+        ConnectionTraceStage::GssapiExchange => "connections.trace.stage.gssapi_exchange",
+        ConnectionTraceStage::FallbackAuthentication => {
+            "connections.trace.stage.fallback_authentication"
+        }
+        ConnectionTraceStage::Pty => "connections.trace.stage.pty",
+        ConnectionTraceStage::ShellReady => "connections.trace.stage.shell_ready",
+        ConnectionTraceStage::Ready => "connections.trace.stage.ready",
+        ConnectionTraceStage::BleOpeningAdapter => "connections.trace.stage.ble_opening_adapter",
+        ConnectionTraceStage::BleDirectConnect => "connections.trace.stage.ble_direct_connect",
+        ConnectionTraceStage::BleScanning => "connections.trace.stage.ble_scanning",
+        ConnectionTraceStage::BleMatching => "connections.trace.stage.ble_matching",
+        ConnectionTraceStage::BleVerifyingService => {
+            "connections.trace.stage.ble_verifying_service"
+        }
+        ConnectionTraceStage::BleReady => "connections.trace.stage.ble_ready",
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConnectionTraceStatus {
     Running,

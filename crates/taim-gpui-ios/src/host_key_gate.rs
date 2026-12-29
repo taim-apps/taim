@@ -1,46 +1,56 @@
-//! 移动端连接列表的主机密钥预检：与桌面端共用同一信任存储与确认弹层。
+//! 移动端主机密钥预检弹层：挑战状态与信任决策由 `ConnectionFlowEntity` 持有，
+//! 本模块只按共享快照决定弹层显示时机，并在用户选择后调用共享 `accept_host_key`。
 
-use std::{rc::Rc, sync::Arc};
+use std::rc::Rc;
 
-use gpui::{AnyElement, AnyWindowHandle, App, Context, Entity, Window, div, prelude::*, px, rgb};
-use oxideterm_gpui_connections::views::{
-    ConnectionsEnvironment, ConnectionsSelectableText, HostKeyFrame, HostKeyPresentation,
-    PortableHostKeyDialog,
+use gpui::{AnyElement, App, Context, Entity, Window, div, prelude::*, px, rgb};
+use oxideterm_gpui_connections::{
+    entity::{ConnectionFlowEntity, HostKeyDialogSnapshot},
+    views::{
+        ConnectionsEnvironment, ConnectionsSelectableText, HostKeyDecision, HostKeyFrame,
+        PortableHostKeyDialog,
+    },
 };
 use oxideterm_i18n::I18n;
-use oxideterm_ssh::{HostKeyRouteStatus, HostKeyStatus, PublicKey, check_host_key_route_with_key};
 use oxideterm_theme::ThemeTokens;
 
 use crate::root::RootView;
 
-/// 预检通过后打开终端；由 GPUI 主线程回调，不跨线程捕获窗口与状态实体。
-/// 仅传窗口句柄，由回调在脱离当前窗口更新栈后自行发起更新。
-pub(super) type HostKeyContinue = Rc<dyn Fn(AnyWindowHandle, &mut App) + 'static>;
-
-/// 一次主机密钥预检的所有输入；只含可跨线程移动的字段，不捕获 GPUI 对象。
-struct PreflightRequest {
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct OpenChallenge {
     host: String,
     port: u16,
-    timeout_secs: u64,
-    upstream_proxy: Option<oxideterm_ssh::UpstreamProxyConfig>,
-    proxy_command: Option<oxideterm_ssh::ProxyCommandConfig>,
-    legacy_compatibility: bool,
-    algorithms: oxideterm_connections::SshAlgorithmPreferences,
-    tokens: ThemeTokens,
-    i18n: I18n,
-    on_continue: HostKeyContinue,
+    fingerprint: String,
+}
+
+impl OpenChallenge {
+    fn from_snapshot(snapshot: &HostKeyDialogSnapshot) -> Option<Self> {
+        let fingerprint = match &snapshot.status {
+            oxideterm_ssh::HostKeyStatus::Unknown { fingerprint, .. }
+            | oxideterm_ssh::HostKeyStatus::Changed {
+                actual_fingerprint: fingerprint,
+                ..
+            } => fingerprint.clone(),
+            _ => return None,
+        };
+        Some(Self {
+            host: snapshot.host.clone(),
+            port: snapshot.port,
+            fingerprint,
+        })
+    }
 }
 
 pub(super) struct MobileHostKeyGate {
     dialog: Option<Entity<PortableHostKeyDialog>>,
-    preflight_key: Option<PublicKey>,
+    open: Option<OpenChallenge>,
 }
 
 impl MobileHostKeyGate {
     pub(super) fn new() -> Self {
         Self {
             dialog: None,
-            preflight_key: None,
+            open: None,
         }
     }
 
@@ -48,118 +58,31 @@ impl MobileHostKeyGate {
         self.dialog.is_some()
     }
 
-    /// 对已保存连接执行与桌面端相同的主机密钥预检；已信任时直接回调，否则弹出确认框。
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn open(
-        &mut self,
-        config: oxideterm_ssh::SshConfig,
-        runtime: Arc<tokio::runtime::Runtime>,
-        tokens: ThemeTokens,
-        i18n: I18n,
-        on_continue: HostKeyContinue,
-        window: &mut Window,
-        cx: &mut Context<RootView>,
-    ) {
-        let request = PreflightRequest {
-            host: config.host.clone(),
-            port: config.port,
-            timeout_secs: config.timeout_secs,
-            upstream_proxy: config.upstream_proxy.clone(),
-            proxy_command: config.proxy_command.clone(),
-            legacy_compatibility: config.legacy_ssh_compatibility,
-            algorithms: config.ssh_algorithms.clone(),
-            tokens,
-            i18n,
-            on_continue,
+    /// 只在同一挑战尚未显示时创建弹层，避免重复弹窗或覆盖已有触屏输入。
+    pub(super) fn is_snapshot_open(&self, snapshot: &HostKeyDialogSnapshot) -> bool {
+        let Some(challenge) = OpenChallenge::from_snapshot(snapshot) else {
+            return false;
         };
-        let error_host = request.host.clone();
-        let weak = cx.weak_entity();
-        let window_handle = window.window_handle();
-        cx.spawn_in(window, async move |_, cx| {
-            // 预检需要 Tokio 的时钟与网络驱动；GPUI 后台执行器不在 Tokio runtime 中。
-            let task = runtime.spawn(async move {
-                check_host_key_route_with_key(
-                    &request.host,
-                    request.port,
-                    request.timeout_secs,
-                    request.upstream_proxy.as_ref(),
-                    request.proxy_command.as_ref(),
-                    request.legacy_compatibility,
-                    &request.algorithms,
-                )
-                .await
-            });
-            let result = match task.await {
-                Ok(result) => result,
-                Err(error) => HostKeyRouteStatus {
-                    host: error_host,
-                    port: request.port,
-                    status: HostKeyStatus::Error {
-                        message: format!("host key preflight task failed: {error}"),
-                    },
-                    key: None,
-                },
-            };
-            let _ = weak.update_in(cx, |root, window, cx| {
-                root.finish_host_key_preflight(
-                    result,
-                    request.tokens,
-                    request.i18n,
-                    request.on_continue,
-                    window_handle,
-                    window,
-                    cx,
-                );
-            });
-        })
-        .detach();
+        self.open.as_ref() != Some(&challenge)
     }
 
-    /// 复用共享的主机密钥确认弹层；用户选择后按桌面端同一策略学习或只信任本次。
-    pub(super) fn show_dialog(
+    /// 按 `ConnectionFlowEntity::host_key_dialog_snapshot` 显示共享主机密钥挑战。
+    pub(super) fn show(
         &mut self,
-        result: HostKeyRouteStatus,
+        snapshot: HostKeyDialogSnapshot,
         tokens: ThemeTokens,
         i18n: I18n,
-        on_continue: HostKeyContinue,
-        window_handle: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<RootView>,
     ) {
-        let HostKeyRouteStatus {
-            host,
-            port,
-            status,
-            key,
-        } = result;
-        let presentation = match &status {
-            HostKeyStatus::Verified => return,
-            HostKeyStatus::Unknown {
-                fingerprint,
-                key_type,
-            } => HostKeyPresentation::Unknown {
-                fingerprint: fingerprint.clone(),
-                key_type: key_type.clone(),
-            },
-            HostKeyStatus::Changed {
-                expected_fingerprint,
-                actual_fingerprint,
-                key_type,
-            } => HostKeyPresentation::Changed {
-                expected_fingerprint: expected_fingerprint.clone(),
-                actual_fingerprint: actual_fingerprint.clone(),
-                key_type: key_type.clone(),
-            },
-            HostKeyStatus::Error { message } => HostKeyPresentation::Error {
-                message: message.clone(),
-            },
+        let Some(challenge) = OpenChallenge::from_snapshot(&snapshot) else {
+            return;
         };
-        let frame = HostKeyFrame {
-            host: host.clone(),
-            port,
-            status: presentation,
-            visible: true,
-        };
+        if self.open.as_ref() == Some(&challenge) {
+            return;
+        }
+        self.open = Some(challenge);
+        let frame = HostKeyFrame::from(snapshot);
         let selectable_text: ConnectionsSelectableText = Rc::new(|label, value, is_label, color, _| {
             let text = if is_label {
                 label.to_string()
@@ -175,21 +98,12 @@ impl MobileHostKeyGate {
         let weak = cx.weak_entity();
         let view = cx.new(|cx| {
             PortableHostKeyDialog::new(
-                ConnectionsEnvironment { tokens, i18n },
+                ConnectionsEnvironment { tokens, i18n: i18n.clone() },
                 frame,
                 selectable_text,
                 move |decision, cx| {
-                    let _ = weak.update_in(cx, |root, window, cx| {
-                        root.handle_host_key_decision(
-                            decision,
-                            host,
-                            port,
-                            status.clone(),
-                            on_continue.clone(),
-                            window_handle,
-                            window,
-                            cx,
-                        );
+                    let _ = weak.update_in(cx, |root: &mut RootView, window, cx| {
+                        root.handle_host_key_decision(decision, window, cx);
                     });
                 },
                 window,
@@ -197,13 +111,7 @@ impl MobileHostKeyGate {
             )
         });
         self.dialog = Some(view);
-        self.preflight_key = key;
         cx.notify();
-    }
-
-    /// 仅保留本次预检捕获的公钥，关闭弹层即清除，不与后续会话混用。
-    pub(super) fn key(&self) -> Option<PublicKey> {
-        self.preflight_key.clone()
     }
 
     pub(super) fn element(&self) -> Option<AnyElement> {
@@ -213,9 +121,26 @@ impl MobileHostKeyGate {
     }
 
     pub(super) fn close(&mut self, cx: &mut Context<RootView>) {
+        self.open = None;
         if self.dialog.take().is_some() {
             cx.notify();
         }
-        self.preflight_key = None;
     }
+}
+
+/// 只负责把共享主机的用户决策映射为 `persist` 与取消，不写信任存储。
+pub(super) fn decision_persist(decision: HostKeyDecision) -> Option<bool> {
+    match decision {
+        HostKeyDecision::Cancel => None,
+        HostKeyDecision::AcceptOnce => Some(false),
+        HostKeyDecision::AcceptAndPersist => Some(true),
+    }
+}
+
+/// 与桌面一致的共享挑战状态读取入口，供根视图在事件到达时取快照。
+pub(super) fn snapshot(
+    flow: &Entity<ConnectionFlowEntity>,
+    cx: &App,
+) -> Option<HostKeyDialogSnapshot> {
+    flow.read(cx).host_key_dialog_snapshot()
 }

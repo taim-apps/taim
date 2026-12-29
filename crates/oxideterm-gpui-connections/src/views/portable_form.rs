@@ -10,7 +10,9 @@ use crate::{
     ConnectionFormState, NewConnectionField, NewConnectionForm,
     form_entity::ConnectionSelectAnchorStore,
     form_model::SerialPortInfo,
-    form_state::{NewConnectionSubmitAction, NewConnectionTransport},
+    form_state::{
+        NewConnectionSubmitAction, NewConnectionTransport, SavedConnectionPromptAction,
+    },
 };
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement,
@@ -251,6 +253,23 @@ impl PortableConnectionFormView {
         });
         view
     }
+
+    /// 已保存连接缺凭据时的补齐表单；`prompt_action` 决定标题、主按钮与提交分支，与桌面 `open_saved_form` 一致。
+    pub fn prompt_saved_ssh(
+        id: String,
+        form: NewConnectionForm,
+        prompt_action: SavedConnectionPromptAction,
+        env: PortableConnectionFormEnvironment,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let view = Self::from_form(form, env, cx);
+        view.state.update(cx, |state, cx| {
+            state.editing_saved_connection_id = Some(id);
+            state.saved_connection_prompt_action = Some(prompt_action);
+            cx.notify();
+        });
+        view
+    }
     pub fn duplicate_ssh(
         source_id: String,
         mut form: NewConnectionForm,
@@ -268,6 +287,14 @@ impl PortableConnectionFormView {
     }
     pub fn form<'a>(&self, cx: &'a App) -> Option<&'a NewConnectionForm> {
         self.state.read(cx).form.as_ref()
+    }
+    /// 宿主提交时需要把编辑或补齐身份一并交给共享提交实体，否则会被当成新建表单。
+    pub fn saved_form_identity(&self, cx: &App) -> (Option<String>, Option<SavedConnectionPromptAction>) {
+        let state = self.state.read(cx);
+        (
+            state.editing_saved_connection_id.clone(),
+            state.saved_connection_prompt_action,
+        )
     }
     /// Deliver a reveal only to the record that requested it. Edits supersede a pending reveal.
     pub fn reveal_password(

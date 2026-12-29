@@ -22,6 +22,7 @@ pub struct SshSessionConfig {
     consumer: Option<ConnectionConsumer>,
     prompt_handler: Option<Arc<dyn SshPromptHandler>>,
     managed_key_resolver: Option<ManagedKeyResolver>,
+    connection_progress: Option<oxideterm_ssh::ConnectionProgressReporter>,
     trzsz_policy: Option<TrzszTransferPolicy>,
     runtime: Option<Arc<tokio::runtime::Runtime>>,
     defer_pty_until_resize: bool,
@@ -80,6 +81,7 @@ impl SshSessionConfig {
             pending_route: None,
             prompt_handler: None,
             managed_key_resolver: None,
+            connection_progress: None,
             trzsz_policy: None,
             runtime: None,
             defer_pty_until_resize: false,
@@ -110,6 +112,7 @@ impl SshSessionConfig {
             pending_route: None,
             prompt_handler: None,
             managed_key_resolver: None,
+            connection_progress: None,
             trzsz_policy: None,
             runtime: None,
             defer_pty_until_resize: false,
@@ -174,6 +177,15 @@ impl SshSessionConfig {
         self
     }
 
+    /// 终端会话将连接阶段事件上报给宿主注入的共享进度通道；不携带界面或窗口对象。
+    pub fn with_connection_progress(
+        mut self,
+        reporter: oxideterm_ssh::ConnectionProgressReporter,
+    ) -> Self {
+        self.connection_progress = Some(reporter);
+        self
+    }
+
     pub fn with_trzsz_policy(mut self, policy: Option<TrzszTransferPolicy>) -> Self {
         self.trzsz_policy = policy;
         self
@@ -228,6 +240,7 @@ impl From<oxideterm_ssh::SshConfig> for SshSessionConfig {
             pending_route: None,
             prompt_handler: None,
             managed_key_resolver: None,
+            connection_progress: None,
             trzsz_policy: None,
             runtime: None,
             defer_pty_until_resize: false,
@@ -345,6 +358,7 @@ impl std::fmt::Debug for SshSessionConfig {
             .field("consumer", &self.consumer)
             .field("prompt_handler", &self.prompt_handler.is_some())
             .field("managed_key_resolver", &self.managed_key_resolver.is_some())
+            .field("connection_progress", &self.connection_progress.is_some())
             .field("trzsz_policy", &self.trzsz_policy)
             .field("runtime", &self.runtime.is_some())
             .field("defer_pty_until_resize", &self.defer_pty_until_resize)

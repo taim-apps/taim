@@ -1,6 +1,7 @@
 //! 移动端单会话：持有真实终端视图，并提供触屏控制序列工具栏。
 //!
-//! 连接的物理生命周期由 `SshConnectionRegistry` 持有，本模块只登记终端消费者，
+//! 连接的物理生命周期由 `SshConnectionRegistry` 与 `NodeRouter` 持有，
+//! 本模块只按共享节点身份与租约 admission 登记终端消费者，
 //! 因此退出页面不会连带断开仍被其它消费者使用的节点。
 
 use std::sync::Arc;
@@ -9,11 +10,7 @@ use gpui::{AppContext, Entity};
 use oxideterm_connections::ConnectionStore;
 use oxideterm_gpui_terminal::{TerminalPane, TerminalUiPreferences, TerminalUiTheme};
 use oxideterm_i18n::I18n;
-use oxideterm_session_adapter::{
-    managed_key_resolver_from_store, ssh_config_from_saved_connection,
-};
-use oxideterm_settings::PersistedSettings;
-use oxideterm_ssh::{ConnectionConsumer, SshConnectionRegistry, SshPromptHandler};
+use oxideterm_ssh::SshConnectionRegistry;
 use oxideterm_terminal::SshSessionConfig;
 use oxideterm_theme::ThemeTokens;
 
@@ -34,48 +31,26 @@ pub struct MobileSession {
 }
 
 impl MobileSession {
-    /// 从已保存连接构造 SSH 会话；连接不存在或配置不可用时不压入会话页。
+    /// 用共享 `SshSessionConfig` 构造终端视图；节点错误或租约不可用时返回 `None`。
     pub fn try_open(
-        connection_id: &str,
-        store: &ConnectionStore,
-        settings: &PersistedSettings,
-        registry: &SshConnectionRegistry,
-        runtime: Arc<tokio::runtime::Runtime>,
-        prompt_handler: Arc<dyn SshPromptHandler>,
+        title: String,
+        config: SshSessionConfig,
         tokens: ThemeTokens,
         window: &mut gpui::Window,
         cx: &mut gpui::App,
     ) -> Option<Self> {
-        let connection = store.get(connection_id)?;
-        let ssh_config = ssh_config_from_saved_connection(store, settings, connection)?;
-        let title = connection.name.clone();
-        let config = SshSessionConfig::for_dedicated_connection(ssh_config, None)
-            .with_registry(
-                registry.clone(),
-                ConnectionConsumer::Terminal(next_consumer_id(connection_id)),
-            )
-            .with_prompt_handler(prompt_handler)
-            .with_managed_key_resolver(managed_key_resolver_from_store(store))
-            .with_deferred_pty(true)
-            .with_runtime(runtime);
-        let pane = cx
-            .new(|cx| {
-                TerminalPane::new_ssh_with_preferences(config, terminal_preferences(tokens), window, cx)
-                    .expect("failed to start the mobile SSH terminal")
-            });
-        Some(Self {
-            title,
-            pane,
-        })
+        let pane = cx.new(|cx| {
+            TerminalPane::new_ssh_with_preferences(config, terminal_preferences(tokens), window, cx)
+                .expect("failed to start the mobile SSH terminal")
+        });
+        Some(Self { title, pane })
     }
 
     /// 在已连接的节点上再开一个终端通道：复用同一物理连接，不重复认证。
-    ///
-    /// 节点尚未连上（没有连接句柄）时返回 `None`，调用方保持原窗格不变，
-    /// 不去新建一条无人管理的连接。
     pub fn try_split(
         handle: oxideterm_ssh::SshConnectionHandle,
         connection_id: &str,
+        session_id: String,
         store: &ConnectionStore,
         registry: &SshConnectionRegistry,
         runtime: Arc<tokio::runtime::Runtime>,
@@ -85,15 +60,17 @@ impl MobileSession {
     ) -> Option<Self> {
         let handle_connection_id = handle.connection_id().to_owned();
         let connection = store.get(connection_id)?;
+        let admission = registry.admit_terminal(&handle_connection_id)?;
         let config = SshSessionConfig::for_existing_connection(
-            handle_connection_id,
+            handle_connection_id.clone(),
             connection.host.clone(),
             connection.port,
             connection.username.clone(),
         )
+        .with_terminal_route(handle_connection_id, Some(admission))
         .with_registry(
             registry.clone(),
-            ConnectionConsumer::Terminal(next_consumer_id(connection_id)),
+            oxideterm_ssh::ConnectionConsumer::Terminal(session_id),
         )
         .with_deferred_pty(true)
         .with_runtime(runtime);
@@ -107,16 +84,6 @@ impl MobileSession {
             pane,
         })
     }
-}
-
-/// 同一连接可以有多个终端窗格，注册表按消费者身份计数；
-/// 重复身份会让第二个窗格少登记一次租约，因此每次开终端都取一个新序号。
-fn next_consumer_id(connection_id: &str) -> String {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    format!(
-        "mobile:{connection_id}:{}",
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    )
 }
 
 fn terminal_preferences(tokens: ThemeTokens) -> TerminalUiPreferences {
@@ -145,7 +112,7 @@ pub fn touch_toolbar_sequence(id: &str) -> Option<&'static [u8]> {
 /// 这里只给出按钮规格，不再绘制 GPUI 工具栏。
 pub fn touch_toolbar_items(
     i18n: &I18n,
-    settings: &PersistedSettings,
+    settings: &oxideterm_settings::PersistedSettings,
 ) -> Vec<TouchToolbarItem> {
     let mut items = CONTROL_SEQUENCES
         .iter()

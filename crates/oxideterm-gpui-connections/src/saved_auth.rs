@@ -39,6 +39,84 @@ impl crate::entity::ConnectionFlowEntity {
     }
 }
 
+/// 认证成功时把待保存凭据移交给共享 worker 结果队列，由宿主持久化。
+pub fn saved_password_authenticated_callback(
+    target: SavedPasswordTarget,
+    tx: oxideterm_workspace::delivery::ActiveDeliverySender<
+        crate::launch::SshConnectionWorkerResult,
+    >,
+) -> Box<dyn FnOnce(zeroize::Zeroizing<String>) + Send> {
+    Box::new(move |password| {
+        // 认证成功时把唯一待保存的凭据所有权交给共享 worker 结果队列，由宿主持久化。
+        let _ = tx.send(crate::launch::SshConnectionWorkerResult::PasswordAuthenticated {
+            target,
+            password,
+        });
+    })
+}
+
+/// 由 `SshPasswordPrompt` 构造已保存连接的密码保存目标与认证成功回调；
+/// 仅当提示端点与已保存记录一致时才启用保存，桌面与 iOS 共用同一判定。
+pub fn password_prompt_save_target(
+    node_id: Option<NodeId>,
+    prompt: &SshPasswordPrompt,
+    node_origin: impl Fn(&NodeId) -> Option<(oxideterm_ssh::NodeMetadataSnapshot, Option<String>)>,
+    store: &ConnectionStore,
+    tx: oxideterm_workspace::delivery::ActiveDeliverySender<
+        crate::launch::SshConnectionWorkerResult,
+    >,
+) -> Option<Box<dyn FnOnce(zeroize::Zeroizing<String>) + Send>> {
+    let target = node_id.and_then(|node_id| {
+        let (node, saved_id) = node_origin(&node_id)?;
+        if node.host != prompt.host
+            || node.port != prompt.port
+            || node.username != prompt.username
+        {
+            return None;
+        }
+        let connection = store.get(&saved_id?)?;
+        saved_password_target(connection, node_id, &node.origin, prompt.clone())
+    })?;
+    Some(saved_password_authenticated_callback(target, tx))
+}
+
+/// 保存认证成功后的密码；成功后同步刷新待确认的认证 consent 并更新节点内存态凭据。
+pub fn persist_authenticated_prompt_password(
+    store: &mut ConnectionStore,
+    router: &oxideterm_ssh::NodeRouter,
+    target: &SavedPasswordTarget,
+    password: zeroize::Zeroizing<String>,
+    pending_auth_save_targets: &mut [SavedAuthSaveTarget],
+) -> bool {
+    let secret = oxideterm_connections::SecretString::from(password);
+    if !target.persist(store, &secret) {
+        // Storage errors can contain protected-store paths; only a fixed message reaches diagnostics.
+        tracing::warn!("Unable to save authenticated SSH prompt password");
+        return false;
+    }
+    if let Some(connection) = store.get(&target.connection_id) {
+        for pending in pending_auth_save_targets.iter_mut() {
+            pending.refresh_after_password_save(target, connection);
+        }
+    }
+    if let Some(mut node) = router.node_runtime_snapshot(&target.node_id.clone())
+        && node.config.host == target.prompt.host
+        && node.config.port == target.prompt.port
+        && node.config.username == target.prompt.username
+    {
+        // Reconnect and additional terminals read the node-owned credential, not the old prompt policy.
+        let auth = match &mut node.config.auth {
+            oxideterm_ssh::AuthMethod::KerberosPreferred { fallback, .. } => fallback.as_mut(),
+            auth => auth,
+        };
+        if matches!(auth, oxideterm_ssh::AuthMethod::Password { prompt: true, .. }) {
+            *auth = oxideterm_ssh::AuthMethod::password_secret(secret.into_zeroizing());
+            router.upsert_node_with_origin(target.node_id.clone(), node.config, node.origin);
+        }
+    }
+    true
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SavedAuthSaveTarget {
     connection_id: String,
@@ -128,6 +206,10 @@ impl SavedAuthSaveTarget {
             return None;
         }
         Some(config.auth)
+    }
+
+    pub fn connection_id(&self) -> &str {
+        &self.connection_id
     }
 
     pub fn refresh_after_password_save(

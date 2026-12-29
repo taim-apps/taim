@@ -43,6 +43,8 @@ mod authentication;
 mod delivery;
 #[cfg(not(target_family = "wasm"))]
 pub use delivery::{SftpConnected, SftpConnectedEndpoint};
+#[cfg(not(target_family = "wasm"))]
+pub use desktop::ConnectionsWindowRequest;
 mod form;
 pub mod portable_form;
 pub use form::{

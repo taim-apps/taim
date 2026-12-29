@@ -9,6 +9,8 @@ mod app_lock;
 mod app_lock_gate;
 mod auth_gate;
 mod command_palette;
+mod connection_flow;
+mod connection_progress;
 mod forwards;
 mod fonts;
 mod host_key_gate;

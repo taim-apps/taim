@@ -1,10 +1,9 @@
 use gpui::{Context, Window};
-use oxideterm_connections::SecretString;
-use oxideterm_ssh::{AuthMethod, NodeId, SshPasswordPrompt, SshPasswordResponse, SshPromptError};
+use oxideterm_ssh::{NodeId, SshPasswordPrompt, SshPasswordResponse, SshPromptError};
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;
 
-use super::{SshConnectionWorkerResult, kbi_dialog::NativeSshPromptSender};
+use super::{kbi_dialog::NativeSshPromptSender};
 use crate::workspace::{TerminalNoticeVariant, WorkspaceApp};
 
 use oxideterm_gpui_connections::saved_auth::saved_password_target;
@@ -117,11 +116,7 @@ impl WorkspaceApp {
         });
         let tx = self.ssh_worker_sender(cx);
         let on_authenticated = target.map(|target| {
-            Box::new(move |password| {
-                // The completed authentication transfers its only pending secret owner to UI persistence.
-                let _ =
-                    tx.send(SshConnectionWorkerResult::PasswordAuthenticated { target, password });
-            }) as Box<dyn FnOnce(Zeroizing<String>) + Send>
+            oxideterm_gpui_connections::saved_auth::saved_password_authenticated_callback(target, tx)
         });
         let opened = self.connections.flow.update(cx, |flow, cx| {
             flow.open_keyboard_interactive_challenge(
@@ -148,11 +143,14 @@ impl WorkspaceApp {
         password: Zeroizing<String>,
         cx: &mut Context<Self>,
     ) {
-        let secret = SecretString::from(password);
-        let saved = target.persist(&mut self.connection_store, &secret);
+        let saved = oxideterm_gpui_connections::saved_auth::persist_authenticated_prompt_password(
+            &mut self.connection_store,
+            &self.node_router,
+            &target,
+            password,
+            &mut [],
+        );
         if !saved {
-            // Storage errors can contain protected-store paths; only a fixed message reaches diagnostics.
-            tracing::warn!("Unable to save authenticated SSH prompt password");
             self.push_command_palette_toast(
                 self.i18n.t("ssh.kbi.save_password_failed"),
                 None,
@@ -160,29 +158,6 @@ impl WorkspaceApp {
                 cx,
             );
             return;
-        }
-        if let Some(connection) = self.connection_store.get(&target.connection_id) {
-            for node in self.ssh_nodes.values_mut() {
-                if let Some(pending) = node.pending_auth_save_target.as_mut() {
-                    pending.refresh_after_password_save(&target, connection);
-                }
-            }
-        }
-        if let Some(mut node) = self.node_router.node_runtime_snapshot(&target.node_id)
-            && node.config.host == target.prompt.host
-            && node.config.port == target.prompt.port
-            && node.config.username == target.prompt.username
-        {
-            // Reconnect and additional terminals read the node-owned credential, not the old prompt policy.
-            let auth = match &mut node.config.auth {
-                AuthMethod::KerberosPreferred { fallback, .. } => fallback.as_mut(),
-                auth => auth,
-            };
-            if matches!(auth, AuthMethod::Password { prompt: true, .. }) {
-                *auth = AuthMethod::password_secret(secret.into_zeroizing());
-                self.node_router
-                    .upsert_node_with_origin(target.node_id, node.config, node.origin);
-            }
         }
         self.queue_cloud_sync_dirty_refresh(cx);
         self.push_command_palette_toast(
